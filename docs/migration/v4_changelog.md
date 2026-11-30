@@ -228,6 +228,7 @@ Names were renamed where they meant different things in different places, or whe
 ### Library
 
 - `starsim.library` (`ssl`) holds models of HIV, cholera, Ebola, measles (after DynaMICE), malaria, TB, COVID (by age, with MEmilio's values for Germany), influenza (Baguelin et al. 2013), RSV (Pitzer et al. 2015), pertussis (with immune boosting, Lavine et al. 2011), dengue, typhoid (Pitzer et al. 2014), polio (Famulare et al. 2018), syphilis, and gonorrhea, mostly declared (measles, influenza, RSV, pertussis, typhoid, and polio by age, with their vaccines declared in the disease); maternal and newborn health (`ssl.mnch`); more networks; and health economics (`ssl.Costs`, `ssl.DALYs`, `ssl.discount()`, and `ssl.ICER`). Starsim 3's SIR, SIS, and SEIR, written as code, are `ssl.AgentSIR`, `ssl.AgentSIS`, and `ssl.AgentSEIR`.
+- `ssl.DiskNet` finds its contacts with a KD-tree rather than by comparing every pair, and its radius is set by default so that each agent has about `n_contacts=10` contacts, whatever the population (it was `r=0.1`); `r=` still sets the radius.
 
 ### Command line, AI skills, and docs
 

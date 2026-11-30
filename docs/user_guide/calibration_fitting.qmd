@@ -15,7 +15,7 @@ The [calibration tutorial](../tutorials/t6_data.qmd) goes through one fit step b
 
 ## A first fit
 
-The model is a measles outbreak in a town of 100,000 people, 90% of whom are immune, using the library's measles model, `ssl.Measles` (S to E to I to R). The latent and infectious periods are exponential here, which keeps each fit quick. Reported cases, `report` times the onsets, are added to the library's model as an outcome. Three things are unknown: the transmission rate `beta`, the fraction reported `report`, and the fraction infectious at the start, `I0`:
+The model is a measles outbreak in a town of 100,000 people, 90% of whom are immune, using the library's measles model, `ssl.Measles` (an SEIR model by age, whose vaccination is off by default). The latent and infectious periods are exponential here, which keeps each fit quick. Reported cases, `report` times the onsets, are added to the library's model as an outcome. Three things are unknown: the transmission rate `beta`, the fraction reported `report`, and the fraction infectious at the start, `I0`:
 
 ::: {.panel-tabset group="language"}
 ## Python

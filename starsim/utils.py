@@ -362,8 +362,9 @@ def caller_names(depth=1, obj=None):
     while frame is not None and obj is not None and frame.f_locals.get('self') is obj:
         inner.append(frame)
         frame = frame.f_back
-    spaces = [given_names or {}] if frame is None else [frame.f_globals, frame.f_locals]
-    out = CallerNames(names_of(*[f.f_globals for f in inner], *spaces, *[f.f_locals for f in inner[::-1]]))
+    out = CallerNames(names_of(*[f.f_globals for f in inner]))
+    out.update((given_names or {}) if frame is None else names_of(frame.f_globals, frame.f_locals)) # From R, the names named() gives, already by id
+    out.update(names_of(*[f.f_locals for f in inner[::-1]]))
     out.where = (frame or inner[-1]).f_code.co_name if frame or inner else None
     return out
 
