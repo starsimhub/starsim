@@ -109,7 +109,7 @@ A model run as agents, or as a chain binomial with `ss.solvers.binomial(substeps
 
 ### A posterior
 
-For a posterior by NUTS or particle MCMC, `fit.summarize()` gives two checks for each parameter (ABC-SMC's has the effective sample size only):
+For a posterior by NUTS or particle MCMC, `fit.summarize()` gives two checks for each parameter (SMC and ABC-SMC give one population, not chains, so they have no R-hat; for SMC, `ess` is the number of distinct values among the draws, which is at least its effective sample size):
 
 - **R-hat** (`rhat`) compares the spread within each chain with that between chains. Above 1.01, the chains disagree, and the posterior is not yet reliable.
 - **Effective sample size** (`ess`) is how many independent draws the correlated draws are worth. A few hundred is usually enough for a median and a rough 95% interval; the ends of an interval, or a more precise one, need more.
@@ -282,6 +282,7 @@ The rule by which each method sets `fit.converged` (and says why in `fit.why`), 
 | Iterated filtering (`'if2'`) | Chains from different starts end within 2 of the best log-likelihood | More passes (`iterations=`) or particles (`particles=`); better bounds, if a chain has wandered off where the outbreak dies out |
 | NUTS (`'nuts'`) | The chains agree (R-hat at most 1.01) and no draws diverged | More warm-up (`warmup=`); a higher `max_draws=`; check identifiability |
 | Particle MCMC (`'pmcmc'`) | The chains agree (R-hat at most 1.01) | More draws and warm-up; more particles, if the acceptance is low |
+| SMC (`'smc'`) | The likelihood was brought wholly in (β reached 1, which only `max_runs=` stops sooner), and for a stochastic model, its estimate varies by at most 2 between runs at the best draw (`fit.diagnostics.loglik_sd`), with at least a tenth of the draws distinct; each failure warns | Raise `max_runs=`, or leave it out; for a noisy estimate, more particles (`particles=`) or runs per point (`n_runs=`), or for agents, `'abc-smc'` |
 | ABC-SMC (`'abc-smc'`) | Not assessed (`fit.converged` is None): no rule says when its final tolerance is close enough; `fit.why` and `fit.diagnostics` give it | More generations (`generations=`) or samples (`samples=`); with a likelihood, `'pmcmc'` |
 | A list of methods | Its last stage converged; a stage that doesn't still hands its best point to a SciPy method after it (with a warning), and otherwise stops the list, returning its fit (or the last that converged) | Make that stage converge, by its own rule |
 

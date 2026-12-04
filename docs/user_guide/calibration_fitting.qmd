@@ -219,7 +219,7 @@ To score any other run that has data, e.g. a scenario, `ss.fitting.mismatch(sim)
 
 ## How the fit is found
 
-By default a fit is a best fit, by a method that suits the model (an optimizer for an ODE, Optuna for a stochastic model), which `sim.fit()` prints with its reason. A posterior is always asked for by name: `'nuts'` for an ODE, `'pmcmc'` for a stochastic compartmental model, and `'abc-smc'` for agents. [Fitting methods](calibration_methods.qmd#choosing-a-method) has the default for each kind of model, and compares all the methods.
+By default a fit is a best fit, by a method that suits the model (an optimizer for an ODE, Optuna for a stochastic model), which `sim.fit()` prints with its reason. A posterior is always asked for by name: `'nuts'` for an ODE, `'pmcmc'` for a stochastic compartmental model, and `'abc-smc'` for agents. `'smc'` suits an ODE without gradients or a stochastic compartmental model, especially a slow one, and is where to look for IMIS. [Fitting methods](calibration_methods.qmd#choosing-a-method) has the default for each kind of model, and compares all the methods.
 
 A method's settings are keywords of `sim.fit()`, e.g. `sim.fit(method='nuts', draws=1000, chains=2)`, and a setting the method does not take is an error. A list, such as `method=['optuna', 'nelder-mead']`, runs each method in turn from the best values of the one before.
 
@@ -287,7 +287,7 @@ Strictly speaking, this is not the right thing to do: these runs all use the bes
 
 `fit.project()` from a posterior runs once for each of `n_runs` draws (100 by default), with the same draws and seeds in every scenario:
 
-- **With `'pmcmc'` or `'abc-smc'` on a stochastic compartmental model**, each draw comes with a run (`fit.trajectories`) that follows the data, and by default the projection continues it from the last data point, so the scenarios differ only after it. Continued runs are kept as results only (`msim.results`).
+- **With `'pmcmc'`, `'smc'`, or `'abc-smc'` on a stochastic compartmental model**, each draw comes with a run (`fit.trajectories`) that follows the data, and by default the projection continues it from the last data point, so the scenarios differ only after it. Continued runs are kept as results only (`msim.results`).
 - **`restart=True`** runs each draw from the start instead, for a scenario that changes something before the last data point. A scenario that can't be continued (e.g. an intervention with a capacity, or a delivery before the last data point) is run from the start with a warning; `restart=False` makes that an error.
 - **For an ODE**, a run at the same values is always the same, so the two are the same; [Gradients](calibration_gradients.qmd#projecting-from-a-posterior) has an example, from a NUTS posterior.
 
@@ -358,8 +358,8 @@ The attributes of the `ss.fitting.Fit` that `sim.fit()` returns (see [ss.fitting
 | `fit.converged`, `fit.why` | Whether the method reached its own stopping rule, and how it decided (see [Fit diagnostics](calibration_diagnostics.qmd#when-each-method-has-converged)) |
 | `fit.trials`, `fit.to_df()` | Every evaluation: the values tried, and the objective at each |
 | `fit.samples` | With a posterior, the draws: one row each, with its chain and number |
-| `fit.trajectories` | With `'pmcmc'` or `'abc-smc'` on a stochastic compartmental model, the run that goes with each draw, which `fit.project()` continues; None otherwise |
-| `fit.diagnostics` | `divergences` (NUTS), `acceptance` (particle MCMC and ABC-SMC), `tolerance` and `generations` (ABC-SMC), and `band` (95% of the model's values over draws from a posterior, which `fit.plot()` draws) |
+| `fit.trajectories` | With `'pmcmc'`, `'smc'`, or `'abc-smc'` on a stochastic compartmental model, the run that goes with each draw, which `fit.project()` continues; None otherwise |
+| `fit.diagnostics` | `divergences` (NUTS), `acceptance` (particle MCMC, SMC, and ABC-SMC), `tolerance` and `generations` (ABC-SMC), `log_evidence`, `beta`, and `loglik_sd` (SMC: the log of the marginal likelihood of the data, for comparing models; the final temperature; and how much the estimate of the log-likelihood varies between runs), and `band` (95% of the model's values over draws from a posterior, which `fit.plot()` draws) |
 | `fit.study` | With Optuna, Optuna's study, for its plots |
 | `fit.summarize()`, `fit.plot(residuals=)`, `fit.project(scenarios, n_runs=, restart=, **kwargs)` | The table with the fit before and after; the model against the data (and the residuals); runs of scenarios from the fit |
 | `fit.loglik(data=, by_series=)`, `fit.mismatch(data=, loss=)` | The log-likelihood of the calibrated sim, by the fit's likelihood, and its loss (by default the normalized absolute error) |
