@@ -896,8 +896,14 @@ def aging_text(sim, strat):
     if not engines:
         return '; people age between the groups'
     if any(getattr(engine, 'cohort', None) is not None for engine in engines):
-        return f'; people age by cohort, all moving up a group at once every {np.diff(strat.edges)[0]:n} years'
-    return '; people age between the groups at a rate'
+        width = np.diff(strat.edges)[0]
+        steps = width/sim.t.dt_year
+        years = f'{width:n} year' + ('' if width == 1 else 's')
+        late = '' if np.isclose(steps, np.round(steps)) else f' (at the first step after each, since {years} is not a whole number of steps)'
+        return f'; people age by cohort, all moving up a group at once every {years}{late}'
+    why = engines[0].rate_aging(strat)
+    hint = '' if sim.pars.aging == 'rate' else ' (age groups of one width, e.g. single years, would age by cohort, which keeps ages exact and runs faster)'
+    return f'; people age between the groups at a rate, which spreads ages within each group, since {why}{hint}'
 
 
 def describe_sim(sim):

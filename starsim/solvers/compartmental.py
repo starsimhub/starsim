@@ -222,15 +222,24 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         By cohort, everyone moves up one group at once, at the start and then once every width, so ages stay exact (as agents' do)
         and single years are as accurate as finer groups aged at a rate. This needs groups of one width (the last is open-ended).
         """
-        aging = self.sim.pars.aging
+        why = self.rate_aging(strat)
+        if why is None:
+            return float(np.diff(strat.edges)[0])
+        if self.sim.pars.aging == 'cohort':
+            raise ss.CapabilityError(f'aging="cohort" moves everyone up one age group at once, which a compartmental run cannot do here, since {why}; give groups of one width (e.g. single years), or aging="rate"')
+        return None
+
+    def rate_aging(self, strat):
+        """ Why people age at a rate rather than by cohort (see `cohort_width()`), or None if they age by cohort; `describe()` says it """
         widths = np.diff(strat.edges)
-        if aging == 'rate' or not len(widths):
-            return None
-        if np.allclose(widths, widths[0]) and self.joint is None:
-            return float(widths[0])
-        if aging == 'cohort':
-            why = 'of diseases tracked jointly' if self.joint is not None else f'with age groups of more than one width ({sc.strjoin(strat.labels)}); give groups of one width (e.g. single years), or aging="rate"'
-            raise ss.CapabilityError(f'aging="cohort" moves everyone up one age group at once, which is not supported in a compartmental run {why}')
+        if self.sim.pars.aging == 'rate':
+            return 'aging="rate" was given'
+        if not len(widths):
+            return 'there is one age group'
+        if self.joint is not None:
+            return 'the diseases are tracked jointly'
+        if not np.allclose(widths, widths[0]):
+            return f'the age groups are of different widths ({", ".join(f"{label}: {w:n} years" for label,w in zip(strat.labels, widths))})'
         return None
 
     def init_cohort(self, d, strat, comps):

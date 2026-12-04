@@ -66,6 +66,8 @@ def test_cohort_aging():
     assert sim.diseases.sir.engine.cohort is None and end[:10].sum() > 0.01
     with pytest.raises(ss.CapabilityError):
         run(aging='cohort', edges=[0, 5, 15, 50])
+    sim, start, end = run(edges=[0, 5, 15, 50]) # By default, they age at a rate, and describe() says why
+    assert sim.diseases.sir.engine.cohort is None and 'different widths (0-4: 5 years' in str(sim.describe())
     return sim
 
 

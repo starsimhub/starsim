@@ -60,9 +60,13 @@ msim = ss.parallel(ss.Sim(sir, **pars), pars=dict(beta=[0.2, 0.3, 0.4]), n_runs=
 
 For the same reason, in a loop that runs one sim many times with new parameter values, use `sim.restart(pars=...).run()`, which reuses the built model, rather than `sim.new()`, which builds it again; for scenarios to compare, `sim.new()` is still the way ([which to use](running_sim.qmd#running-again-and-variants)). Fitting does this already.
 
+### Age groups
+
+A compartmental model's cost grows with its number of groups. Age groups of one width age by cohort, which is exact, so single years are as accurate as much finer groups aged at a rate ([Aging](populations_people.qmd#aging)): a TB model of India with 1-year groups ran 4× faster than with quarter-year groups aged at a rate, and was closer to exact aging. A longer step then often costs little accuracy, since the people move up a group at once whatever the step.
+
 ### Substeps
 
-`substeps=1` (in `ss.solvers.ode()` or `ss.solvers.binomial()`) takes each step whole, which is faster but less accurate when rates are fast compared with the step ([Solvers](running_solvers.qmd#the-solvers)).
+`substeps=1` (in `ss.solvers.ode()` or `ss.solvers.binomial()`) takes each step whole, which is faster but less accurate when rates are fast compared with the step ([Solvers](running_solvers.qmd#the-solvers)). The ODE's own choice is cautious: it takes enough RK4 substeps that no compartment turns over by more than a quarter in one. Compare a run with `substeps=1` against it before relying on it; for the TB model above at quarter-year steps, one was within 1e-5 and 2.3× faster.
 
 ### Backends: Rust, Numba, and JAX {#backends}
 

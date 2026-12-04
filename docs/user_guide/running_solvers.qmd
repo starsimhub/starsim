@@ -296,7 +296,7 @@ This appendix answers "will my model run as an ODE?", feature by feature, and th
 | Can I... | Compartments | Agents | More |
 |---|---|---|---|
 | Group people by age, sex, risk, or place? | Supported | Supported | `stratify()` ([Stratification](building_stratification.qmd)) |
-| Have people age? | Supported | Supported | Automatic with births or deaths ([Aging](populations_people.qmd)) |
+| Have people age? | Supported | Supported | Automatic with births or deaths; as compartments, by cohort for age groups of one width, otherwise at a rate ([Aging](populations_people.qmd#aging)) |
 | Move people between groups (e.g. low to high risk)? | Supported | Supported | `ss.transfer()` at a rate, `ss.Event()` once ([Moving between groups](building_stratification.qmd#moving-between-groups)) |
 | Give rates a value for each group? | Supported | Supported | `ss.by()` ([How groups differ](building_stratification.qmd#how-groups-differ)) |
 | Use a rate that depends on exact age? | Unsupported | Supported | Compartments have age groups, not ages ([Severity by age](../gallery/hospitalization.qmd)) |
