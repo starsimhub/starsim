@@ -1235,7 +1235,8 @@ def step_function(sim, mod):
     exprs = [p for tr in graph.transitions.values() for p in sc.tolist(tr.p) if p is not None] # The values that are read once for the whole run
     exprs += [w for info in mod.engine.outcomes.values() for key,w in info.sources if isinstance(w, ss.expressions.Expr)]
     funcs = [p for p in graph.all_pars() if callable(p.raw) and not isinstance(p.raw, (ss.Dist, ss.parameters.TimeValue))]
-    funcs += [leaf for expr in exprs for leaf in expr.leaves if not (isinstance(leaf, ss.par) and (isinstance(leaf.raw, ss.Dist) or not callable(leaf.raw)))]
+    tabled = mod.engine.compartmental and mod.engine.time_branches() # Branch probabilities that vary in time, which the kernels take from the tables (see Compartmental.init_branches())
+    funcs += [leaf for expr in exprs for leaf in expr.leaves if not (isinstance(leaf, ss.par) and (isinstance(leaf.raw, ss.Dist) or not callable(leaf.raw) or (tabled and ss.solvers.compartmental.timed(leaf))))]
     return dict(name=getattr(funcs[0], 'name', None) or getattr(getattr(funcs[0], 'raw', None), '__name__', 'a value')) if funcs else None
 
 
@@ -1283,6 +1284,7 @@ jax = [ # What stops JAX taking a whole run of the ODE
     Rule('declared', lambda sim, mod: mod.engine.register is not None and len(mod.engine.register.src) > 0, COMPILED, '"{mod.name}" has a movement register'),
     Rule('declared', certain_rate, COMPILED, '"{mod.name}" has a probability of 1 over a period ({name}), an infinite rate, which a whole compiled run takes as everyone moving at once'),
     Rule('declared', lambda sim, mod: [dict(name=name) for name,tf in mod.graph.transfers.items() if mod.engine.par_transfer(tf)][:1], COMPILED, 'the rate of the transfer "{name}" of "{mod.name}" changes in time, which only the kernels take at each step'),
+    Rule('declared', lambda sim, mod: mod.engine.compartmental and mod.engine.time_branches(), COMPILED, 'a branch probability of "{mod.name}" changes in time, which only the kernels take at each step'),
 ]
 
 rules = capabilities + layouts + compiled + fixed + jax # The whole table, as solver_table() shows it

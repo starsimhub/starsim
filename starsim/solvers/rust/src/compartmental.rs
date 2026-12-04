@@ -127,6 +127,8 @@ pub struct Program {
     pub local: bool,
     pub pl_starts: A1<i64>,
     pub pl_groups: A1<i64>,
+    pub tgt_par: A1<i64>,
+    pub crd_par: A1<i64>,
 }
 
 /// A movement register (`kernels.Register`)
@@ -222,6 +224,21 @@ pub fn set_step(parts: [A2<f64>; 4], ti: i64, tables: &Tables) {
         let n = tables[k].n0() as i64;
         if ti < n {
             parts[k].copy_from(tables[k].plane(if ti < 0 { ti + n } else { ti } as usize));
+        }
+    }
+}
+
+/// The fractions of the targets and credits that vary in time, from their rows of consts at a step or stage (`set_targets()`)
+#[inline(always)]
+pub fn set_targets(p: &Program) {
+    for t in 0..p.tgt_par.len() {
+        if p.tgt_par.at(t) >= 0 {
+            p.tgt_w.row(t).copy_from(p.consts.row(p.tgt_par.u(t)));
+        }
+    }
+    for t in 0..p.crd_par.len() {
+        if p.crd_par.at(t) >= 0 {
+            p.crd_w.row(t).copy_from(p.consts.row(p.crd_par.u(t)));
         }
     }
 }
@@ -884,6 +901,7 @@ pub fn time_point(rng: Rng, y: A2<f64>, p: &Program, w: &Work, ti: usize, row: i
     }
     set_step(parts(p), row, tables);
     set_movers(p);
+    set_targets(p);
     step(rng, y, p, w, dt, n_sub, solver, flows, varies(tables));
     let mut short = 0.0;
     if reg.src.len() > 0 {
@@ -1032,6 +1050,7 @@ pub fn advance(rngs: &[Rng], p: &Program, ys: A3<f64>, first: usize, last: usize
             let row = ti as i64 - a.row0;
             set_step(pt, row, &tables);
             set_movers(p);
+            set_targets(p);
             step(rng, y, p, &w, a.dt, a.n_sub, a.solver, now, varies(&tables));
             if a.reg.src.len() > 0 {
                 apply_events(rng, y, a.reg, ti + 1, a.solver >= BINOMIAL);

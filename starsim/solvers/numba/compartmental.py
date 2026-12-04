@@ -106,6 +106,9 @@ fields = [
     'local',      # Whether they do not
     'pl_starts',  # Where the groups in each place start and end
     'pl_groups',
+    # Branch fractions that vary in time
+    'tgt_par',    # For each target, the row of consts that is its fraction at a step (set by set_targets()), or -1 for its fraction in tgt_w throughout
+    'crd_par',    # The same for each credit
 ]
 
 Program = collections.namedtuple('Program', fields)
@@ -2380,6 +2383,18 @@ def set_movers(p):
 
 
 @kernel(inline='always')
+def set_targets(p):
+    """ The fractions of the targets and credits that vary in time (with a branch probability that does), from their rows of consts at a step or stage (see `Program`) """
+    for t in range(len(p.tgt_par)):
+        if p.tgt_par[t] >= 0:
+            p.tgt_w[t, :] = p.consts[p.tgt_par[t], :]
+    for t in range(len(p.crd_par)):
+        if p.crd_par[t] >= 0:
+            p.crd_w[t, :] = p.consts[p.crd_par[t], :]
+    return
+
+
+@kernel(inline='always')
 def varies(tables):
     """ Whether any of the tables has a row for each step """
     return len(tables[0]) > 1 or len(tables[1]) > 1 or len(tables[2]) > 1 or len(tables[3]) > 1
@@ -2401,6 +2416,7 @@ def time_point(rng, y, p, w, ti, row, dt, n_sub, solver, flows, tables, reg, sh,
             wake(w)
     set_step((p.fixed, p.mult, p.consts, p.rel_trans), row, tables)
     set_movers(p)
+    set_targets(p)
     step(rng, y, p, w, dt, n_sub, solver, flows, varies(tables))
     short = 0.0
     if len(reg.src): # The events dated at its end (not called if there are none, since passing the register costs as much as a small step)
@@ -2562,6 +2578,7 @@ def advance(rngs, p, ys, first, last, dt, start, end, solver, n_sub, fixed, mult
                     wake(w)
             set_step(parts, ti - row0, tables)
             set_movers(p)
+            set_targets(p)
             step(rng, y, p, w, dt, n_sub, solver, now, varies(tables)) # Compiled into advance(): see into_many()
             if len(reg.src):
                 apply_events(rng, y, reg, ti+1, solver >= BINOMIAL)
@@ -2600,5 +2617,6 @@ def one_step(rng, y, p, dt, solver, n_sub, tables, row):
     if row >= 0:
         set_step((p.fixed, p.mult, p.consts, p.rel_trans), row, tables)
         set_movers(p)
+        set_targets(p)
     step(rng, y, p, workspace(y, p), dt, n_sub, solver, flows, row >= 0)
     return y, flows

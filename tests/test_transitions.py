@@ -595,6 +595,20 @@ def test_read_each_step():
     assert np.allclose(whole.foi, stepped.foi)
     assert np.allclose((np.array(whole.foi)/np.array(whole.I))[:3], [0.45, 0.43044, 0.37686], atol=1e-4)
 
+    # A branch probability that varies in time (alone, and by age) is taken from the tables in a whole run, as a stepped run takes it
+    for by_age in [False, True]:
+        def branched():
+            S, I, R, D = ss.states('S I R D')
+            p = lambda lo, hi: ss.timeseries({'2000-01-01': lo, '2000-04-01': hi}, interpolation='linear')
+            dis = ss.Disease(infection=S >> I @ ss.perday(0.3)*I, outcome=I >> {D: ss.by(age=[p(0.1, 0.5), p(0.02, 0.1)]) if by_age else p(0.1, 0.5), R: None} @ ss.days(10), init_n=dict(I=10), name='sir')
+            return dis.stratify(age={0: 0.5, 50: 0.5}) if by_age else dis
+        bpars = dict(start='2000-01-01', stop='2000-07-01', unit='day', total_pop=10_000, solver='ode', verbose=0)
+        assert ss.solvers.why_not(ss.Sim(branched(), **bpars).init(), 'compiled') is None
+        whole, stepped = [ss.Sim(branched(), interventions=ints, **bpars).run().results.sir for ints in [None, Step(name='step')]]
+        assert np.allclose(whole.D, stepped.D, rtol=1e-12) and np.allclose(whole.R, stepped.R, rtol=1e-12)
+        share = whole.D[-1]/(whole.D[-1] + whole.R[-1])
+        assert 0.1*(0.6 if by_age else 1) < share < 0.5*(0.6 if by_age else 1), share # Between the two ends of the series
+
     # Only the states marked infected count when some are marked, and alive exists during a compartmental run
     S, I, R = ss.states('S I R')
     E = ss.State(infected=True) # I, the source of infection, is not marked

@@ -149,6 +149,22 @@ def test_register():
 
 
 @sc.timer()
+def test_table_series():
+    sc.heading('Testing that a table by age and sex of values that vary in time gives the same values for every year at once as one year at a time')
+    ts = lambda a, b: ss.peryear(ss.timeseries({2000: a, 2010: b}, interpolation='linear'))
+    rows = [dict(age=a, sex=s, value=ts(0.01*(a + 1), 0.02*(a + 1) + (s == 'male'))) for a in [0, 5, 50] for s in ['female', 'male']]
+    by = ss.by(pd.DataFrame(rows))
+    sim = ss.Sim(ss.SIR(), demographics=ss.death(rate=by), start=2000, stop=2010, solver='ode', verbose=0)
+    sim.stratify(age=list(range(0, 101, 5)), sex=['female', 'male'])
+    sim.init()
+    engine = sim.diseases.sir.engine
+    years = np.linspace(1999, 2011, 13)
+    each = np.array([by.per_group(sim, engine.convert, year=y) for y in years])
+    assert np.array_equal(by.series(years, sim, engine.convert), each) and len(np.unique(each)) > 6
+    return sim
+
+
+@sc.timer()
 def test_property_values():
     sc.heading('Testing that people hold the values of a numeric dimension (lower bin edges)')
     S, I = ss.states('S I')

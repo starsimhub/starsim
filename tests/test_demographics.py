@@ -40,6 +40,35 @@ def test_aging():
     return sim
 
 
+@sc.timer()
+def test_cohort_aging():
+    sc.heading('Testing aging by cohort in compartments: everyone up a group at once, with rates met over the ages passed through')
+    death = ss.death(rate=ss.by(dict(age=[0, 50], value=[ss.peryear(0.0), ss.peryear(0.1)]))) # Deaths from 50 on, no births
+    def run(aging=True, edges=range(101), years=10):
+        sim = ss.Sim(ss.SIR(), demographics=death, start=2000, dur=years, dt=ss.months(1), solver='ode', aging=aging, verbose=0)
+        sim.stratify(age=list(edges))
+        sim.run()
+        res = sim.results.sir
+        people = sum(np.asarray(res[k].by('age').values) for k in 'SIR') # By time point and age group
+        return sim, people[0], people[-1]
+
+    # A cohort stays whole: after 10 years, the people aged 10-39 are those aged 0-29 at the start, and nobody is younger
+    sim, start, end = run()
+    assert sim.diseases.sir.engine.cohort is not None and 'by cohort' in str(sim.describe())
+    assert np.allclose(end[10:40], start[:30], rtol=1e-12) and np.all(end[:10] == 0)
+
+    # Between moves, a group is half the time in the ages of the one below: those aged 49 at the start meet the rate from 50 for half the first year
+    sim, start, end = run(years=1)
+    assert np.isclose(end[50], start[49]*np.exp(-0.05), rtol=1e-8) and np.isclose(end[51], start[50]*np.exp(-0.1), rtol=1e-8)
+
+    # Aging at a rate spreads each cohort over the groups; groups of more than one width cannot age by cohort
+    sim, start, end = run(aging='rate')
+    assert sim.diseases.sir.engine.cohort is None and end[:10].sum() > 0.01
+    with pytest.raises(ss.CapabilityError):
+        run(aging='cohort', edges=[0, 5, 15, 50])
+    return sim
+
+
 def test_pregnancy():
     sc.heading('Testing ss.Pregnancy: durations, and gestational age at birth')
     demog = [ss.Pregnancy(fertility_rate=ss.peryear(0.02), burnin=True), ss.Deaths(death_rate=ss.peryear(0.0099))]

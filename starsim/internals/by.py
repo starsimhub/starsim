@@ -501,12 +501,22 @@ class by:
         """
         years = np.asarray(years, dtype=float)
         ds, strats = self.check(sim)
-        if self.table is not None or self.array is not None or len(strats) < len(self.dims):
+        if self.array is not None or len(strats) < len(self.dims):
             return np.array([self.per_group(sim, convert, year=year) for year in years], dtype=float).reshape(len(years), -1)
         one = self.converter(sim, convert)
         def series(v):
             v = v.raw if isinstance(v, ss.par) else v
             return v.series(years, sim, convert) if isinstance(v, ss.parameters.TimeValue) else np.full(len(years), float(one(v)))
+        if self.table is not None: # Each row for every year at once, placed as tabulate() places them (rows for the same place add up)
+            sizes, codes = self.cached('groups', lambda: tuple(zip(*[self.group_positions(sim, strat) for strat in strats])), sim)
+            shape = tuple(n + 1 for n in sizes)
+            raw = self.cached('values', lambda: list(self.table['value']))
+            out = np.zeros((int(np.prod(shape)), len(years)))
+            np.add.at(out, np.ravel_multi_index(self.row_index(), shape), np.array([series(v) for v in raw], dtype=float).reshape(len(raw), len(years)))
+            out = out.reshape(shape + (len(years),))
+            out = out[np.ix_(*codes)] if len(codes) > 1 else out[codes[0]]
+            grid, index = sim.groups.grid_index(ds, out)
+            return grid[index].T
         out = np.ones([strat.n for strat in strats] + [len(years)])
         for i,(strat,vals) in enumerate(zip(strats, self.given.values())):
             single, items = self.level_items(strat, vals, self.rest)
