@@ -781,7 +781,7 @@ def disease_code(source, var, total=None):
     for name,s in source.states.items():
         val = s.init
         if not sc.isnumber(val) and val is not None: # e.g. ss.by(place=[...]): numbers of people, or fractions if some were below one person (see atomica.py)
-            (init_n if s.people and (val.is_count() or np.any(np.asarray(val.values) > 1)) else init)[name] = val
+            (init_n if s.people and (val.is_count() or any(sc.isnumber(v) and v > 1 for v in val.items)) else init)[name] = val
         elif val:
             near = round(float(val))
             if not s.people:
