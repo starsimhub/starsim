@@ -186,6 +186,53 @@ def test_pmcmc():
 
 
 @sc.timer()
+def test_smc():
+    sc.heading('Testing SMC: the exact posterior and evidence of an ODE, a warning if max_runs stops it early, and runs kept with the draws of a stochastic sim')
+    beta = ss.par(0.3, bounds=[0.1, 1])
+    S, I, R = ss.states(3)
+    infection = S >> I @ beta*I
+    sir = ss.Disease(infection, I >> R @ ss.days(8), ss.outcome(0.5*infection, name='cases', likelihood=ss.poisson()), init=dict(I=0.001), name='sir')
+    pars = dict(total_pop=2000, unit='day', stop=80, verbose=0)
+    data = ss.Sim(sir, pars=dict(beta=0.4), **pars).run().to_synthetic_data('cases', resample='week', rand_seed=1)
+    sim = ss.Sim(sir, data=data, **pars)
+
+    # On an ODE: the interval and the log of the evidence (with the uniform prior over the bounds) from the exact likelihood on a grid
+    grid = np.linspace(0.34, 0.46, 121)
+    runner = sim.new().init()
+    loglik = np.array([ss.fitting.loglik(runner.restart(pars=dict(beta=b)).run()) for b in grid])
+    cdf = np.cumsum(np.exp(loglik - loglik.max()))
+    lo, hi = np.interp([0.025, 0.975], cdf/cdf[-1], grid)
+    log_evidence = spsp.logsumexp(loglik) + np.log(grid[1] - grid[0]) - np.log(0.9)
+    fit = sim.fit(method='smc', samples=200, max_moves=4, workers=1) # Few steps, to be quick: the interval and the evidence are rougher
+    t = fit.table
+    assert fit.converged and fit.diagnostics.beta == 1
+    assert abs(t.lower[0] - lo) < 0.003 and abs(t.upper[0] - hi) < 0.003, (t.lower[0], t.upper[0], lo, hi)
+    assert abs(fit.diagnostics.log_evidence - log_evidence) < 0.5, (fit.diagnostics.log_evidence, log_evidence)
+    assert fit.trajectories is None # An ODE's run at each draw is its trajectory
+
+    # Stopped by max_runs= before the likelihood is wholly in: a warning, not an error
+    with pytest.warns(ss.errors.NotConverged):
+        short = sim.fit(method='smc', samples=50, workers=1, max_runs=200)
+    assert not short.converged and short.diagnostics.beta < 1
+
+    # It needs a likelihood
+    with pytest.raises(ValueError):
+        sim.fit(method='smc', likelihood=False, samples=50, workers=1)
+
+    # A stochastic sim: the particle filter's estimate, and a run kept with each draw
+    stoch = ss.Sim(sir, data=data.iloc[:6], solver='binomial', **pars)
+    fit = stoch.fit(method='smc', samples=40, particles=30, workers=1, max_moves=3)
+    assert len(fit.trajectories) == len(fit.samples) == 40 and fit.trajectories[0].sir.ti == 42
+    assert fit.converged and fit.diagnostics.loglik_sd < 2
+
+    # Too noisy an estimate of the likelihood (one particle): the population sticks at lucky estimates, and the fit says so
+    with pytest.warns(ss.errors.NotConverged, match='stuck'):
+        noisy = stoch.fit(method='smc', samples=20, particles=1, workers=1, max_moves=2)
+    assert not noisy.converged and noisy.diagnostics.loglik_sd > 2
+    return fit
+
+
+@sc.timer()
 def test_stochastic_scoring():
     sc.heading('Testing how a stochastic sim is scored: by the particle filter in Optuna\'s search, by the mean of runs (labeled so) otherwise, and by the mean likelihood of runs in compare_models()')
     def make(solver='binomial', data=None):
@@ -220,4 +267,5 @@ if __name__ == '__main__':
     test_fit_keywords()
     test_posterior_choices()
     test_pmcmc()
+    test_smc()
     test_stochastic_scoring()

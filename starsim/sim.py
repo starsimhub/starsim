@@ -54,7 +54,7 @@ class Sim(ss.modules.Base):
         dur (float/dur): the length of the run from its start, e.g. `start=2000, dur=10` (a bare number is in years in a sim of calendar years, as a bare stop is, else in the sim's unit) or `start='2020-01-01', dur=ss.days(90)`; any two of the start, stop, and length define the third (`stop=2035, dur=10` starts in 2025), and all three must agree
         dt (float/dur): the timestep, in the sim's unit (default 1.0); a smaller step is more accurate but slower (`sim.check_dt()` shows how much the results depend on it)
         rand_seed (int): the random seed, from which every module's random numbers are drawn; the same seed gives the same results, and different seeds give different runs of a stochastic model
-        aging (bool): whether agents age (by default, they age if there are births or deaths)
+        aging (bool/str): whether people age (by default, they age if there are births or deaths); in a compartmental run with age groups of one width, they age by cohort, all moving up a group at once every width, which keeps ages exact; `aging='rate'` ages them at a rate instead (one over the width), as most compartmental models do
         group_results (list): the results to keep by group (e.g. by age), by name, e.g. `['I', 'cases']` or `['sir.I']`; the others keep only their totals, which saves memory in a sim with many groups (default: all, at every few steps if every step would take more than about 100 MB)
         verbose (int/float): how much to print: 0 nothing, 1 the solver, notes, and progress (default), 2 everything (e.g. each step); a fraction is as 1, with progress at each such fraction of the run (e.g. 0.1 for every 10%)
         kwargs (dict): the settings above, by name (they are kept in `sim.pars`, an `ss.SimPars`)
@@ -426,6 +426,7 @@ class Sim(ss.modules.Base):
 
         - 'nuts' (the No-U-Turn sampler), for a deterministic sim with gradients whose data series all have a likelihood; each chain starts from a draw near one of the best optima found from a scan over the bounds
         - 'pmcmc' (particle MCMC), for a sim whose data series all have a likelihood: a random-walk Metropolis sampler on the likelihood estimated by a particle filter for a stochastic compartmental sim (see `ss.fitting.ParticleFilter`), or on the exact likelihood for a deterministic sim (e.g. one JAX cannot run); each chain starts from a different one of the best points of a scan, and a run is kept with each draw, `fit.trajectories`, which `fit.project()` continues
+        - 'smc' (likelihood-tempered sequential Monte Carlo), for any sim whose data series all have a likelihood that varies little between runs (an ODE, or a stochastic compartmental sim, by the particle filter; rarely agents): a population drawn from the prior, moved to the posterior as the likelihood is brought in, with its runs in parallel workers (`workers=`); it moves along ridges and between modes, copes with a noisy likelihood, and gives the log of the evidence (`fit.diagnostics.log_evidence`) for comparing models. Use it where incremental mixture importance sampling (IMIS) would be used: it targets the same posterior, also from batches of runs, and does better on ridges and with noise
         - 'abc-smc' (approximate Bayesian computation by sequential Monte Carlo), for any stochastic sim, with no likelihood needed; its accuracy depends on the tolerance it reaches, and it gives no posterior for a deterministic sim
 
         The priors are the parameters' `prior=`, or uniform over their bounds.
@@ -781,7 +782,7 @@ class Sim(ss.modules.Base):
         self.t = ss.Timeline(name='sim')
         self.t.init(self)
         max_steps = ss.options.max_steps # 0 to never warn; above it, the timeline has warned already
-        if max_steps and min(max_steps, 3000) < self.t.npts <= max_steps and 'dt' not in self.given: # Many steps of a length that was not asked for
+        if max_steps and min(max_steps, 3000) < self.t.npts <= max_steps and 'dt' not in self.given and not getattr(self, 'dt_default', False): # Many steps of a length that was not asked for (by the sim, or as a module's default step)
             why = f"the model's unit, from {self.unit_source}" if self.unit_source else f"unit='{self.pars.unit}'" if self.pars.unit is not None else "the model's unit" # The unit given (source None) is said as given
             ss.warn(f'the sim has {self.t.npts:n} steps of one {self.unit} ({why}); give dt= for a longer step, e.g. dt=ss.weeks(1) (or set ss.options.max_steps = 0 to turn off this warning)')
         self.results.timevec = self.timevec # Store the timevec in the results for plotting

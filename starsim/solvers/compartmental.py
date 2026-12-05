@@ -115,6 +115,14 @@ def mover(comps, matrix, name=None, transfer=None, dest=None, places=None):
     return sc.obj(name=name, comps=comps, matrix=matrix, transfer=transfer, dest=dest, places=places)
 
 
+def timed(leaf):
+    """ Whether a leaf of an expression is a parameter whose value varies in time, worked out for every step at once (see `Compartmental.tables()`) """
+    raw = getattr(leaf, 'raw', None)
+    if not isinstance(leaf, ss.par) or isinstance(raw, ss.parameters.by_func):
+        return False
+    return isinstance(raw, ss.parameters.TimeValue) or (isinstance(raw, ss.by) and raw.varies)
+
+
 def exact_dwells(sim):
     """ Whether each dwell time is run as it is, rather than as Erlang stages: `solver=ss.solvers.ode(dwells='exact')` """
     return getattr(sim.solver if sim.solver is not None else sim.pars.solver, 'dwells', None) == 'exact'
@@ -165,6 +173,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         self._noted_transmit = False # Whether the note on a custom transmit() run as an ODE has been said: see step_transmit()
         self._smooth = None # Whether any value varies smoothly in time, once worked out: see smooth
         self.syncs = [] # Flows synchronized with another module's transitions: see init_syncs()
+        self.cohort = None # Aging by cohort: see init_cohort()
+        self.branch_par = self.branch_vals = self.branch_key = None # The row of consts of each target and credit whose fraction varies in time, and their values at each step: see init_branches()
         self.foreign_pars = dict() # Counts of other diseases' states, as values worked out each step: see flatten_rates()
         self.stepped = None # The last time point it took its step at: see take_flows()
         self.contacts_by_group = False # Whether the program's contacts are by exposure and group: see make_program()
@@ -205,6 +215,63 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         size = cdf(hi) - cdf(lo)
         return np.divide((cdf(hi) - cdf(hi - h))/h, size, out=1/(hi - lo), where=size>0)
 
+    def cohort_width(self, strat):
+        """
+        The width of the age groups in years, if people age by cohort (`ss.Sim(aging=)`), or None if they age at a rate
+
+        By cohort, everyone moves up one group at once, at the start and then once every width, so ages stay exact (as agents' do)
+        and single years are as accurate as finer groups aged at a rate. This needs groups of one width (the last is open-ended).
+        """
+        why = self.rate_aging(strat)
+        if why is None:
+            return float(np.diff(strat.edges)[0])
+        if self.sim.pars.aging == 'cohort':
+            raise ss.CapabilityError(f'aging="cohort" moves everyone up one age group at once, which a compartmental run cannot do here, since {why}; give groups of one width (e.g. single years), or aging="rate"')
+        return None
+
+    def rate_aging(self, strat):
+        """ Why people age at a rate rather than by cohort (see `cohort_width()`), or None if they age by cohort; `describe()` says it """
+        widths = np.diff(strat.edges)
+        if self.sim.pars.aging == 'rate':
+            return 'aging="rate" was given'
+        if not len(widths):
+            return 'there is one age group'
+        if self.joint is not None:
+            return 'the diseases are tracked jointly'
+        if not np.allclose(widths, widths[0]):
+            return f'the age groups are of different widths ({", ".join(f"{label}: {w:n} years" for label,w in zip(strat.labels, widths))})'
+        return None
+
+    def init_cohort(self, d, strat, comps):
+        """ Aging by cohort along dimension d (see `cohort_width()`): where each group's people go, the group a step's values are averaged with (see `cohort_mean()`), and how many groups people move up at the start of each step """
+        sim = self.sim
+        coords, mult = sim.groups.group_coords, int(sim.groups.group_mults[d])
+        groups = np.arange(self.n_groups)
+        level = coords[:, d]
+        to = groups + np.where(level < strat.n - 1, mult, 0)
+        if sim.groups.group_fold is not None: # Moving into a group with no level of the dimension is moving to its first level (see mover_matrix())
+            to = np.where(to == groups, to, sim.groups.group_fold[to])
+        years = np.asarray(self.mod.t.yearvec, dtype=float)
+        period = np.floor((years - years[0])/self.cohort_width(strat) + 1e-9).astype(int) # The period of one width that each time point is in
+        self.cohort = sc.obj(comps=comps, to=to, below=np.where((level >= 1) & (level < strat.n - 1), groups - mult, groups), due=np.diff(period, prepend=-1),
+                             matrix=sps.csr_array((np.ones(self.n_groups), (groups, to)), shape=(self.n_groups, self.n_groups)))
+        return
+
+    def age_cohorts(self, y, n):
+        """ Move everyone up `n` age groups at once (see `cohort_width()`), in place, as the kernels do in a whole run (see `init_shifts()`) """
+        for _ in range(n):
+            y[self.cohort.comps] = y[self.cohort.comps] @ self.cohort.matrix
+        return
+
+    def cohort_mean(self, val):
+        """
+        With aging by cohort, a value by group as its people meet it: between moves, the people of each age group but the first (those born since
+        the last move) and the last (open-ended) are half the time in the ages of the group below, so take the mean of its value and the group's
+        """
+        if self.cohort is None or np.ndim(val) == 0 or np.shape(val)[-1] != self.n_groups:
+            return val
+        return 0.5*(val + val[..., self.cohort.below])
+
     def init_movers(self):
         """ Movement between groups: aging, and the declared transfers """
         sim = self.sim
@@ -212,12 +279,16 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         coords = sim.groups.group_coords
         mults = sim.groups.group_mults # How far apart adjacent levels of each dimension are
         self.movers = []
+        self.cohort = None # Aging by cohort, which is not a mover: see init_cohort()
         shared = self.shared
         for d,strat in enumerate(sim.groups.strats):
             comps = [ind for state in graph.people_states if self.applies[state.name][d] for ind in self.state_comps[state.name]]
             if strat.kind == 'age' and strat.edges is not None and comps and sim.pars.aging is not False and shared:
                 if sim.unit is None:
                     ss.note('nobody ages, since time is in timesteps and age is in years; give the sim a unit to turn aging on', sim=sim)
+                    continue
+                if self.cohort_width(strat) is not None:
+                    self.init_cohort(d, strat, comps)
                     continue
                 rates = self.aging_rates(strat)/ss.years(1).to(sim.unit_base).value
                 src = np.flatnonzero(coords[:, d] < strat.n - 1)
@@ -1528,8 +1599,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
                 rest = rest - p
         return
 
-    def update_targets(self):
-        """ Work out where each flow's arrivals go; done once per step, since branch probabilities can change (and only worked out again if they have) """
+    def update_targets(self, pack=True):
+        """ Work out where each flow's arrivals go; done once per step, since branch probabilities can change (and only worked out again if they have); and put them in the program, unless `pack=False` """
         probs = self.entry_probs()
         dests = sc.obj() # The probability of each destination of each transition, worked out once
         def dest_probs(tr):
@@ -1548,7 +1619,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
             self.entry[name] = (comps, credits)
         for flow in self.flows:
             self.flow_targets(flow, dest_probs)
-        if self.program:
+        if self.program and pack:
             weights = [item[1] for flow in self.flows for item in flow.targets + flow.credits]
             if self._landed or len(weights) != len(self._weights) or not all(np.array_equal(a, b) for a,b in zip(weights, self._weights)):
                 self.pack_targets()
@@ -2396,6 +2467,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
             local      = False, # Set in pack_targets()
             pl_starts  = mix.pl_starts,
             pl_groups  = mix.pl_groups,
+            tgt_par    = np.zeros(0, dtype=int), # Set in pack_targets()
+            crd_par    = np.zeros(0, dtype=int),
         )
 
     def set_contacts(self):
@@ -2499,25 +2572,105 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
             return list(maps).index(id(dim_map))
 
         self._weights = [item[1] for flow in self.flows for item in flow.targets + flow.credits] # To tell when they change
-        emptied = lambda flow: [(flow.src, -1.0, None)] if flow.kind == 'conveyor' else [] # The flow out of a conveyor empties its last slot (see ss.solvers.numba.compartmental.convey())
-        targets = [(ind, w, which(dim_map)) for flow in self.flows for ind,w,dim_map in flow.targets + emptied(flow)]
+        targets = [(ind, w, which(dim_map)) for flow in self.flows for ind,w,dim_map in flow.targets + self.emptied(flow)]
         credits = [(ind, w, par + start if par >= 0 else par) for flow,start in zip(self.flows, np.cumsum([0] + [len(flow.credits) for flow in self.flows])) for ind,w,par in flow.credits]
-        weights = lambda items: np.array([np.broadcast_to(item[1], ng) for item in items], dtype=float).reshape(len(items), ng)
+        tgt_w, crd_w = self.target_weights()
+        held = self.branch_par if self.branch_par is not None and len(self.branch_par[0]) == len(targets) and len(self.branch_par[1]) == len(credits) else None
         self.program = self.program._replace(
             record     = np.array([which(flow.record) for flow in self.flows], dtype=int),
-            tgt_starts = np.cumsum([0] + [len(flow.targets) + len(emptied(flow)) for flow in self.flows]),
+            tgt_starts = np.cumsum([0] + [len(flow.targets) + len(self.emptied(flow)) for flow in self.flows]),
             tgt_comp   = np.array([item[0] for item in targets], dtype=int),
-            tgt_w      = weights(targets),
+            tgt_w      = tgt_w,
             tgt_map    = np.array([item[2] for item in targets], dtype=int),
-            tgt_rec    = np.array([rec for flow in self.flows for rec in flow.recs + [-1]*len(emptied(flow))], dtype=int),
+            tgt_rec    = np.array([rec for flow in self.flows for rec in flow.recs + [-1]*len(self.emptied(flow))], dtype=int),
             crd_starts = np.cumsum([0] + [len(flow.credits) for flow in self.flows]),
             crd_index  = np.array([item[0] for item in credits], dtype=int),
-            crd_w      = weights(credits),
+            crd_w      = crd_w,
             crd_parent = np.array([item[2] for item in credits], dtype=int),
             maps       = np.array(list(maps.values()), dtype=float).reshape(len(maps), ng, ng),
+            tgt_par    = held[0] if held is not None else np.full(len(targets), -1),
+            crd_par    = held[1] if held is not None else np.full(len(credits), -1),
         )
         local = self._local_mixing and not maps and self.program.contacts.shape[0] == self.program.contacts.shape[2] == 1 and all(flow.record is None for flow in self.flows) # Places do not affect each other within a step: see ss.solvers.numba.compartmental.gillespie_places()
         self.program = self.program._replace(local=local and (not isinstance(self.solver, ss.solvers.gillespie) or self.certain() is None)) # The exact solver place by place works out its own rates, so does not take an infinite one (and only it reads this)
+        return
+
+    @staticmethod
+    def emptied(flow):
+        """ The target that empties the last slot of a conveyor, for the flow out of it (see `ss.solvers.numba.compartmental.convey()`) """
+        return [(flow.src, -1.0, None)] if flow.kind == 'conveyor' else []
+
+    def target_weights(self):
+        """ The fraction of each flow that goes to each of its targets, and that each of its credits counts, by group, as the program holds them (see `pack_targets()`) """
+        ng = self.n_groups
+        weights = lambda ws: np.array([np.broadcast_to(w, ng) for w in ws], dtype=float).reshape(len(ws), ng)
+        return weights([item[1] for flow in self.flows for item in flow.targets + self.emptied(flow)]), weights([item[1] for flow in self.flows for item in flow.credits])
+
+    def time_branches(self):
+        """
+        Whether a branch probability varies in time (an `ss.timeseries`, or an `ss.by` of them), so that the kernels take where people go from a row of
+        the tables at each step (see `branch_rows()`); not for diseases tracked jointly, nor where the groups people land in depend on the fractions
+        """
+        return bool(self.branch_pars())
+
+    def branch_pars(self):
+        """ The parameters in branch probabilities that vary in time, if the kernels take them from the tables (see `time_branches()`) """
+        if self.joint is not None or self._landed:
+            return []
+        leaves = [leaf for tr in self.graph.transitions.values() for p in sc.tolist(tr.p) if p is not None for leaf in p.leaves if timed(leaf)]
+        return list({id(leaf):leaf for leaf in leaves}.values())
+
+    def time_series(self, pars=None):
+        """ Each value that varies in time (or each of `pars`) at every step of the run, as steps by groups (one group, if it is the same for all), worked out once for as long as it is the same (see `tables()`) """
+        series = dict()
+        for par in (self.time_pars if pars is None else pars):
+            raw = par.raw
+            kept = self.series.get(id(par))
+            inner = tuple(p.raw for p in (raw.pars if isinstance(raw, ss.parameters.TimeValue) else [])) # The values of any parameters inside it, which can change between runs
+            if kept is None or kept[0] is not raw or kept[2] != inner:
+                vals = raw.series(self.table_years(raw), self.sim, self.convert) # Every year at once (its values converted, then interpolated as numbers, as held_value() takes them; for an ss.by, years by groups)
+                kept = self.series[id(par)] = (raw, np.array(vals, dtype=float).reshape(len(vals), -1), inner)
+            series[id(par)] = kept[1]
+        return series
+
+    def branch_rows(self):
+        """
+        The fractions of the targets and credits that vary in time with a branch probability (see `time_branches()`), at every step of the run at
+        once, from the values at each step as the tables take them: the targets and credits that vary, and their fractions, as steps by those by
+        groups, as rows of consts for the kernels to set them from at each step (see `ss.solvers.numba.compartmental.set_targets()`)
+        """
+        npts, ng = self.mod.t.npts, self.n_groups
+        self.cache.clear()
+        self.cache.update(self.time_series(self.time_pars + [par for par in self.branch_pars() if not any(par is p for p in self.time_pars)]))
+        self.cache['series'] = True # So the tape, which is for one step, is not used (see tape_values())
+        self._target_key = None
+        self.update_targets(pack=False)
+        steps = lambda ws: np.array([np.broadcast_to(w if np.ndim(w) == 2 else np.reshape(w, (1, -1)), (npts, ng)) for w in ws], dtype=float).reshape(len(ws), npts, ng).swapaxes(0, 1)
+        tws = steps([item[1] for flow in self.flows for item in flow.targets + self.emptied(flow)])
+        cws = steps([item[1] for flow in self.flows for item in flow.credits])
+        self.cache.clear()
+        self._target_key = None
+        self.update_targets(pack=False) # Back to the values now, which the program holds
+        vary = lambda ws: np.flatnonzero(np.any(ws != ws[:1], axis=(0, 2)))
+        vt, vc = vary(tws), vary(cws)
+        return vt, vc, np.concatenate([tws[:, vt], cws[:, vc]], axis=1)
+
+    def init_branches(self):
+        """ Where people go at each step of the run, if a branch probability varies in time (see `branch_rows()`), and a row of consts in the program for each fraction that does; before the tables are worked out, which add these rows """
+        if not self.time_branches():
+            self.branch_par = self.branch_vals = None
+            return
+        key = [*self.par_values(), self.mod_values(), self.mod.t.npts]
+        if self.branch_key != key:
+            vt, vc, vals = self.branch_rows()
+            n = len(self.prog_pars)
+            tp, cp = np.full(len(self.program.tgt_w), -1), np.full(len(self.program.crd_w), -1)
+            tp[vt] = n + np.arange(len(vt))
+            cp[vc] = n + len(vt) + np.arange(len(vc))
+            self.branch_par, self.branch_vals, self.branch_key = (tp, cp), vals, key
+        n = len(self.prog_pars) + self.branch_vals.shape[1]
+        if self.program.consts.shape[0] != n or not np.array_equal(self.program.tgt_par, self.branch_par[0]):
+            self.program = self.program._replace(consts=np.zeros((n, self.n_groups)), tgt_par=self.branch_par[0], crd_par=self.branch_par[1])
         return
 
     def refresh_program(self):
@@ -2527,15 +2680,19 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
             self.init_program()
             self.kernel_rng = rng
         p = self.program
+        mean = self.cohort_mean
         for i,flow in enumerate(self.flows):
             if flow.dynamic:
-                p.mult[i] = self.flow_mult(flow)
+                p.mult[i] = mean(self.flow_mult(flow))
             else:
-                p.fixed[i] = self.flow_base(flow)*self.flow_mult(flow)
+                p.fixed[i] = mean(self.flow_base(flow)*self.flow_mult(flow))
         for i,par in enumerate(self.prog_pars):
-            p.consts[i] = self.prog_value(par)
+            p.consts[i] = mean(self.prog_value(par))
         for i,(state,mask) in enumerate(self.prog_exposures):
-            p.rel_trans[i] = self.exposure_trans(state, mask)
+            p.rel_trans[i] = mean(self.exposure_trans(state, mask))
+        for par,w in [(p.tgt_par, p.tgt_w), (p.crd_par, p.crd_w)]: # Branch fractions that vary in time, as the program holds them now (see branch_rows())
+            for t in np.flatnonzero(par >= 0):
+                p.consts[par[t]] = w[t]
         if self.net_mods or any(self.prog_rtrs) or self.saturates:
             self.set_contacts()
         for i,matrix in enumerate(self._mover_rates):
@@ -2598,6 +2755,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         if self.fresh:
             if self.step_rows is None:
                 ti = self.mod.t.ti
+                self.init_branches()
                 tables = self.tables() # This goes back to the start of the run
                 self.sim.t.ti = self.mod.t.ti = ti
                 self.cache.clear()
@@ -2815,15 +2973,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         if values is not None and self.kept_tables is not None and self.kept_tables[0] == values: # The same as for the last run
             self.cache.update(self.kept_tables[2])
             return list(self.kept_tables[1])
-        series = dict() # Steps by groups, where a value is otherwise one number or a number for each group
-        for par in self.time_pars:
-            raw = par.raw
-            kept = self.series.get(id(par))
-            inner = tuple(p.raw for p in (raw.pars if isinstance(raw, ss.parameters.TimeValue) else [])) # The values of any parameters inside it, which can change between runs
-            if kept is None or kept[0] is not raw or kept[2] != inner:
-                vals = raw.series(self.table_years(raw), sim, self.convert) # Every year at once (its values converted, then interpolated as numbers, as held_value() takes them; for an ss.by, years by groups)
-                kept = self.series[id(par)] = (raw, np.array(vals, dtype=float).reshape(len(vals), -1), inner)
-            series[id(par)] = kept[1]
+        series = self.time_series()
         grouped = [] # Whether any value of each table differs by group (otherwise ss.gradients.capture() keeps it once for all of them)
 
         def table(vals):
@@ -2875,6 +3025,9 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         for key,vals in series.items(): # For the results, a value is a series over the steps (and over the groups, for an ss.by)
             self.cache[key] = vals[:, 0] if vals.shape[1] == 1 else vals
             self.cache['series'] = True
+        if self.branch_vals is not None and self.branch_vals.shape[1]: # Branch fractions that vary in time, as rows of consts (see init_branches())
+            consts = tables[2] if len(tables[2]) > 1 else np.repeat(tables[2], stop - start, axis=0)
+            tables[2] = np.concatenate([consts, self.branch_vals[start:stop]], axis=1)
         tables = [np.ascontiguousarray(table) for table in tables]
         if values is not None:
             self.kept_tables = (values, tables, dict(self.cache))
@@ -2882,10 +3035,11 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
 
     def step_values(self):
         """ The values of the four tables of the program (see `tables()`) as they are now: the fixed rate of each flow, its multiplier, the program's values, and the infectiousness of each exposure """
-        return [[0.0 if flow.dynamic else self.flow_base(flow)*self.flow_mult(flow) for flow in self.flows],
-                [self.flow_mult(flow) if flow.dynamic else 1.0 for flow in self.flows],
-                [self.prog_value(par) for par in self.prog_pars],
-                [self.exposure_trans(state, mask) for state,mask in self.prog_exposures]]
+        mean = self.cohort_mean
+        return [[0.0 if flow.dynamic else mean(self.flow_base(flow)*self.flow_mult(flow)) for flow in self.flows],
+                [mean(self.flow_mult(flow)) if flow.dynamic else 1.0 for flow in self.flows],
+                [mean(self.prog_value(par)) for par in self.prog_pars],
+                [mean(self.exposure_trans(state, mask)) for state,mask in self.prog_exposures]]
 
     def mod_values(self):
         """ What the modifiers are worked out from, beyond their amounts (see `par_values()`): when they act, on whom, and how; to tell whether the tables of the last run still hold """
@@ -2968,6 +3122,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         if self.register is None:
             self.init_register()
         self.init_shifts()
+        self.init_branches()
         return [self.y, self.program, self.dt, self.mod.t.npts, solver, self.substeps()], self.tables() if tables else None
 
     def kernels(self):
@@ -2990,12 +3145,18 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
             rows.append((due, sel_k, cov_k, to, rest, land))
             if respell is not None and mod.product is None and mod.changes: # A transfer ends the spell of those it moves
                 rows.append(rows[-2])
-        K = len(rows)
+        A = int(self.cohort.due.max()) if self.cohort is not None else 0 # Aging by cohort first, as agents age at the end of the step before: a row for each group people move up at once
+        self.shift_of = [k + A for k in self.shift_of]
+        K = A + len(rows)
         due = np.zeros((K, npts), dtype=np.bool_)
         sel, cov = np.zeros((K, nc, ng)), np.zeros((K, nc, ng))
         to, rest = np.zeros((K, ng), dtype=np.int64), np.zeros((K, ng), dtype=np.int64)
         land = np.zeros((K, nc, ng))
-        for k,(due_k, sel_k, cov_k, to_k, rest_k, land_k) in enumerate(rows):
+        for k in range(A):
+            due[k] = self.cohort.due > k
+            sel[k, self.cohort.comps] = cov[k, self.cohort.comps] = 1.0
+            to[k], rest[k] = self.cohort.to, np.arange(ng)
+        for k,(due_k, sel_k, cov_k, to_k, rest_k, land_k) in enumerate(rows, A):
             due[k], to[k], rest[k], land[k] = due_k, to_k, rest_k, land_k
             for s,name in enumerate(self.selector.states):
                 for comp in self.state_comps[name]:
@@ -3462,6 +3623,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
 
     def step(self):
         """ Advance the compartments by one timestep """
+        if self.cohort is not None and self.cohort.due[self.mod.ti]: # Everyone up an age group at once, at the start of the step (see init_shifts())
+            self.age_cohorts(self.y, self.cohort.due[self.mod.ti])
         if self.triggers: # Those who came to meet a trigger since the last step
             self.cache.clear()
             self.update_targets()

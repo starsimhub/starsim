@@ -890,6 +890,22 @@ def what_modifies(sim, target):
     return Text('\n'.join(lines))
 
 
+def aging_text(sim, strat):
+    """ How people age between the groups of an age dimension, for `describe()`: as agents, each by their own age; in compartments, by cohort or at a rate (see `ss.Sim(aging=)`) """
+    engines = [mod.engine for mod in sim.declared if getattr(getattr(mod, 'engine', None), 'compartmental', False)]
+    if not engines:
+        return '; people age between the groups'
+    if any(getattr(engine, 'cohort', None) is not None for engine in engines):
+        width = np.diff(strat.edges)[0]
+        steps = width/sim.t.dt_year
+        years = f'{width:n} year' + ('' if width == 1 else 's')
+        late = '' if np.isclose(steps, np.round(steps)) else f' (at the first step after each, since {years} is not a whole number of steps)'
+        return f'; people age by cohort, all moving up a group at once every {years}{late}'
+    why = engines[0].rate_aging(strat)
+    hint = '' if sim.pars.aging == 'rate' else ' (age groups of one width, e.g. single years, would age by cohort, which keeps ages exact and runs faster)'
+    return f'; people age between the groups at a rate, which spreads ages within each group, since {why}{hint}'
+
+
 def describe_sim(sim):
     """ The resolved sim, with each guess marked: see `ss.Sim.describe()` """
     sim._init_quietly() # The run says its start line when it is run
@@ -947,7 +963,7 @@ def describe_sim(sim):
                     text += f"; places from starsim_data {ref['version']} ({ref.get('boundaries', '?')} boundaries; population: {ref.get('population', '?')})"
             elif strat.kind == 'age':
                 text += (f'; split as the population of {named.place}' if named is not None else '; split as the ages of the people given') if getattr(strat, 'fractions_from', None) == 'people' else '' # A named population, or ss.People(age_data=...)
-                text += '; people do not age (aging=False)' if not pars.aging else '; nobody ages, since time is in timesteps' if sim.unit is None else '; people age between the groups'
+                text += '; people do not age (aging=False)' if not pars.aging else '; nobody ages, since time is in timesteps' if sim.unit is None else aging_text(sim, strat)
             text += sim.groups.moved_by(strat)
             if strat.name in getattr(sim.groups, 'kept', set()):
                 text += f'; people.{strat.attr}, from the people given'
