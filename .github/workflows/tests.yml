@@ -24,7 +24,7 @@ jobs:
           python-version: '3.12' # The kernels are built for Python's stable ABI from 3.12, so one build serves every version
           architecture: x64
       - uses: ./.github/actions/install # Restores them from the cache, or builds them, and checks that they load
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rust-kernels
           path: starsim/solvers/backends/_rs.abi3.so
@@ -49,7 +49,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           architecture: x64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: rust-kernels
           path: starsim/solvers/backends
@@ -67,7 +67,7 @@ jobs:
         run: pytest test_*.py -m "$MARKER" -n logical --durations=0 --junitxml=test-results.xml # Run actual tests; logical since auto counts physical cores, 2 on GitHub's runners
       - name: Save Numba's cache # Even after a failure or timeout, so the next run compiles less
         if: always() && matrix.backend == 'numba' && github.event_name != 'schedule'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.numba
           key: ${{ steps.install.outputs.numba-key }}
