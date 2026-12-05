@@ -153,11 +153,13 @@ def sbc_fit(method, truth=0.35, seed=1):
         kw = dict(solver='binomial', **stochastic)
         sim = corpus.outcomes(beta=0.25, data=simulate(model, truth, seed=seed, **kw), **kw)
         return sim.fit(method=ss.fitting.method(method, particles=200, iterations=30, chains=2), likelihood=dict(cases=ss.poisson()), rand_seed=seed, verbose=False)
-    elif method in ['pmcmc', 'abc-smc']: # Steps taken whole, and data on infections; ABC-SMC gives no posterior for a deterministic sim
+    elif method in ['pmcmc', 'smc', 'abc-smc']: # Steps taken whole, and data on infections; ABC-SMC gives no posterior for a deterministic sim
         kw = dict(solver=ss.solvers.binomial(substeps=1), **stochastic)
         sim = corpus.outcomes(beta=0.25, data=simulate(model, truth, seed=seed, col='infection', **kw), **kw)
         if method == 'abc-smc':
             return sim.fit(method=ss.fitting.method(method, samples=60, generations=5), rand_seed=seed, verbose=False)
+        if method == 'smc':
+            return sim.fit(method=ss.fitting.method(method, samples=100, particles=20, workers=1), likelihood=dict(infection=ss.poisson()), rand_seed=seed, verbose=False) # In this process, since forking after JAX is loaded can deadlock
         return sim.fit(method=ss.fitting.method(method, draws=100, warmup=100, chains=2, particles=20, parallel=False), likelihood=dict(infection=ss.poisson()), rand_seed=seed, verbose=False) # Not in parallel, since forking after JAX is loaded can deadlock
     sim = corpus.outcomes(beta=0.25, likelihood=ss.poisson(), data=simulate(model, truth, seed=seed)) # Cases, with the likelihood declared on the outcome
     kwargs = dict(nuts=dict(draws=100, warmup=100, chains=2), optuna=dict(n_trials=40)).get(method, {})
@@ -168,7 +170,7 @@ def sbc_fit(method, truth=0.35, seed=1):
 # allow for the stopping rule of each method: Optuna samples rather than converges, and IF2 fits a stochastic sim (of 10,000 people), whose best value is further from the truth
 rtols = {'nelder-mead':0.02, 'l-bfgs-b':0.02, 'optuna':0.05, 'if2':0.05}
 
-@pytest.mark.parametrize('method', ['nelder-mead', 'l-bfgs-b', 'optuna', 'nuts', 'pmcmc', 'abc-smc', 'if2'])
+@pytest.mark.parametrize('method', ['nelder-mead', 'l-bfgs-b', 'optuna', 'nuts', 'pmcmc', 'smc', 'abc-smc', 'if2'])
 def test_sbc(method):
     """ Each method recovers a known value from simulated data, and says whether it converged """
     truth = 0.35
@@ -179,8 +181,9 @@ def test_sbc(method):
         assert abs(table.best.beta - truth) < rtols[method]*truth and fit.converged # The optimizer recovers the value that made the data
     else:
         assert table.lower.beta < truth < table.upper.beta # The posterior covers the value that made the data
-        assert method == 'abc-smc' or table.rhat.beta < (1.3 if method == 'pmcmc' else 1.1) # The chains agree (two chains of 100 draws of particle MCMC are short and sticky, so their R-hat is noisy)
+        assert method in ['smc', 'abc-smc'] or table.rhat.beta < (1.3 if method == 'pmcmc' else 1.1) # The chains agree (two chains of 100 draws of particle MCMC are short and sticky, so their R-hat is noisy)
         assert (fit.converged is None) == (method == 'abc-smc') # Chains this short are not converged by the rule of an R-hat of at most 1.01, and say so; ABC-SMC makes no claim
+        assert method != 'smc' or (fit.converged and fit.diagnostics.beta == 1 and np.isfinite(fit.diagnostics.log_evidence)) # SMC brought the likelihood wholly in
     if method == 'if2': # And a rate that varies in time (the summer2 pattern), whose values each particle's rates are worked out from, a data point at a time
         model = models.detect
         kw = dict(solver='binomial', total_pop=1e5)

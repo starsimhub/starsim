@@ -385,7 +385,8 @@ class Result(ss.arrays.BaseArr):
     def _keep(self, strat, levels):
         """ Which groups have these levels of a dimension, and which of the denominator of a ratio, where a dimension it does not have is added up over """
         d = [other.name for other in self.strats].index(strat.name)
-        keep = np.isin(self.strats[0].sim_coords[:, d], [strat.index(level) for level in levels])
+        codes = self.strats[0].sim_coords[:, d]
+        keep = codes == strat.index(levels[0]) if len(levels) == 1 else np.isin(codes, [strat.index(level) for level in levels]) # One level, as by() takes each, is much quicker without isin()
         return keep, keep if self.denom_dims is None or strat.name in self.denom_dims else np.ones_like(keep)
 
     def _total(self, keep, keep_den):

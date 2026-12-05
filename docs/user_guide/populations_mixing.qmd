@@ -427,5 +427,5 @@ The library (`import starsim.library as ssl`) has more:
 | `ssl.GeoNet` | People in real places, with contacts falling off with distance | `places`, `local`, `c`, `n_contacts` |
 | `ssl.GridNet` | People on a square grid | `diagonal`, `periodic` |
 | `ssl.SmallWorldNet`, `ssl.ScaleFreeNet` | The classic small-world and scale-free graphs | `n_contacts`, `rewire`; `n_contacts` |
-| `ssl.DiskNet` | People who move in a plane, in contact within a radius | `r`, `v` |
+| `ssl.DiskNet` | People who move in a plane, in contact within a radius | `n_contacts`, `r`, `v` |
 | `ssl.NullNet` | No contacts, for testing | none |

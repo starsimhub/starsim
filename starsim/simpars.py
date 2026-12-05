@@ -246,7 +246,7 @@ class SimPars(ss.Pars):
         self.group_results = None # The results to keep by group, by name, e.g. ['I', 'cases'] or ['sir.I']; the others keep only their totals (default: all, every few steps if every step would take more than about 100 MB: see ss.solvers.group_rows())
 
         # Demographic parameters
-        self.aging = None # Whether agents age (by default, if there are births or deaths)
+        self.aging = None # Whether people age (by default, if there are births or deaths): True, False, 'cohort', or 'rate' (see ss.Sim)
 
         # Modules
         self.people = None
@@ -461,6 +461,8 @@ class SimPars(ss.Pars):
 
         if self.aging is None: # Agents age if anyone is born or dies
             self.aging = bool(self.demographics)
+        if self.aging not in (True, False, 'cohort', 'rate'):
+            raise ValueError(f'aging must be True, False, "cohort", or "rate", not {self.aging!r}')
         return
 
     def convert_modules(self):

@@ -1,0 +1,1 @@
+gh release create v4.0.0rc7 --repo starsimhub/starsim --target v4 --prerelease --title "v4.0.0rc7" --notes "Release candidate 7 for Starsim 4.0.0"

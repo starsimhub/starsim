@@ -15,7 +15,7 @@ By default a fit is a best fit, by a method that suits the model, which `sim.fit
 
 | The model | The default method (a best fit) | A posterior, by name |
 |---|---|---|
-| Deterministic (an ODE) | `'l-bfgs-b'` (gradients from JAX, or by finite differences); `'nelder-mead'` for one or two parameters, or when JAX can't take the log-likelihood | `'nuts'`, given a likelihood for every series; `'pmcmc'` if JAX can't run the model |
+| Deterministic (an ODE) | `'l-bfgs-b'` (gradients from JAX, or by finite differences); `'nelder-mead'` for one or two parameters, or when JAX can't take the log-likelihood | `'nuts'`, given a likelihood for every series; `'pmcmc'` or `'smc'` if JAX can't run the model |
 | Stochastic compartmental | `'optuna'` | `'pmcmc'` (particle MCMC), given a likelihood for every series |
 | Agent-based | `'optuna'` | `'abc-smc'`, which needs no likelihood |
 
@@ -31,6 +31,7 @@ Every method, with what it gives, needs, and costs, is in the table below. "Stoc
 | `'if2'` | Maximum-likelihood best fit | Stochastic compartmental | A likelihood; each fitted parameter a single value of one of the model's rates | 4 chains × 50 passes × 1,000 particles | The maximum likelihood of a stochastic model |
 | `'nuts'` | Posterior | ODE with gradients (slowly without JAX, with `require_jax=False`) | A likelihood; gradients | 4 chains × (300 warm-up draws + sampling draws until the chains agree, with 400 effective draws of each parameter), each draw tens of runs with gradients | A posterior of an ODE whose data have little chance in them beyond the likelihood's |
 | `'pmcmc'` | Posterior | Stochastic compartmental, or an ODE | A likelihood | 4 chains × (1,000 warm-up draws + sampling draws until the chains agree, as for NUTS) × tens to hundreds of particles (one run a draw for an ODE) | A posterior of a stochastic model, with its process noise, or of an ODE that JAX can't run |
+| `'smc'` | Posterior, and the evidence | ODE, or stochastic compartmental (by the particle filter); rarely agents | A likelihood that varies little between runs | 1,000 samples × a few steps at each of 5–15 temperatures, each sample a run (a particle filter's, for a stochastic compartmental model), in parallel workers | A posterior without gradients, especially of a slow model, or one with ridges or several modes; where IMIS would be used |
 | `'abc-smc'` | Approximate posterior | Any stochastic model, including agents; a deterministic model is an error | A goodness of fit (no likelihood) | 200 samples × 8 generations, at one to several runs each | A posterior of an agent model, or with no likelihood |
 | A list | What its last stage gives | | What each stage needs | The sum of its stages | A broad search, then a local polish |
 
@@ -38,7 +39,7 @@ A method's settings are keywords of `sim.fit()`, e.g. `sim.fit(method='optuna', 
 
 ## Best fits
 
-Every example on this page fits the same SIR model of an outbreak in a town of 10,000 people over four months, with half of infections reported (fixed, since `'if2'` can fit only the model's rates). Two parameters are unknown: the transmission rate `beta` and the infectious period `dur_inf`. The data are weekly reported cases from a chain binomial run with `beta = 0.3` and an infectious period of 8 days, so each method's estimate can be compared with the truth. The likelihood, where one is used, is Poisson.
+Every example on this page fits the same SIR model of an outbreak in a town of 10,000 people over four months, with half of infections reported (fixed, since `'if2'` can fit only the model's rates). Two parameters are unknown: the transmission rate `beta` and the infectious period `dur_inf`. The data are weekly reported cases from a chain binomial run with `beta = 0.3` and an infectious period of 8 days, so each method's estimate can be compared with the truth. The likelihood, where one is used, is Poisson (the [last section](#choosing-a-likelihood) asks whether it should be).
 
 ```{python}
 import time
@@ -99,7 +100,7 @@ fit.table
 Iterated filtering (IF2; [Ionides et al. 2015](https://doi.org/10.1073/pnas.1410597112)), the method of the [pomp](https://kingaa.github.io/pomp/) package for R, finds maximum-likelihood values of a stochastic model by running a particle filter many times, with each particle's values taking small random steps that shrink from one pass to the next. Several chains (`chains=`, 4) each run `iterations=` passes (50) with `particles=` particles (1,000); `sd=` and `cooling=` set the size of the steps and how fast they shrink. `fit.converged` says whether the chains, from different starts, agree (see [When each method has converged](calibration_diagnostics.qmd#when-each-method-has-converged)): a sign, not proof, that they found the maximum.
 
 ```{python}
-fit = fit_by('if2', stochastic, likelihood=likelihood, particles=200, iterations=25)
+fit = fit_by('if2', stochastic, likelihood=likelihood, particles=100, iterations=20)
 fit.summarize();
 ```
 
@@ -136,9 +137,24 @@ fit.table
 Particle MCMC takes a random walk over the parameters, with the likelihood at each point estimated by a particle filter, so it includes the model's process noise. Its draws are more correlated than those of NUTS, so it needs more. It tunes its steps so that about 15% of proposals are accepted (`fit.diagnostics.acceptance`), and chooses the number of particles in its warm-up unless `particles=` is given. Each draw keeps the run the filter drew with it (`fit.trajectories`), which `fit.project()` continues (see [Projecting from a posterior](calibration_fitting.qmd#projecting-from-a-posterior)). For an ODE, it is a random walk on the exact likelihood, with no particles.
 
 ```{python}
-fit = fit_by('pmcmc', stochastic, likelihood=likelihood, draws=150, warmup=150, chains=2, particles=50)
+fit = fit_by('pmcmc', stochastic, likelihood=likelihood, draws=100, warmup=100, chains=2, particles=50)
 fit.table
 ```
+
+With so few draws, the chains have not converged (`fit.converged` is `False`, with an R-hat far above 1.01), so this interval is rough. A real fit would leave `draws=` at its default, which draws until the chains agree, and so runs longer.
+
+### SMC: `'smc'`
+
+Sequential Monte Carlo moves a population of `samples=` values (1,000) from the prior to the posterior, by bringing the likelihood in a step at a time: at each temperature β from 0 to 1, the population is reweighted by the likelihood raised to the next β, resampled, and moved by random-walk steps until most values have moved. Every step runs the whole population at once, in `workers=` processes (one per CPU by default), so it suits a slow model and a machine with many cores. Its population can follow a curved ridge or split between modes. The likelihood of each value is exact for an ODE, the particle filter's estimate (`particles=`, 200) for a stochastic compartmental model, and otherwise (for agents) the mean likelihood of `n_runs=` runs; since each proposal has fresh runs, a lucky estimate is left behind as the population moves, as long as the estimate varies little. For agents it rarely does: a run that is not conditioned on the data seldom follows it, so its likelihood can vary by hundreds of log units between runs at the same values. The fit measures this at its best draw (`fit.diagnostics.loglik_sd`), and above 2 it warns that the population is stuck at lucky estimates; `'abc-smc'` is then the posterior to use. It also estimates the log of the evidence (`fit.diagnostics.log_evidence`): for two models fitted to the same data with the same likelihoods, the difference is the log of the Bayes factor. `max_runs=` caps the runs; if the cap is reached before β = 1, the draws are wider than the posterior, and the fit warns.
+
+Here it fits the ODE, as a posterior without gradients, with a small population and few steps at each temperature to run quickly, and in this process (`workers=1`), since an ODE's runs are too quick for workers to pay off:
+
+```{python}
+fit = fit_by('smc', deterministic, likelihood=likelihood, samples=100, max_moves=3, workers=1)
+fit.table
+```
+
+**Looking for IMIS?** Incremental mixture importance sampling (Raftery and Bao 2010) is a common way to calibrate HIV, TB, and other models. Starsim uses SMC for the same job: both target the posterior with batches of runs that can go to many workers. On a 21-parameter TB calibration, two SMC runs agreed on every parameter with about a third of the runs that two IMIS runs took to agree on 8. IMIS's mixture of Gaussians can miss the curved tail of a ridge with no sign of it in its diagnostics, and its weights collapse when the likelihood is noisy, as it is for a stochastic model.
 
 ### ABC-SMC: `'abc-smc'`
 
@@ -168,15 +184,39 @@ comparison = pd.DataFrame(rows).set_index('method')
 comparison.round(3).fillna('')
 ```
 
-Every result is relative to the model and the likelihood. The methods that fit the ODE (SciPy and NUTS) agree with each other, but the ODE is not the model that made the data, so its best fit is a little off, and the NUTS posterior is narrow around it: a Poisson likelihood on an ODE counts only the noise in reporting, not the chance in transmission, so its interval for β can exclude the true value. Particle MCMC runs the stochastic model itself, so its posterior includes the process noise. ABC-SMC is only as close to the posterior as its last tolerance. IF2 gives the maximum likelihood of the stochastic model, and Optuna without a likelihood the lowest mean mismatch; neither gives an interval (their spreads show only how flat the score is near the best, and `ss.fitting.likelihood_profile()` gives a confidence interval for a deterministic model).
+Every result is relative to the model and the likelihood. The methods that fit the ODE (SciPy and NUTS) agree with each other, but the ODE is not the model that made the data, so its best fit is a little off, and the NUTS posterior is narrow around it: a Poisson likelihood on an ODE counts only the noise in reporting, not the chance in transmission, so its interval for β can exclude the true value. SMC fits the ODE too, without gradients, so it should agree with NUTS, roughly with so few steps. Particle MCMC runs the stochastic model itself, so its posterior includes the process noise. ABC-SMC is only as close to the posterior as its last tolerance. IF2 gives the maximum likelihood of the stochastic model, and Optuna without a likelihood the lowest mean mismatch; neither gives an interval (their spreads show only how flat the score is near the best, and `ss.fitting.likelihood_profile()` gives a confidence interval for a deterministic model).
 
-So, for data with much more chance in them than reporting noise, a posterior from an ODE understates the uncertainty. A likelihood that allows more variation (`ss.nbinom(n=...)`, with `n` fitted) widens it, and `'pmcmc'` on a stochastic model counts the chance directly, at a higher cost.
+So, for data with much more chance in them than reporting noise, a posterior from an ODE understates the uncertainty, and `'pmcmc'` on a stochastic model counts the chance directly, at a higher cost. A likelihood that allows more variation (`ss.nbinom(n=...)`) also widens it, but for the wrong reason, as the next section shows.
+
+### Choosing a likelihood
+
+The likelihood is part of the model, and the data can choose between likelihoods. SMC gives the log of the evidence (`fit.diagnostics.log_evidence`), which is higher for the likelihood under which the data are more probable; the difference between two is the log of their Bayes factor, and a difference of more than about 3 is strong. A dispersion fitted as a parameter also shows how much spread the data have. Here, three likelihoods for the ODE:
+
+```{python}
+choices = {
+    'Poisson': ss.poisson(),
+    'Negative binomial, n = 10': ss.nbinom(n=10),
+    'Negative binomial, n fitted': ss.nbinom(n=ss.par(10, bounds=[1, 10_000], name='dispersion')),
+}
+scores = []
+for name, lik in choices.items():
+    fit = deterministic.fit(method='smc', likelihood=dict(cases=lik), samples=50, max_moves=3, workers=1, verbose=False)
+    table = fit.table.set_index('par')
+    scores.append(dict(likelihood=name, log_evidence=fit.diagnostics.log_evidence, beta=table.loc['beta', 'median'],
+                     beta_interval=f"{table.loc['beta', 'lower']:.3f} to {table.loc['beta', 'upper']:.3f}",
+                     dispersion=table.loc['dispersion', 'median'] if 'dispersion' in table.index else None))
+pd.DataFrame(scores).set_index('likelihood').round(3).fillna('')
+```
+
+The data favor Poisson: fitted, the dispersion is in the thousands, which is all but Poisson, and a negative binomial with `n = 10` expects far more spread than there is. Its wider interval for β contains the true value only because of that mistake. The weekly counts are not overdispersed; what the ODE misses is that one stochastic epidemic drifts from it over many weeks at once, which no likelihood that takes the weeks as independent can allow for. For that, fit the stochastic model, with `'pmcmc'` or `'smc'` and the particle filter. For real data, which often are overdispersed (reporting that varies from week to week), the same comparison, or a fitted dispersion, says so.
 
 ## Further reading
 
 - [Ionides et al. 2015, "Inference for dynamic and latent variable models via iterated filtering"](https://doi.org/10.1073/pnas.1410597112): the IF2 algorithm
 - [pomp: Statistical inference for partially observed Markov processes](https://kingaa.github.io/pomp/): the R package for iterated filtering and particle MCMC
 - [Andrieu et al. 2010, "Particle Markov chain Monte Carlo methods"](https://doi.org/10.1111/j.1467-9868.2009.00736.x): particle MCMC
+- [Del Moral, Doucet, and Jasra 2006, "Sequential Monte Carlo samplers"](https://doi.org/10.1111/j.1467-9868.2006.00553.x): SMC, with tempering
+- [Raftery and Bao 2010, "Estimating and projecting trends in HIV/AIDS generalized epidemics using incremental mixture importance sampling"](https://doi.org/10.1111/j.1541-0420.2010.01399.x): IMIS, which SMC stands in for
 - [Hoffman and Gelman 2014, "The No-U-Turn sampler"](https://jmlr.org/papers/v15/hoffman14a.html): NUTS
 - [King et al. 2015, "Avoidable errors in the modelling of outbreaks of emerging pathogens"](https://doi.org/10.1098/rspb.2015.0347): why deterministic models fitted to stochastic data give overconfident estimates
 
@@ -196,4 +236,4 @@ for method, func in ss.fitting.methods.items():
 pd.DataFrame(rows).set_index('method')
 ```
 
-A default of `None` is chosen by the fit: for `scan`, 10 points per parameter, up to 100; for `restarts`, 3 searches (1 for one parameter of a deterministic model); for `particles`, chosen in each chain's warm-up for `'pmcmc'` (none for an ODE), and 200 for Optuna where a particle filter scores each trial; for `n_trials`, 50 per parameter, at least 100; for `n_runs`, 4 for a stochastic compartmental model and 1 otherwise; for `workers`, 1. What each setting means is in the API docs of `ss.fitting.method()` (see [ss.fitting](../api/internals.fitting.qmd)). The samplers are also callable directly, for a log-density of your own (such as `sim.log_density()`; see [Gradients](calibration_gradients.qmd#the-log-density)): `ss.fitting.nuts()`, `ss.fitting.pmmh()`, and `ss.fitting.abc_smc()`.
+A default of `None` is chosen by the fit: for `scan`, 10 points per parameter, up to 100; for `restarts`, 3 searches (1 for one parameter of a deterministic model); for `particles`, chosen in each chain's warm-up for `'pmcmc'` (none for an ODE), and 200 for Optuna and SMC where a particle filter scores each point; for `n_trials`, 50 per parameter, at least 100; for `n_runs`, 4 for a stochastic compartmental model and 1 otherwise; for `workers`, 1 for Optuna and one per CPU for SMC; for `max_runs`, no limit. What each setting means is in the API docs of `ss.fitting.method()` (see [ss.fitting](../api/internals.fitting.qmd)). The samplers are also callable directly, for a log-density of your own (such as `sim.log_density()`; see [Gradients](calibration_gradients.qmd#the-log-density)): `ss.fitting.nuts()`, `ss.fitting.pmmh()`, `ss.fitting.smc()`, and `ss.fitting.abc_smc()`.

@@ -595,6 +595,20 @@ def test_read_each_step():
     assert np.allclose(whole.foi, stepped.foi)
     assert np.allclose((np.array(whole.foi)/np.array(whole.I))[:3], [0.45, 0.43044, 0.37686], atol=1e-4)
 
+    # A branch probability that varies in time (alone, and by age) is taken from the tables in a whole run, as a stepped run takes it
+    for by_age in [False, True]:
+        def branched():
+            S, I, R, D = ss.states('S I R D')
+            p = lambda lo, hi: ss.timeseries({'2000-01-01': lo, '2000-04-01': hi}, interpolation='linear')
+            dis = ss.Disease(infection=S >> I @ ss.perday(0.3)*I, outcome=I >> {D: ss.by(age=[p(0.1, 0.5), p(0.02, 0.1)]) if by_age else p(0.1, 0.5), R: None} @ ss.days(10), init_n=dict(I=10), name='sir')
+            return dis.stratify(age={0: 0.5, 50: 0.5}) if by_age else dis
+        bpars = dict(start='2000-01-01', stop='2000-07-01', unit='day', total_pop=10_000, solver='ode', verbose=0)
+        assert ss.solvers.why_not(ss.Sim(branched(), **bpars).init(), 'compiled') is None
+        whole, stepped = [ss.Sim(branched(), interventions=ints, **bpars).run().results.sir for ints in [None, Step(name='step')]]
+        assert np.allclose(whole.D, stepped.D, rtol=1e-12) and np.allclose(whole.R, stepped.R, rtol=1e-12)
+        share = whole.D[-1]/(whole.D[-1] + whole.R[-1])
+        assert 0.1*(0.6 if by_age else 1) < share < 0.5*(0.6 if by_age else 1), share # Between the two ends of the series
+
     # Only the states marked infected count when some are marked, and alive exists during a compartmental run
     S, I, R = ss.states('S I R')
     E = ss.State(infected=True) # I, the source of infection, is not marked
@@ -687,6 +701,34 @@ def test_treatment():
     S, I = ss.states(2)
     with pytest.raises(TypeError): # A transition alone is not a probability
         ss.Treatment(cure=I >> S)
+
+
+def test_class_forms():
+    sc.heading('Testing an importation as an acquisition, a halved duration, comparisons of parameters, and a default step')
+    class SEIRS(ss.Disease):
+        S, E, I, R = ss.states('S E I R')
+        dt          = ss.days(2) # A default step
+        beta        = ss.par(ss.perday(0.3))
+        import_rate = ss.par(ss.perday(1e-3))
+        dur_imm     = ss.par(ss.days(60))
+        infection   = S >> E @ beta*I
+        importation = S >> E @ import_rate # Into the infection's destination, so an acquisition
+        onset       = E >> I @ ss.days(3)
+        recovery    = I >> R @ ss.days(10)
+        waning      = R >> S @ dur_imm/2 # Still a duration
+    sim = ss.Sim(SEIRS(init_prev=0), total_pop=1000, stop=ss.days(100), **kw)
+    sim.init()
+    dis = sim.diseases.seirs
+    assert dis.importation.acquisition and dis.infection.acquisition
+    assert dis.waning.dur is not None and dis.waning.rate is None
+    assert sim.t.dt == ss.days(2) and dis.dt == ss.days(2) # The default, with no dt= on the sim
+    assert ss.Sim(SEIRS(), total_pop=1000, stop=ss.days(100), dt=ss.days(1), **kw).init().t.dt == ss.days(1) # The sim's dt= overrides it
+    assert ss.Sim(SEIRS(dt=ss.days(5)), total_pop=1000, stop=ss.days(100), dt=ss.days(1), **kw).init().diseases.seirs.dt == ss.days(5) # One given to the module wins
+    a, b = ss.par(0.6), ss.par(0.5)
+    assert (a + b > 1) and not (a < 0.5) and a == 0.6
+    S, I = ss.states(2)
+    with pytest.raises(TypeError): # A comparison with states has no value until the model is built
+        bool(I.n > 1)
 
 
 if __name__ == '__main__':

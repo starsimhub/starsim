@@ -2,7 +2,7 @@
 
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
-## Version 4.0.0 (2026-11-21)
+## Version 4.0.0 (2026-12-04)
 
 Starsim 4 adds a way to write models using declared states and transitions, which can then be run as an ODE, as a stochastic compartmental model, or as agents. Models written as "code" (i.e. the Starsim v3 approach, with custom `step()` methods) still run, but their results are slightly different. The [migration guide](https://starsim.org/v4/migration/v3_v4.html) maps Starsim v3 code to Starsim v4, and every change is listed in detail in the [full changelog](https://starsim.org/v4/migration/v4_changelog.html).
 <!-- V4-PREVIEW: restore the two links above to docs.starsim.org for normal publishing -->
@@ -21,7 +21,7 @@ Starsim 4 adds a way to write models using declared states and transitions, whic
 - **Runs**: `ss.parallel()` returns a MultiSim with summaries, bands and comparisons by scenario.
 - **Importing and exporting**: `ss.import_from()` and `ss.export_to()` for 14 frameworks (EMULSION, odin, SBML, SimInf, flepiMoP, summer2, Atomica, camdl, EpiModel, epidemics, epipack, epydemix, epymorph, MEmilio); `python -m starsim.converters.migrate` rewrites Starsim 3 code.
 - **Epiverse-TRACE**: `ss.converters.epiverse` reads parameters from epiparameter (`parameter()`) and contact matrices from socialmixr (`contacts()`), and writes a sim's outbreak as a line list, incidence, and chains of transmission (`linelist()`, `incidence()`, `chains()`, `offspring()`) for Epiverse's R packages; `ss.data.age_edges()` and `ss.contacts()` read age groups labeled as intervals (`'[0,5)'`).
-- **Library**: `starsim.library` (`ssl`) holds simple models of many diseases, maternal and newborn health, more networks, and health economics.
+- **Library**: `starsim.library` (`ssl`) holds models of many diseases (measles, influenza, RSV, pertussis, polio and typhoid by age, after published models, with their vaccines), maternal and newborn health, more networks, and health economics.
 - **Command line and speed**: `starsim init`, `convert`, `help` and `ai`; Numba kernels throughout, with Rust copies that give the same numbers; optional JAX.
 
 ### Changes that may affect results
@@ -134,23 +134,13 @@ This release contains many LLM-assisted bugfixes. Most changes should have relat
 
 ### Changes that may affect results
 - *Regression*: `ss.Deaths` treated death rates given per month/week/day as per year.
-- *Regression*: `ss.SIR` recovery/death and `ss.Pregnancy` losses were mistimed when the module had its own `dt`; CBR, CMR, and burn-in fetus ages also used the sim's `dt` instead of the module's.
 - *Regression*: `ss.Pregnancy` burn-in started one step late and its events were counted at `ti=0`; fetal deaths caused by maternal death are now classified by gestational age; fertility data are now looked up at the mean pregnancy duration rather than the shortest.
-- *Regression*: `ss.NCD` agents with a zero-length prognosis never died.
-- *Regression*: `ss.randint` UID draws now use 64-bit uniforms (previously correlated for wide ranges, e.g. `ssl.ErdosRenyiNet`) and floor correctly for negative `low`; CRN uniforms are never exactly 0; zero-scale distributions (e.g. `ss.normal(std=0)`) return the constant instead of NaN; `ss.years(ss.poisson(x))` now scales with `dt`.
-- *Regression*: rate/probability conversions now use `np.expm1()`/`np.log1p()` instead of `1 - np.exp()`/`np.log(1 - x)`, which is more accurate for small probabilities and fixes results differing between x86 and ARM machines (issue [1426](https://github.com/starsimhub/starsim/issues/1426)).
 - *Regression*: `ss.prob.to_prob()` with no argument now uses the module's `dt`, and adding/subtracting rates with different units now gives the right value.
 - *Regression*: modules given time arguments via `super().__init__(**kwargs)` now inherit the sim's `dt`.
 - *Regression*: `ss.PostnatalNet` edges ended one step early; `ss.MSMNet` redrew participation every step, paired deterministically, and had unitless `duration`/`acts`.
-- *Regression*: `ssl.ErdosRenyiNet` and `ssl.DiskNet` could connect dead agents; `ssl.DiskNet` agents could leave the unit square; `ssl.HouseholdNet` re-aged unborn agents.
 - *Regression*: `ss.routine_triage`/`ss.campaign_triage` never delivered; `ss.treat_num` queued duplicate and ineligible agents; screening outcomes persisted between rounds.
-- *Regression*: `ssl.Cholera` environmental transmission was effectively off, and agents could be infected twice; `ssl.Ebola` bodies stopped transmitting after one timestep, rather than at burial (deaths are now recorded at burial).
-- *Regression*: fixed `ssl.mnch` `fetal_infection` never applying damage during pregnancy, `NeonatalSepsis` killing non-neonates, and `treat_pregnant` not cancelling deaths or applying `tx_growth_reversal` as a fraction.
+- *Regression*: fixed `ssl.mnch` `fetal_infection` never applying during pregnancy, `NeonatalSepsis` killing non-neonates, and `treat_pregnant` not canceling deaths or applying `tx_growth_reversal` as a fraction.
 - *Regression*: `sim.summarize()` now uses the final value for `cumulative` results (e.g. `births_cumulative`).
-- *Regression*: date-based sims with sub-daily timesteps (e.g. `dt=ss.days(0.25)`) now step exactly; previously steps were slightly too long in leap years (0.2507 days).
-- *Regression*: `ss.options.set('defaults')` no longer switches to 64-bit precision, and `STARSIM_PRECISION` is now respected.
-- *Regression*: `ss.Normal` calibration likelihoods computed the default variance incorrectly and misapplied per-timepoint `sigma2`; `step_containing()` picked the next step rather than the containing one.
-- *Regression*: `MultiSim(debug=True)` now runs all `n_runs`; functions added via `sim.loop.insert()` now run on the right sim after the sim is copied.
 
 ### Other bugfixes
 - Campaign years outside the sim now raise an error, rather than running at the first/last timestep; `DateArray.to_date(inplace=True)` on a float array now raises an error rather than doing nothing; the unused `interpolate` argument of `ss.CampaignDelivery` and `col_names` argument of `Result.resample()` have been removed.

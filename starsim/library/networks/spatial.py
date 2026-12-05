@@ -7,6 +7,7 @@ Used with: agents and compartments; declared and coded modules
 """
 import numpy as np
 import scipy.sparse as spsp
+import scipy.spatial as spsl
 import starsim as ss
 from .theoretical import StaticNet
 
@@ -28,7 +29,8 @@ class DiskNet(ss.Network):
     Note: CRN safe.
 
     Args:
-        r (float):  radius within which edges are formed
+        n_contacts (float): the mean number of contacts of each agent, which sets the radius if `r` is not given (r = sqrt(n_contacts/(pi*N)) for N agents)
+        r (float):  radius within which edges are formed, if given (each agent then has about N*pi*r^2 contacts, more as the population grows)
         v (rate):   speed at which agents move, a distance per unit time (e.g. `ss.freqperday(0.05)`)
         pars (dict): the same parameters, as a dict
 
@@ -50,7 +52,8 @@ class DiskNet(ss.Network):
         """ Initialize """
         super().__init__()
         self.define_pars(
-            r = 0.1, # Radius
+            n_contacts = 10, # Mean contacts per agent, which sets the radius
+            r = None, # Radius; if given, used instead of n_contacts
             v = ss.freqperday(0.05), # Velocity
         )
         self.update_pars(pars, **kwargs)
@@ -81,14 +84,12 @@ class DiskNet(ss.Network):
     def add_pairs(self):
         """ Generate contacts """
         uids = self.sim.people.auids
-        x = self.x.values
-        y = self.y.values
-        p1, p2 = np.triu_indices(n=len(uids), k=1)
-        d12_sq = (x[p2]-x[p1])**2 + (y[p2]-y[p1])**2
-        edge = d12_sq < self.pars.r**2
-
-        self.edges['p1'] = uids[p1[edge]]
-        self.edges['p2'] = uids[p2[edge]]
+        xy = np.column_stack([self.x.values, self.y.values])
+        r = self.pars.r if self.pars.r is not None else np.sqrt(self.pars.n_contacts/(np.pi*max(len(uids), 1)))
+        tree = spsl.cKDTree(xy, balanced_tree=False, compact_nodes=False) # Faster to build, for one query
+        pairs = tree.query_pairs(r, output_type='ndarray') # Only the pairs within r, rather than every pair; the same positions give the same pairs in the same order
+        self.edges['p1'] = uids[pairs[:,0]]
+        self.edges['p2'] = uids[pairs[:,1]]
         self.edges['weight'] = np.ones(len(self.p1), dtype=ss.dtypes.float)
 
         return

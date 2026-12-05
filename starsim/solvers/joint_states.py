@@ -554,6 +554,8 @@ class JointStates:
             local      = all(p.local for p in progs) and not full,
             pl_starts  = pl_starts,
             pl_groups  = pl_groups,
+            tgt_par    = np.full(len(tgt_comp), -1), # Branch probabilities that vary in time are taken a step at a time (see Compartmental.time_branches())
+            crd_par    = np.full(len(crd_index), -1),
         )
         J = self.numbers([{key:getattr(p, key) for key in ['inflow', 'tgt_w', 'crd_w', 'maps']} for p in progs])
         self.program = self.program._replace(**J)

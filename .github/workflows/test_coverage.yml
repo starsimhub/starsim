@@ -34,7 +34,7 @@ jobs:
         run: pytest test_*.py -n logical --cov-config=.coveragerc --cov=../starsim --durations=0
       - name: Save Numba's cache # Even after a failure or timeout, so the next run compiles less
         if: always() && github.event_name != 'schedule'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.numba
           key: ${{ steps.install.outputs.numba-key }}
