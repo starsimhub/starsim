@@ -930,7 +930,7 @@ def aging_text(sim, strat):
         late = '' if np.isclose(steps, np.round(steps)) else f' (at the first step after each, since {years} is not a whole number of steps)'
         return f'; people age by cohort, all moving up a group at once every {years}{late}'
     why = engines[0].rate_aging(strat)
-    hint = '' if sim.pars.aging == 'rate' else ' (age groups of one width, e.g. single years, would age by cohort, which keeps ages exact and runs faster)'
+    hint = '' if sim.pars.aging == 'rate' else ' (age groups of one width of up to 5 years, e.g. single years, would age by cohort, which keeps ages exact and runs faster)'
     return f'; people age between the groups at a rate, which spreads ages within each group, since {why}{hint}'
 
 

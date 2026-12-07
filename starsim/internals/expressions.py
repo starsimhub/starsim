@@ -336,7 +336,7 @@ class par(Nameable, Expr):
 
     def __getattr__(self, attr):
         """ The methods of a distribution or time value are its parameter's, as in a module written as code, e.g. `sir.pars.dur_inf.set(mean=8)` """
-        value = self.__dict__.get('value') # Not self.value, which would recurse while unpickling
+        value = self.__dict__.get('_value') # Not self.value, which would recurse while unpickling
         if not attr.startswith('_') and isinstance(value, (ss.Dist, ss.TimePar)):
             return getattr(value, attr)
         raise AttributeError(f"'par' object has no attribute '{attr}'")
@@ -347,6 +347,17 @@ class par(Nameable, Expr):
             return float(self.raw)
         errormsg = f'The parameter {self.name or ""} is {value_str(self.raw)}, which is not a plain number; use its value, e.g. .raw, or arithmetic on it once the model is built for its current value'
         raise TypeError(errormsg)
+
+    @property
+    def value(self):
+        return self.__dict__.get('_value')
+
+    @value.setter
+    def value(self, value):
+        """ A new value; one written in terms of this parameter (`sir.pars.beta = sir.pars.beta*2`) is in terms of its current value """
+        if isinstance(value, Expr) and any(node is self for node in nodes(value)):
+            value = folded(substitute(value, {id(self):par.inline(self.value)}))
+        self.__dict__['_value'] = value
 
     @property
     def raw(self):
@@ -532,6 +543,21 @@ class Flow(Expr):
     @property
     def name(self):
         return self.tr.name
+
+
+def folded(expr):
+    """ An expression of values alone (e.g. `perday(1) * 2`) worked out (`perday(2)`); otherwise the expression, with what can be worked out """
+    if isinstance(expr, par) and expr.literal and not isinstance(expr.value, Expr):
+        return expr.value
+    if isinstance(expr, BinOp):
+        a, b = folded(expr.a), folded(expr.b)
+        if not isinstance(a, Expr) and not isinstance(b, Expr):
+            try:
+                return arith[expr.op](a, b)
+            except Exception: # E.g. a distribution, which has no arithmetic: kept as an expression
+                pass
+        return BinOp(expr.op, a, b)
+    return expr
 
 
 def substitute(expr, subs):

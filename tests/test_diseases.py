@@ -85,6 +85,12 @@ def test_sis():
     # The library SIS is declared, so it has an R0 and runs as an ODE when there is no network
     sis = ss.SIS(beta=ss.peryear(0.5), dur_inf=ss.years(5))
     assert np.isclose(sis.R0(), 2.5) # beta × the mean duration
+    sis.pars.beta = sis.pars.beta*2 # In terms of its current value
+    assert np.isclose(sis.R0(), 5)
+    sim = ss.Sim(sis, verbose=0).init()
+    sim.diseases.sis.pars.beta = ss.peryear(0.5)
+    assert np.isclose(sim.diseases.sis.R0(), 2.5), 'Expected R0() to use a parameter set since the sim was initialized'
+    sis.pars.beta = ss.peryear(0.5)
     ode = ss.Sim(sis, stop=100).run()
     assert isinstance(ode.solver, ss.solvers.ode) and np.isclose(ode.results.sis.prevalence[-1], 0.6, atol=0.01) # Endemic at 1 - 1/R0
     rt = ode.diseases.sis.Rt()

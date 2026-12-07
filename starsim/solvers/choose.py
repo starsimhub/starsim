@@ -1296,10 +1296,20 @@ def auto_reasons(sim):
 
 
 def as_ode(sim, **kwargs):
-    """ A new sim of the same model as an ODE, for what is worked out from compartments (`R0()`, `Rt()`, an export): its number of agents is dropped, and the people they stood for are its population (the options of agents go with their solver) """
+    """ A new sim of the same model as an ODE, for what is worked out from compartments (`R0()`, `Rt()`, an export): its number of agents is dropped, and the people they stood for are its population (the options of agents go with their solver); parameters set since the sim was initialized are kept """
     if 'n_agents' in sim.given:
         kwargs = dict(n_agents=None, total_pop=sim.pars.total_pop) | kwargs
-    return sim.new(solver='ode', **kwargs)
+    new = sim.new(solver='ode', **kwargs)
+    if sim.initialized: # Parameters set since the sim was initialized (sim.diseases.sir.pars.beta = 0.5), which sim.new() leaves out
+        modules = lambda s: {mod.name:mod for kind in ss.simpars.module_kinds() for mod in sc.tolist(s.pars.get(kind)) if isinstance(getattr(mod, 'pars', None), ss.Pars)}
+        base, copies = modules(sim._before_init), modules(new)
+        for mod in sim.modules:
+            if mod.name in base and mod.name in copies:
+                for key,p in mod.pars.items():
+                    was, copy = base[mod.name].pars.get(key), copies[mod.name].pars.get(key)
+                    if isinstance(p, ss.par) and isinstance(copy, ss.par) and isinstance(was, ss.par) and repr(p.raw) != repr(was.raw):
+                        copy.value = sc.dcp(p.raw)
+    return new
 
 
 def in_proportions(sim):

@@ -140,6 +140,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
     """
     compartmental = True
     max_binomial = 100 # The most substeps the chain-binomial solver chooses in a step (see substeps())
+    max_cohort = 5 # The widest age groups (in years) that age by cohort unless aging="cohort" is given: see rate_aging()
     max_ngm = 1000 # The most compartments by groups for which binomial_substeps() works out R0 (the next-generation matrix takes two evaluations of the model for each)
     binomial_bias = 0.05 # The most rate × substep (x) the chain-binomial solver takes by default: people who arrive in a compartment within a substep leave from the next, so it holds about x/2 too many (see binomial_substeps())
     max_bytes = 500e6 # The most memory that run_many() may use for the values of each group, over all its runs; above it, they are kept every few steps (see ss.solvers.group_rows())
@@ -220,7 +221,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         The width of the age groups in years, if people age by cohort (`ss.Sim(aging=)`), or None if they age at a rate
 
         By cohort, everyone moves up one group at once, at the start and then once every width, so ages stay exact (as agents' do)
-        and single years are as accurate as finer groups aged at a rate. This needs groups of one width (the last is open-ended).
+        and single years are as accurate as finer groups aged at a rate. This needs groups of one width (the last is open-ended), of at
+        most `max_cohort` years unless `aging='cohort'` is given, since between moves a group's people are spread over its ages and the next.
         """
         why = self.rate_aging(strat)
         if why is None:
@@ -240,6 +242,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
             return 'the diseases are tracked jointly'
         if not np.allclose(widths, widths[0]):
             return f'the age groups are of different widths ({", ".join(f"{label}: {w:n} years" for label,w in zip(strat.labels, widths))})'
+        if widths[0] > self.max_cohort and self.sim.pars.aging != 'cohort': # Everyone moves up a group at once, so in wide groups ages are far off between moves
+            return f'the age groups are {widths[0]:n} years wide, more than {self.max_cohort:n}'
         return None
 
     def init_cohort(self, d, strat, comps):
@@ -293,7 +297,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
                 widths = np.diff(strat.edges)
                 years = np.ptp(np.asarray(self.mod.t.yearvec, dtype=float))
                 if sim.pars.aging != 'rate' and len(widths) and years > widths.min(): # Long enough for the spread of ages to matter
-                    ss.note(f'people age between the "{strat.name}" groups at a rate, since {self.rate_aging(strat)}, which over {years:.2g} years moves some of them into the older groups too early (and so changes deaths by age); groups of one width (e.g. 5-year groups) age by cohort, which keeps ages exact', sim=sim)
+                    ss.note(f'people age between the "{strat.name}" groups at a rate, since {self.rate_aging(strat)}, which over {years:.2g} years moves some of them into the older groups too early (and so changes deaths by age); groups of one width of up to 5 years (e.g. 5-year groups) age by cohort, which keeps ages exact', sim=sim)
                 rates = self.aging_rates(strat)/ss.years(1).to(sim.unit_base).value
                 src = np.flatnonzero(coords[:, d] < strat.n - 1)
                 matrix = self.mover_matrix(src, src + int(mults[d]), rates[coords[src, d]])
