@@ -1324,13 +1324,30 @@ class lifetable:
         out = np.where(target > cum[-1], lo[-1] + (target - cum[-1])/rates[-1], np.interp(target, cum[keep], lo[keep]))
         return np.maximum(out, age)
 
-    def hazards(self, edges):
+    def hazards(self, edges, ages=None, counts=None):
         """ The death rate per year in each of some age groups (given by their lower edges; the last is open), as a compartmental run takes it
+
+        With no ages given, each group's rate is that of the people who survive through it by the table (a stationary population);
+        given the people's ages (as counts by age group, e.g. 5-year groups), it is the rate at which as many of the group die in a year
+        as of agents of those ages, each at the table's rate for their age (about the mean of those rates, weighted by the people at each
+        age, when they are small). A growing population is young within each group, so in a wide group this is lower.
 
         Args:
             edges (array): the lower edge of each age group
+            ages (array): the lower edge of each group of `counts`, with people uniform within each (the last taken to end 5 years on; see `ss.data.younger_than()`)
+            counts (array): the number of people in each
         """
         edges = np.asarray(edges, dtype=float)
+        if ages is not None:
+            cuts = np.unique(np.r_[edges, self.edges, np.asarray(ages, dtype=float)]) # Within each piece, the table's rate is constant
+            cuts = cuts[cuts >= edges[0]]
+            people = np.diff(ss.data.younger_than(ages, counts)(np.append(cuts, np.inf)))
+            lo, band_rates, _ = self._cumulative # The rate of each band of the table, the last open, as agents die at (see draw())
+            rates = band_rates[np.clip(np.searchsorted(lo, cuts, side='right') - 1, 0, None)]
+            group = np.searchsorted(edges, cuts, side='right') - 1
+            total = np.bincount(group, weights=people, minlength=len(edges))
+            alive = np.bincount(group, weights=people*np.exp(-rates), minlength=len(edges)) # Still alive after a year
+            return np.divide(-np.log(np.divide(alive, total, out=np.ones_like(total), where=total > 0)), 1, out=self.hazards(edges), where=total > 0) # A group with nobody in it, by the table alone
         out = []
         for k,lo in enumerate(edges):
             s_lo = self.survive(lo)

@@ -290,6 +290,10 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
                 if self.cohort_width(strat) is not None:
                     self.init_cohort(d, strat, comps)
                     continue
+                widths = np.diff(strat.edges)
+                years = np.ptp(np.asarray(self.mod.t.yearvec, dtype=float))
+                if sim.pars.aging != 'rate' and len(widths) and years > widths.min(): # Long enough for the spread of ages to matter
+                    ss.note(f'people age between the "{strat.name}" groups at a rate, since {self.rate_aging(strat)}, which over {years:.2g} years moves some of them into the older groups too early (and so changes deaths by age); groups of one width (e.g. 5-year groups) age by cohort, which keeps ages exact', sim=sim)
                 rates = self.aging_rates(strat)/ss.years(1).to(sim.unit_base).value
                 src = np.flatnonzero(coords[:, d] < strat.n - 1)
                 matrix = self.mover_matrix(src, src + int(mults[d]), rates[coords[src, d]])
@@ -2766,31 +2770,19 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         self.year = None
         return no_tables, 0 if self.smooth else -1 # Not the same as in the last step
 
-    def changes(self, y, new):
-        """ The rate of change of each compartment from new infections (`new=True`: arrivals only), or from every other flow; see `next_generation()` """
-        self.y = y
-        self.cache.clear()
-        dy = np.zeros_like(y)
-        for flow,rate in zip(self.flows, self.rates()):
-            if flow.new != new:
-                continue
+    def changes(self, y, flows, rates):
+        """ The rate of change of each compartment at `y` from some flows at the given rates: from new infections (arrivals only), and from the others; see `next_generation()` """
+        new, other = np.zeros_like(y), np.zeros_like(y)
+        for flow,rate in zip(flows, rates):
+            dy = new if flow.new else other
             if flow.kind == 'conveyor': # A conveyor, as stages whose stays add up to its length: half a step in its first slot and in its last, as in the ODE
                 rate = 2/self.dt
             amount = rate*y[flow.src] if flow.src is not None else rate*self.inflow_split(flow.tr)
-            if flow.src is not None and not new:
+            if flow.src is not None and not flow.new:
                 dy[flow.src] -= amount
             for ind,w,dim_map in flow.targets:
                 dy[ind] += amount*w if dim_map is None else (amount*w) @ dim_map
-        if not new:
-            for mover,matrix in zip(self.movers, self.mover_rates()):
-                ym = y[mover.comps]
-                dy[mover.comps] += ym @ matrix - ym*matrix.sum(axis=1)
-            for cv in self.conveyors:
-                for i,(a,b) in enumerate(zip(cv.slots[:-1], cv.slots[1:])):
-                    moved = y[a]*(2 if i == 0 else 1)/self.dt
-                    dy[a] -= moved
-                    dy[b] += moved
-        return dy
+        return new, other
 
     def chain_start(self, group):
         """
@@ -2894,17 +2886,55 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
                 if c not in varies:
                     settles = (gain[c] > 0) & (loss[c] > 0)
                     y0[c] = np.where(settles, np.divide(gain[c], loss[c], out=np.zeros_like(gain[c]), where=settles), y0[c])
-        cells = [(i, g) for i in infected for g in range(self.n_groups)]
-        eps = 1e-6*max(1.0, y0.sum())
-        F = np.zeros((len(cells), len(cells)))
-        V = np.zeros((len(cells), len(cells)))
-        for b,(i,g) in enumerate(cells): # Central differences, which are exact for rates that are linear or frequency-dependent in the infected
-            up, down = y0.copy(), y0.copy()
-            up[i, g] += eps
-            down[i, g] -= eps
-            new, other = [(self.changes(up, new) - self.changes(down, new))/(2*eps) for new in [True, False]]
-            F[:, b] = [new[c] for c in cells]
-            V[:, b] = [-other[c] for c in cells]
+        G = self.n_groups
+        pos = np.full((self.n_comps, G), -1) # The row (and column) of each infected compartment of each group in F and V
+        pos[infected] = np.arange(len(infected)*G).reshape(len(infected), G)
+        n = pos.max() + 1
+        F, V = np.zeros((n, n)), np.zeros((n, n))
+        def add(J, dst, src, block): # The change in dst (by group, rows) per person in src (by group, columns), where both are infected compartments
+            if pos[dst, 0] >= 0 and pos[src, 0] >= 0:
+                J[np.ix_(pos[dst], pos[src])] += block
+
+        self.y = y0
+        self.cache.clear()
+        rates, movers = self.rates(), self.mover_rates()
+        for flow,rate in zip(self.flows, rates): # With each rate as it is, the flows out of a compartment are its people times the rate, so their part of the matrices is the rates
+            if flow.src is None:
+                continue
+            J, sign = (F, 1) if flow.new else (V, -1) # V is minus the change from flows other than new infections
+            rate = np.broadcast_to(np.asarray(2/self.dt if flow.kind == 'conveyor' else rate, dtype=float), (G,))
+            if not flow.new:
+                add(V, flow.src, flow.src, np.diag(rate))
+            for ind,w,dim_map in flow.targets:
+                rw = np.broadcast_to(rate*w, (G,))
+                add(J, ind, flow.src, sign*(np.diag(rw) if dim_map is None else (rw[:, None]*dim_map).T))
+        for mover,matrix in zip(self.movers, movers):
+            block = matrix.toarray().T - np.diag(matrix.sum(axis=1))
+            for c in mover.comps:
+                add(V, c, c, -block)
+        for cv in self.conveyors:
+            for i,(a,b) in enumerate(zip(cv.slots[:-1], cv.slots[1:])):
+                k = (2 if i == 0 else 1)/self.dt*np.eye(G)
+                add(V, a, a, k)
+                add(V, b, a, -k)
+
+        dynamic = [k for k,flow in enumerate(self.flows) if flow.dynamic] # The rates that change with the compartments (infection), by central differences, which are exact for rates that are linear or frequency-dependent in the infected
+        if dynamic:
+            eps = 1e-6*max(1.0, y0.sum())
+            flows = [self.flows[k] for k in dynamic]
+            def dynamic_rates(y):
+                self.y = y
+                self.cache.clear()
+                return [self.flow_base(flow)*self.flow_mult(flow) for flow in flows]
+            for i in infected:
+                for g in range(G):
+                    up, down = y0.copy(), y0.copy()
+                    up[i, g] += eps
+                    down[i, g] -= eps
+                    diff = [(u - d)/(2*eps) for u,d in zip(dynamic_rates(up), dynamic_rates(down))]
+                    new, other = self.changes(y0, flows, diff)
+                    F[:, pos[i, g]] += new[infected].ravel()
+                    V[:, pos[i, g]] -= other[infected].ravel()
         return F, V
 
     #%% A whole run in the kernels

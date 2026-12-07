@@ -495,7 +495,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         the people seeded, which matters only when many are (half the people seeded halves it). If no transition links some states to the first (a chain of states for each host
         species), their people are in the state their own chain starts from. People filled by a constant inflow (births of a
         number a day) and counts that are not people (mosquitoes) are at their equilibrium, which the inflow and the rates out
-        of them set (Λ/μ). The reproduction number at the start, with any immunity, is in the line a run prints as it starts,
+        of them set (Λ/μ). The reproduction number at the start, with any immunity, is in `sim.describe()`, after R0,
         when it differs (`R0 = 15.2 (R = 1.52 at the start, with 10% susceptible)`).
 
         The model is laid out as an ODE: if the disease is in a sim, a copy of that sim

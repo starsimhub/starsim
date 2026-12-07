@@ -1121,6 +1121,10 @@ def population(place, year=None, n_agents=None, revision=None):
     can use a named population as well as agents can. Where the population came from is
     shown by `sim.describe()`.
 
+    So results are for the whole place under every solver: as agents, `n_agents` sets only how many agents there are,
+    each standing for total / n_agents people (`sim.pop_scale`). For results for fewer people with the place's ages, give
+    `total_pop=` too (e.g. `ss.Sim(..., people=ss.population('Kenya'), total_pop=100_000, n_agents=10_000)`).
+
     Args:
         place (str): a country, by name or code ('Kenya', 'KE', 'KEN'), or a US state ('United States:Massachusetts')
         year (int): the year (default: the year the sim starts, if it has dates; otherwise the year of the WPP revision, e.g. 2024); years between the decadal values are interpolated

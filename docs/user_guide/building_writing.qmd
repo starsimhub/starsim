@@ -161,8 +161,19 @@ measles.R0()
 `R0()` on a disease on its own assumes homogeneous mixing. For a disease in a sim with contacts or groups, use the sim's copy of it, `sim.diseases.measles.R0()`, which includes them (see below for why the sim has a copy).
 
 ::: {.callout-note}
-The sim prints R0 when it starts. If some people start immune (e.g. `init=dict(I=0.001, R=0.9)`), it also gives the reproduction number in the population as it starts (often called the effective reproduction number, R): "R0 = 15.2 (R = 1.51 at the start, with 10% susceptible)".
+`sim.describe()` gives R0 (worked out only then, since it can take a while for a big model). If some people start immune (e.g. `init=dict(I=0.001, R=0.9)`), it also gives the reproduction number in the population as it starts (often called the effective reproduction number, R): "R0 = 15.2 (R = 1.51 at the start, with 10% susceptible)".
 :::
+
+To give a model a target R0 rather than a β, scale β by the target over its R0. This works because R0 is proportional to β when every infection is β times something, as in most models:
+
+```{python}
+import starsim.library as ssl
+covid = ssl.COVID()
+covid.pars.beta = covid.pars.beta.value*2.5/covid.R0() # For an R0 of 2.5
+covid.R0()
+```
+
+R0 is not proportional to every parameter. For example, where infection passes through a vector, R0 is the square root of the product of the two ways (see `R0()`), so it goes as the square root of each. There, solve for the parameter instead, e.g. with `scipy.optimize.brentq(lambda b: R0_at(b) - target, low, high)`, where `R0_at(b)` sets the parameter and returns `R0()`. In a sim, set β before making it, or work out R0 with the sim's copy, since contacts and groups change it.
 
 After a run, `Rt()` gives the reproduction number at each time point, from the people in each state and the rates as they were then (so it drops while an `ss.modify()` lowers β). It works for a run of any solver:
 

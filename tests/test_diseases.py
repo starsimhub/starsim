@@ -106,13 +106,13 @@ def test_sis():
 
     # An error while working out the next-generation matrix leaves the compartments as they were
     eng = ss.Sim(ss.SIR(beta=0.1, init_prev=0.1), total_pop=1000, solver='binomial', verbose=0).init().diseases.sir.engine
-    before, calls, rates = eng.y.copy(), [0], eng.rates
-    def failing():
+    before, calls, flow_base = eng.y.copy(), [0], eng.flow_base
+    def failing(flow):
         calls[0] += 1
-        if calls[0] == 4:
+        if calls[0] == 4: # While the infected are perturbed
             raise RuntimeError('Not a model error')
-        return rates()
-    eng.rates = failing
+        return flow_base(flow)
+    eng.flow_base = failing
     with pytest.raises(RuntimeError):
         eng.next_generation()
     assert np.array_equal(eng.y, before) and eng.held_n is None

@@ -134,20 +134,24 @@ sim$results$measles$infection$by("vaccinated")$plot()
 ```
 :::
 
-The run prints an R0 of about 2.3, though measles has an R0 of about 16. Compare the same model with nobody vaccinated, which prints its R0 when it is initialized, and the reproduction number at the start of this run (`Rt()` gives it at each time point):
+`sim.diseases.measles.R0()` gives an R0 of about 2.3, though measles has an R0 of about 16. Compare the same model with nobody vaccinated, and the reproduction number at the start of this run (`Rt()` gives it at each time point):
 
 ::: {.panel-tabset group="language"}
 ## Python
 
 ```{python}
-unvaccinated = ss.Sim(make_measles(), networks=ss.contacts(ages=[0, 15, 65], matrix=age_contacts), **settings).init() # Prints its R0
+unvaccinated = ss.Sim(make_measles(), networks=ss.contacts(ages=[0, 15, 65], matrix=age_contacts), **settings).init()
+print('R0, with nobody vaccinated:', round(unvaccinated.diseases.measles.R0(), 1))
+print('R0, with vaccination:', round(sim.diseases.measles.R0(), 1))
 print('R at the start, with vaccination:', round(sim.diseases.measles.Rt().values[0], 1))
 ```
 
 ## R
 
 ```r
-unvaccinated <- make_sim(make_measles(), networks = contacts(ages = c(0, 15, 65), matrix = age_contacts))$init() # Prints its R0
+unvaccinated <- make_sim(make_measles(), networks = contacts(ages = c(0, 15, 65), matrix = age_contacts))$init()
+cat("R0, with nobody vaccinated:", round(unvaccinated$diseases$measles$R0(), 1), "\n")
+cat("R0, with vaccination:", round(sim$diseases$measles$R0(), 1), "\n")
 cat("R at the start, with vaccination:", round(sim$diseases$measles$Rt()$values[1], 1), "\n")
 ```
 :::

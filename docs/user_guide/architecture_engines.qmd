@@ -55,7 +55,6 @@ When a solver is asked for that the model doesn't natively fit, Starsim uses the
 ```text
 >>> ss.Sim(sir, networks=ss.RandomNet(n_contacts=10), solver='ode', unit='day', stop=100).init()
 Sim: sir, 10,000 people, as an ODE, days 0 to 100
-  sir: R0 = 30, with 100 infectious at the start
   Note: RandomNet approximated by homogeneous mixing with 10 contacts per day (its mean number of contacts); solver="abm" runs it as agents
 ```
 

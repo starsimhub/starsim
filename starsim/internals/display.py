@@ -168,6 +168,30 @@ def unit_name(graph, sim=None):
     return units.pop() if len(units) == 1 else 'time unit'
 
 
+def r0_text(dis):
+    """ R0 of a disease in a sim, and R at the start if some start immune, as a line of `describe()` (see `ss.Disease.R0()`); None if it has none """
+    sim = dis.sim
+    try:
+        engine = ss.solvers.as_ode(sim, verbose=0).init().diseases[dis.name].engine # A copy as it starts, even after a run, and laid out as an ODE, even as agents (which not every model of agents can be)
+        ngm, ngm_start = engine.next_generation(), engine.next_generation(start=True) # In a population with no immunity, and as it starts
+    except Exception: # Not every model has one; the line is only a check, and R0() says why
+        return None
+    if ngm is None or not ngm.size:
+        return None
+    graph = dis.graph
+    R0, R = [float(np.max(np.abs(np.linalg.eigvals(m)))) for m in [ngm, ngm_start]]
+    at_start = ''
+    if abs(R - R0) > 0.01*R0: # Some start immune
+        sources = {id(s):s for tr in graph.acquisitions for s in tr.source or [] if s.people}.values() # Every state infected from, as susceptible as its rel_sus, up to fully
+        susceptible = sum(float(engine.count([s]))*(min(s.rel_sus, 1) if sc.isnumber(s.rel_sus) else 1) for s in sources)
+        infected = {id(s) for s in graph.infected}
+        frac = susceptible/float(engine.count([s for s in graph.people_states if id(s) not in infected]))
+        at_start = f' (R = {R:.3g} at the start, with {frac:.0%} susceptible)'
+    timed = [name for name,p in graph.pars.items() if isinstance(p.raw, ss.parameters.TimeValue)] # So R0 is at the start time
+    when = f' at the start ({sc.strjoin(timed)} {"varies" if len(timed) == 1 else "vary"} in time)' if timed else ''
+    return f'R0 = {R0:.3g}{when}{at_start}'
+
+
 def describe_graph(graph, sim=None, out=None):
     """ The resolved model, with every guessed default marked, as a section of a `Description` (`out`, or a new one); see `ss.Disease.describe()` """
     mod = graph.module
@@ -233,6 +257,10 @@ def describe_graph(graph, sim=None, out=None):
         add('', 'Init: ' + ', '.join(f'{k} = {v}' for k,v in inits.items()) + rest, f'{init_label(keys)}: {"; ".join(guesses)}' if guesses else None)
     elif graph.default_state is not None:
         add('', f'Init: {graph.default_state.name} = 1.0', f'{init_label(keys)}: {"; ".join(["nothing given"] + guesses)}')
+    if sim is not None and sim.initialized and (graph.transmissions or graph.infectious or graph.count_sources):
+        r0 = r0_text(mod)
+        if r0:
+            add('', r0, 'Worked out as an ODE' if isinstance(sim.solver, ss.solvers.abm) else None)
     add('', '')
 
     def flow_line(tr):

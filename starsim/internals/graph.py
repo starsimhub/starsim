@@ -1039,7 +1039,8 @@ class Graph:
             return self.module
         for strat in strats:
             if strat.name in old:
-                raise ValueError(f'"{self.module.name}" is already stratified by "{strat.name}", in another way. stratify() works in place, so the stratification can be given once; to change it, build the model again.')
+                hint = ' To split its age groups by a population\'s ages, give the sim the people instead, e.g. ss.Sim(..., people=ss.population("Kenya")) or people=ss.People(1000, age_data=...), under every solver (total_pop= still sets the size).' if strat.kind == 'age' and old[strat.name].kind == 'age' else ''
+                raise ValueError(f'"{self.module.name}" is already stratified by "{strat.name}", in another way. stratify() works in place, so the stratification can be given once; to change it, build the model again.{hint}')
             self.strats.append(strat)
             for key,leaf in ({} if strat.mobility is None else strat.mobility.fitted()).items(): # A parameter of the movement between places, e.g. ss.geo.Mobility(..., away=ss.par(0.1, bounds=[0.01, 0.5])), so it can be fitted
                 if not any(p is leaf for p in self.pars.values()):

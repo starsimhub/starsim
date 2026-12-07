@@ -170,7 +170,7 @@ sim$results$flu$I$by("age")$plot()
 ```
 :::
 
-With a contact matrix, the R0 that the sim prints is β × the infectious period × the largest eigenvalue of the matrix (about 12.2 here, so R0 ≈ 1.8).
+With a contact matrix, R0 (`sim.describe()`, or `R0()`) is β × the infectious period × the largest eigenvalue of the matrix (about 12.2 here, so R0 ≈ 1.8).
 
 **Reciprocity.** Each contact between two groups is counted from both sides, so *N*~i~ × *C*~ij~ = *N*~j~ × *C*~ji~. Starsim uses a matrix as given, with each row as the contacts of a person in that group, and says so in a note when it is not reciprocal for the sizes of the model's groups.
 

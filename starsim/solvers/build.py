@@ -392,7 +392,9 @@ def init_lifetables(sim):
             if age is None:
                 raise ss.CapabilityError(f'"{name}" of "{mod.name}" is a death rate by age, from a life table, which needs each person\'s age; it cannot run with solver="{sim.solver}" unless the model is stratified by age.\n'
                                          f'     Stratify by age (e.g. sir.stratify(age=[0, 5, 15, 50, 65])), or run with solver="abm".')
-            p.value = ss.by(**{age.name:[ss.peryear(h) for h in table.hazards(age.edges)]})
+            named = getattr(sim, 'named_people', None) # The people's ages, if known, weight each group's rate (see ss.lifetable.hazards())
+            ages, counts = (named.ages, named.counts) if named is not None else sim.given_pyramid if sim.given_pyramid is not None else (None, None)
+            p.value = ss.by(**{age.name:[ss.peryear(h) for h in table.hazards(age.edges, ages, counts)]})
     return
 
 

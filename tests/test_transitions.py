@@ -281,6 +281,8 @@ def test_lifetable_and_seeding():
     res = sim.run().results.sir
     assert np.isclose(res.death[0], expected, rtol=0.1) and np.isclose(res.S[0] - res.S[1], res.death[0])
     assert ss.Sim(make(strat=True), unit='year', stop=3, solver='ode', verbose=0).run().results.sir.death[1] > 0 # Stratified by age, a death rate for each group
+    ode = ss.Sim(make().stratify(age=[0, 50]), people=ppl, unit='year', dt=1, stop=3, solver='ode', total_pop=20_000, aging=False, verbose=0).run().results.sir
+    assert np.isclose(ode.death[0], res.death[0], rtol=0.1), 'Expected each age group\'s death rate to be weighted by the people\'s ages, as agents die'
 
     # Three people infected every 30 days for a year, chosen from everyone susceptible, as LASER's importation
     for solver in ['ode', 'abm']:
