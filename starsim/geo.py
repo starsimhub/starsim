@@ -1,5 +1,5 @@
 """
-Places and the movement between them: a geography (`ss.geo.geography`), and movement between its places: a movement model (`ss.geo.gravity`, `ss.geo.radiation`), a matrix (`ss.geo.Mobility`), or a register of moves on given dates (`ss.geo.register`)
+Places and the movement between them: a geography (`ss.geo.geography`), with points within its places' shapes (`sample()`) and the place of each point (`locate()`), and movement between its places: a movement model (`ss.geo.gravity`, `ss.geo.radiation`), a matrix (`ss.geo.Mobility`), or a register of moves on given dates (`ss.geo.register`)
 
 These exist so that a model of more than one place can be built from named places and a standard movement model. Movement applies to a model stratified by place (`sir.stratify(patch=...)`), whose networks then pair people within each place; a geography can also be used by a network (`ssl.GeoNet`), for a disease of either kind.
 
@@ -62,6 +62,7 @@ class geography:
         lon (list): longitudes in degrees
         distances (array): the distance between each pair of places (instead of positions)
         adjacency (array): whether each pair of places shares a border
+        columns (dict): for a table or shapes, the columns that hold the names, populations, or positions, if not `name`, `population`, `x` and `y`, or `lat` and `lon`, e.g. `columns=dict(name='region_code')`
 
     Examples:
         ```python
@@ -73,7 +74,7 @@ class geography:
         sir.stratify(patch=ss.levels(towns, mobility=ss.geo.gravity(scale=0.01)))
         ```
     """
-    def __init__(self, data=None, names=None, populations=None, x=None, y=None, lat=None, lon=None, distances=None, adjacency=None, level=1, year=None, places=None):
+    def __init__(self, data=None, names=None, populations=None, x=None, y=None, lat=None, lon=None, distances=None, adjacency=None, level=1, year=None, places=None, columns=None):
         self.ref = None # Where a named geography came from, for describe()
         self.area = None
         self.codes = None
@@ -81,7 +82,7 @@ class geography:
         if is_place_name(data): # A country's administrative units, from starsim_data
             found = self.from_country(data, level=level, year=year, places=places)
         else: # A table, or shapes
-            found = self.from_table(data)
+            found = self.from_table(data, columns)
         given = dict(names=names, populations=populations, x=x, y=y, lat=lat, lon=lon, adjacency=adjacency)
         found |= {key:val for key,val in given.items() if val is not None} # Those given by hand win
         found = one_kind_of_position(found, given)
@@ -107,8 +108,8 @@ class geography:
         self.area, self.codes, self.ref = found['area'], found['codes'], found['ref']
         return dict(names=found['names'], populations=found['pop'], lat=found['lat'], lon=found['lon'], adjacency=found['adjacency'])
 
-    def from_table(self, data):
-        """ The places of a table (or a file of one), or of shapes (a GeoDataFrame, or a file of them), whose places are at their centroids: in degrees if they have a coordinate reference system """
+    def from_table(self, data, columns=None):
+        """ The places of a table (or a file of one), or of shapes (a GeoDataFrame, or a file of them), whose places are at their centroids: in degrees if they have a coordinate reference system; `columns` names the table's columns that hold each of them """
         if isinstance(data, str) and data.endswith(shapefiles):
             try:
                 import geopandas as gpd # Optional, since only files of shapes need it
@@ -120,6 +121,12 @@ class geography:
             data = sc.dataframe.read_csv(data) if data.endswith('.csv') else sc.dataframe.read_excel(data)
         if data is None:
             return {}
+        if columns:
+            missing = [col for col in columns.values() if col not in data.columns]
+            if missing:
+                errormsg = f'The table has no column {sc.strjoin(missing)}; its columns are {sc.strjoin(data.columns)}'
+                raise ValueError(errormsg)
+            data = data.rename(columns={col:key for key,col in columns.items()})
         cols = {key:data[key].tolist() for key in ['name', 'population', 'pop', 'x', 'y', 'lat', 'lon'] if key in data.columns}
         found = dict(names=cols.get('name'), populations=sc.ifelse(cols.get('population'), cols.get('pop')), x=cols.get('x'), y=cols.get('y'), lat=cols.get('lat'), lon=cols.get('lon'))
         if 'geometry' in data.columns: # Shapes: each place is at the centroid of its shape
@@ -200,6 +207,96 @@ class geography:
         errormsg = 'This geography has no positions to draw it with: give x and y, or lat and lon'
         raise ValueError(errormsg)
 
+    def shape_array(self, why):
+        """ The shapes of the places, as an array of shapely geometries (downloaded, for a country), for `sample()` and `locate()` """
+        shapes = self.get_shapes(True) if self.ref is not None else self.shapes
+        if shapes is None:
+            errormsg = f'{why} needs the shapes of the places: a geography of a country, or one made from shapes (a .shp, .geojson, or .gpkg file, or a GeoDataFrame)'
+            raise ValueError(errormsg)
+        return np.asarray(shapes.values if hasattr(shapes, 'values') else shapes, dtype=object)
+
+    def sample(self, place, density=None, rng=None, max_tries=100):
+        """
+        A random point within the shape of a place, for each of some agents: uniformly over its area, or in proportion to a population density
+
+        Points are in the units of the shapes: longitude (`x`) and latitude (`y`) in degrees, for a country or shapes with a coordinate reference system.
+
+        Args:
+            place (array): the index of each agent's place (into `names`), e.g. drawn in proportion to `populations`
+            density (str/dict): a population density, which points follow within each shape: a raster file of people per pixel, in longitude and latitude
+                (e.g. a GeoTIFF from WorldPop, read with rasterio), or a dict of `counts` (a 2D array, rows by y), and `x` and `y`, the centers of its columns and rows
+            rng (`np.random.Generator`): the random numbers to use (e.g. those of a module's distribution, for reproducible results); by default, a new one
+            max_tries (int): how many times to draw again the points that fall outside their shape
+
+        Returns:
+            x (array): the x coordinate (longitude) of each point
+            y (array): the y coordinate (latitude) of each point
+
+        Examples:
+            ```python
+            sheds = ss.geo.geography('sewersheds.geojson') # Shapes, each with a name
+            place = np.random.choice(len(sheds), size=1000, p=sheds.populations/sheds.populations.sum())
+            x, y = sheds.sample(place)
+            ```
+        """
+        import shapely # Optional (with geopandas), since only shapes need it
+        shapes = self.shape_array('ss.geo.geography.sample()')
+        rng = np.random.default_rng() if rng is None else rng
+        place = np.asarray(place, dtype=int)
+        x, y = np.full(len(place), np.nan), np.full(len(place), np.nan)
+        grid = None if density is None else read_density(density)
+        for p in np.unique(place):
+            inds = np.flatnonzero(place == p)
+            shape = shapes[p]
+            if grid is None:
+                minx, miny, maxx, maxy = shape.bounds
+                draw = lambda n: (rng.uniform(minx, maxx, n), rng.uniform(miny, maxy, n))
+            else:
+                counts = grid['counts']*shapely.contains_xy(shape, *np.meshgrid(grid['x'], grid['y'])) # People per pixel, zero outside the shape
+                if counts.sum() <= 0:
+                    errormsg = f'The density has nobody in "{self.names[p]}": check that they overlap and use the same coordinates'
+                    raise ValueError(errormsg)
+                draw = lambda n, counts=counts: pixel_points(grid, counts, n, rng)
+            todo = inds
+            for _ in range(max_tries): # Draw again those that fall outside the shape
+                px, py = draw(len(todo))
+                inside = shapely.contains_xy(shape, px, py)
+                x[todo[inside]], y[todo[inside]] = px[inside], py[inside]
+                todo = todo[~inside]
+                if not len(todo):
+                    break
+            else:
+                errormsg = f'Could not place {len(todo)} points inside "{self.names[p]}" after {max_tries} tries'
+                raise RuntimeError(errormsg)
+        return x, y
+
+    def locate(self, x, y):
+        """
+        Which place's shape each point is in: its index (into `names`), or -1 if it is in none
+
+        A point on a border, or in shapes that overlap, is in the first of them.
+
+        Args:
+            x (array): the x coordinate (longitude) of each point
+            y (array): the y coordinate (latitude) of each point
+
+        Examples:
+            ```python
+            sheds = ss.geo.geography('sewersheds.geojson')
+            net = sim.networks.ranknet
+            shed = sheds.locate(net.x.values, net.y.values) # The sewershed of each agent
+            ```
+        """
+        import shapely
+        shapes = self.shape_array('ss.geo.geography.locate()')
+        points = shapely.points(np.asarray(x, dtype=float), np.asarray(y, dtype=float))
+        pts, shp = shapely.STRtree(shapes).query(points, predicate='intersects')
+        out = np.full(len(points), len(shapes))
+        np.minimum.at(out, pts, shp) # The first shape each point is in
+        out[out == len(shapes)] = -1
+        return out
+
+
     def draw(self, ax, colors=None, shapes=None, names=None):
         """ Draw the places into axes, as shapes or as points sized by population, for `plot()` and maps of results; returns what was drawn, whose colors `map()` updates """
         shapes = self.get_shapes(shapes)
@@ -265,6 +362,34 @@ class geography:
                 ax.figure.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, shrink=0.7, label=label)
             self.draw(ax, colors=colors, shapes=shapes, names=names)
         return ss.return_fig(ax.figure, given=given, **kw.return_fig)
+
+def read_density(density):
+    """ A population density as a dict of `counts` (rows by y), and `x` and `y` (the centers of its columns and rows): as given, or read from a raster file in longitude and latitude """
+    if isinstance(density, dict):
+        return dict(counts=np.asarray(density['counts'], dtype=float), x=np.asarray(density['x'], dtype=float), y=np.asarray(density['y'], dtype=float))
+    try:
+        import rasterio # Optional, since only rasters need it
+    except ImportError as E:
+        errormsg = f'Reading the density in "{density}" needs rasterio: pip install rasterio (or starsim[geo])'
+        raise ImportError(errormsg) from E
+    with rasterio.open(density) as src:
+        if src.crs is not None and not src.crs.is_geographic:
+            errormsg = f'The density raster "{density}" must be in longitude and latitude (e.g. EPSG:4326), not {src.crs}'
+            raise ValueError(errormsg)
+        counts = src.read(1).astype(float)
+        t, nodata = src.transform, src.nodata
+    counts[(counts == nodata) | ~np.isfinite(counts) | (counts < 0)] = 0
+    rows, cols = counts.shape
+    return dict(counts=counts, x=t.c + t.a*(np.arange(cols) + 0.5), y=t.f + t.e*(np.arange(rows) + 0.5))
+
+
+def pixel_points(grid, counts, n, rng):
+    """ Points in pixels chosen in proportion to their counts, each at a random spot in its pixel """
+    pix = rng.choice(counts.size, size=n, p=counts.ravel()/counts.sum())
+    rows, cols = np.unravel_index(pix, counts.shape)
+    dx = abs(grid['x'][1] - grid['x'][0]) if len(grid['x']) > 1 else 0
+    dy = abs(grid['y'][1] - grid['y'][0]) if len(grid['y']) > 1 else 0
+    return grid['x'][cols] + rng.uniform(-0.5, 0.5, n)*dx, grid['y'][rows] + rng.uniform(-0.5, 0.5, n)*dy
 
 
 def draw_map(res, t=None, animate=False, shapes=None, names=None, cmap='Reds', vmin=0, vmax=None, n=None, fps=8, ax=None, **kwargs):

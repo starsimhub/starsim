@@ -264,6 +264,30 @@ for label, sim in {'As an ODE': ss.Sim(measles_slow, **kw), 'As agents': ss.Sim(
     print(label, '- day of the peak in Smalininkai, Coumeenoole, and Amedzofe:', peaks)
 ```
 
+## Agents at points
+
+A stratification puts each agent in a place; for some models, it matters where in the place they live: a contact network by distance, or the wastewater catchment each agent drains into. A geography made from shapes (a file, or a GeoDataFrame) gives points within each shape with `sample()`, uniformly or following a population density (`density=`, a raster such as WorldPop's, read with rasterio, or a grid of counts), and the shape each point is in with `locate()`. Both need geopandas (`pip install starsim[geo]`).
+
+`ssl.RankNet` puts its agents at such points, and links each to others by rank of distance: the chance of a contact with the r-th nearest person falls as 1/r, so contacts are short where people are dense and long where they are sparse. Here, two towns side by side, and two sewersheds that cut across them:
+
+```{python}
+import numpy as np
+import geopandas as gpd
+import shapely
+import starsim.library as ssl
+
+towns = ss.geo.geography(gpd.GeoDataFrame(dict(name=['west', 'east'], population=[30_000, 10_000]), geometry=[shapely.box(0, 0, 1, 1), shapely.box(1, 0, 2, 1)], crs='EPSG:4326'))
+sheds = ss.geo.geography(gpd.GeoDataFrame(dict(sid=['north', 'south']), geometry=[shapely.box(0, 0.5, 2, 1), shapely.box(0, 0, 2, 0.5)], crs='EPSG:4326'), columns=dict(name='sid')) # Names from the column sid
+
+sim = ss.Sim(n_agents=4000, diseases='sis', networks=ssl.RankNet(places=towns, n_contacts=8), dur=ss.days(30), verbose=0)
+sim.run()
+net = sim.networks.ranknet
+shed = sheds.locate(net.x.values, net.y.values) # The sewershed of each agent
+print('Agents in each town:', np.bincount(net.place.values), '; in each sewershed:', np.bincount(shed))
+```
+
+The agents' points are the network's states `x` and `y` (longitude and latitude, here). [Analyzers](interventions_analyzers.qmd#genomes-and-surveillance) shows samples of wastewater by sewershed.
+
 ## Pitfalls
 
 - **A name does not make a place.** A stratification is spatial when it is given a geography (`patch=towns`) or `kind='space'` (`stratify(patch=ss.levels(['a', 'b'], kind='space'))`). A list of names alone makes ordinary groups, whose people mix with each other; a stratification named like places (`patch`, `region`, `district`, and so on) given only names says so in a note. `describe()` gives the kind of each stratification.

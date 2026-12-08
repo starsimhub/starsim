@@ -55,6 +55,12 @@ jax = [
     "filelock", # Without it, JAX can't limit the size of its cache of compiled code, so it doesn't keep any
 ]
 
+# Agents at points within places: geopandas for shapes (ss.geo.geography.sample() and locate()), and rasterio for population densities
+geo = [
+    "starsim_data[spatial]",
+    "rasterio",
+]
+
 # For running the tests
 test = [
     "pytest>=7.4",

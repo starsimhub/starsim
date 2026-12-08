@@ -636,7 +636,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         self.engine.define()
         self._init_memory(sim)
         super().init_pre(sim)
-        if any(getattr(a, 'needs_infection_log', False) for a in sim.analyzers.values()): # e.g. ss.infection_log
+        if any(getattr(m, 'needs_infection_log', False) for m in [*sim.analyzers.values(), *sim.connectors.values()]): # e.g. ss.infection_log
             self.infection_log = InfectionLog(disease=self.name, networks=sim.networks.keys(), timeline=self.t)
         self.engine.init_pre()
         return
@@ -1460,6 +1460,37 @@ class InfectionLog:
             kwargs = {k:np.array(v) if np.ndim(v) else v for k,v in kwargs.items()}
             self.updates.append((self.n, uids, kwargs)) # Store the number of entries so far, so only earlier entries are updated
         return
+
+    def entries(self, start=0):
+        """
+        The entries from the `start`-th on, as arrays: quick to call every step, for a module that follows the infections as they happen
+
+        They are as logged: in the order they were logged, with the time index each was logged at (`ti`), sources of -1 or NaN for
+        seeds and infections with no known source, network IDs rather than names, and without the data added later by `add_data()`;
+        see `to_df()` for a table. Columns not logged with every entry are left out.
+
+        Args:
+            start (int): the number of entries already read (e.g. `len(log)` when they were last read)
+
+        Returns:
+            A dict of arrays, by column
+
+        Example:
+            ```python
+            new = log.entries(start=self.n_read) # In a module's step()
+            self.n_read = len(log)
+            ```
+        """
+        sizes = np.cumsum([0] + [len(chunk['target']) for chunk in self.chunks])
+        first = int(np.searchsorted(sizes, start, side='right')) - 1 # The chunk holding entry `start`
+        chunks = self.chunks[max(first, 0):]
+        if not chunks or start >= self.n:
+            return dict(ti=np.array([], dtype=np.int64), source=np.array([]), target=np.array([], dtype=np.int64))
+        keys = [k for k in chunks[0] if all(k in chunk for chunk in chunks)]
+        out = {k:np.concatenate([chunk[k] for chunk in chunks]) for k in keys}
+        out['ti'] = np.concatenate([np.full(len(chunk['target']), -1 if ti is None else max(ti, 0)) for chunk,ti in zip(chunks, self.chunk_ti[max(first, 0):])])
+        skip = start - sizes[max(first, 0)]
+        return {k:v[skip:] for k,v in out.items()}
 
     def to_df(self, ti=None):
         """

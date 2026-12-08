@@ -16,10 +16,11 @@ from . import diseases
 from . import econ
 from . import mnch
 from . import networks
+from . import surveillance
 
 # Also export the contents of each subpackage at the top level, e.g. ssl.Cholera
-__all__ = ['diseases', 'econ', 'mnch', 'networks']
-for _sub in [diseases, econ, mnch, networks]:
+__all__ = ['diseases', 'econ', 'mnch', 'networks', 'surveillance']
+for _sub in [diseases, econ, mnch, networks, surveillance]:
     for _key,_val in vars(_sub).items():
         if not _key.startswith('_') and not inspect.ismodule(_val):
             globals()[_key] = _val

@@ -6,12 +6,14 @@ These exist for models in which distance matters. A compartmental run can use `G
 Used with: agents and compartments; declared and coded modules
 """
 import numpy as np
+import numba as nb
 import scipy.sparse as spsp
 import scipy.spatial as spsl
+import sciris as sc
 import starsim as ss
 from .theoretical import StaticNet
 
-__all__ = ['DiskNet', 'GeoNet', 'GridNet']
+__all__ = ['DiskNet', 'GeoNet', 'GridNet', 'RankNet']
 
 _ = None # Sentinel for "not provided" default arguments
 
@@ -207,3 +209,155 @@ class GridNet(StaticNet):
     @staticmethod
     def graph_pars():
         return dict(diagonal=False, periodic=False)
+
+
+class RankNet(ss.RandomNet):
+    """
+    Contacts mostly with people who live nearby, by rank rather than by distance
+
+    Each agent lives at a point, and each of their contacts is with the person at a random rank
+    of distance from them (the nearest person has rank 1), with the chance of rank r in proportion
+    to 1/r^alpha, as in the rank-based friendship of Liben-Nowell et al. (2005),
+    https://doi.org/10.1073/pnas.0503018102. Since it is rank and not distance that matters,
+    contacts are short in dense areas and long in sparse ones.
+
+    The points are the states `x` and `y`: within the shapes of `places` (each agent's place,
+    the state `place`, drawn in proportion to their populations), following `density` if given;
+    from `density` alone; or, with neither, uniformly in a unit square. With places or a density
+    in longitude and latitude, the points are in degrees, and are ranked by distance on the globe.
+    Agents without a point (e.g. those born later) are given one when they next form contacts.
+
+    The contacts are made once (`dynamic=False`), unless given `dynamic=True`; a pair who choose each
+    other are one contact, so the mean number of contacts is a little below `n_contacts`. Finding
+    the contacts takes time in proportion to the square of the number of agents (about ten seconds for
+    100,000 agents), using several threads (see `ss.options.threads`).
+
+    Args:
+        places (`ss.geo.geography`): places with shapes, to put the agents in (see `ss.geo.geography.sample()`)
+        density (str/dict): a population density for the points (see `ss.geo.geography.sample()`)
+        alpha (float): how strongly contacts favor those nearby: 0 ignores distance, 1 is the value of Liben-Nowell et al., and more is more local
+        kwargs (dict): passed to `ss.RandomNet`, e.g. `n_contacts`
+        pars (dict): the same parameters, as a dict
+
+    Examples:
+        ```python
+        import starsim as ss
+        import starsim.library as ssl
+
+        sim = ss.Sim(n_agents=5000, diseases='sis', networks=ssl.RankNet(n_contacts=10))
+        sim.run()
+
+        county = ss.geo.geography('Kenya', level=1, places=['Nairobi', 'Kiambu'])
+        net = ssl.RankNet(places=county, n_contacts=10) # Agents within the counties' boundaries
+        ```
+    """
+    def __init__(self, places=None, density=None, alpha=1.0, pars=None, **kwargs):
+        super().__init__(pars, **sc.mergedicts(dict(dynamic=False), kwargs))
+        self.places = places
+        self.density = density
+        self.alpha = alpha
+        self.degrees = (places.lon is not None) if places is not None else (density is not None and not isinstance(density, dict)) # Longitude and latitude, ranked on the globe
+        self.placer = ss.Dist(distname='RankNet_points') # Random numbers for the points
+        self.define_states(
+            ss.FloatArr('x', label='X position (longitude)'),
+            ss.FloatArr('y', label='Y position (latitude)'),
+            ss.IntArr('place', default=-1, label='Place'),
+        )
+        return
+
+    def place_agents(self, uids):
+        """ Give some agents their points (and places), as the class docstring says """
+        rng = self.placer.rng
+        n = len(uids)
+        if self.places is not None:
+            pops = self.places.populations
+            p = None if pops is None else pops/pops.sum()
+            place = rng.choice(len(self.places), size=n, p=p)
+            self.place[uids] = place
+            x, y = self.places.sample(place, density=self.density, rng=rng)
+        elif self.density is not None:
+            grid = ss.geo.read_density(self.density)
+            x, y = ss.geo.pixel_points(grid, grid['counts'], n, rng)
+        else:
+            x, y = rng.random(n), rng.random(n)
+        self.x[uids] = x
+        self.y[uids] = y
+        self.placer.jump() # Reset the RNG manually, as ss.RandomNet does
+        return
+
+    def coords(self, uids):
+        """ The points of some agents as 3D coordinates, whose straight-line distances rank them as distances on the globe would (in degrees) or on the plane """
+        x, y = self.x.raw[uids].astype(float), self.y.raw[uids].astype(float)
+        if not self.degrees:
+            return x, y, np.zeros_like(x)
+        lon, lat = np.radians(x), np.radians(y)
+        return np.cos(lat)*np.cos(lon), np.cos(lat)*np.sin(lon), np.sin(lat)
+
+    def pair(self, inds, n_contacts):
+        """ Find edges (see `ss.RandomNet.pair()`): each contact of each agent is with the agent at a rank drawn for it, among the agents in `inds` """
+        inds = ss.uids(inds)
+        missing = inds[np.isnan(self.x.raw[inds])]
+        if len(missing):
+            self.place_agents(missing)
+        n = len(inds)
+        counts = np.broadcast_to(np.asarray(n_contacts, dtype=np.int64), (n,))
+        if n < 2 or not counts.sum():
+            return ss.uids(), ss.uids()
+        weights = np.arange(1, n, dtype=float)**(-self.alpha)
+        cdf = np.cumsum(weights)
+        ranks = np.minimum(np.searchsorted(cdf/cdf[-1], self.dist.rng.random(int(counts.sum()))) + 1, n - 1) # Rank 1 is the nearest
+        self.dist.jump()
+        starts = np.concatenate([[0], np.cumsum(counts)])
+        friends = rank_contacts(*self.coords(inds), starts, ranks)
+        p1, p2 = np.repeat(np.arange(n), counts), friends
+        pairs = np.unique(np.column_stack([np.minimum(p1, p2), np.maximum(p1, p2)]), axis=0) # A pair who chose each other is one contact
+        return inds[pairs[:, 0]], inds[pairs[:, 1]]
+
+
+@ss.jit(parallel=True)
+def rank_contacts(x, y, z, starts, ranks):
+    """ For each agent i, the agents at the ranks `ranks[starts[i]:starts[i+1]]` of distance from them (1 = the nearest), by index """
+    n = len(x)
+    friends = np.empty(len(ranks), dtype=np.int64)
+    for i in nb.prange(n):
+        a, b = starts[i], starts[i+1]
+        if b == a:
+            continue
+        d = (x - x[i])**2 + (y - y[i])**2 + (z - z[i])**2
+        d[i] = np.inf # Not themselves
+        idx = np.arange(n)
+        want = ranks[a:b]
+        order = np.argsort(-want) # Largest rank first: the smaller ones are then among the nearest found
+        end = n
+        for k in order:
+            r = want[k]
+            select(d, idx, r - 1, end)
+            friends[a + k] = idx[r - 1]
+            end = r
+    return friends
+
+
+@ss.jit
+def select(d, idx, k, end):
+    """ Rearrange `d[:end]` (and `idx` with it) so that item k is the (k+1)th smallest, those before it no larger and those after no smaller (quickselect) """
+    lo, hi = 0, end - 1
+    while lo < hi:
+        pivot = d[(lo + hi)//2]
+        i, j = lo, hi
+        while i <= j:
+            while d[i] < pivot:
+                i += 1
+            while d[j] > pivot:
+                j -= 1
+            if i <= j:
+                d[i], d[j] = d[j], d[i]
+                idx[i], idx[j] = idx[j], idx[i]
+                i += 1
+                j -= 1
+        if k <= j:
+            hi = j
+        elif k >= i:
+            lo = i
+        else:
+            break
+    return
