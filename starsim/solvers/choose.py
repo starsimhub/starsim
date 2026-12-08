@@ -115,7 +115,7 @@ class binomial(Solver):
 
 
 class gillespie(Solver):
-    """ The exact stochastic solver for compartments (Gillespie's algorithm: one event at a time, with no error from the timestep, but slow for a large population), which has no options: `ss.Sim(solver='gillespie')` """
+    """ The exact stochastic solver for compartments (Gillespie's algorithm: one event at a time, with no error from the timestep, but slow for a large population), which has no options: `ss.Sim(solver='gillespie')`. Exact for people: states that are not people (`ss.State(people=False)`, e.g. mosquitoes) change as their expected value, once a step """
     name = 'gillespie'
     integer = True
 
@@ -128,15 +128,15 @@ class tau(Solver):
 
 class abm(Solver):
     """
-    Agents, with their options: `ss.Sim(solver=ss.solvers.abm(step='events'))`; `solver='abm'` is the same with the defaults
+    Agents, with their options: `ss.Sim(solver=ss.solvers.abm(stepping='events'))`; `solver='abm'` is the same with the defaults
 
-    Also a declared module's own way of running as agents, which the sim's does not override: `ss.Disease(..., solver=ss.solvers.abm(step='wholestep'))`;
-    or what a module's class suggests, `suggested_solver = ss.solvers.abm(step='wholestep')` in the class body, which `solver='abm'` (or `'auto'`)
-    follows, and a sim's solver that names a step (e.g. `ss.solvers.abm(step='midstep')`) overrides (see `ss.solvers.agent_solver()`).
-    So `ss.solvers.abm()` (step None) and `ss.solvers.abm(step='midstep')` differ when a module's class suggests another step.
+    Also a declared module's own way of running as agents, which the sim's does not override: `ss.Disease(..., solver=ss.solvers.abm(stepping='wholestep'))`;
+    or what a module's class suggests, `suggested_solver = ss.solvers.abm(stepping='wholestep')` in the class body, which `solver='abm'` (or `'auto'`)
+    follows, and a sim's solver that names a way of stepping (e.g. `ss.solvers.abm(stepping='midstep')`) overrides (see `ss.solvers.agent_solver()`).
+    So `ss.solvers.abm()` (stepping None) and `ss.solvers.abm(stepping='midstep')` differ when a module's class suggests another step.
 
     Args:
-        step (str): how the agents of a declared module are stepped (default None: as the module's class suggests, else 'midstep'):
+        stepping (str): how the agents of a declared module are stepped (default None: as the module's class suggests, else 'midstep'):
 
             - 'midstep': by steps, with those who arrive in a state during a step facing its rates for the rest of it, which is the more exact at a coarse step
             - 'wholestep': by steps, with rates over whole steps only, for those in the state at the start of the step, as code with `ss.bernoulli()` takes them: faster, and a little less exact at a coarse step; use it to match a model written as code
@@ -147,11 +147,11 @@ class abm(Solver):
     """
     name = 'abm'
     agents = integer = True
-    options = dict(step=(None, [None, 'midstep', 'wholestep', 'events']), rescale=(False, None), keep_times=(False, [False, True]))
-    example = "ss.solvers.abm(step='events', rescale=True)"
+    options = dict(stepping=(None, [None, 'midstep', 'wholestep', 'events']), rescale=(False, None), keep_times=(False, [False, True]))
+    example = "ss.solvers.abm(stepping='events', rescale=True)"
 
-    def __init__(self, *, step=None, rescale=False, keep_times=False):
-        super().__init__(step=step, rescale=rescale, keep_times=keep_times)
+    def __init__(self, *, stepping=None, rescale=False, keep_times=False, **kwargs):
+        super().__init__(stepping=stepping, rescale=rescale, keep_times=keep_times, **kwargs)
         check_rescale(rescale)
 
 
@@ -201,7 +201,7 @@ class Undeclared(Transmission):
     def nothing(self):
         """ Nothing to run: each step of the lifecycle is the disease's own code """
         return
-    init_pre = step_state = step_funcs = nothing
+    init_pre = step_state = step_funcs = pre_shifts = nothing
 
     init_post = Transmission.init_pars
     finalize_results = Transmission.reset_pars
@@ -350,14 +350,16 @@ def choose_solver(sim):
         solver = as_solver(solver)
     elif getattr(solver, 'dwells', None) == 'exact': # The ODE, with each dwell time as it is rather than as Erlang stages
         reason = 'requested (as an integro-differential model)'
-    elif solver.agents and solver.step is not None: # Agents in a particular way, for every declared module without its own (see agent_solver())
-        how = dict(midstep='those who arrive during a step face its rates for the rest of it', wholestep='rates over whole steps only', events='by events, in continuous time')[solver.step]
+    elif solver.agents and solver.stepping is not None: # Agents in a particular way, for every declared module without its own (see agent_solver())
+        how = dict(midstep='those who arrive during a step face its rates for the rest of it', wholestep='rates over whole steps only', events='by events, in continuous time')[solver.stepping]
         reason = f'requested ({how})'
     else:
         reason = 'requested'
     sim.solver = solver
     sim.solver_reason = reason
     check_solver_options(sim)
+    if not solver.agents:
+        too_many_groups(sim)
 
     # The population, for the solver
     init_lifetables(sim)
@@ -498,16 +500,12 @@ def init_compartments(sim, joints=None, mixing=None, trial=None):
 
 
 def check_model(sim):
-    """ Checked when the sim is built rather than when it first runs: the routes and their betas (`check_routes()`), and a value for each level; then the note on the unit """
+    """ Checked when the sim is built rather than when it first runs: the routes and their betas (`check_routes()`), and a value for each level """
     check_routes(sim)
     for mod in sim.declared: # A value for each level
         for p in mod.graph.all_pars():
             if isinstance(p.raw, ss.by) and not set(p.raw.dims) & {strat.name for m in sim.declared for strat in m.graph.derived}: # Not by a derived attribute's levels, which add no groups
                 p.raw.check(sim)
-    # The notes on what was chosen, kept in sim.notes whatever the verbosity
-    if sim.unit_source: # Said only if it may surprise: not when it is the unit of the model's own typed values, or of dates
-        obvious = sim.unit_source in ['the typed values in the model', 'start and stop dates']
-        ss.note(f"unit='{sim.unit}' (from {sim.unit_source})", sim=sim, verbose=0 if obvious else None)
     return
 
 
@@ -649,10 +647,10 @@ def joint_layout(sim, group, solver):
 
 
 def over_budget(layout):
-    """ Why tracking diseases jointly (see `joint_layout()`) takes more than `ss.options.max_joint` allows, or None """
-    budget = ss.options.max_joint
+    """ Why tracking diseases jointly (see `joint_layout()`) takes more than `ss.options.max_compartments` allows, or None """
+    budget = ss.options.max_compartments
     if budget and layout.cells > budget:
-        return f'tracking {" × ".join(layout.names)} jointly takes {layout.rows:,} compartments in each of {layout.cols:,} group{"s" if layout.cols != 1 else ""} ({layout.cells:,} in all), more than ss.options.max_joint ({budget:,})'
+        return f'tracking {" × ".join(layout.names)} jointly takes {layout.rows:,} compartments in each of {layout.cols:,} group{"s" if layout.cols != 1 else ""} ({layout.cells:,} in all), more than ss.options.max_compartments ({budget:,})'
     return None
 
 
@@ -664,7 +662,7 @@ def init_joint_states(sim, layouts=None):
     HIV who also have syphilis. Each disease in joint states becomes a dimension of the sim, whose levels
     are its compartments and which applies to the people of the others, so the model grows to the
     product of their compartments, which is counted before anything is made, and kept within
-    `ss.options.max_joint`. See `ss.solvers.JointStates`.
+    `ss.options.max_compartments`. See `ss.solvers.JointStates`.
 
     Args:
         sim (`ss.Sim`): the sim
@@ -680,7 +678,7 @@ def init_joint_states(sim, layouts=None):
         reason = over_budget(layout)
         if reason:
             raise ss.CapabilityError(f'cannot run with solver="{sim.solver}": {reason}.\n'
-                                     f'     Run with solver="abm" (or "auto", which does), or raise the limit if there is the memory for it, e.g. ss.options(max_joint={layout.cells}).')
+                                     f'     Run with solver="abm" (or "auto", which does), or raise the limit if there is the memory for it, e.g. ss.options(max_compartments={layout.cells}).')
         sim.groups.joint_strats += layout.strats
         sim.joint_states.append(ss.solvers.JointStates(sim, layout.names, reasons=layout.reasons))
         ss.note(f'the states of {" × ".join(layout.names)} are tracked jointly: {" × ".join(map(str, layout.sizes))} = {int(np.prod(layout.sizes)):,} joint states per group ({"; ".join(layout.reasons)})', sim=sim)
@@ -791,13 +789,16 @@ def why_not(sim, kind, mods=None):
     Why a sim cannot be run in one of two ways (`'compiled'`, the whole run in one compiled call; or `'jax'`, the ODE in JAX, as for gradients), in a few words, or None if it can
 
     Args:
-        sim (`ss.Sim`): the sim
+        sim (`ss.Sim`): the sim, initialized (the answer depends on what it is built into)
         kind (str): 'compiled' or 'jax'
         mods (list): for 'compiled', only these declared modules' rules
     """
     if kind not in ['compiled', 'jax']:
         errormsg = f'ss.solvers.why_not() asks about "compiled" or "jax", not {kind!r}'
         raise ValueError(errormsg)
+    if not sim.initialized:
+        errormsg = 'ss.solvers.why_not() needs an initialized sim, since the answer depends on what it is built into: call sim.init() first'
+        raise RuntimeError(errormsg)
     rows = dict(compiled=compiled, jax=jax)[kind]
     rows = [rule for rule in rows if rule.scope == 'declared'] if mods else rows
     for rule,_,values in findings(sim, rows, mods):
@@ -1117,6 +1118,28 @@ def refused_joints(sim):
             yield dict(reason=reason, names=" × ".join(sorted(group.names)))
 
 
+def too_many_groups(sim):
+    """ Compartments (states times groups) beyond `ss.options.max_compartments` in a compartmental run, saying what multiplies them: a note under solver='auto', which still runs them (as agents, there would be too few in each group), and a warning for a compartmental solver that was asked for """
+    budget = ss.options.max_compartments
+    if not budget:
+        return
+    strats = {s.name:(s.n, None) for s in sim.groups.strats if s.owner is None} # The model's own
+    for mod in sim.pars.interventions.values(): # Those deliveries add as compartments (e.g. the levels of a boxcar)
+        for strat in (mod.dims(sim, sim.solver) if hasattr(mod, 'dims') else []):
+            strats.setdefault(strat.name, (strat.n, mod.name))
+    states = sum(len(mod.graph.states) for mod in sim.declared)
+    groups = int(np.prod([k for k,_ in strats.values()]))
+    n = states*groups
+    if n > budget:
+        sizes = ' × '.join(f'{name} {k}' + (f' (from "{owner}")' if owner else '') for name,(k,owner) in strats.items() if k > 1)
+        msg = f'it has {states} states in each of {groups:,} groups ({sizes}), {n:,} compartments, more than ss.options.max_compartments ({budget:,}), so a run may take much memory and time; fewer levels (e.g. wider age groups) make it smaller, and ss.options(max_compartments={n}) allows it without this'
+        if sim.pars.solver == 'auto':
+            ss.note(msg, sim=sim)
+        else:
+            ss.warn(msg)
+    return
+
+
 layouts = [ # What the layout of the compartments refuses, found by making it (see init_layouts())
     Rule('declared', refused_layout, ASKED, '{reason}', 'module: {mod.name}'),
     Rule('sim', refused_mixing, ASKED, '{reason}', 'networks'),
@@ -1145,7 +1168,10 @@ def own_steps(sim):
     others = [mod for mod in sim.modules if mod.name in names and mod not in sim.declared]
     if not others:
         return None
-    kinds = list(dict.fromkeys(modifier_steps(mod) if isinstance(mod, ss.modify) else 'a module written as code' for mod in others))
+    def kind(mod):
+        why = mod.in_compartments.stepped_by() if isinstance(mod, ss.Event) and mod.in_compartments is not None else None
+        return modifier_steps(mod) if isinstance(mod, ss.modify) else f'a delivery that {why}' if why else 'a module written as code'
+    kinds = list(dict.fromkeys(kind(mod) for mod in others))
     one = len(others) == 1
     return dict(names=sc.strjoin(mod.name for mod in others), has='has' if one else 'have', its='its' if one else 'their', kinds=' or '.join(kinds))
 
@@ -1310,6 +1336,17 @@ def as_ode(sim, **kwargs):
                     if isinstance(p, ss.par) and isinstance(copy, ss.par) and isinstance(was, ss.par) and repr(p.raw) != repr(was.raw):
                         copy.value = sc.dcp(p.raw)
     return new
+
+
+def model_ode(sim):
+    """ The model as an ODE, initialized, without the interventions (for `R0()` and `describe()`, which are before any intervention), so over the model's own groups, not those deliveries add (e.g. has_vaccine); with them if the model needs them (e.g. a rate that reads a delivery) """
+    delivered = {mod.name for mod in sim.interventions()} | {mod.product.name for mod in sim.interventions() if getattr(mod, 'product', None) is not None}
+    def owner(arg): # The module a condition refers to, e.g. an event of a delivery (vx.ever)
+        arg = arg.module if isinstance(arg, ss.conditions.Event) else arg.args[0] if isinstance(arg, ss.conditions.Cond) and arg.args else arg
+        return ss.conditions.modname(arg) if isinstance(arg, (str, ss.Module)) else None
+    graphs = [[vars(tr) for tr in mod.graph.transitions.values()] + [mod.graph.attrs, mod.graph.exprs] for mod in sim.declared]
+    reads = any(owner(arg) in delivered for part in ss.expressions.nodes(graphs) if isinstance(part, ss.conditions.Cond) for arg in part.args[:1])
+    return as_ode(sim, verbose=0, **({} if reads else dict(interventions=None))).init()
 
 
 def in_proportions(sim):

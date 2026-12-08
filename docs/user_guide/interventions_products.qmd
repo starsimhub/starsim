@@ -51,7 +51,7 @@ msim = ss.parallel(scenarios)
 msim.plot('sis.I')
 ```
 
-`doses=[0.85, 1.0]` gives a vaccine in doses, with the fraction of the full protection after each.
+`doses=[0.85, 1.0]` gives a vaccine in doses, with the fraction of the full protection after each. It is leaky, and does not wane (yet).
 
 **Who is vaccinated again.** A delivery skips people who already hold its product, with two exceptions: with `doses=`, someone who holds some doses gets the next one (until they have them all); and with a product that fades by a shape or a function (below), a new dose restarts its protection.
 
@@ -302,7 +302,7 @@ Each of these is an event, which can trigger a delivery (`when=`), and a result 
 | Each name in `outcomes=`, e.g. `screening.high` | A test with `outcomes=` | Those with that result; `positive` is any but the last, and `negative` the last |
 | `cured`, `failed`, `unneeded` | A treatment that cures or moves people (`cure=` or `moves=`) | Those cured; infected and not cured; not infected (or in no source of the transitions it cures along) |
 | `never_ran` | A delivery with `queue=` a duration | Those still waiting when their time in the queue ran out |
-| `held` (a condition, not an event) | A product, e.g. `who=vaccine.held`, or every product of a kind, `ss.Vaccine.held` | Those who hold it now |
+| `held` (a condition, not an event) | A product, e.g. `who=vaccine.held`, or every product of a kind, `ss.Vaccine.held` | Those who hold it now (for an all-or-nothing vaccine, those it protects) |
 
 The transitions of a disease (`measles.infection`, or a branch, `tr.to(state)`) and the events of [pregnancy](populations_people.qmd#births-and-deaths) (`pregnancy.birth`) are events in the same way; see [Interventions](interventions_interventions.qmd#appendix-who-and-when).
 
@@ -315,8 +315,8 @@ The transitions of a disease (`measles.infection`, or a branch, `tr.to(state)`) 
 | | A dict by transition, e.g. `dict(progression=0.5)` | Scales the rate of that transition | All |
 | | A dict by disease, e.g. `dict(hpv16=0.9975, hpv18=0.9975)` | Protection against each disease, with `disease=[...]` | All |
 | | An `ss.by()` over the strains of a disease, one value per strain | Protection against acquiring each strain | All |
-| `leaky=False` | A number | All or nothing: that fraction fully protected, the rest not at all | All |
-| `doses=` | A list, e.g. `[0.85, 1.0]` | The fraction of the full protection after each dose | All |
+| `leaky=False` | A number | All or nothing: that fraction fully protected, the rest not at all; only those protected hold it (`vx.held`), so use the delivery's `ever` for everyone who received it | All |
+| `doses=` | A list, e.g. `[0.85, 1.0]` | The fraction of the full protection after each dose; not with `waning=` or `leaky=False` (yet) | All |
 | `waning=` | A duration, e.g. `ss.years(3)` | Protection lost after an exponentially distributed time with that mean | All |
 | | `ss.boxcar(plateau=..., decay=...)` | Full for `plateau`, then (with `decay=`) an exponential decline; `stages=` is the number of levels in a compartmental run | Agents; approximated by compartments (the end of the plateau is spread out) |
 | | A function, `fn(t)` or `fn(t, sim, uids)` | The fraction of protection left at a time `t` since delivery | Agents |

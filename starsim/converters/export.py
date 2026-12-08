@@ -303,7 +303,10 @@ def flatten(sim):
             extra = ''
             if what == 'network':
                 raw, eff = (contact_rate(sim, diseases[0].engine, saturated=k) if diseases else 0.0 for k in (False, True))
-                extra = f' (written as homogeneous mixing with {raw:n} contacts per {unit}' + (f', each transmitting at most once in a step, so {eff:.4g} in effect)' if raw and eff != raw else ')')
+                if raw is None: # A contact matrix
+                    extra = f' (no single number of contacts, so written as homogeneous mixing with 1 contact per {unit})'
+                else:
+                    extra = f' (written as homogeneous mixing with {raw:n} contacts per {unit}' + (f', each transmitting at most once in a step, so {eff:.4g} in effect)' if raw and eff != raw else ')')
             lost.append(f'not exported: {what} "{mod.name}"{extra}')
     if getattr(sim, 'joint_states', None):
         lost.append('not exported: the coupling between diseases (each is written on its own)')

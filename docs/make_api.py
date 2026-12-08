@@ -106,12 +106,12 @@ module_order = list(module_titles.keys())
 modeling = '''
     Sim MultiSim parallel demo
     People population
-    Disease SIR SIS SEIR State states pars par Transition move birth death lifetable immigration emigration migration outcome lifelong
+    Disease SIR SIS SEIR State states pars par Transition move birth death lifetable immigration emigration migration outcome fixed_for_life
     on attr mother ref transfer levels by timeseries seasonal Strains immunity
     RandomNet DegreeNet SexualNet PrenatalNet PostnatalNet BreastfeedingNet MixingPool contacts
     Births Deaths Pregnancy preterm
     Event Delivery at_age capacity vaccinate screen treat Vaccine Diagnostic Treatment boxcar modify infection_log
-    Result Results SimData
+    Result FlowResult StockResult RatioResult Results SimData
     years months weeks days Duration per prob freq peract perday perweek permonth peryear
     probperday probperweek probpermonth probperyear freqperday freqperweek freqpermonth freqperyear date schedule
     uniform normal truncnorm lognormal expon poisson nbinom binom beta_dist weibull gamma erlang constant randint

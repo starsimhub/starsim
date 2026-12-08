@@ -102,7 +102,7 @@ class GeoNet(ss.RandomNet):
     Each agent lives in a place, in proportion to its population. Most of an agent's
     contacts are in their own place, and the rest are in other places, more of them in
     places that are large and near, as in a gravity model: the fraction going from place i
-    to place j is in proportion to `pop_j/distance_ij**c`. Within each place, contacts
+    to place j is in proportion to `pop_j/distance_ij**distance_power`. Within each place, contacts
     are paired at random. A country's places need no download (see `ss.geo.geography`).
 
     The place of each agent is the state `place`, an index into `geo.names`. Like
@@ -112,7 +112,7 @@ class GeoNet(ss.RandomNet):
         places (str/`ss.geo.geography`): a country by name, or a geography with populations and distances
         level (int): for a country, the administrative level (see `ss.geo.geography`)
         local (float): the fraction of contacts in an agent's own place
-        c (float): how quickly contacts fall off with distance
+        distance_power (float): how quickly contacts fall off with distance: the exponent of the distance, as in `ss.geo.gravity()`
         kwargs (dict): passed to `ss.RandomNet`, e.g. `n_contacts` and `dur`
         pars (dict): the same parameters, as a dict
 
@@ -125,14 +125,14 @@ class GeoNet(ss.RandomNet):
         sim.run()
         ```
     """
-    def __init__(self, places='Kenya', level=1, local=0.9, c=2.0, pars=None, **kwargs):
+    def __init__(self, places='Kenya', level=1, local=0.9, distance_power=2.0, pars=None, **kwargs):
         super().__init__(pars, **kwargs)
         self.geo = places if isinstance(places, ss.geo.geography) else ss.geo.geography(places, level=level)
         if self.geo.populations is None or self.geo.distances is None:
             errormsg = f'ssl.GeoNet() needs the populations and distances of its places, which {self.geo} does not have'
             raise ValueError(errormsg)
         self.local = local
-        self.c = c
+        self.distance_power = distance_power
         self.frac = self.contact_fracs()
         self.define_states(
             ss.IntArr('place', default=ss.choice(a=len(self.geo), p=self.geo.populations/self.geo.populations.sum()), label='Place'),
@@ -143,7 +143,7 @@ class GeoNet(ss.RandomNet):
         """ The fraction of the contacts of the people of each place (rows) that are in each place (columns), as a sparse array """
         pop, dist = self.geo.populations, self.geo.distances
         with np.errstate(divide='ignore'):
-            away = pop[None, :]/dist**self.c
+            away = pop[None, :]/dist**self.distance_power
         away[~np.isfinite(away)] = 0 # Including each place itself
         totals = away.sum(axis=1, keepdims=True)
         away = np.divide(away, totals, out=np.zeros_like(away), where=totals > 0)

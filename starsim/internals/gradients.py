@@ -580,8 +580,10 @@ class Run(sc.prettyobj):
             reached = y*X['sh_sel'][k]*X['sh_due'][k, ti]
             a = reached*X['sh_cov'][k]
             b = reached - a
+            m = a*(1 - X['sh_take'][k]) # Of those reached, those not protected by an all-or-nothing product
+            a = a - m
             moves = X['sh_moves'][k] # 1 for a move between states, whose people land in the state's compartments (sh_land)
-            y = y - reached + (1 - moves)*(a @ X['sh_to'][k]) + X['sh_land'][k]*(a.sum(axis=0) @ X['sh_to'][k]) + b @ X['sh_rest'][k]
+            y = y - reached + (1 - moves)*(a @ X['sh_to'][k]) + X['sh_land'][k]*(a.sum(axis=0) @ X['sh_to'][k]) + b @ X['sh_rest'][k] + m @ X['sh_miss'][k]
         return y
 
     def prepare(self, X):
@@ -742,7 +744,7 @@ def capture(engine, compact=True):
     X['y'] = np.array(y, dtype=float)
     sh = engine.shifts # The deliveries, with where each group's people go as matrices
     onehot = lambda to: np.eye(engine.n_groups)[to] if len(to) else np.zeros((0, engine.n_groups, engine.n_groups))
-    X.update(sh_due=sh.due.astype(float), sh_sel=sh.sel, sh_cov=sh.cov, sh_to=onehot(sh.to), sh_rest=onehot(sh.rest), sh_land=sh.land, sh_moves=(sh.land.sum(axis=(1, 2)) > 0).astype(float))
+    X.update(sh_due=sh.due.astype(float), sh_sel=sh.sel, sh_cov=sh.cov, sh_to=onehot(sh.to), sh_rest=onehot(sh.rest), sh_take=sh.take, sh_miss=onehot(sh.miss), sh_land=sh.land, sh_moves=(sh.land.sum(axis=(1, 2)) > 0).astype(float))
     return sc.obj(program=program, how=(dt, npts, solver, n_sub), X=X)
 
 
@@ -933,6 +935,8 @@ def concat_runs(runs):
             continue
         elif key in ['groups', 'denoms']: # By result
             out[key] = sc.obj({k:np.concatenate([run[key][k] for run in runs]) for k in runs[0][key]})
+        elif key == 'parts': # A ratio's numerator and denominator, by result
+            out[key] = sc.obj({k:[np.concatenate([run[key][k][i] for run in runs]) for i in range(2)] for k in runs[0][key]})
         else:
             out[key] = np.concatenate([run[key] for run in runs])
     out.group_ti = None
@@ -1284,6 +1288,9 @@ class Density(sc.prettyobj):
         self.init_several()
         if modified:
             raise Unsupported(f'a modifier of the fitted parameter "{modified[0]}"')
+        delays = [f'{mod.name}.{name}' for mod in self.mods for name,oc in mod.graph.outcomes.items() if isinstance(oc.delay, ss.par) and {oc.delay.name, f'{mod.name}.{oc.delay.name}'} & set(self.names)]
+        if delays: # Its delay is a table of fractions by step (see ss.solvers.Engine.delay_kernel()), not a function of the value
+            raise Unsupported(f'the fitted delay of the outcome "{delays[0]}"')
         self.init_program()
         self.init_outputs()
         for p,val in zip(self.fitted, self.x0): # A prior that is not covered says so now, not when the density is first traced

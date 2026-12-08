@@ -77,14 +77,14 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         stratify (dict): the dimensions, as `stratify()` takes them, e.g. `dict(age={0: 0.3, 15: 0.6, 65: 0.1}, risk=ss.levels(['low', 'high'], states=[I]))`
         rel_sus (Dist): a distribution that each person's susceptibility is drawn from once, e.g. `ss.lognormal(mean=1, std=0.5)` (also in `ss.SIR` and the other ready-made diseases); it needs agents, so `solver='auto'` runs them, and a compartmental solver uses its mean, with a note. For a value by group, give `ss.levels(..., rel_sus=[...])` to `stratify()`
         rel_trans (Dist): likewise, each person's infectiousness, e.g. `ss.gamma(shape=0.2, scale=5)` (a mean of 1) for superspreading
-        solver (abm): how this disease runs as agents, whatever the sim's solver says, e.g. `ss.solvers.abm(step='wholestep')` (see below); an error for a compartmental run
+        solver (abm): how this disease runs as agents, whatever the sim's solver says, e.g. `ss.solvers.abm(stepping='wholestep')` (see below); an error for a compartmental run
         kwargs (dict): one keyword per state, transition, parameter, result, function, or modifier (`ss.modify()`, of its own quantities, e.g. `fading=ss.modify('rel_trans', multiply=0.5, who=I)`); also `name`, `label`, and `dt`
 
     A disease's own `solver=` is useful when one disease of a sim needs a different way of running as agents from the others:
 
-    - `ss.solvers.abm(step='wholestep')`: by steps, with rates applied over whole steps to those in the state at the start of the step, as code with `ss.bernoulli()` does; faster, and a little less exact when the step is coarse
-    - `ss.solvers.abm(step='events')`: event by event, in continuous time
-    - by default: the sim's, if it names a step; else the class's `suggested_solver` (e.g. `suggested_solver = ss.solvers.abm(step='wholestep')` in the class body); else `'midstep'` (see `ss.solvers.abm()` and `ss.solvers.agent_solver()`)
+    - `ss.solvers.abm(stepping='wholestep')`: by steps, with rates applied over whole steps to those in the state at the start of the step, as code with `ss.bernoulli()` does; faster, and a little less exact when the step is coarse
+    - `ss.solvers.abm(stepping='events')`: event by event, in continuous time
+    - by default: the sim's, if it names a step; else the class's `suggested_solver` (e.g. `suggested_solver = ss.solvers.abm(stepping='wholestep')` in the class body); else `'midstep'` (see `ss.solvers.abm()` and `ss.solvers.agent_solver()`)
 
     The results are the number in each state (`I`), the flow along each transition by its
     name (`infection`, with its cumulative total as `res.infection.cum`), and the results and
@@ -120,11 +120,12 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
     graph = None # Its declared states and transitions (`ss.graph.Graph`); None for a disease written as code
     engine = None # Runs the declared part (see ss.solvers.make_engine()); created when the sim is initialized
     infection_log = None # An InfectionLog, if an analyzer needs it (e.g. ss.infection_log; see ss.Analyzer)
-    suggested_solver = None # How a declared module's class suggests it runs as agents, e.g. ss.solvers.abm(step='wholestep') (or the step, 'wholestep'): followed unless the sim's solver names a step, or the module has its own solver= (see ss.solvers.agent_solver())
+    suggested_solver = None # How a declared module's class suggests it runs as agents, e.g. ss.solvers.abm(stepping='wholestep') (or the step, 'wholestep'): followed unless the sim's solver names a step, or the module has its own solver= (see ss.solvers.agent_solver())
     code_pars = () # Parameters of a declared module that its own code reads rather than its graph (e.g. ss.Pregnancy's fertility rates)
     remembered = () # The transitions whose memory something reads, by name (see _init_memory())
     remembered_events = {} # Other events whose memory something reads, by name: what the engine asks of each move (see _init_memory())
     trans_rng = None # The draws of transmission over each edge (ss.multi_random('source', 'target')), for transmit(rel_trans=..., rel_sus=...): a disease written as code defines it in __init__()
+    _transmit_noted = False # Whether R0() or Rt() has said that its own transmit() is left out (once)
 
     _infection_methods = ['set_prognoses', 'transmissibility', 'susceptibility', 'route_betas', 'set_outcomes', 'finalize_infections', 'compute_transmission', 'transmit_route', 'set_congenital'] # Methods of ss.AgentDisease's transmission, which a declared transition never calls
 
@@ -159,9 +160,9 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             try:
                 solver = ss.solvers.as_solver(solver)
             except ValueError as e:
-                raise ValueError(f'{e} (a module\'s own solver is a way of running as agents, e.g. ss.solvers.abm(step="wholestep"))') from None
+                raise ValueError(f'{e} (a module\'s own solver is a way of running as agents, e.g. ss.solvers.abm(stepping="wholestep"))') from None
             if not isinstance(solver, ss.solvers.abm):
-                raise ValueError(f'A module\'s own solver is a way of running as agents, ss.solvers.abm(step=...), not {solver!r}: the sim\'s solver= says how the whole model runs')
+                raise ValueError(f'A module\'s own solver is a way of running as agents, ss.solvers.abm(stepping=...), not {solver!r}: the sim\'s solver= says how the whole model runs')
         self.solver = solver # Its own way of running as agents (see ss.solvers.agent_solver()); None follows the sim's
         self.callbacks = [] # Functions called with the agents an event happened to: see add_callback()
         if len(args) and (args[0] is None or isinstance(args[0], dict)): # Parameters can also be the first argument
@@ -524,16 +525,39 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             ```
         """
         if self.sim is not None and self.sim.initialized:
-            sim = ss.solvers.as_ode(self.sim, verbose=0).init()
+            sim = ss.solvers.choose.model_ode(self.sim)
             dis = sim.diseases[self.name]
         else: # This disease alone, whatever the sim names it
             sim = ss.Sim(sc.dcp(self), solver='ode', verbose=0).init()
             dis = sim.diseases[0]
-        ngm = self._check_ngm(dis.engine.next_generation(), 'R0')
-        return ngm if matrix else spectral_radius(ngm)
+        ngm = self._ngm(dis.engine, 'R0')
+        if matrix:
+            return ngm
+        R0 = spectral_radius(ngm)
+        infected = {id(st) for st in dis.graph.infected}
+        missed = dict.fromkeys(dst.name for tr in dis.graph.acquisitions for dst in tr.dest if isinstance(dst, ss.State) and id(dst) not in infected)
+        if R0 == 0 and missed: # E.g. S >> E @ beta*I with E not marked infected, so no new infection is counted until it reaches I
+            ss.note(f'R0 of "{self.name}" is 0, since infection moves people into {sc.strjoin(missed)}, which {"is" if len(missed) == 1 else "are"} not marked infected; mark {"it" if len(missed) == 1 else "them"} so, e.g. ss.State("{next(iter(missed))}", infected=True)', sim=self.sim)
+        return R0
 
-    def _check_ngm(self, ngm, what):
-        """ The next-generation matrix of `R0()` or `Rt()`, which is None for a disease that infects nobody """
+    def _ngm(self, engine, what, y=None, note=True):
+        """
+        The next-generation matrix of `R0()` or `Rt()` (see `ss.solvers.Compartmental.next_generation()`): from the declared rates of infection, so
+        a `transmit()` of the disease's own is left out (with a note); an error for a disease that infects nobody, or whose rate of infection is a function
+        """
+        is_func = lambda leaf: isinstance(leaf, ss.par) and callable(leaf.raw) and not isinstance(leaf.raw, (ss.Dist, ss.parameters.TimeValue, ss.TimePar))
+        funcs = [flow.tr.name for flow in engine.flows if getattr(flow.tr, 'acquisition', False) and flow.expr is not None and any(is_func(leaf) for leaf in flow.expr.leaves)]
+        if funcs:
+            errormsg = f'{what} of "{self.name}" cannot be worked out, since its rate of {funcs[0]} is a function, whose dependence on the people infected is not known; write it as an expression of the states, e.g. beta*I'
+            raise ss.CapabilityError(errormsg)
+        if self.custom_transmit and note and not self._transmit_noted: # Once for the module
+            ss.note(f'{what} of "{self.name}" is from its declared rates of infection; its own transmit() is left out', sim=self.sim)
+            self._transmit_noted = True
+        engine._own_rates = True # The declared rates, which its own transmit() replaces in a run
+        try:
+            ngm = engine.next_generation(y=y)
+        finally:
+            engine._own_rates = False
         if ngm is None:
             errormsg = f'Nothing in "{self.name}" moves people into an infected state, so it has no {what}'
             raise ValueError(errormsg)
@@ -592,9 +616,9 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
                 total = now.sum(axis=0)
                 frac = np.divide(now, total, out=np.full_like(now, 1/len(comps)), where=total > 0)
                 y[comps] = frac*vals[row]
-            values[row] = spectral_radius(self._check_ngm(engine.next_generation(y=y), 'R'))
+            values[row] = spectral_radius(self._ngm(engine, 'R', y=y, note=row == 0))
         timevec = sim.results.timevec[tis]
-        return ss.Result(name='Rt', label=f'R over time ({self.name})', module=self.name, kind='ratio', scale=False, timevec=timevec, values=values)
+        return ss.RatioResult(name='Rt', label=f'R over time ({self.name})', module=self.name, scale=False, timevec=timevec, values=values)
 
     def init_pre(self, sim):
         """ Link the disease to the sim, create its engine and objects, initialize results, and start its infection log if an analyzer needs it (e.g. `ss.infection_log`); see `ss.Module.init_pre()`
@@ -734,7 +758,10 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
 
         The declared transitions are all taken together in `step()`, after the interventions,
         so a delivery sees the same people under every solver (as agents and as compartments).
+        Compartments age by cohort here, before the interventions (see `ss.solvers.Compartmental.pre_shifts()`).
         """
+        if self.engine is not None:
+            self.engine.pre_shifts()
         return
 
     def on_death(self, uids):
@@ -867,8 +894,9 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         counted in its flow. A disease with one transmission can leave out the argument (`def transmit(self):`); with several, `transition`
         says which (e.g. `if transition.name == 'infection':`). As agents, it gives the new cases' UIDs (those not in one of the transition's
         source states are not moved); as compartments, the number infected in each group (or one number), taken from the source states in
-        proportion. Under the ODE, it is taken once a step, at the start, as a move of that many (as `ss.move()` from code is), so the ODE no
-        longer integrates that transition within the step: give a rate (e.g. `S >> I @ (lambda self, sim: ...)`) to keep it exact. Anything that
+        proportion. Under every compartmental solver, it is taken once a step, at the start, as a move of that many (as `ss.move()` from code is), so
+        that transition is no longer worked out within the step, even if the override only returns `super().transmit()`: the ODE is first order
+        in dt, and binomial, Gillespie, and tau runs depend on the step (a note says so). A rate of the states (`S >> I @ beta*I`) keeps it within the step. Anything that
         needs individuals (UIDs) raises an error in a compartmental run; `if isinstance(self.sim.solver, ss.solvers.ode):` can give each its own.
 
         **As array operations.** With `rel_trans` and `rel_sus`, it is the same transmission as an operation that code calls, as agents (in a
@@ -1192,8 +1220,8 @@ class AgentDisease(Disease):
         """ The counts of the states (one for each `ss.BoolState`), and the prevalence and new infections """
         super().init_results()
         self.define_results(
-            ss.Result('prevalence', dtype=float, scale=False, label='Prevalence', kind='ratio'),
-            ss.Result('infection',  dtype=int,   scale=True,  label='New infections', kind='flow'),
+            ss.RatioResult('prevalence', dtype=float, scale=False, label='Prevalence'), # Averaged over a period, as the people alive are not yet a result here
+            ss.FlowResult('infection',  dtype=int,   scale=True,  label='New infections'),
         )
         return
 
@@ -1450,7 +1478,7 @@ class InfectionLog:
             class new_infections(ss.Analyzer):
                 def init_results(self):
                     super().init_results()
-                    self.define_results(ss.Result('known', label='Infections from a known source', kind='flow'))
+                    self.define_results(ss.FlowResult('known', label='Infections from a known source'))
 
                 def step(self):
                     df = self.sim.diseases.sir.infection_log.to_df(ti=self.ti)
@@ -1580,7 +1608,7 @@ class SEIR(Disease):
     Args:
         beta (float/`ss.per`/dict): the transmission rate (per contact, if there are networks, over each step of the contact, so `ss.probperday(p)` gives each contact a chance p in a day; a dict gives one per network, and `default=` for the networks it does not name)
         init_prev (float): the fraction of people who start infected, who start exposed, in `E` (for a number of people, give `init_n=` instead); to start people infectious, give `init=dict(I=0.01)` or `init_n=dict(I=10)` instead
-        dur_exp (float/`ss.Duration`/`ss.Dist`): the mean time that people are exposed (latent) for (by default 3 days; a number is in the model's unit), as an exponential
+        dur_exp (float/`ss.Duration`/`ss.Dist`): the mean time that people are exposed (latent) for (by default 3 days; a number is in days, unless the sim is given unit=), as an exponential
         dur_inf (float/`ss.Duration`/`ss.Dist`): the mean time that people are infectious for (by default 10 days), as an exponential
         p_death (float): the probability of death from infection, at the end of the infection (by default 0)
         kwargs (dict): passed to `ss.Disease`, e.g. `name`

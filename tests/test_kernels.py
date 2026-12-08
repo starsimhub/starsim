@@ -35,6 +35,10 @@ def test_ode():
     for key in ['seir', 'commute', 'malaria', 'tb', 'delay', 'biting']: # Seasonal, stages and a branch; mixing, commuting and aging; counts that are not people; a transfer, so stepped; a conveyor; a weighted count
         diff = largest_diff(run(key, 'all'), run(key, 'step'))
         assert diff < 1e-9, f'{key}: the whole run differs from the stepped one by {diff}' # A value that varies in time is tabulated for a whole run, and worked out at each stage when stepped
+    S, I, R = ss.states('S I R') # An epidemic that dies out: its infected end at 0, not in subnormal numbers, which are many times slower
+    sim = ss.Sim(ss.Disease(infection=S >> I @ 0.1*I, recovery=I >> R @ 1.0, init=dict(I=0.01), name='sir'), stop=1000, solver='ode', **kw).run()
+    I = sim.results.sir.I.values
+    assert I[-1] == 0 and not ((I > 0) & (I < 1e-300)).any()
     return
 
 

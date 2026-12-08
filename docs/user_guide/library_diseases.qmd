@@ -185,6 +185,8 @@ Since these are declared, `describe()`, `diagram()`, and `equations()` work on a
 ssl.Typhoid().equations()
 ```
 
+Several (such as `ssl.TB`, `ssl.Measles`, and `ssl.Polio`) declare births and deaths of their own, for a population of constant size. Given demographics of its own, the sim's births (`ss.birth()`, `ss.Births`, or `ss.Pregnancy`) take the place of the disease's births, and its deaths (`ss.death()` or `ss.Deaths`) the place of the disease's deaths of everyone, with a note. The disease keeps its deaths from the disease, and newborns start where its own births put them (e.g. `ssl.Measles`'s in maternal immunity).
+
 One of them needs agents rather than compartments: `ssl.Syphilis`, because the falling infectiousness of latent syphilis depends on the time each person has spent in that stage (`El.time_in`, in two modifiers of `rel_trans` declared in the class), a clock that is kept for each person. The two sexually transmitted infections, `ssl.Syphilis` and `ssl.Gonorrhea`, also take a probability of transmission per act (`ss.peract`), so they need a sexual network such as `ss.SexualNet`, whose partnerships run as agents. The rest run under any solver.
 
 ## Adapting a library module

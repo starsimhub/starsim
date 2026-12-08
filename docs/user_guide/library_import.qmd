@@ -45,7 +45,7 @@ sc.savetext(filename, odin_code)
 sim = ss.import_from(filename, start='2025-01-01', dur=ss.days(365))
 ```
 
-The format is told from the file (or given with `format='odin'`). odin has no time unit, so its numbers are taken to be per day (`unit=` says otherwise), and has no stop, so the sim needs `stop=` or `dur=`; `start=` gives it dates. Other arguments change the model as it is read: `pars=dict(beta=1.5)` gives a parameter another value, and `dt=` a step.
+The format is told from the file (or given with `format='odin'`). odin has no time unit, so its numbers are taken to be per day (`unit=` says otherwise), and has no stop, so the sim needs `stop=` or `dur=`; `start=` gives it dates. Other arguments change the model as it is read: `pars=dict(beta=1.5)` gives a parameter another value (`ss.par(1.5, bounds=[0.5, 3])` with bounds, to fit it), and `dt=` a step.
 
 The importer prints how it read each rate, which is the first thing to check. Each `deriv()` is written as total flows in and out, as in most textbooks and frameworks, while a Starsim transition is a rate per person, so each importer divides each total flow by the state people leave, and classifies what is left:
 
@@ -231,7 +231,7 @@ json_file = os.path.join(folder, 'two_patch.json')
 print(ss.export_to(two_patch, 'json', filename=json_file))
 ```
 
-A transition with a split or a minimum stay is written as the arguments of `ss.Transition()`, and a network, an intervention, or a disease written as code as its type and the parameters that differ from its defaults (`{"type": "RandomNet", "n_contacts": 5}`). `ss.import_from(json_file)` reads it back, as for any import. Reading a file runs no code from it: each expression is checked, and only the model's own names and Starsim's and NumPy's functions are allowed. What the form does not carry yet, such as outcomes, modifiers (`ss.modify()`), strains, and functions, is listed as `ss.errors.LossyExport`, as for any export.
+A transition with a split or a minimum stay is written as the arguments of `ss.Transition()`, a network, an intervention, or a disease written as code as its type and the parameters that differ from its defaults (`{"type": "RandomNet", "n_contacts": 5}`), and a contact matrix over the model's stratifications as the arguments of `ss.contacts()` (`{"type": "contacts", "age": [[...]]}`). `ss.import_from(json_file)` reads it back, as for any import. Reading a file runs no code from it: each expression is checked, and only the model's own names and Starsim's and NumPy's functions are allowed. What the form does not carry yet, such as outcomes, modifiers (`ss.modify()`), deliveries and events (`ss.vaccinate()`, `ss.Event()`), strains, and functions, is listed as `ss.errors.LossyExport`, as for any export.
 
 ### Forecast hubs
 

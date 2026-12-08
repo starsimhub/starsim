@@ -83,6 +83,7 @@ def reuse(args, members, names=None):
     pars = {}
     endpoints = set() # States that the transitions given move people between, which this disease will own
     counted = {} # States counted in a rate (I.n), which may be another disease's
+    read = {} # States of a disease read in a rate, e.g. 0.3*I: copied with it, so they must be ones the transitions move people between
     conds = [] # Conditions in a who=, which may be on another disease's states
     walked = (list, tuple, ss.conditions.Cond, ss.State, ss.par, ss.Transition, ss.expressions.Expr, ss.outcome, ss.transitions.FlowSum) # What walk() finds things in; anything else (numbers, text, arrays) it would pass over
     seen = {} # The shallowest depth each object has been walked from, with or without where=: what it adds is the same each time, and walking it again from deeper finds nothing more
@@ -103,6 +104,8 @@ def reuse(args, members, names=None):
         elif isinstance(obj, (ss.State, ss.Transition, ss.expressions.Expr, ss.outcome, ss.transitions.FlowSum)) and depth < 6:
             if getattr(obj, 'module', None) is not None and isinstance(obj, (ss.State, ss.Transition)):
                 owners[id(obj.module)] = obj.module
+                if isinstance(obj, ss.State) and depth:
+                    read[id(obj)] = obj
             if isinstance(obj, ss.Transition):
                 ends = [st for st in (obj.source or []) + (obj.dest or []) if isinstance(st, ss.State)]
                 endpoints.update(id(st) for st in ends)
@@ -116,6 +119,12 @@ def reuse(args, members, names=None):
                 if key not in ['module', 'who'] and isinstance(val, walked): # who= as given is also kept resolved, as _who_now
                     walk(val, depth + 1, where or key == '_who_now')
     walk(list(args) + list(members.values()))
+    for key,st in read.items():
+        if key not in endpoints and key not in counted: # It would be copied as an empty state of this disease
+            path = f'{st.module.name}.{st.name}'
+            errormsg = (f'A rate reads {path}, a state of another disease ("{st.module.name}"), which would be copied as an empty state of this one; a state in a rate is a transmission from it, which comes only from a disease\'s own states. '
+                        f'To read how many people are in it, use its fraction or count, e.g. 5*{path}.frac or {path}.n; to act on the people in it, give the transition who={path}.')
+            raise ValueError(errormsg)
     others = {key:st for key,st in counted.items() if key not in endpoints and getattr(st, 'module', None) is not None} # Another disease's state in a rate, e.g. syph.I.n: a reference to it, not a copy
     for cond in conds: # A condition on another disease's states is kept as it is, unless it is on a state being copied
         if not any(id(mod.graph.states.get(name)) in endpoints for mod,name in ss.conditions.leaf_states(cond) if getattr(mod, 'graph', None) is not None):

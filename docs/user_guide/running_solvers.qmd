@@ -24,15 +24,17 @@ Two words describe how a model is run:
 | `'tau'` | As Gillespie, but taking many events at once (tau-leaping), which is close to exact and much faster when there are many events | Large stochastic runs |
 | `'abm'` | Individual agents, each with their own state, age, and contacts | Networks, contact tracing, differences between individuals, histories (who infected whom, time since infection); chosen for you when the model needs them |
 
+Under every solver, [states that are not people](building_diseases.qmd#states-that-are-not-people) (`ss.State(people=False)`, e.g. mosquitoes) change as their expected value: only people are whole and random, so the chance that a small count dies out is not modeled.
+
 The name is the solver with its defaults: `solver='ode'` is the same as `solver=ss.solvers.ode()`. Three of them have options, given with the solver itself, so an option can't be given to a solver that would ignore it:
 
 | Solver | Options | Example |
 |---|---|---|
 | `ss.solvers.ode()` | `integrator=` (`'rk4'`, the default; `'euler'`; or `'map'`, the discrete-time map, each step whole with 1 − exp(−rate·dt) of each compartment leaving it), `substeps=` (default: enough for accuracy, or 1 with `'map'`; with `'map'`, more substeps take each the same way, the exponential Euler method), `dwells=` (`'stages'`, the default, or `'exact'`: each dwell time as it is rather than as Erlang stages, an integro-differential model, for dwell times far from exponential and renewal-equation models; see [Branching and rescaling](running_branching.qmd#the-renewal-equation)) | `solver=ss.solvers.ode(integrator='euler', substeps=1)` |
 | `ss.solvers.binomial()` | `substeps=` (default: enough that at most about a tenth of a compartment leaves in one; 1 takes each step whole, as a model written in discrete time does) | `solver=ss.solvers.binomial(substeps=1)` |
-| `ss.solvers.abm()` | `step=`: `'midstep'` (the default: those who arrive in a state during a step face its rates for the rest of it, closest to the compartmental solvers), `'wholestep'` (rates over whole steps only, as code with `ss.bernoulli()` takes them: faster, a little less exact when `rate × dt` is large), or `'events'` (event by event within each step, a prototype, for networks where events are fast against a step) | `solver=ss.solvers.abm(step='events')` |
+| `ss.solvers.abm()` | `stepping=`: `'midstep'` (the default: those who arrive in a state during a step face its rates for the rest of it, closest to the compartmental solvers), `'wholestep'` (rates over whole steps only, as code with `ss.bernoulli()` takes them: faster, a little less exact when `rate × dt` is large), or `'events'` (event by event within each step, a prototype, for networks where events are fast against a step) | `solver=ss.solvers.abm(stepping='events')` |
 
-A declared module can also set its own way of running as agents (`ss.Disease(..., solver=ss.solvers.abm(step='events'))`). Once the sim is initialized, `sim.solver` is the solver that runs, with its options, and `sim.describe()` says how each module runs, and why.
+A declared module can also set its own way of running as agents (`ss.Disease(..., solver=ss.solvers.abm(stepping='events'))`). Once the sim is initialized, `sim.solver` is the solver that runs, with its options, and `sim.describe()` says how each module runs, and why.
 
 The first four are *compartmental*: they only know how many people are in each compartment (or group, if the model is [stratified](building_stratification.qmd)). Agents know who each person is. Any of them, except agents by events, can also run the model as a branching process, with depletion turned off (`branching=True`; see [Branching and rescaling](running_branching.qmd)). The options that only agents take are those of `ss.solvers.abm()` (`rescale=`, `keep_times=`); `n_agents=` without `total_pop=` is an error for a compartmental run, rather than ignored.
 
@@ -185,11 +187,11 @@ msim.plot('measles.I', lines=True)
 msim.summarize().loc['measles.infection']
 ```
 
-In the stochastic runs, measles dies out after the first epidemic. Where fade-out matters, use a stochastic solver, or add introductions from outside (see [Mixing](populations_mixing.qmd)).
+In the stochastic runs, measles dies out after the first epidemic. Where fade-out matters, use a stochastic solver, or add introductions from outside (see [Mixing](populations_mixing.qmd)); a count that is not people, such as mosquitoes, is still its expected value (see above), so its own fade-out is not modeled.
 
 ### The length of a step
 
-The ODE takes as many small steps inside each time step as it needs, Gillespie and tau-leaping work in continuous time, and the chain binomial by default splits each step into enough substeps that at most about a tenth of a compartment leaves in one. So for these, the step adds little error to the disease's own dynamics. It still matters, though: it is when results are recorded, when modules written as code (interventions, analyzers, networks) act and see each other's changes, and when values that change over time (`ss.timeseries()`, `ss.seasonal()`) are looked up, once a step, at its middle. Agents, and the chain binomial with `ss.solvers.binomial(substeps=1)`, take infection a step at a time: the chance of being infected is worked out once a step (as agents, after the step's other transitions: see [within a step](architecture_run.qmd#how-the-state-is-updated-within-a-step)), so someone infected during a step can't infect anyone until the next one. When rates are fast compared with the step, this slows the epidemic down.
+The ODE takes as many small steps inside each time step as it needs, Gillespie and tau-leaping work in continuous time, and the chain binomial by default splits each step into enough substeps that at most about a tenth of a compartment leaves in one. So for these, the step adds little error to the disease's own dynamics, except through counts that are not people (`ss.State(people=False)`), which are advanced once a step, with the people as they were at its start. It still matters, though: it is when results are recorded, when modules written as code (interventions, analyzers, networks) act and see each other's changes, and when values that change over time (`ss.timeseries()`, `ss.seasonal()`) are looked up, once a step, at its middle. Agents, and the chain binomial with `ss.solvers.binomial(substeps=1)`, take infection a step at a time: the chance of being infected is worked out once a step (as agents, after the step's other transitions: see [within a step](architecture_run.qmd#how-the-state-is-updated-within-a-step)), so someone infected during a step can't infect anyone until the next one. When rates are fast compared with the step, this slows the epidemic down.
 
 Measles in a town with no immunity is such a case: with β = 1.9 per day, the number infected can double in less than half a day. Here it is as an ODE, and as agents with steps of one day and of a quarter of a day:
 
@@ -274,8 +276,8 @@ The properties of each solver, for looking up (`ss.solvers.solver_names` lists t
 | `'binomial'` | No | Whole steps, split into substeps | No | Yes, as for `'ode'` | No |
 | `'gillespie'` | No | Continuous, one event at a time (exact) | No | Yes, as for `'ode'` | No |
 | `'tau'` | No | Continuous, many events at a time (close to exact) | No | Yes, as for `'ode'` | No |
-| `'abm'`, `ss.solvers.abm(step='wholestep')` | No | Whole steps; by midsteps (the default), those who arrive during a step face its rates for the rest of it | `'abm'`, when anything in the model needs agents | No: a step at a time, with compiled passes over the agents | No |
-| `ss.solvers.abm(step='events')` | No | Continuous within each step; what is stepped (networks, interventions, other modules) is held for the step | No | No: one compiled pass of events each step | No. Not yet taken (each a `CapabilityError`): strains, movement between places, dimensions that only some states or people have, moves between levels, `ss.networks.MixingPools` with pools of their own, minimum stays, states that are not people. Triggers (`ss.on`) are taken at the end of the step of their event |
+| `'abm'`, `ss.solvers.abm(stepping='wholestep')` | No | Whole steps; by midsteps (the default), those who arrive during a step face its rates for the rest of it | `'abm'`, when anything in the model needs agents | No: a step at a time, with compiled passes over the agents | No |
+| `ss.solvers.abm(stepping='events')` | No | Continuous within each step; what is stepped (networks, interventions, other modules) is held for the step | No | No: one compiled pass of events each step | No. Not yet taken (each a `CapabilityError`): strains, movement between places, dimensions that only some states or people have, moves between levels, `ss.networks.MixingPools` with pools of their own, minimum stays, states that are not people. Triggers (`ss.on`) are taken at the end of the step of their event |
 
 ## Appendix: what needs agents
 
@@ -296,7 +298,7 @@ This appendix answers "will my model run as an ODE?", feature by feature, and th
 | Can I... | Compartments | Agents | More |
 |---|---|---|---|
 | Group people by age, sex, risk, or place? | Supported | Supported | `stratify()` ([Stratification](building_stratification.qmd)) |
-| Have people age? | Supported | Supported | Automatic with births or deaths; as compartments, by cohort for age groups of one width, otherwise at a rate ([Aging](populations_people.qmd#aging)) |
+| Have people age? | Supported | Supported | Automatic with births or deaths; as compartments, at a rate, or by cohort with `aging='cohort'` ([Aging](populations_people.qmd#aging)) |
 | Move people between groups (e.g. low to high risk)? | Supported | Supported | `ss.transfer()` at a rate, `ss.Event()` once ([Moving between groups](building_stratification.qmd#moving-between-groups)) |
 | Give rates a value for each group? | Supported | Supported | `ss.by()` ([How groups differ](building_stratification.qmd#how-groups-differ)) |
 | Use a rate that depends on exact age? | Unsupported | Supported | Compartments have age groups, not ages ([Severity by age](../gallery/hospitalization.qmd)) |

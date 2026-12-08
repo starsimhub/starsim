@@ -264,7 +264,7 @@ msim$plot("measles.I")
 msim.summarize().loc['measles.infection']
 ```
 
-The parameter is named as it is in the model: here `beta`, the name of the `ss.par()` it was given (`describe()` lists the names); with more than one disease, give the disease too (`pars={'measles.beta': [1.5, 2.3]}`). The values become columns of `msim.runs`, the table of runs, and a result can be picked by value: `msim.results.measles.I.select(beta=2.3)`. Several parameters given together are taken value by value, so each needs the same number of values; for other sets, such as a full grid, give a list of dicts (`[dict(beta=b, dur=d) for b in betas for d in durs]`). `n_runs=` runs each set that many times, with the same seeds for each set. A seed given in `pars=` is a run of its scenario, not a scenario of its own.
+The parameter is named as it is in the model: here `beta`, the name of the `ss.par()` it was given (`describe()` lists the names); with more than one disease, give the disease too (`pars={'measles.beta': [1.5, 2.3]}`). The values become columns of `msim.runs`, the table of runs (a rate or a duration as its number, so `ss.peryear(2)` is 2), and a result can be picked by value: `msim.results.measles.I.select(beta=2.3)`. Several parameters given together are taken value by value, so each needs the same number of values; for other sets, such as a full grid, give a list of dicts (`[dict(beta=b, dur=d) for b in betas for d in durs]`). `n_runs=` runs each set that many times, with the same seeds for each set. A seed given in `pars=` is a run of its scenario, not a scenario of its own.
 
 ### Uncertainty in parameter values
 

@@ -46,8 +46,8 @@ class VaccineDemand(ss.Intervention):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('doses', kind='flow', scale=False, label='Doses given'),
-            ss.Result('remembered', kind='stock', scale=False, label='Cases remembered'),
+            ss.FlowResult('doses', scale=False, label='Doses given'),
+            ss.StockResult('remembered', scale=False, label='Cases remembered'),
         )
         return
 

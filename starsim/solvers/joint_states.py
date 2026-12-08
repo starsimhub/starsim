@@ -81,7 +81,7 @@ class JointStates:
     and `run_all()`, where it is the engine's `owner`): the last disease to step takes the step for all of
     them, and the first to take a whole run takes it for all of them, and gives each its part.
     Its size is counted before it is made (see `ss.solvers.choose.joint_layout()`), and kept within
-    `ss.options.max_joint`; `sim.describe()` shows it, with the memory a whole run takes.
+    `ss.options.max_compartments`; `sim.describe()` shows it, with the memory a whole run takes.
 
     Args:
         sim (`ss.Sim`): the sim
@@ -127,9 +127,9 @@ class JointStates:
         flows = sum(len(e.flows)*L.O for e,L in zip(self.engines, self.layout)) # The program's
         rates = sum(len(e.flows)*e.n_groups for e in self.engines) + flows*self.n_cols # The rate and multiplier of each flow, in each engine's groups and in the program's
         kept = npts*(2*rates + (self.n_rows + self.n_trans + self.n_movers)*self.n_cols)*8 # Those at each step, and the compartments and flows at each time point
-        budget = ss.options.max_joint
+        budget = ss.options.max_compartments
         size = f'{self.n_rows:,} compartments in each of {self.n_cols:,} group{"s" if self.n_cols != 1 else ""} ({self.n_rows*self.n_cols:,} in all)'
-        return [size + (f', within ss.options.max_joint ({budget:,})' if budget else ''),
+        return [size + (f', within ss.options.max_compartments ({budget:,})' if budget else ''),
                 f'a whole run takes about {f"{kept/1e9:.2g} GB" if kept >= 1e9 else f"{kept/1e6:.2g} MB"} for its rates and its results by group',
                 'assumed: the diseases start independent of each other (the fraction in each state of one is the same in every state of the others), and step together, at one timestep']
 
@@ -601,7 +601,8 @@ class JointStates:
             errormsg = 'The deliveries of diseases tracked jointly are not taken in a whole compiled run'
             raise RuntimeError(errormsg)
         return ss.solvers.numba.compartmental.Shifts(due=np.zeros((0, npts), dtype=np.bool_), sel=np.zeros((0, self.n_rows, self.n_cols)), cov=np.zeros((0, self.n_rows, self.n_cols)),
-                                 to=np.zeros((0, self.n_cols), dtype=np.int64), rest=np.zeros((0, self.n_cols), dtype=np.int64), land=np.zeros((0, self.n_rows, self.n_cols)))
+                                 to=np.zeros((0, self.n_cols), dtype=np.int64), rest=np.zeros((0, self.n_cols), dtype=np.int64), take=np.zeros((0, self.n_cols)),
+                                 miss=np.zeros((0, self.n_cols), dtype=np.int64), land=np.zeros((0, self.n_rows, self.n_cols)))
 
     def numbers(self, Xs, xp=np, keys=None):
         """

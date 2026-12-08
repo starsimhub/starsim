@@ -27,7 +27,7 @@ import keyword
 import numpy as np
 import sciris as sc
 import starsim as ss
-from .core import Source, Code, build, factors, product, map_children
+from .core import Source, Code, build, factors, product, map_children, total as total_name
 
 __all__ = ['load_odin']
 
@@ -254,7 +254,7 @@ def load_odin(filename, unit='day', stop=None, pars=None, verbose=None, **kwargs
     name = sc.path(filename).stem
     src = Source(name, format='odin', file=str(filename))
     src.delays = [] # Each delay() read as a dwell time, to check
-    pars = pars or {}
+    pars = {k:(np.asarray(v, dtype=float) if isinstance(v, (list, tuple)) else v) for k,v in src.given_pars(pars).items()} # An array parameter may be given as a list
     notes = []
 
     # Sort the statements
@@ -375,6 +375,19 @@ def load_odin(filename, unit='day', stop=None, pars=None, verbose=None, **kwargs
         state_eqs.pop(s)
         eqs['initial'].pop(s, None)
 
+    def initial(s, n_levels, skip=False):
+        """ The initial number in a state at each level (an error is listed, if skip, else ignored) """
+        vals = np.zeros(n_levels)
+        for idx,rhs in eqs['initial'].get(s, []):
+            levels = index_range(idx, env) or list(range(1, n_levels + 1))
+            for lev in levels:
+                try:
+                    vals[lev - 1] = evaluate(r2py(rhs), env, i=lev)
+                except KeyError as E:
+                    if skip:
+                        src.skip(f'initial({s})', f'the initial value "{rhs}" uses {E}, which is not a number')
+        return vals
+
     # A contact matrix: Y[i, j] <- M[i, j] * X[j] / N[j], summed over j as sum(Y[i, ]), is exposure to X through ss.contacts()
     mixing = None
     for var,items in list(exprs.items()):
@@ -386,17 +399,24 @@ def load_odin(filename, unit='day', stop=None, pars=None, verbose=None, **kwargs
         summed = rf'sum\(\s*{re.escape(var)}\s*\[\s*i\s*,\s*\]\s*\)'
         if len(mats) != 1 or mixing is not None:
             continue
+        sizes = [k for k,f in enumerate(den) if isinstance(f, ast.Subscript) and isinstance(f.value, ast.Name) and ast.unparse(f.slice) == 'j' and np.ndim(env.get(f.value.id)) == 1]
+        if sizes: # Divided by the number in each group, N[j]: exposure through the contacts, frequency-dependent
+            vals = np.asarray(env[den[sizes[0]].value.id], dtype=float)
+            if not np.allclose(vals, sum(initial(s, len(vals)) for s in states), rtol=1e-4):
+                src.skip(var, f'divides by {ast.unparse(den[sizes[0]])}, which is not the number of people in each group at the start ({vals}), so the contact matrix {mats[0].value.id} was not translated')
+                continue
+            den[sizes[0]] = ast.Name(total_name)
         inner = ast.unparse(product([f for f in num if f is not mats[0]], den))
         if re.search(r'\bi\b', inner.replace('[j]', '')):
             continue
-        uses = [(v, k) for v,its in exprs.items() for k,(_,r) in enumerate(its) if re.search(summed, r)]
+        uses = [(d, v, k) for d in [exprs, state_eqs] for v,its in d.items() for k,(_,r) in enumerate(its) if re.search(summed, r)] # In a named expression, or in the equations themselves
         if not uses:
             continue
-        for v,k in uses:
-            exprs[v][k] = (exprs[v][k][0], re.sub(summed, f'({inner.replace("[j]", "[i]")})', exprs[v][k][1]))
+        for d,v,k in uses:
+            d[v][k] = (d[v][k][0], re.sub(summed, f'({inner.replace("[j]", "[i]")})', d[v][k][1]))
         del exprs[var]
         mixing = (mats[0].value.id, np.asarray(env[mats[0].value.id], dtype=float))
-        notes.append(f'{var} = {mats[0].value.id}[i, j] * {inner}, summed over j: exposure to {inner.replace("[j]", "")} through the contact matrix {mats[0].value.id} (ss.contacts)')
+        notes.append(f'{var} = {items[0][1]}, summed over j: exposure to {inner.replace("[j]", "").replace(f" / {total_name}", "")} through the contact matrix {mats[0].value.id} (ss.contacts)')
 
     # Seasonality: 1 + A * cos(2 * pi * t / 365) (with the time as t, time, or step * dt) is ss.seasonal()
     seasonals = {}
@@ -449,15 +469,7 @@ def load_odin(filename, unit='day', stop=None, pars=None, verbose=None, **kwargs
     # Initial numbers
     fracs = np.zeros(n_levels)
     for s in states:
-        items = eqs['initial'].get(s, [])
-        vals = np.zeros(n_levels)
-        for idx,rhs in items:
-            levels = index_range(idx, env) or list(range(1, n_levels + 1))
-            for lev in levels:
-                try:
-                    vals[lev - 1] = evaluate(r2py(rhs), env, i=lev)
-                except KeyError as E:
-                    src.skip(f'initial({s})', f'the initial value "{rhs}" uses {E}, which is not a number')
+        vals = initial(s, n_levels, skip=True)
         if copies:
             init = vals[0]
         else:
@@ -615,6 +627,7 @@ def load_odin(filename, unit='day', stop=None, pars=None, verbose=None, **kwargs
             why = f'uses {sc.strjoin(bad)} (a fixed or other level of an array)' if bad else f'uses {sc.strjoin(own)} at its own level ({own[0]}[i]): mixing within each level, which needs a contact matrix by level (ss.contacts) rather than the total'
             src.skip(f'{f.src or ""} -> {f.dst or ""}', why)
             src.flows.remove(f)
+            src.lost.append(f)
     for var in list(src.exprs):
         src.exprs[var] = re.sub(r'\b(\w+)__sum\b', r'\1', src.exprs[var]) # sum(I) is the number in I over every level, which is what I.n is in a stratified model
     for f in src.flows:

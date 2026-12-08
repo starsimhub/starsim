@@ -15,6 +15,8 @@ def test_people():
     """ Extra states, dead agents, agents that stand for fewer people, and arrays that take no memory until set """
     ppl = ss.People(small, extra_states=[ss.FloatArr('geolocation', default=lambda n: np.random.choice([1, 2, 3], n))])
     ppl.add_module(ssl.diseases.HIV()) # Possible outside a sim (not typical workflow)
+    with pytest.raises(AttributeError, match='property called "n"'): # A name taken by a property of people
+        ppl.add_module(ss.RandomNet(name='n'))
 
     sim = ss.Sim(n_agents=small, diseases=dict(type='sir', init_prev=0.2, p_death=0.5), networks='random', verbose=0).run()
     dead = sim.people.dead # Dead agents are removed from other arrays, but people.dead covers all agents
@@ -59,7 +61,7 @@ def test_groups_are_not_agents():
     comp = ss.Sim(sir.stratify(age={0: 0.3, 15: 0.7}), total_pop=1000, unit='day', stop=60, verbose=0).run()
     assert comp.pars.n_agents is None and len(comp.people) == 2
     with pytest.raises(ss.CapabilityError): # count() is the number of agents
-        comp.sir.I.count()
+        comp.sir.I.count_agents()
     return sim
 
 

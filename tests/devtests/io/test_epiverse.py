@@ -119,6 +119,8 @@ def test_contacts(tmp_path):
     flu = ss.Disease(S >> I @ 0.05*I, I >> R @ ss.days(5), init_prev=0.001, name='flu').stratify(age=[0, 18, 65])
     sim = ss.Sim(flu, networks=ss.contacts(pd.read_csv(tmp_path/'contacts.csv', index_col=0)), total_pop=1e6, unit='day', stop=50, **kw).run() # The CSV also goes straight in
     assert sim.results.flu.infection.sum() > 0
+    again = ss.Sim(flu, networks=E.contacts(tmp_path/'contacts.csv'), total_pop=1e6, unit='day', stop=50, **kw).run() # The same, as the docstring has it
+    assert np.allclose(again.results.flu.I.values, sim.results.flu.I.values)
     return sim
 
 
@@ -137,6 +139,10 @@ def test_outputs():
     assert (done.date_onset >= done.date_infection).all() and (done.date_outcome >= done.date_onset).all()
     assert set(ll.outcome.dropna()) <= {'died', 'recovered'}
     assert ll.age.between(0, 110).all() and set(ll.sex) <= {'f', 'm'}
+    S, E_, I, R = ss.states('S E I R') # A state entered in the last step of an outbreak still going is at the end of the run
+    flu = ss.Disease(S >> E_ @ 0.1*I, E_ >> I @ ss.days(2), I >> R @ ss.days(5), init_prev=0.002, name='flu')
+    ongoing = ss.Sim(flu, networks=ss.RandomNet(n_contacts=4), n_agents=5000, start='2025-01-01', stop='2025-01-31', solver=ss.solvers.abm(keep_times=True), **kw).run()
+    assert E.linelist(ongoing).date_onset.max() == pd.Timestamp('2025-02-01')
 
     inc = E.incidence(sim, wide=True)
     assert list(inc.columns) == ['date', 'cases', 'deaths'] and inc.cases.sum() == res.infection.sum()

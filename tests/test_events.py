@@ -1,5 +1,5 @@
 """
-Test clocks (time in a state or a set of states), and agents taken event by event in continuous time (solver=ss.solvers.abm(step='events'));
+Test clocks (time in a state or a set of states), and agents taken event by event in continuous time (solver=ss.solvers.abm(stepping='events'));
 the agreement of the events with the other solvers is in devtests/test_events.py
 """
 import numpy as np
@@ -87,7 +87,7 @@ def test_stamps():
     def check(sim):
         d, ti = sim.diseases.d, sim.ti
         if ti > 0:
-            assert d.ti_E.isclose(ti).count() == d.results.inf[ti] and d.ti_I.isclose(ti).count() == d.results.lat[ti] # Infected, then moved on, in this step
+            assert d.ti_E.isclose(ti).count_agents() == d.results.inf[ti] and d.ti_I.isclose(ti).count_agents() == d.results.lat[ti] # Infected, then moved on, in this step
     sim = ss.Sim(d, networks=ss.RandomNet(), analyzers=check, n_agents=5000, unit='day', stop=30, **kw).run()
     assert sim.results.d.inf.sum() > 100 and sim.results.d.lat.sum() > 100
     return
@@ -100,7 +100,7 @@ def make_sirs(**kwargs):
 
 def test_events():
     sc.heading('Agents by events: reproducible, people kept, flows that add up, and a module by events beside one by steps')
-    make = lambda seed: ss.Sim(make_sirs(), networks=ssl.StaticNet(n_contacts=50), n_agents=2000, solver=ss.solvers.abm(step='events'), unit='day', stop=30, dt=1, rand_seed=seed, **kw).run()
+    make = lambda seed: ss.Sim(make_sirs(), networks=ssl.StaticNet(n_contacts=50), n_agents=2000, solver=ss.solvers.abm(stepping='events'), unit='day', stop=30, dt=1, rand_seed=seed, **kw).run()
     sim = make(1)
     res = sim.results.sirs
     assert isinstance(sim.solver, ss.solvers.abm) and 'events' in sim.solver_reason
@@ -113,7 +113,7 @@ def test_events():
 
     S, I, R = ss.states('S I R')
     other = ss.Disease(infection=S >> I @ 0.05*I, recovery=I >> R @ 0.2, init_prev=0.01, name='other')
-    mixed = ss.Sim([make_sirs(solver=ss.solvers.abm(step='events')), other], networks=ssl.StaticNet(n_contacts=10), n_agents=1000, solver='abm', unit='day', stop=20, **kw).run()
+    mixed = ss.Sim([make_sirs(solver=ss.solvers.abm(stepping='events')), other], networks=ssl.StaticNet(n_contacts=10), n_agents=1000, solver='abm', unit='day', stop=20, **kw).run()
     assert isinstance(mixed.diseases.sirs.engine, ss.solvers.Events) and isinstance(mixed.diseases.other.engine, ss.solvers.Agents) and not isinstance(mixed.diseases.other.engine, ss.solvers.Events)
     assert mixed.results.other.R[-1] > 0 and mixed.results.sirs.R.values.max() > 0
 
@@ -122,20 +122,20 @@ def test_events():
 
 def test_events_more():
     sc.heading('By events: the infection log, and triggers at the end of the step')
-    sim = ss.Sim(make_sirs(), networks=[ssl.StaticNet(n_contacts=10), ss.MixingPool(n_contacts=2)], n_agents=1000, solver=ss.solvers.abm(step='events'), unit='day', stop=20, analyzers='infection_log', **kw).run()
+    sim = ss.Sim(make_sirs(), networks=[ssl.StaticNet(n_contacts=10), ss.MixingPool(n_contacts=2)], n_agents=1000, solver=ss.solvers.abm(stepping='events'), unit='day', stop=20, analyzers='infection_log', **kw).run()
     df = sim.analyzers[0].to_df()
     inf = df[df.source != -1]
     assert len(inf) == sim.results.sirs.infection.values.sum() and set(inf.network) == {'staticnet', 'mixingpool'} # Each infection, with its source and route (in a pool too)
 
     S, E, I, Q, R = ss.states('S E I Q R')
     d = ss.Disease(infection=S >> E @ 0.3*I, onset=E >> I @ 0.5, recovery=I >> R @ 0.2, isolate=I >> Q @ ss.on(I.enter), release=Q >> R @ 0.2, init_n=dict(E=20), name='d')
-    res = ss.Sim(d, networks=ssl.StaticNet(n_contacts=8), n_agents=1000, solver=ss.solvers.abm(step='events'), unit='day', stop=30, **kw).run().results.d
+    res = ss.Sim(d, networks=ssl.StaticNet(n_contacts=8), n_agents=1000, solver=ss.solvers.abm(stepping='events'), unit='day', stop=30, **kw).run().results.d
     assert res.onset.values.sum() > 100 and np.all(res.I.values == 0) # Isolated at the end of the step of their onset, unless they recovered first
     assert 0.8*res.onset.values.sum() < res.isolate.values.sum() <= res.onset.values.sum()
 
     # What the events do not take yet is a CapabilityError that says what
     with pytest.raises(ss.CapabilityError):
-        ss.Sim(make_sirs(solver=ss.solvers.abm(step='events')), total_pop=500, solver='ode', **kw).init()
+        ss.Sim(make_sirs(solver=ss.solvers.abm(stepping='events')), total_pop=500, solver='ode', **kw).init()
     return
 
 

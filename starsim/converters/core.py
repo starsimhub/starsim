@@ -80,6 +80,7 @@ class Source:
         self.exprs = sc.obj() # Named expressions of states and parameters, substituted where they are used
         self.totals = [] # Names that mean the number of people in the model
         self.flows = [] # See add_flow()
+        self.lost = [] # Flows that were not translated, which still join the states of people (see linked_states())
         self.results = sc.obj() # Results to declare: name: expression of states and parameters
         self.strats = [] # Arguments to stratify(), applied in order
         self.outcomes = sc.obj() # Reported quantities; see add_outcome()
@@ -88,7 +89,13 @@ class Source:
         self.choices = [] # How each flow was read, as printed
         self.incomplete = [] # What could not be translated, as (name, why)
         self.declared = False # Whether the format says which states are people; if not, they are worked out here (see linked_states())
+        self.given = {} # Parameters given to the importer as ss.par, whose bounds and prior add_par() keeps (see given_pars())
         return
+
+    def given_pars(self, pars):
+        """ The values of the parameters given to an importer (pars=), keeping the bounds and prior of any given as `ss.par` for `add_par()` """
+        self.given = {name:val for name,val in (pars or {}).items() if isinstance(val, ss.par)}
+        return {name:(val.raw if name in self.given else val) for name,val in (pars or {}).items()}
 
     def add_state(self, name, init=None, people=True, label=None):
         """
@@ -114,6 +121,9 @@ class Source:
             bounds (tuple): its bounds, for calibration
             prior (`ss.Dist`): its prior, for calibration
         """
+        given = self.given.get(name)
+        if given is not None: # Given to the importer as ss.par
+            bounds, prior = sc.ifelse(bounds, given.bounds), sc.ifelse(prior, given.prior)
         self.pars[name] = sc.obj(value=value, doc=doc, bounds=bounds, prior=prior)
         return
 
@@ -550,8 +560,8 @@ def linked_states(source):
     For a format that does not say which states are people: those joined by flows to the first state, in either
     direction (a person moves only along flows), and those that no flow touches; the rest are counts (a reservoir, a vector)
     """
-    flows = [set(sc.tolist(f.src)) | set(sc.tolist(f.dst)) for f in source.flows if f.src and f.dst]
-    touched = {name for f in source.flows for name in sc.tolist(f.src) + sc.tolist(f.dst) if name}
+    flows = [set(sc.tolist(f.src)) | set(sc.tolist(f.dst)) for f in source.flows + source.lost if f.src and f.dst]
+    touched = {name for f in source.flows + source.lost for name in sc.tolist(f.src) + sc.tolist(f.dst) if name}
     linked = set(list(source.states)[:1])
     for _ in source.states:
         for ends in flows:

@@ -321,8 +321,8 @@ msim.results.measles.I.select(patch='Kalemouth').plot(lines=True)
 ```
 
 ```{python}
-fairfield = msim.results.measles.infection.select(patch='Kalemouth').summarize() # The infections in Kalemouth in each run
-print('Runs with an outbreak in Kalemouth:', sum(fairfield > 100), 'of', len(fairfield))
+kalemouth = msim.results.measles.infection.select(patch='Kalemouth').summarize() # The infections in Kalemouth in each run
+print('Runs with an outbreak in Kalemouth:', sum(kalemouth > 100), 'of', len(kalemouth))
 ```
 
 In some runs, measles never takes off in Kalemouth, and in the others it comes at very different times. For a small, weakly linked place, whether an outbreak arrives at all is a matter of chance. The same model also runs as agents (`n_agents=170_000`), each with a home town and an age group, who age, are born, and die ([T6](t6_data.qmd#births-and-deaths)).

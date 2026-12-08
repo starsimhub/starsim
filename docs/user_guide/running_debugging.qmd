@@ -14,7 +14,7 @@ Where to look first, by symptom (the sections below cover each in turn):
 | Symptom | First checks |
 |---|---|
 | An error before the run starts | The message: it names the parameter, state, or module, and usually what to do |
-| No epidemic | R0 in the first lines printed; where the initial infections are (`init_prev` seeds the first infected state, not necessarily an infectious one); a rate written where a duration was meant |
+| No epidemic | R0, in `sim.describe()`; where the initial infections are (`init_prev` seeds the first infected state, not necessarily an infectious one); a rate written where a duration was meant |
 | An epidemic far too fast or too slow | Units of rates and durations; β per contact multiplied by a number of contacts; the time step (`sim.check_dt()`) |
 | The wrong population size | `total_pop` and `n_agents`; births, deaths, and migration; the number of people each agent stands for |
 | A fit that looks wrong | Which result each data column is compared with, and over what period |

@@ -13,7 +13,8 @@ class TB(ss.Disease):
     People who are infected either clear the infection, or develop disease that moves back and forth between
     non-infectious, asymptomatic (infectious, but at `trans_asymp` of a symptomatic person), and symptomatic.
     People who cleared or recovered can be infected again, at their own relative rate. Only symptomatic people die
-    of TB; every death is replaced by a birth, so the population stays the same size, as in the source.
+    of TB; every death is replaced by a birth, so the population stays the same size, as in the source. With
+    demographics in the sim, these say how many are born and die instead (its births replacing TB deaths are left out), with a note.
 
     Source: the LSHTM natural history of Schwalb A et al., *PLOS Glob Public Health* 2025, 5(1):e0005050
     (https://doi.org/10.1371/journal.pgph.0005050), in the form of the reference ODE of TBsim

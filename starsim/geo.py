@@ -5,6 +5,7 @@ These exist so that a model of more than one place can be built from named place
 
 Used with: agents and compartments; declared and coded modules
 """
+import os
 import numpy as np
 import pandas as pd
 import scipy.sparse as spsp
@@ -93,8 +94,8 @@ class geography:
         self.x, self.y = array('x'), array('y')
         self.lat, self.lon = array('lat'), array('lon')
         self.adjacency = array('adjacency', dtype=bool)
-        self.distances = np.array(distances, dtype=float) if distances is not None else self.distances_between()
-        for key,val in dict(populations=self.populations, distances=self.distances, adjacency=self.adjacency).items():
+        self._distances = None if distances is None else np.array(distances, dtype=float) # From positions, they are worked out when first needed, since there are n² of them
+        for key,val in dict(populations=self.populations, distances=self._distances, adjacency=self.adjacency).items():
             if val is not None and len(val) != len(self.names):
                 errormsg = f'ss.geo.geography() has {len(self.names)} places but {len(val)} entries in {key}'
                 raise ValueError(errormsg)
@@ -131,6 +132,13 @@ class geography:
                 found['x'], found['y'] = centroids.x.tolist(), centroids.y.tolist()
                 self.shapes = data.geometry
         return found
+
+    @property
+    def distances(self):
+        """ The distance between each pair of places: as given, or from their positions (see `distances_between()`); None with neither """
+        if self._distances is None:
+            self._distances = self.distances_between()
+        return self._distances
 
     def distances_between(self):
         """ The distance between each pair of places, from their positions: straight lines between x and y, or great circles between latitudes and longitudes, in km; None with neither """
@@ -420,7 +428,7 @@ class gravity(MovementModel):
         """
         pop, dist = self.pops_and_distances(strat)
         scale, a, b, c = [float(v) for v in [sc.ifelse(self.scale, 1.0), self.source_power, self.dest_power, self.distance_power]] # Any can be a fitted ss.par
-        with np.errstate(divide='ignore'):
+        with np.errstate(divide='ignore', invalid='ignore'): # 0/0 on the diagonal of an empty place, zeroed below
             out = scale*pop[:, None]**(a - 1)*pop[None, :]**b/dist**c # Without a scale, only the shape matters: see Mobility.time_frac()
         np.fill_diagonal(out, 0)
         return out
@@ -494,7 +502,7 @@ class Mobility:
     Note: CRN safe as agents.
 
     Args:
-        matrix (array): the movement from each place (rows) to each place: for commuting the fraction of time spent there, and for migration the rate of moving there (a SciPy sparse array for many places, most pairs of which share no one)
+        matrix (array/df/str): the movement from each place (rows) to each place: for commuting the fraction of time spent there, and for migration the rate of moving there (a SciPy sparse array for many places, most pairs of which share no one); or a dataframe with the places' names as its index and columns (or a CSV file of one, with the names in its first column), matched to the levels by name
         kind (str): 'commute', 'visit', 'migrate', or 'force' (default 'commute')
         away (float): for commuting and visiting, the fraction of their time people spend away from home (for 'force', the fraction of each place's force of infection that goes to the others); the movement is rescaled to give every place that fraction (to keep the differences between places, scale the matrix by hand and give no `away=`)
 
@@ -541,6 +549,16 @@ class Mobility:
                 away = 0.1
                 self.guessed = '10% of time away, since neither away= nor scale= was given'
         self.model = model
+        self.labels = None # The names of the places of a labelled matrix, which is put in the order of the levels when the sim is built
+        if isinstance(given, (str, os.PathLike)): # A file of a labelled matrix
+            given = pd.read_csv(given, index_col=0)
+        if isinstance(given, pd.DataFrame) and not isinstance(given.index, pd.RangeIndex):
+            given = given.rename(index=str, columns=str)
+            if given.index.has_duplicates or sorted(given.index) != sorted(given.columns):
+                errormsg = f'A labelled mobility matrix needs the same places, once each, in its rows and its columns; its rows are {sc.strjoin(given.index[:5])} and its columns {sc.strjoin(given.columns[:5])}'
+                raise ValueError(errormsg)
+            self.labels = list(given.index)
+            given = given[self.labels]
         self.given = None if given is None else spsp.csr_array(given, dtype=float) if spsp.issparse(given) else np.array(given, dtype=float)
         self.data = None if data is None else self.load(data)
         self.kind = kind
@@ -667,6 +685,16 @@ class Mobility:
             errormsg = 'A movement register has no matrix of rates; its events are applied on their dates'
             raise ValueError(errormsg)
         out = self.model.matrix(strat) if self.model is not None else self.given.copy()
+        if self.labels is not None: # By name, in the order of the levels
+            levels = [str(label) for label in strat.labels]
+            unmatched = [label for label in self.labels if label not in levels]
+            missing = [label for label in levels if label not in self.labels]
+            if unmatched or missing:
+                errormsg = f'The mobility matrix for "{strat.name}" is labelled by place, but its labels are not its levels ({sc.strjoin(levels[:5])}{" ..." if len(levels) > 5 else ""}): ' + sc.strjoin([f'{what}: {sc.strjoin(vals[:5])}' for what,vals in [('labels that are not levels', unmatched), ('levels with no row', missing)] if vals], sep='; ')
+                raise ValueError(errormsg)
+            index = {label:i for i,label in enumerate(self.labels)}
+            order = [index[label] for label in levels]
+            out = out[np.ix_(order, order)]
         if out.shape != (strat.n, strat.n):
             raise ValueError(f'the mobility matrix for "{strat.name}" has shape {out.shape}, but there are {strat.n} levels ({sc.strjoin(strat.labels)}).')
         if spsp.issparse(out):

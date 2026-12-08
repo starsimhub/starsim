@@ -239,7 +239,7 @@ class date(pd.Timestamp):
     Define a point in time, based on `pd.Timestamp`
 
     Args:
-        date (int/float/str/datetime): Any type of date input (ints and floats will be interpreted as years)
+        date (int/float/str/datetime): Any type of date input (ints and floats will be interpreted as years); a time zone is dropped, keeping the local time
         allow_zero (bool): if True, allow a year 0 by creating a duration (ss.years) instead; if False, raise an exception; if None, give a warning
         kwargs (dict): passed to pd.Timestamp()
 
@@ -258,6 +258,9 @@ class date(pd.Timestamp):
         years = None
         if len(args) == 1:
             arg = args[0]
+            if isinstance(arg, np.ndarray) and arg.size == 1: # e.g. a date from R, as reticulate gives it
+                arg = arg.ravel()[0]
+                args = (arg,)
             if arg is None:
                 return pd.Timestamp(None)
             elif type(arg) is date: # Dates are immutable, so need no copy
@@ -282,7 +285,9 @@ class date(pd.Timestamp):
 
     @classmethod
     def _reset_class(cls, obj):
-        """ Manually reset the class from pd.Timestamp to ss.date """
+        """ Manually reset the class from pd.Timestamp to ss.date, without a time zone (keeping the local time), since the dates of a sim have none """
+        if obj.tz is not None:
+            obj = obj.tz_localize(None)
         obj.__class__ = date
         return obj
 
@@ -589,11 +594,6 @@ class date(pd.Timestamp):
         elif isinstance(step, ss.Duration) and not isinstance(step, datedur):
             step = datedur(step) if float(step.value).is_integer() else step.years # Not e.g. ss.years(0.1) as a calendar duration
 
-        # For handling floating point issues
-        atol = 0.5 / factors.years.days # It's close if it's within half a day
-        def within_day(y1, y2):
-            return np.isclose(y1, y2, rtol=0, atol=atol)
-
         # We're creating dates from calendar steps or steps of fixed length, step exactly
         if isinstance(step, (datedur, pd.Timedelta)):
             if not isinstance(start, date):
@@ -603,9 +603,7 @@ class date(pd.Timestamp):
 
             if isinstance(step, datedur) and not step.kwds.get('years') and not step.kwds.get('months'): # Calendar days and weeks have a fixed length
                 step = pd.Timedelta(days=step.days)
-            step_years = step/pd.Timedelta(days=factors.years.days) if isinstance(step, pd.Timedelta) else step.years
-            atol = min(atol, step_years/2) # For sub-daily steps, it's only close if it's within half a step
-            compare = (lambda t: t < stop or within_day(t.years, stop.years)) if inclusive else (lambda t: t < stop)
+            compare = (lambda t: t <= stop) if inclusive else (lambda t: t < stop) # Exact, since the dates are: no point after the stop, however close
             if isinstance(step, pd.Timedelta) and isinstance(start, date): # A step of fixed length, so the dates can be made all at once
                 delta = step
                 first = start.to_pandas()
@@ -633,7 +631,7 @@ class date(pd.Timestamp):
             if not n_steps.is_integer():
                 rounded_steps = round(n_steps)
                 rounded_stop = start + rounded_steps * step
-                if within_day(stop, rounded_stop):
+                if np.isclose(stop, rounded_stop, rtol=0, atol=0.5/factors.years.days): # Within half a day, for floating point
                     stop = rounded_stop
             arr = sc.inclusiverange(start, stop, step) if inclusive else np.arange(start, stop, step)
             return cls.from_array(arr, day_round=day_round, allow_zero=allow_zero, date_type=date_type)

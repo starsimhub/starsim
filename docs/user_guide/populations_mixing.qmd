@@ -301,7 +301,7 @@ The same β applies on every layer unless it is given by route. `ssl.HybridNet` 
 
 `ss.SexualNet` is a network of partnerships between two groups of people: by default a man and a woman, or two men (`between='mm'`), or any two groups by name, such as female sex workers and their clients (`between=('fsw', 'client')`). A partnership lasts `dur` (a duration is a mean; a distribution gives any other spread), and has `acts` sex acts per unit time, for a probability of transmission per act.
 
-By default, people with no partner are paired on every step, so nobody has more than one partner at a time. With `n_contacts=`, the mean number of partners at a time is a target instead, and so are `concurrency=` (the fraction with two or more), `max_contacts=`, and `match=` (the fraction of partnerships within the same level of a property, e.g. `match=dict(risk=0.8)`). `net.check()` runs the sim again and compares the network it makes with each target:
+By default, people with no partner are paired on every step, so nobody has more than one partner at a time. With `n_contacts=`, the mean number of partners at a time is a target instead, and so are `concurrency=` (the fraction with two or more), `max_contacts=`, and `match=` (the fraction of partnerships within the same level of a property, e.g. `match=dict(risk=0.8)`). `net.check()` runs the sim again and compares the network it makes with each target. With a number of partners for each level of a property (`n_contacts=ss.by(risk=[0.6, 2])`), `concurrency=` is the fraction over everyone, so the levels with more partners have more of it.
 
 ```{python}
 net = ss.SexualNet(n_contacts=1.2, concurrency=0.1, dur=ss.years(2))

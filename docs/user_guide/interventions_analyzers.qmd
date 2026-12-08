@@ -47,8 +47,8 @@ class AgeAtInfection(ss.Analyzer):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('mean_age', label='Mean age at infection', kind='ratio'), # An average (a ratio), so not scaled by the people each agent stands for
-            ss.Result('new_infections', columns=['children', 'adults'], label='New infections'),
+            ss.RatioResult('mean_age', label='Mean age at infection'), # An average (a ratio), so not scaled by the people each agent stands for
+            ss.FlowResult('new_infections', columns=['children', 'adults'], label='New infections'),
         )
 
     def step(self):
@@ -148,8 +148,8 @@ class Reinfections(ss.Analyzer):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('from_log', label='New infections (from the log)', kind='flow'),
-            ss.Result('from_states', label='Newly infected (from the states)', kind='flow'),
+            ss.FlowResult('from_log', label='New infections (from the log)'),
+            ss.FlowResult('from_states', label='Newly infected (from the states)'),
         )
 
     def init_post(self):

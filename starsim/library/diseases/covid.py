@@ -21,7 +21,7 @@ class COVID(ss.Disease):
     People who are infected are exposed (`E`), then infected without symptoms (`INS`), and then either recover or
     develop symptoms (`ISy`); of those, some become severe (`ISev`, in hospital), then critical (`ICr`, in
     intensive care), and some of those die. People without symptoms and with symptoms are both infectious, at
-    `rel_ins` and `rel_sym` of the transmission rate.
+    `rel_trans_asym` and `rel_trans_sym` of the transmission rate.
 
     The disease is stratified by age into MEmilio's six groups (0-4, 5-14, 15-34, 35-59, 60-79, and 80+), since
     the severity of COVID-19 rises steeply with age: in the oldest group, a symptomatic case is 30 times as likely
@@ -37,8 +37,8 @@ class COVID(ss.Disease):
     `beta` is per contact, and MEmilio's is 0.06: `ssl.COVID(beta=0.06)` with `networks=ss.contacts('Germany')`.
 
     With `ages=False`, the model has one group, with the values of MEmilio's simple example (`ode_secir_simple.cpp`),
-    whose `beta` of 1 a day is one contact a day, each certain to infect; with people infectious at `rel_ins` for 2
-    days and at `rel_sym` for 6, this gives an R0 of about 2.7.
+    whose `beta` of 1 a day is one contact a day, each certain to infect; with people infectious at `rel_trans_asym` for 2
+    days and at `rel_trans_sym` for 6, this gives an R0 of about 2.7.
 
     Note: CRN safe as agents.
 
@@ -46,8 +46,8 @@ class COVID(ss.Disease):
         ages (bool): if True (the default), stratify by age, with the values for each age group; if False, one group
         beta (`ss.per`): the transmission rate: the rate at which someone fully infectious infects others, as contacts a day times the chance that each infects (per contact, with a network)
         rel_sus (float/`ss.by`): the susceptibility of each age group, relative to adults'
-        rel_ins (float): the infectiousness of people without symptoms, relative to `beta`
-        rel_sym (float): the infectiousness of people with symptoms, relative to `beta`
+        rel_trans_asym (float): the infectiousness of people without symptoms, relative to `beta`
+        rel_trans_sym (float): the infectiousness of people with symptoms, relative to `beta`
         dur_exp (`ss.Duration`): the mean time from infection to being infectious
         dur_ins (`ss.Duration`): the mean time without symptoms
         dur_sym (`ss.Duration`/`ss.by`): the mean time with symptoms
@@ -75,8 +75,8 @@ class COVID(ss.Disease):
     """
     beta     = ss.par(ss.perday(1.0), doc='Transmission rate', source=source)
     rel_sus  = ss.par(by_age(0.5, 1, 1, 1, 1.5, 2.9), doc='Susceptibility, relative to adults', source=source)
-    rel_ins  = ss.par(1.0, doc='Infectiousness of people without symptoms, relative to the transmission rate', source=source)
-    rel_sym  = ss.par(0.2, doc='Infectiousness of people with symptoms, relative to the transmission rate', source=source)
+    rel_trans_asym = ss.par(1.0, doc='Infectiousness of people without symptoms, relative to the transmission rate', source=source)
+    rel_trans_sym  = ss.par(0.2, doc='Infectiousness of people with symptoms, relative to the transmission rate', source=source)
     dur_exp  = ss.par(ss.days(3.3), doc='Mean time from infection to being infectious', source=source)
     dur_ins  = ss.par(ss.days(1.9), doc='Mean time without symptoms', source=source)
     dur_sym  = ss.par(days(7.0, 7.0, 7.1, 6.9, 6.8, 6.8),    doc='Mean time with symptoms',        source=source)
@@ -90,7 +90,7 @@ class COVID(ss.Disease):
     S, E, INS, ISy, ISev, ICr, R = ss.states(7)
     infected = E + INS + ISy + ISev + ICr # Severe and critical cases don't transmit here, so they are infected only if said; prevalence is the fraction of everyone in these
 
-    infection = S >> E @ beta*rel_sus*(rel_ins*INS + rel_sym*ISy)
+    infection = S >> E @ beta*rel_sus*(rel_trans_asym*INS + rel_trans_sym*ISy)
     onset     = E >> INS @ dur_exp
     symptoms  = INS >> {ISy: p_sym, R: None} @ dur_ins
     severe    = ISy >> {ISev: p_sev, R: None} @ dur_sym
@@ -99,7 +99,7 @@ class COVID(ss.Disease):
 
     def __init__(self, *args, ages=True, **kwargs):
         if not ages: # One group, with the values of MEmilio's simple example
-            defaults = dict(rel_sus=1.0, rel_ins=0.67, rel_sym=0.25, dur_exp=ss.days(3.2), dur_ins=ss.days(2), dur_sym=ss.days(6), dur_sev=ss.days(12),
+            defaults = dict(rel_sus=1.0, rel_trans_asym=0.67, rel_trans_sym=0.25, dur_exp=ss.days(3.2), dur_ins=ss.days(2), dur_sym=ss.days(6), dur_sev=ss.days(12),
                             dur_crit=ss.days(8), p_sym=0.91, p_sev=0.20, p_crit=0.25, p_death=0.30)
             kwargs = defaults | kwargs
         super().__init__(*args, **kwargs)

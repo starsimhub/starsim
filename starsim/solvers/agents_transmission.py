@@ -349,7 +349,8 @@ class Transmitting:
         self._pairs = pairs
         if any_pools:
             sus = self.members(src)
-            new_cases.append(self.draw_infections(tr, sus, [hazard[sus] for hazard in pool_hazard], dt, carried, superinfects))
+            hazards = [hazard[sus]*(self.protection(src, sus, strain) if protects else 1.0) for hazard,strain in zip(pool_hazard, strains)] # Protected in part against each strain, as over a network (assign_strains()) or with no routes
+            new_cases.append(self.draw_infections(tr, sus, hazards, dt, carried, superinfects))
         if not new_cases:
             return ss.uids()
         return ss.uids.concatenate(new_cases).unique()

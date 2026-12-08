@@ -250,8 +250,8 @@ class TimePar:
         return f'{self.value:g}' if self.is_scalar else f'{self.value}'
 
     def __format__(self, format_spec=''):
-        """Delegate to the underlying value for format specifiers like :n, :g, :f, etc."""
-        return format(self.value, format_spec)
+        """ As repr() with no format specifier, so an f-string keeps the unit (e.g. 'days(1)'); the value with one, e.g. :g """
+        return format(self.value, format_spec) if format_spec else repr(self)
 
     def disp(self):
         return sc.pr(self)
@@ -482,7 +482,7 @@ class Duration(TimePar):
             errormsg = f'ss.{cls}() takes a number or an array, not {type(value).__name__}; put the type inside instead, e.g. ss.par(ss.{cls}(10), bounds=[ss.{cls}(5), ss.{cls}(20)]), ss.by(age=[ss.{cls}(5), ss.{cls}(10)]), or ss.normal(ss.{cls}(10), ss.{cls}(2))'
             raise TypeError(errormsg)
         else:
-            errormsg = f'Expecting scalar, array, or ss.Duration as value, not {value}'
+            errormsg = f'Expecting scalar, array, or ss.Duration as value, not {value!r}'
             raise TypeError(errormsg)
         return
 

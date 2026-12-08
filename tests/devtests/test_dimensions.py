@@ -120,8 +120,8 @@ def test_carriage():
             infection  = S >> L @ ss.peryear(6)*I,
             activation = ss.Transition(L, I, rate=ss.peryear(0.5), who=~(A & B)),
             together   = ss.Transition(L, I, rate=ss.peryear(0.2), who=A & B), # Two strains progress together more slowly
-            to_A       = ss.Transition(L, I, rate=ss.peryear(0.3), move=(A, B) >> A), # Or only one of the two progresses
-            to_B       = ss.Transition(L, I, rate=ss.peryear(0.2), move=(A, B) >> B),
+            to_A       = ss.Transition(L, I, rate=ss.peryear(0.3), move=(A, B) >> A, who=A & B), # Or only one of the two progresses (who=, since a change of strains applies to everyone who takes it)
+            to_B       = ss.Transition(L, I, rate=ss.peryear(0.2), move=(A, B) >> B, who=A & B),
             recovery   = I >> S @ ss.peryear(1),
             init       = dict(I=0.02),
             name       = 'dis',

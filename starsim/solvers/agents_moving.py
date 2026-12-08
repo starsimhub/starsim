@@ -313,6 +313,33 @@ class Moving:
                     self.draw_competing(self.graph.states[name], hz, 0.5*self.dt, key=f'entry_{name}')
         return out
 
+    def arrive_from_outside(self, uids, dests):
+        """
+        Agents just added by an inflow (births, or arrivals from outside) after the state-change row: on average they arrived halfway through the step, so
+        they have half a step of the competing rates where they arrive, as arrivals in the row do (see `arrive()`), and those who leave go on as in the row
+        """
+        if self.wholestep or not len(uids):
+            return
+        mod = self.mod
+        self.cache.clear() # Values worked out this step for the agents before these arrived (e.g. the multipliers on rel_sus), as in step_per()
+        outer = self._row # Within the same-step cascade (children born at a delivery: see step_per()), its row, so nobody draws twice
+        self._row = np.zeros(self.n_slots, dtype=bool)
+        if outer is not None:
+            self._row[:len(outer)] = outer
+        got = {}
+        for dst in dests:
+            inds = uids[mod[dst.name].raw[uids]]
+            if len(inds):
+                got[dst.name] = [inds]
+                if dst.name in self.late: # The other half in the step their exit is due (see enter())
+                    mod[f'late_{dst.name}'][inds] = 0.5
+        self.arrive(got, self.ti)
+        if self._moved: # Only if someone left, so a run where nobody does draws as before
+            self.finish_moves(self.ti)
+        if outer is None:
+            self._row = None
+        return
+
     def due(self, name, uids, ti):
         """ Of some agents in a state, those whose scheduled exit is due by `ti`: (transition, state, uids) for each exit, and all of them; or None if none are """
         if name not in self.scheduled:
@@ -454,6 +481,11 @@ class Moving:
                     engine.finish_moves(ti)
             self.move_due(born, ti)
             self.finish_moves(ti)
+            if ti == self.ti: # Born at a delivery during the step, so, as children born at a rate (see step_births()), they face the rest of it in each module that has taken its rates already (a later one takes them with everyone)
+                for mod in self.sim.declared:
+                    engine = mod.engine
+                    if engine.agents and engine._drawn_ti == ti:
+                        engine.arrive_from_outside(born, engine.graph.people_states)
         return
 
     def fire_entered(self, uids, tr=None):
@@ -804,7 +836,7 @@ class Moving:
 
     def agent_pars(self, key, dist, checked=False, uids=None):
         """
-        For one of the engine's distributions whose parameters are values by sex (see agent_values() and is_lifelong()), its parameters for
+        For one of the engine's distributions whose parameters are values by sex (see agent_values() and fixed_for_life()), its parameters for
         everyone (by UID), worked out as rvs() would and kept for the run, so a draw is the uniforms and the inverse; None for any other
         (whose draws rvs() makes)
         """
@@ -812,7 +844,7 @@ class Moving:
             if dist._use_ppf is False or dist.unit is not None or dist.round:
                 return None
             bys = [getattr(v, 'by', None) for v in dist.pars.values() if callable(v) and not isinstance(v, type)]
-            if not bys or not all(by is not None and self.is_lifelong(by) for by in bys): # Read from each person or by group (when the sim is stratified by sex), the same for the run
+            if not bys or not all(by is not None and self.fixed_for_life(by) for by in bys): # Read from each person or by group (when the sim is stratified by sex), the same for the run
                 return None
         def pars(uids):
             dist.process_size(uids)

@@ -54,6 +54,13 @@ class ContactRates:
             if strat.mobility is not None and strat.mobility.guessed:
                 ss.note(f'the movement between the levels of "{strat.name}": {strat.mobility.guessed}', sim=sim)
         self.init_movement()
+        if self.time_frac is not None: # Movement acts on exposure to the states (beta*I), and to a count that a contact matrix acts on (see within_places()), not on another count in a rate, which is of the same place
+            matrices = any(isinstance(net, ss.networks.MixingPools) for net in sim.pars.networks.values())
+            counts = [f'{leaf} in "{mod.name}.{tr.name}"' for mod in sim.declared for tr in mod.graph.acquisitions if isinstance(tr.rate, ss.expressions.Expr)
+                      for leaf in tr.rate.leaves if isinstance(leaf, ss.expressions.Count) and leaf.kind != 'total' and not (matrices and any(leaf is met for met in mod.graph.met_counts))]
+            if counts:
+                ss.note(f'the movement between the levels of "{strat.name}" ({strat.mobility.kind}) does not act on a count in a rate ({sc.strjoin(dict.fromkeys(counts))}), which is of the people (or amount) in the same place, so infection by it does not spread between places; '
+                        f'write the rate with the state (e.g. beta*I), or move what is counted with ss.transfer(..., states=[...])', sim=sim)
         return
 
     def init_movement(self):

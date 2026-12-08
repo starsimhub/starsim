@@ -17,7 +17,7 @@ Early in an outbreak, each case infects a random number of others, its *offsprin
 - **Chains and generations.** Who infected whom, how many generations a chain lasts, and how large it gets before it dies out or takes off.
 - **Overdispersion.** If some cases infect many more people than others (superspreading), the offspring distribution has a long tail, and more introductions die out, even at the same R0.
 
-In Starsim, a branching process is not a different model, but the same model run with depletion turned off: `ss.Sim(branching=True)`. Infection then takes no one from the uninfected, and gives no one back, so the susceptible side stays as it would be with no infection, however large the outbreak gets. It works with every solver but agents stepped by events (`ss.solvers.abm(step='events')`):
+In Starsim, a branching process is not a different model, but the same model run with depletion turned off: `ss.Sim(branching=True)`. Infection then takes no one from the uninfected, and gives no one back, so the susceptible side stays as it would be with no infection, however large the outbreak gets. It works with every solver but agents stepped by events (`ss.solvers.abm(stepping='events')`):
 
 | Solver | What it gives |
 |---|---|

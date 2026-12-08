@@ -15,7 +15,7 @@ import starsim as ss
 
 ## Exercise 1
 
-**Suppose people with measles were infectious for only 5 days, with the same β. What would R0 be? Change the model, run it, and check the R0 the run prints. How does the epidemic change?**
+**Suppose people with measles were infectious for only 5 days, with the same β. What would R0 be? Change the model, run it, and check R0 with `sim.diseases.measles.R0()`. How does the epidemic change?**
 
 R0 = β × the infectious period (β/γ) = 1.9 × 5 = 9.5, as `R0()` confirms. People recover sooner, so fewer are infectious at once and the peak is lower; but with R0 still well above 5, almost everyone is infected.
 

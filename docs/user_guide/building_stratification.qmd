@@ -252,7 +252,7 @@ A list of levels gives their total, so coarser groups don't need a model stratif
 - **Contacts by other age groups.** A contact matrix by age groups that differ from the model's is converted to the model's, with a note. Check it in `describe()`.
 - **R0 without the contacts.** Use `sim.diseases.measles.R0()`, not `measles.R0()` ([why](building_writing.qmd#the-reproduction-number)).
 - **A closed population doesn't age.** Over a long run without births or deaths, the age groups stay as they started.
-- **Age groups of different widths age at a rate**, which spreads ages within each group and is less accurate than groups of one width, which age by cohort ([Aging](populations_people.qmd#aging)). `describe()` says which a model uses.
+- **Wide age groups spread ages.** People age between groups at a rate, so over long runs wide groups move people into older ages too early. Use narrow groups where rates change quickly with age, or single years with `aging='cohort'` ([Aging](populations_people.qmd#aging)).
 
 Further reading:
 

@@ -60,6 +60,9 @@ def test_restarted():
     slow = ss.parallel(*[ss.Sim(sir, solver='binomial', total_pop=10_000, stop=50, rand_seed=seed, verbose=0) for seed in [1, 2, 3]], workers=1)
     assert list(fast.results.keys()) == list(slow.results.keys())
     assert all(np.array_equal(fast.results.alive.values[i], slow.sims[i].results.alive.values) for i in range(3))
+    split = ss.Disease(S >> I @ 0.3*I, I >> {ss.dead: 0.1, R: None} @ ss.days(7), init_n=dict(I=10), name='sir') # Deaths of a split, counted in the kernels' runs as in one
+    deaths = ss.parallel(ss.Sim(split, total_pop=10_000, stop=ss.days(50), solver='binomial', verbose=0), n_runs=2, workers=1)
+    assert all(deaths.results.death.values[i].sum() == deaths.sims[i].results.death.sum() > 0 for i in range(2))
     sweep = ss.parallel(ss.Sim(sir, solver='binomial', total_pop=10_000, stop=50, verbose=0), pars=dict(beta=[0.3, 0.3, 0.4, 0.4], rand_seed=[1, 2, 1, 2]))
     assert list(sweep.runs.scenario) == ['beta=0.3']*2 + ['beta=0.4']*2 and list(sweep.runs.rand_seed) == [1, 2, 1, 2] # Each seed was a scenario of its own
 
@@ -70,6 +73,12 @@ def test_restarted():
     dur = ss.Disease(infection=S >> I @ 0.3*I, recovery=I >> R @ ss.par(ss.days(10), name='dur'), init_prev=0.01, name='sir')
     built = ss.parallel(ss.Sim(dur, unit='day', stop=20, solver='binomial', verbose=0), pars=dict(dur=[ss.days(5), ss.lognormal(mean=ss.days(10), std=ss.days(2))]), workers=1) # A distribution needs a sim built for its runs
     assert len(built) == 2 and not isinstance(built.sims, ss.run.RestartedSims)
+    vx = ss.vaccinate(efficacy=0.9, coverage=0.5, when=[5], name='vx') # A ratio keeps its parts over restarted runs: the coverage over the run, and by a delivery's dimension
+    cov = ss.parallel(ss.Sim(sir, interventions=vx, unit='day', stop=20, total_pop=1000, solver='ode', verbose=0), n_runs=2, workers=1).results
+    assert np.allclose(cov.vx.coverage.summarize(), 0.5) and np.allclose(cov.sir.I.by('has_vaccine').values.sum(axis=-1), cov.sir.I.values)
+    assert np.allclose(cov.vx.coverage.mean().summarize(), 0.5) and (1 - cov.vx.coverage).kind == 'ratio' # The mean over runs keeps the parts, and arithmetic the kind
+    with pytest.raises(ValueError, match='resample first'): # A median has no parts to aggregate by, so is not averaged instead
+        cov.vx.coverage.median().resample('week')
     return
 
 
@@ -104,7 +113,7 @@ def test_multisim():
         def make_run(self, sim, values, seed, beta=0.1):
             return super().make_run(sim, dict(values or {}, beta=beta*(1 + seed % 2)), seed)
     doubled = Doubled(make_sim(), n_runs=2, beta=0.05).run(workers=1)
-    assert sorted(float(s.diseases.sis.pars.beta.value) for s in doubled.sims) == [0.05, 0.1]
+    assert sorted(s.diseases.sis.pars.beta.value.value for s in doubled.sims) == [0.05, 0.1] and isinstance(doubled.sims[0].diseases.sis.pars.beta.value, ss.peryear) # Bare numbers, in the unit of beta's default
     plt.close('all')
     return msim
 
@@ -140,6 +149,11 @@ def test_scenarios():
     assert [s.label for s in swept.sims] == ['sir.beta=0.2']*2 + ['sir.beta=0.3']*2
     for m in [msim, swept]: # The results in the order of a sim's, however they were run
         assert list(dict.fromkeys(m.summarize().index.get_level_values(0)))[:3] == ['sir.S', 'sir.I', 'sir.R']
+    strat = make_sir()
+    strat.stratify(district={'North': 0.5, 'South': 0.5})
+    base = ss.Sim(strat, **kw)
+    vx = ss.parallel({'Base': base.new(), 'Vaccine': base.new(interventions=ss.vaccinate(efficacy=0.6, when=20, coverage=0.5))}, n_runs=2, workers=1) # A delivery adds a group (has_vaccine): the groups the scenarios share are kept
+    assert list(vx.results.sir.infection.select(district='North').values.sum(1)) == [s.results.sir.infection.select(district='North').sum() for s in vx.sims]
 
     steps = ss.parallel(ss.Sim(sir, **kw), ss.Sim(sir, dt=ss.days(0.5), **kw)) # Sims with different steps: plotted each on its own time axis
     assert {len(line.get_xdata()) for line in steps.plot('sir.I', do_show=False).axes[0].lines} == {51, 101}

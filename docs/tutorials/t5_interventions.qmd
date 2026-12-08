@@ -251,7 +251,7 @@ Run 1 of each scenario uses the same random numbers (the same seed), as does run
 msim.summarize(baseline='No intervention').loc['measles.infection']
 ```
 
-The campaign averts about 6,900 infections in the median, and 5,800 to 7,700 in 95% of pairs. This is only the uncertainty from chance: every run has the same β, immunity, and contacts. Uncertainty in those, often larger, comes from varying them too, as in [T6 – Data and calibration](t6_data.qmd). See [Scenarios](../user_guide/running_scenarios.qmd) and [Random numbers](../user_guide/mechanics_random.qmd).
+The campaign averts about 6,600 infections in the median, and 5,700 to 7,500 in 95% of pairs. This is only the uncertainty from chance: every run has the same β, immunity, and contacts. Uncertainty in those, often larger, comes from varying them too, as in [T6 – Data and calibration](t6_data.qmd). See [Scenarios](../user_guide/running_scenarios.qmd) and [Random numbers](../user_guide/mechanics_random.qmd).
 
 ## Advanced: interventions as agents {#as-agents}
 

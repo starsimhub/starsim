@@ -473,7 +473,7 @@ msim$sims[["Interacting"]]$describe()
 ```
 :::
 
-Its "jointly" line says that the two diseases are tracked as 5 × 2 = 10 joint states in each age group, because the modifier acts on pneumococcus by a state of measles, and that at the start the two infections are assumed independent. Joint states multiply, so above a limit (`ss.options.max_joint`, 10,000 compartments by default) the default solver runs the model as agents instead. Diseases that don't refer to each other's states are not tracked jointly, so link only those that interact. [Connectors](../user_guide/interventions_connectors.qmd) covers modifiers in full, and connectors written as code.
+Its "jointly" line says that the two diseases are tracked as 5 × 2 = 10 joint states in each age group, because the modifier acts on pneumococcus by a state of measles, and that at the start the two infections are assumed independent. Joint states multiply, so above a limit (`ss.options.max_compartments`, 10,000 compartments by default) the default solver runs the model as agents instead. Diseases that don't refer to each other's states are not tracked jointly, so link only those that interact. [Connectors](../user_guide/interventions_connectors.qmd) covers modifiers in full, and connectors written as code.
 
 ## Exercises
 

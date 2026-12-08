@@ -150,6 +150,14 @@ def test_edge_ops():
     with pytest.raises(ValueError, match='values of "weight"'):
         ss.Sim(n_agents=small, diseases='sis', networks=BadNet(p1=np.arange(9), p2=np.arange(1, 10)), verbose=0).run()
 
+    for edges, match in [(dict(p1=[1, 2], p2=[2, 10]), 'not agents'), (dict(p1=[0], p2=[1], weight=[np.nan]), 'NaN')]: # UIDs that are not agents (ids of one's own), and weights that are not numbers of at least 0
+        with pytest.raises(ValueError, match=match):
+            ss.Sim(n_agents=10, diseases='sis', networks=ss.Network(**edges, name='own'), verbose=0).init()
+    G = nx.DiGraph([(0, 1), (1, 2)]) # A graph's weights and direction are kept
+    nx.set_edge_attributes(G, 0.5, 'weight')
+    sim = ss.Sim(n_agents=10, diseases='sis', networks=ssl.StaticNet(graph=G, name='g'), verbose=0).init()
+    assert sim.networks.g.one_way and np.all(sim.networks.g.edges.weight == 0.5)
+
     net.from_df(df)
     net.shrink()
     assert len(net) == 0 # Not an error once shrunk
@@ -232,6 +240,12 @@ def test_network_args():
             assert len(net) == 10 and set(net.p1) == set(net.first), 'Only its own partnerships'
         else:
             assert np.isclose(net.results.mean_degree[0], 0.5, rtol=0.25), f'{cls.__name__} starts at the target'
+
+    # With partners by level, concurrency is one target for everyone
+    k = np.arange(30)
+    sim = ss.Sim(networks=ss.SexualNet(n_contacts=ss.by(risk=[0.6, 2.0]), concurrency=0.15), diseases=ss.SIS(beta=ss.peract(0.01)), stratify=dict(risk={'low': 0.8, 'high': 0.2}), n_agents=2000, verbose=0).init()
+    dists = sim.networks[0].dists_degree
+    assert np.allclose(dists @ k[:dists.shape[1]], [0.6, 2.0]) and np.isclose(sim.networks[0].dist_degree[2:].sum(), 0.15), 'Each level keeps its mean'
 
     # A network among some people (who=), or with a step() of its own, has no compartmental form
     for net in [Own(n_contacts=0.5, dur=ss.years(2)), ss.RandomNet(who=ss.person.age < 30)]:
@@ -319,6 +333,15 @@ def test_route_par():
     by_par = run(ss.modify('sir.pars.beta', multiply=0.2, network='b'))
     assert by_par == run([ss.modify(f'sir.{tr}', multiply=0.2, network='b') for tr in ['infection', 'reinfection']])
     assert by_par[0] < run(None)[0]
+
+    class SIS(ss.Disease): # A named rate with a beta for each route is a rate on each route, not a result
+        beta = ss.par(ss.peryear(3.0))
+        S, I = ss.states('S I')
+        foi = beta*I
+        infection = S >> I @ foi
+        recovery = I >> S @ ss.years(1)
+    res = ss.Sim(SIS(beta=dict(randomnet=ss.peryear(0.3)), init_prev=0.1), networks=ss.RandomNet(), n_agents=500, start=2000, stop=2002, verbose=0).run().results.sis
+    assert 'foi' not in res and res.infection.sum() > 0
 
 
 def test_beta_by_person():
@@ -507,6 +530,9 @@ def test_counts():
             nets = ss.contacts(age=np.full((3, 3), 1/3))
         return ss.Sim(d, networks=nets, total_pop=10_000, unit='day', stop=100, verbose=0).run().results.d.R[-1]
     assert np.isclose(capped(True), capped(False))
+    S, I, V = ss.states('S I V') # A number a day spread over the transition's own sources (doses/S.n) is not exposure, so needs no note that the routes do not apply to it
+    d = ss.Disease(S >> I @ ss.perday(0.2)*I, S >> V @ ss.perday(20)/S.n, I >> S @ ss.days(10), init=dict(I=0.01), name='d').stratify(age=['0', '1'])
+    assert not any('literally' in note for note in ss.Sim(d, networks=ss.contacts(age=np.ones((2, 2))), total_pop=10_000, unit='day', stop=5, verbose=0).init().notes)
 
 
 if __name__ == '__main__':

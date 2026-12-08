@@ -293,9 +293,14 @@ class par(Nameable, Expr):
 
     __hash__ = Expr.__hash__
 
+    unit_of = None # For a bare number given in place of a typed value, the class of that value (e.g. ss.perday), whose unit it is in
+
     def __init__(self, value=None, bounds=None, prior=None, source=None, doc=None, name=None, label=None):
         if bounds is not None and isinstance(value, (dict, list, tuple)): # One pair of bounds cannot fit several values
             errormsg = f'ss.par() has bounds={bounds} for several values ({value}); to fit them, give each its own ss.par with bounds, e.g. dict(home=ss.par(0.1, bounds=[0.01, 1]), ...), or ss.par(ss.by(...), bounds=...) for a value for each level'
+            raise ValueError(errormsg)
+        if bounds is not None and (all(sc.isnumber(b) for b in bounds) or all(isinstance(b, ss.Duration) for b in bounds)) and bounds[0] > bounds[1]:
+            errormsg = f'ss.par() has bounds={bounds}, the lower bound above the upper; give them as [low, high], e.g. bounds=[{bounds[1]}, {bounds[0]}]'
             raise ValueError(errormsg)
         self.value = value
         self.bounds = bounds
@@ -345,7 +350,7 @@ class par(Nameable, Expr):
         """ A parameter that holds a number is that number, e.g. float(sir.pars.beta): the value it holds. Arithmetic on it, once the model is built, is its current value (in the sim's unit, with the modifiers on it applied) """
         if sc.isnumber(self.raw):
             return float(self.raw)
-        errormsg = f'The parameter {self.name or ""} is {value_str(self.raw)}, which is not a plain number; use its value, e.g. .raw, or arithmetic on it once the model is built for its current value'
+        errormsg = f'The parameter {f"{self.name!r} " if self.name else ""}is {value_str(self.raw)}, which is not a plain number; use its value, e.g. .raw, or arithmetic on it once the model is built for its current value'
         raise TypeError(errormsg)
 
     @property
@@ -354,9 +359,16 @@ class par(Nameable, Expr):
 
     @value.setter
     def value(self, value):
-        """ A new value; one written in terms of this parameter (`sir.pars.beta = sir.pars.beta*2`) is in terms of its current value """
+        """ A new value; one written in terms of this parameter (`sir.pars.beta = sir.pars.beta*2`) is in terms of its current value; a bare number in place of a typed value keeps its unit (`unit_of`), unless the sim is given `unit=` (see `ss.solvers.build.bare_units()`) """
         if isinstance(value, Expr) and any(node is self for node in nodes(value)):
             value = folded(substitute(value, {id(self):par.inline(self.value)}))
+        old = self.__dict__.get('_value')
+        if not sc.isnumber(value):
+            self.__dict__.pop('unit_of', None)
+        elif isinstance(old, ss.TimePar):
+            self.__dict__['unit_of'] = type(old)
+        elif isinstance(old, ss.Dist) and isinstance(first := next(iter(old.pars.values()), None), ss.Duration): # E.g. a lognormal duration: a bare number is its duration, in its unit
+            self.__dict__['unit_of'] = type(first)
         self.__dict__['_value'] = value
 
     @property

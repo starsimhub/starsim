@@ -32,9 +32,10 @@ What it carries: the sim's settings; each declared disease's parameters (with th
 bounds, priors, and descriptions), states, transitions (rates, dwell times, splits, and
 minimum stays), initial values, results, and stratifications; and every other module
 (networks, interventions, ...) by its type and the parameters that differ from its
-defaults, as Starsim 3's dict input gave them. What it does not carry yet (outcomes,
-modifiers, functions, strains, transfers, conditions, a module of the user's own class)
-is listed as `ss.errors.LossyExport`.
+defaults, as Starsim 3's dict input gave them, and a contact matrix over the model's
+stratifications as the arguments of `ss.contacts()`. What it does not carry yet (outcomes,
+modifiers, deliveries and events, functions, strains, transfers, conditions, a module of
+the user's own class) is listed as `ss.errors.LossyExport`.
 
 Used with: agents and compartments; declared modules
 """
@@ -212,11 +213,31 @@ class Writer:
             self.lost.append(f'not exported: the strains of "{mod.name}"')
         return dict(out)
 
+    def contacts(self, mod):
+        """ Mixing from a contact matrix over the model's stratifications, as the arguments of `ss.contacts()`: a matrix by position, or one for each stratification by name """
+        if mod.dims is not None and mod.age_edges is None:
+            out = {k:self.value(v) for k,v in mod.dims.items()}
+        elif mod.bare is not None:
+            out = dict(matrix=self.value(mod.bare))
+        else: # A country's matrix, one with its own age groups, or one over several stratifications together
+            self.lost.append(f'not exported: network "{mod.name}" (ss.contacts() of a matrix that is not over the model\'s stratifications)')
+            return None
+        if mod.name != 'contacts':
+            out['name'] = mod.name
+        if mod.unit is not None:
+            out['unit'] = mod.unit
+        return dict(type='contacts', **out)
+
     def module(self, mod):
         """ Another module, by its type and the parameters that differ from its defaults, or None if it is the user's own class """
         cls = type(mod)
         name = cls.__name__
-        if getattr(ss, name, None) is cls:
+        if cls is ss.networks.MixingPools:
+            return self.contacts(mod)
+        elif isinstance(mod, ss.Event): # Its product, who, and when are not parameters, and may be conditions and events
+            self.lost.append(f'not exported: intervention "{mod.name}" ({name})')
+            return None
+        elif getattr(ss, name, None) is cls:
             typename = name
         elif getattr(ss.library, name, None) is cls if hasattr(ss, 'library') else False:
             typename = f'ssl.{name}'
@@ -298,7 +319,13 @@ def to_json(sim):
         out.diseases = diseases
     for key in module_keys:
         skip = lambda m: isinstance(m, (ss.demographics.Flows, ss.modify)) # Births and deaths declared for the population are transitions of a disease by now, and a disease's modifiers are listed with it
-        mods = [w.module(m) for m in sim[key]() if not skip(m)]
+        mods = list(sim[key]())
+        if key == 'networks' and not mods: # As given, since a compartmental run turns them into contact rates, which are not networks
+            given = base.pars.get('networks')
+            given = given.values() if isinstance(given, dict) else sc.tolist(given)
+            mods = [m for m in given if isinstance(m, ss.Module)]
+            w.lost += [f'not exported: network "{m}" (given by name; a compartmental run has only its contact rates)' for m in given if not isinstance(m, ss.Module)]
+        mods = [w.module(m) for m in mods if not skip(m)]
         for m in sim[key]():
             if isinstance(m, ss.modify) and not any(m is x for d in sim.diseases.values() for x in getattr(getattr(d, 'graph', None), 'modifiers', {}).values()):
                 w.lost.append(f'not exported: modifier "{m.name}"')
@@ -540,7 +567,7 @@ class Reader:
         lib, _, name = typename.rpartition('.') if typename else ('', '', '')
         space = ss if not lib else ss.library if lib == 'ssl' else None
         cls = getattr(space, name, None) if space is not None else None
-        if not (isinstance(cls, type) and issubclass(cls, ss.Module)):
+        if not (isinstance(cls, type) and issubclass(cls, ss.Module)) and not (space is ss and name == 'contacts'): # ss.contacts() makes the mixing of a contact matrix
             self.error(where, f'"{typename}" is not a module of Starsim (e.g. "RandomNet") or of its library (e.g. "ssl.HouseholdNet")')
         return f'{"ssl" if lib else "ss"}.{name}({kwargs(m, lambda x: self.value(x, set(), where))})'
 

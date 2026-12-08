@@ -141,18 +141,17 @@ class FetalHealth(ss.Module):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('birth',          dtype=int, label='Births', kind='flow'),
-            ss.Result('lbw',             dtype=int, label='Low birth weight', kind='flow'),
-            ss.Result('vlbw',            dtype=int, label='Very low birth weight', kind='flow'),
-            ss.Result('sga',             dtype=int, label='Small for gestational age', kind='flow'),
-            ss.Result('svn',             dtype=int, label='Small vulnerable newborns', kind='flow'),
-            ss.Result('mean_birth_weight', kind='ratio', label='Mean birth weight (g)'),
-            ss.Result('mean_ga_at_birth',  label='Mean GA at birth (weeks)', kind='ratio'),
-            ss.Result('mean_exposures',    label='Mean exposures per pregnancy', kind='ratio'),
-            ss.Result('lbw_rate',          label='LBW rate', kind='ratio'),
-            ss.Result('sga_rate',          label='SGA rate', kind='ratio'),
-            ss.Result('svn_rate',          label='SVN rate', kind='ratio'),
+            ss.FlowResult('birth',          dtype=int, label='Births'),
+            ss.FlowResult('lbw',             dtype=int, label='Low birth weight'),
+            ss.FlowResult('vlbw',            dtype=int, label='Very low birth weight'),
+            ss.FlowResult('sga',             dtype=int, label='Small for gestational age'),
+            ss.FlowResult('svn',             dtype=int, label='Small vulnerable newborns'),
+            ss.RatioResult('mean_birth_weight', label='Mean birth weight (g)'),
+            ss.RatioResult('mean_ga_at_birth',  label='Mean GA at birth (weeks)'),
+            ss.RatioResult('mean_exposures',    label='Mean exposures per pregnancy'),
         )
+        res = self.results
+        self.define_results(*[ss.RatioResult(f'{key}_rate', numerator=res[key], denominator=res.birth, label=f'{key.upper()} rate') for key in ['lbw', 'sga', 'svn']]) # Over a period, of all its births
         for key in self.means:
             self.results[key][:] = np.nan # Undefined on a step with no births, so that it is left out of a mean over time
         return

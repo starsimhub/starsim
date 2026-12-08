@@ -82,10 +82,11 @@ sim_explicit.plot()
 A run prints:
 
 - **What it runs, and how:** the diseases, the population, the solver (here an ODE, since nothing in the model needs individual people; see [Solvers and backends](running_solvers.qmd)), and the time span.
-- **R0 of each disease** with the number infectious at the start, as a check that the model is the one you meant (here 1.9 × 8 ≈ 15); if some people start immune, the reproduction number at the start too.
-- **Notes**, if any: something Starsim assumed, approximated, or wants you to check, such as a step that is long for the rates in the model. Notes are kept in `sim.notes` too.
+- **Notes**, if any: something Starsim assumed, approximated, or wants you to check, such as the unit of time that bare numbers (here β) are in, or a step that is long for the rates in the model. Notes are kept in `sim.notes` too.
 - **Progress**, for a run that goes a step at a time (as agents, say), rather than all at once.
 - **A closing line**: how long it took, the total number of infections, and the size and timing of the peak.
+
+R0 is not printed, since working it out takes a moment: `sim.describe()` gives it for each disease (here 1.9 × 8 ≈ 15), as a check that the model is the one you meant, as does `sim.diseases.measles.R0()`.
 
 How much is printed is set by `verbose`, given to the sim or to `sim.run()`: 0 prints nothing (the usual choice inside loops and fits), 1 the lines above (the default), 2 everything, and a fraction such as 0.1 the progress every 10% of the run.
 
@@ -273,7 +274,7 @@ The scenarios and seeds are then a loop over its arguments, run together with `s
 
 - **Reading a variable rather than the sim.** A function given to a sim should read what it needs from the sim it is given (`lambda sim: sim.diseases.measles.I.n`), not from the `measles` you made: a sim copies the modules it is given, so the variable is never run, and after a run the results are on the sim's copy (`sim.diseases.measles`).
 - **Changing a setting after the sim is built.** Once a sim is initialized its settings belong to that run, and setting one (`sim.pars.stop = 30`) raises an error; give it to `sim.new(stop=30)` instead.
-- **A sim that isn't what you meant.** Read the first lines a run prints, and `sim.describe()`: R0, the unit of time, and the solver catch most mistakes (see [Profiling and debugging](running_debugging.qmd)).
+- **A sim that isn't what you meant.** Read the first lines a run prints, and `sim.describe()`: its R0, unit of time, and solver catch most mistakes (see [Profiling and debugging](running_debugging.qmd)).
 
 ## Further reading
 
@@ -305,7 +306,7 @@ Every keyword of `ss.Sim()`, by what it is for; `sim.pars` (an `ss.SimPars`) hol
 | `dt` | 1 | The step, in the unit of time |
 | `unit` | the model's | The unit of time, and of bare numbers in declared transitions (`'day'`, `'week'`, `'year'`, ...) |
 | **How it is run** | | |
-| `solver` | `'auto'` | `'ode'`, `'binomial'`, `'gillespie'`, `'tau'`, or `'abm'`; or with options: `ss.solvers.ode(integrator=, substeps=, dwells=)`, `ss.solvers.binomial(substeps=)`, or `ss.solvers.abm(step=, rescale=, keep_times=)`: dynamic rescaling, and keeping the time of entering every state (see [Solvers and backends](running_solvers.qmd)) |
+| `solver` | `'auto'` | `'ode'`, `'binomial'`, `'gillespie'`, `'tau'`, or `'abm'`; or with options: `ss.solvers.ode(integrator=, substeps=, dwells=)`, `ss.solvers.binomial(substeps=)`, or `ss.solvers.abm(stepping=, rescale=, keep_times=)`: dynamic rescaling, and keeping the time of entering every state (see [Solvers and backends](running_solvers.qmd)) |
 | `branching` | False | Run as a branching process: infection takes no one from the uninfected (see [Branching and rescaling](running_branching.qmd)) |
 | `rand_seed` | 1 | The random seed, from which each module's seeds are made |
 | **Output** | | |

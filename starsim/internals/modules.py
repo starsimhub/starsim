@@ -517,21 +517,22 @@ class Module(Base):
         return
 
     @classmethod
-    def from_func(cls, func):
+    def from_func(cls, func, name=None):
         """
         Create a module from a function
 
         The function takes the sim as its only argument, and becomes the module's `step()`, so it is called on every
-        timestep and does its own time gating (e.g. `if sim.now == 2015:`); the module is named after the function. A function
-        given to `interventions=`, `analyzers=`, or to the sim is converted this way automatically.
+        timestep and does its own time gating (e.g. `if sim.now == 2015:`); the module is named after the function, unless
+        `name=` is given. A function given to `interventions=`, `analyzers=`, or to the sim is converted this way automatically.
 
         Keyword arguments of the function with defaults are the module's parameters, passed to it at each call; one given as
-        `ss.par` with bounds can be fitted (`sim.fit()`), sampled (`sim.sensitivity()`), and set by name (`ss.Sim(pars=...)`)
+        `ss.par` with bounds can be fitted (`sim.fit()`), sampled (`sim.sensitivity_analysis()`), and set by name (`ss.Sim(pars=...)`)
         as any other, e.g. to fit a value set in code (see the last example). Such a module has no states or results of its
         own: for those, write a subclass.
 
         Args:
             func (callable): a function taking the sim, and optionally keyword arguments with defaults (its parameters)
+            name (str): the name of the module (default: the name of the function), e.g. to tell two lambdas apart
 
         Returns:
             mod (Module): an instance of `cls` whose `step()` calls `func(sim)`
@@ -559,7 +560,7 @@ class Module(Base):
         """
         def step(mod):
             return mod.func(mod.sim, **mod.pars)
-        name = func.__name__
+        name = name or func.__name__
         mod = cls(name=name)
         defaults = {k:p.default for k,p in inspect.signature(func).parameters.items() if p.default is not inspect.Parameter.empty}
         if defaults:
@@ -847,7 +848,7 @@ class Module(Base):
         Args:
             sim (`ss.Sim`): the sim, with its groups and unit worked out, but no solver yet
         """
-        own = [f'"{self.name}" has a solver of its own, solver={self.solver!r}, which is for agents only'] if isinstance(self, ss.Disease) and getattr(self, 'solver', None) is not None else [] # e.g. ss.Disease(..., solver=ss.solvers.abm(step='wholestep'))
+        own = [f'"{self.name}" has a solver of its own, solver={self.solver!r}, which is for agents only'] if isinstance(self, ss.Disease) and getattr(self, 'solver', None) is not None else [] # e.g. ss.Disease(..., solver=ss.solvers.abm(stepping='wholestep'))
         flag = getattr(self, 'compartmental', None)
         if flag or getattr(self, 'graph', None) is not None:
             return own
@@ -875,7 +876,6 @@ class Module(Base):
             if t is not sim_t and len(t.yearvec) == len(sim_t.yearvec) and getattr(t.tvec, 'unit', None) is getattr(sim_t.tvec, 'unit', None) and np.array_equal(t.yearvec, sim_t.yearvec):
                 self.setattribute('t', sim_t) # The same time points in the same unit: it runs on the sim's timeline itself (see ss.Loop._on_sim_time())
             self.link_timepars() # Add module dt to the timepars
-            self.check_bare_units(sim)
             if isinstance(self.pars, ss.Pars):
                 if getattr(self, 'graph', None) is None: # A declared module checks its own, against its graph (see ss.Disease.init_pre())
                     self.pars.check_added(self.name) # A parameter set but never defined, e.g. renamed
@@ -891,16 +891,6 @@ class Module(Base):
             self.init_results()
             self.define_results(*self._early_results)
             self.pre_initialized = True
-        return
-
-    def check_bare_units(self, sim):
-        """ Warn about parameters given as bare numbers in a unit other than the sim's (see `ss.Pars.bare_units()`) """
-        if getattr(sim, 'declared', None): # In a declared model, bare numbers are in the sim's unit (None for timesteps)
-            unit = sim.unit and ss.time.normalize_unit(sim.unit)
-        else: # Otherwise in its timestep's
-            unit = sim.t.dt.base
-        if isinstance(self.pars, ss.Pars):
-            self.pars.bare_units(unit, label=self.name)
         return
 
     def link_timepars(self, force=False):
@@ -931,9 +921,9 @@ class Module(Base):
         self.results.timevec = self.t.timevec # Store the timevec in the results for plotting; not a Result so don't use ss.ndict.append()
         results = sc.autolist()
         for state in self.auto_state_list:
-            results += ss.Result(state.name, dtype=int, scale=True, label=state.label, kind='stock')
+            results += ss.StockResult(state.name, dtype=int, scale=True, label=state.label)
         for name in self.derived_state_names: # A derived state has no state object, but is counted the same way
-            results += ss.Result(name, dtype=int, scale=True, label=name.capitalize(), kind='stock')
+            results += ss.StockResult(name, dtype=int, scale=True, label=name.capitalize())
         self.define_results(*results)
         return
 
@@ -953,7 +943,7 @@ class Module(Base):
         """
         A flat list of the module's states (`ss.Arr` objects) in its attributes; a module that keeps states elsewhere (e.g. in a list) overrides this
         """
-        out = [val for val in self.__dict__.values() if isinstance(val, ss.Arr)]
+        out = [val for val in self.__dict__.values() if isinstance(val, ss.Arr) and getattr(val, 'mod', None) in [None, self]] # Not another module's, e.g. kept as who=hiv.infected
         return out
 
     @property
@@ -1096,10 +1086,10 @@ class Module(Base):
     def finalize_results(self): # TODO: this is confusing, needs to be not redefined by the user, or called *after* a custom finalize_results()
         """ Finalize results """
         # Scale results, including any nested ones
-        scale = self.sim.result_scale(self)
+        scale, stock_scale = self.sim.result_scale(self), self.sim.result_scale(self, _stock=True)
         for res in self.results.flatten().values():
             if res.scale:
-                res._apply_scale(scale)
+                res._apply_scale(stock_scale if res.kind == 'stock' else scale)
         return
 
     def to_json(self):

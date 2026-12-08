@@ -39,7 +39,7 @@ class Polio(ss.Disease):
     (spread exponentially about it): a fraction `cov_opv*eff_opv` immunized by OPV, then a fraction
     `cov_ipv*eff_ipv` of the rest protected by IPV, and the rest never infected (`S`). OPV is a live virus: the
     vaccinated shed it (`O`) and then have the immunity infection gives (`R`); while shedding, they pass it to the
-    never infected, at `rel_inf_opv` of wild virus's infectiousness, which immunizes them too. IPV protects from
+    never infected, at `rel_trans_opv` of wild virus's infectiousness, which immunizes them too. IPV protects from
     paralysis only (`V`).
 
     For type 2 or 3, give their ratios of infections to paralytic cases, 1,886 and 1,149 (Nathanson and Kew 2010),
@@ -79,14 +79,14 @@ class Polio(ss.Disease):
         dur_inf (`ss.Duration`): the mean time shedding, after a first infection
         dur_gut (`ss.Duration`): the mean time until gut immunity wanes
         rel_sus_w (float): the susceptibility of people whose gut immunity has waned, relative to the never infected
-        rel_inf_w (float): the infectiousness of people infected again, relative to a first infection
+        rel_trans_w (float): the infectiousness of people infected again, relative to a first infection
         dur_inf_w (`ss.Duration`): the mean time shedding, when infected again
         p_paralysis (float): the fraction of first infections of the never immune that cause paralysis
         rel_paralysis (`ss.by`): the chance of paralysis for each age group, relative to `p_paralysis` (lower under 6 months, from maternal antibodies)
         cov_opv (float): the coverage of routine OPV
         eff_opv (float): the fraction of children given OPV whom it immunizes
         dur_opv (`ss.Duration`): the mean time shedding vaccine virus
-        rel_inf_opv (float): the infectiousness of vaccine virus, relative to wild virus
+        rel_trans_opv (float): the infectiousness of vaccine virus, relative to wild virus
         cov_ipv (float): the coverage of routine IPV
         eff_ipv (float): the fraction of children given IPV whom it protects from paralysis
         age_vax (`ss.Duration`): the mean age at routine vaccination, with OPV and IPV
@@ -117,14 +117,14 @@ class Polio(ss.Disease):
     dur_inf       = ss.par(ss.days(43), doc='Mean time shedding, after a first infection', source=f'{famulare}: median of 43 days for wild virus')
     dur_gut       = ss.par(ss.years(5), doc='Mean time until gut immunity wanes', source=f'{famulare}: to two-dose immunity in about 5 months and 4 years')
     rel_sus_w     = ss.par(0.5, doc='Susceptibility once gut immunity has waned', source=f'{famulare}: below half at two-dose immunity')
-    rel_inf_w     = ss.par(0.1, doc='Infectiousness when infected again', source=f'Illustrative; {famulare}: 10 times less virus shed for each 8-fold rise in immunity')
+    rel_trans_w     = ss.par(0.1, doc='Infectiousness when infected again', source=f'Illustrative; {famulare}: 10 times less virus shed for each 8-fold rise in immunity')
     dur_inf_w     = ss.par(ss.days(15), doc='Mean time shedding, when infected again', source=f'Illustrative, between the medians of {famulare}, 43 days (naive) and 8 (most immune)')
     p_paralysis   = ss.par(1/190, doc='Fraction of first infections that cause paralysis', source='Nathanson and Kew (2010): 1 in 190 for type 1')
     rel_paralysis = ss.par(by_age(0.1, 1, 1, 1, 1, 1, 1), doc='Chance of paralysis, relative to p_paralysis', source='Illustrative; Nathanson and Kew (2010): maternal antibodies prevent paralysis')
     cov_opv       = ss.par(0.0, doc='Coverage of routine OPV', source='0 for polio before vaccines')
     eff_opv       = ss.par(0.83, doc='Fraction of children given OPV whom it immunizes', source=f'{kalkowska}: 0.45 a dose, over 3 doses')
     dur_opv       = ss.par(ss.days(30), doc='Mean time shedding vaccine virus', source=f'{famulare}: median of 30 days for Sabin virus')
-    rel_inf_opv   = ss.par(0.15, doc='Infectiousness of vaccine virus, relative to wild', source=f'{famulare}: 4 to 10 times less infectious')
+    rel_trans_opv   = ss.par(0.15, doc='Infectiousness of vaccine virus, relative to wild', source=f'{famulare}: 4 to 10 times less infectious')
     cov_ipv       = ss.par(0.0, doc='Coverage of routine IPV', source='0 for polio before vaccines')
     eff_ipv       = ss.par(0.9, doc='Fraction of children given IPV whom it protects', source='US CDC Pink Book: 90% after 2 doses')
     age_vax       = ss.par(ss.days(100), doc='Mean age at routine vaccination (about 14 weeks)', source='WHO (2022): OPV at 6, 10, and 14 weeks, and IPV at 14 weeks')
@@ -141,7 +141,7 @@ class Polio(ss.Disease):
     V  = ss.State('IPV only')
     O  = ss.State('Shedding OPV')
 
-    wild = beta*rel_sus*(I + rel_inf_w*Iw)
+    wild = beta*rel_sus*(I + rel_trans_w*Iw)
     infection   = (S0 + S) >> {P: p_paralysis*rel_paralysis, I: None} @ wild
     infection_v = V >> I @ wild # Protected from paralysis
     reinfection = W >> Iw @ rel_sus_w*wild
@@ -149,7 +149,7 @@ class Polio(ss.Disease):
     recovery_w  = Iw >> R @ dur_inf_w
     waning      = R >> W @ dur_gut
     routine     = S0 >> {O: cov_opv*eff_opv, V: (1 - cov_opv*eff_opv)*cov_ipv*eff_ipv, S: None} @ age_vax
-    opv_spread  = (S0 + S) >> O @ beta*rel_sus*rel_inf_opv*O
+    opv_spread  = (S0 + S) >> O @ beta*rel_sus*rel_trans_opv*O
     opv_immune  = O >> R @ dur_opv
     births      = ss.birth(S0, rate=birth_rate)
     deaths      = ss.death(rate=death_rate)

@@ -169,7 +169,7 @@ class Campaign(ss.Intervention):
 
     def init_results(self):
         super().init_results()
-        self.define_results(ss.Result('n_vaccinated', dtype=int, label='Vaccinated'))
+        self.define_results(ss.StockResult('n_vaccinated', dtype=int, label='Vaccinated'))
         return
 
     def step(self):

@@ -16,9 +16,9 @@ class SIRModel(ss.Module):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('S', kind='stock'),
-            ss.Result('I', kind='stock'),
-            ss.Result('R', kind='stock'),
+            ss.StockResult('S'),
+            ss.StockResult('I'),
+            ss.StockResult('R'),
         )
 
     def step(self):

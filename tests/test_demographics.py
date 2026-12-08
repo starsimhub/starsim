@@ -44,7 +44,7 @@ def test_aging():
 def test_cohort_aging():
     sc.heading('Testing aging by cohort in compartments: everyone up a group at once, with rates met over the ages passed through')
     death = ss.death(rate=ss.by(dict(age=[0, 50], value=[ss.peryear(0.0), ss.peryear(0.1)]))) # Deaths from 50 on, no births
-    def run(aging=True, edges=range(101), years=10):
+    def run(aging='cohort', edges=range(101), years=10):
         sim = ss.Sim(ss.SIR(), demographics=death, start=2000, dur=years, dt=ss.months(1), solver='ode', aging=aging, verbose=0)
         sim.stratify(age=list(edges))
         sim.run()
@@ -53,21 +53,29 @@ def test_cohort_aging():
         return sim, people[0], people[-1]
 
     # A cohort stays whole: after 10 years, the people aged 10-39 are those aged 0-29 at the start, and nobody is younger
-    sim, start, end = run()
+    sim, start, exact = run()
     assert sim.diseases.sir.engine.cohort is not None and 'by cohort' in str(sim.describe())
-    assert np.allclose(end[10:40], start[:30], rtol=1e-12) and np.all(end[:10] == 0)
+    assert np.allclose(exact[10:40], start[:30], rtol=1e-12) and np.all(exact[:10] == 0)
 
     # Between moves, a group is half the time in the ages of the one below: those aged 49 at the start meet the rate from 50 for half the first year
     sim, start, end = run(years=1)
     assert np.isclose(end[50], start[49]*np.exp(-0.05), rtol=1e-8) and np.isclose(end[51], start[50]*np.exp(-0.1), rtol=1e-8)
 
-    # Aging at a rate spreads each cohort over the groups; groups of more than one width cannot age by cohort
-    sim, start, end = run(aging='rate')
-    assert sim.diseases.sir.engine.cohort is None and end[:10].sum() > 0.01
+    # By default, people age at a rate, which spreads each cohort over the groups; mixed widths, fine for the young, are close to exact; they cannot age by cohort
+    sim, start, end = run(aging=True)
+    assert sim.diseases.sir.engine.cohort is None and end[:10].sum() > 0.01 and 'at a rate' in str(sim.describe())
+    end = run(aging=True, edges=[0, 0.25, 0.5, 1, 2, 5, 10, 20, 50])[2]
+    assert np.isclose(end.sum(), exact.sum(), rtol=1e-3) and np.isclose(end[-1], exact[50:].sum(), rtol=0.01)
     with pytest.raises(ss.CapabilityError):
-        run(aging='cohort', edges=[0, 5, 15, 50])
-    sim, start, end = run(edges=[0, 5, 15, 50]) # By default, they age at a rate, and describe() says why
-    assert sim.diseases.sir.engine.cohort is None and 'different widths (0-4: 5 years' in str(sim.describe())
+        run(edges=[0, 5, 15, 50])
+
+    # A branch probability by age is met as a rate is: those entering 5-9 are half the time under 5 (with a warning that 5-year groups lag)
+    S, A, C, R = ss.states('S A C R')
+    hbv = ss.Disease(S >> A @ 0.0*A, A >> C @ dict(dur=ss.months(3), p=ss.by(age=[0.9] + [0.1]*19)), A >> R @ dict(dur=ss.months(3), p=None), init=dict(A=0.01), name='hbv').stratify(age=list(range(0, 100, 5)))
+    with pytest.warns(match='every 5 years'):
+        engine = ss.Sim(hbv, demographics=death, solver='ode', start=2000, dur=1, aging='cohort', verbose=0).init().diseases.hbv.engine
+    chronic = engine.entry_probs()['A'][0]
+    assert engine.cohort is not None and np.allclose(chronic[:3], [0.9, 0.5, 0.1])
     return sim
 
 
@@ -151,6 +159,8 @@ def test_lifetable_deaths():
     ages = np.arange(0, 105, 5)
     table = lambda mx: ss.lifetable(ages, -np.diff(np.append(np.exp(-mx*ages), 0))) # A constant hazard, to age 105
     tables = {2000: dict(female=table(0.01), male=table(0.03)), 2005: dict(female=table(0.02), male=table(0.06))}
+    t = table(0.05) # Past the start of its last band (100), groups face its open rate, at which agents die
+    assert np.allclose(t.hazards([95, 100, 105, 110])[1:], t._cumulative[1][-1])
     sim = ss.Sim(n_agents=20_000, demographics=ss.Deaths(lifetable=tables), start=2000, stop=2010, verbose=0).run()
     female, dead = sim.people.female.raw, ~sim.people.alive.raw
     for sel,rates in [(female, [0.01, 0.02]), (~female, [0.03, 0.06])]:
@@ -225,6 +235,11 @@ def test_unborn():
     born = ppl.alive.raw[ppl.auids] & (ppl.age.raw[ppl.auids] >= 0)
     assert r.alive[-1] < r.alive[-1] + r.pregnancy.unborn[-1] and r.pregnancy.unborn[-1] > 0
     assert np.isclose(ppl.n, born.sum())
+
+    # The fetuses (twins here) of a pregnancy lost by a rate die with it, so are not born at the next delivery
+    preg = ss.Pregnancy(fertility_rate=ss.peryear(0.2), loss_rate=ss.peryear(0.5), children=2, burnin=False)
+    r = ss.Sim(demographics=preg, networks=ss.PrenatalNet(), n_agents=3000, start=2000, stop=2004, dt=ss.months(1), verbose=0).run().results.pregnancy
+    assert r.miscarriage.sum() + r.stillbirth.sum() > 100 and r.birth.sum() == 2*r.delivery.sum() and r.unborn[-1] == 2*r.P[-1]
     return sim
 
 
@@ -264,6 +279,10 @@ def test_declared_newborns():
         frac = sim.people.risk[new].mean()
         assert 0.7 < frac < 0.9, f'{dem.name}: {frac:.2f} of newborns are high risk, not 0.8'
         assert sim.diseases.sis.I[new].any() # Newborns can be infected
+    S, I = ss.states('S I') # An acquisition not by contact, with a product on rel_sus: newborns take its multipliers
+    d = ss.Disease(S >> I @ ss.perday(0.01), I >> S @ ss.days(20), name='d')
+    sim = ss.Sim(d, interventions=ss.vaccinate(efficacy=0.5, when=[30], coverage=0.5), demographics=ss.birth(rate=ss.peryear(0.1)), n_agents=500, unit='day', stop=60, verbose=0).run()
+    assert sim.results.birth.sum() > 0
     return
 
 
@@ -305,9 +324,17 @@ def test_rates_and_counts():
         sim = ss.Sim(demographics=[ss.migration(rate=rate, rate_per=per)], start=2000, stop=2010, solver='ode', verbose=0).run()
         assert np.isclose(sim.results.alive[-1], 10_000*np.exp(growth), rtol=1e-3)
     assert [tr.name for tr in ss.migration(rate=ss.timeseries({2000: 5, 2010: -5}), rate_per=1000)] == ['immigration', 'emigration'] # Both, as it changes sign
+    dem = lambda: [ss.birth(rate=ss.peryear(8), rate_per=1), ss.death(rate=ss.peryear(8), rate_per=1)] # Births from the people at the step's start, before its deaths: as many born as die, even at a coarse step
+    sim = ss.Sim(demographics=dem(), n_agents=10_000, stop=2001, dt=ss.days(7), verbose=0).run()
+    assert np.isclose(sim.results.alive[-1], 10_000, rtol=0.15) # Was 3,500; a random walk, with a standard deviation of about 4%
     for solver in ['abm', 'ode']:
         sim = ss.Sim(ss.SIR(init_n=5, beta=0), n_agents=1000, total_pop=1000, stop=2001, solver=solver, verbose=0).run()
         assert sim.results.sir.I[0] == 5
+    for dt in [1, 0.1]: # Arrivals from outside face the rates where they arrive for half the step they arrive in, as arrivals by a transition do: 1,000 a day staying 4 days on average is 4,000 people
+        S = ss.State('S')
+        d = ss.Disease(S, arrive=ss.immigration(S, n=ss.perday(1000)), leave=ss.emigration(S, rate=ss.perday(0.25)), name='d')
+        n = ss.Sim(d, n_agents=4000, dur=ss.days(40), dt=ss.days(dt), rand_seed=1, verbose=0).run().results.d.S.values
+        assert np.isclose(n[len(n)//2:].mean(), 4000, rtol=0.02), dt
     both = ss.Sim(demographics=ss.Pregnancy(fertility_rate=ss.peryear(0.1), p_maternal_death=0.05, maternal_death_rate=ss.peryear(0.1)), n_agents=3000, start=2000, stop=2005, dt=ss.months(1), verbose=0).run().results.pregnancy
     assert both.antepartum.sum() > 0 and both.maternal_death.sum() > both.antepartum.sum() # While pregnant and at delivery, together
     return sim
@@ -362,8 +389,19 @@ def test_sim_births_deaths():
     res = ss.Sim(diseases=ss.SIS(), networks='random', demographics=ss.death(rate=0), n_agents=500, verbose=0).run().results # A death rate of zero has deaths, all zero
     assert 'death' in res and res.death.sum() == 0 and 'birth' not in res
     assert np.isclose(sims.ode.results.alive[-1], 2000 + sims.ode.results.birth[:-1].sum() - sims.ode.results.death[:-1].sum())
+    S, E, I = ss.states('S E I') # Arrivals split between states keep every destination
+    admit = ss.immigration({S: 0.99, E: 0.01}, n=ss.perday(100), name='admit')
+    d = ss.Disease(infection=S >> E @ 0.0*I, onset=E >> I @ ss.days(1000), init=dict(I=0), name='d')
+    res = ss.Sim(d, demographics=[ss.emigration(dur=ss.days(4)), admit], solver='ode', total_pop=400, dur=ss.days(30), unit='day', verbose=0).run().results.d
+    assert np.isclose(res['admit.E'].sum(), 0.01*res.admit.sum())
     coded = sims.coded.results
     assert coded.birth.sum() == coded.births.birth.sum() and coded.death.sum() == coded.deaths.death.sum() and 'cbr' not in coded and coded.births.cbr.sum() > 0 and coded.deaths.cmr.sum() > 0 # The same as the modules' own, which have the crude rates
+    S, I = ss.states('S I') # A disease's own births yield only to the sim's births, and its deaths only to the sim's deaths
+    d = ss.Disease(S >> I @ 0.0*I, ss.birth(S, rate=ss.peryear(0.03)), ss.death(rate=ss.peryear(0.05)), init=dict(I=0.1), name='d')
+    alive = ss.Sim(d, demographics=ss.death(rate=ss.peryear(0.01)), solver='ode', total_pop=1000, stop=2010, verbose=0).run().results.alive
+    assert np.isclose(alive[-1], 1000*np.exp(0.02*10), rtol=0.01), alive[-1]
+    sim = ss.Sim(ssl.Measles(), demographics=[ss.Births(birth_rate=ss.peryear(0.03)), ss.Deaths(death_rate=ss.peryear(0.01))], n_agents=2000, stop=2003, verbose=0).run() # Newborns of code start where the disease's own births put them (maternal immunity)
+    assert sim.results.measles.M[-1] > 10
     return sims
 
 
@@ -416,8 +454,14 @@ def test_mmr():
     assert r.mmr.kind == 'ratio'
     mmr = md.sum()/births.sum()*100e3
     assert 3500 < mmr < 6500, f'An MMR of {mmr:.0f} per 100,000 from a 5% chance of death at delivery'
+    assert np.isclose(r.mmr.summarize(), mmr) and np.isclose(r.preterm_rate.summarize(), r.preterm.sum()/births.sum()), 'Ratios of two flows, so totaled over the run, then divided'
     imr = r.infant_mortality.sum()/births.sum()
     assert 0.02 < imr < 0.06, f'{imr:.3f} of children died before the age of 1 at a rate of 0.05 per year (less for the last year)'
+    r = ss.Sim(demographics=ss.Pregnancy(fertility_rate=ss.peryear(0.2), infant_death_rate=ss.peryear(1)), n_agents=2000, start=2000, stop=2005, dt=ss.years(1), verbose=0).run().results.pregnancy
+    imr = r.infant_mortality.sum()/r.birth.sum()
+    assert 0.3 < imr < 0.5, f'{imr:.3f}: children face half their birth step, as children born at a rate do (1 - exp(-0.5) = 0.39 at yearly steps), then are a year old'
+    monthly = lambda sim: any('longer than 28 days' in note for note in sim.notes) # A step too long for infant deaths is said only if something can kill infants
+    assert monthly(sim) and not monthly(ss.Sim(demographics=ss.Pregnancy(), n_agents=100, start=2000, stop=2001, dt=ss.months(1), verbose=0).init())
 
     # The relative risk of preterm birth by age: each edge is the upper edge of its group, so 18 and 35 are in the next group, and edges need not be whole years
     preg = sim.demographics.pregnancy

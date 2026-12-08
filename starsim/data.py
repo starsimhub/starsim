@@ -82,11 +82,12 @@ def age_pyramid(sim, strat=None):
 
 
 def pyramid_of(people, edges=None):
-    """ The ages that people given to a sim (`ss.People(age_data=...)`) are drawn from, by age group (their lower edges, by default 5-year groups, and the number in each); not for the user """
+    """ The ages that people given to a sim (`ss.People(age_data=...)`) are drawn from, by age group (their lower edges, by default 5-year groups to the oldest, and the number in each); not for the user """
     dist = sc.dcp(people.age.default)
     dist.init(force=True)
-    edges = world.ages if edges is None else np.asarray(edges)
-    counts = np.histogram(np.asarray(dist.rvs(100_000)), bins=np.append(edges, np.inf))[0]
+    ages = np.asarray(dist.rvs(100_000))
+    edges = np.arange(0, ages.max()//5*5 + 5, 5) if edges is None else np.asarray(edges) # Not only to 100, as the world's are, so that people over 100 stay as old
+    counts = np.histogram(ages, bins=np.append(edges, np.inf))[0]
     return edges, counts
 
 

@@ -6,6 +6,7 @@ A compartmental run can use `StaticNet` only by its mean number of contacts; the
 Used with: agents and compartments; declared and coded modules
 """
 import inspect
+import itertools
 import numpy as np
 import sciris as sc
 import starsim as ss
@@ -23,11 +24,11 @@ class NullNet(ss.Network):
     Note: CRN safe.
 
     Args:
-        n_people (int): number of agents in the network; defaults to the sim's `n_agents`
+        n_agents (int): number of agents in the network; defaults to the sim's `n_agents`
     """
 
-    def __init__(self, n_people=None, **kwargs):
-        self.n = n_people
+    def __init__(self, n_agents=None, **kwargs):
+        self.n = n_agents
         super().__init__(**kwargs)
         return
 
@@ -63,6 +64,11 @@ class StaticNet(ss.Network):
     and initialized partnerships only end when one of the partners dies. The networkx graph can be created outside Starsim
     if population size is known. Or the graph can be created by passing a networkx generator function to Starsim.
 
+    Its nodes are the agents' UIDs, so they must be whole numbers from 0 to `n_agents` − 1 (relabel others first, e.g.
+    `G = nx.convert_node_labels_to_integers(G, label_attribute='label')`, which keeps each original label). An edge's
+    attribute `weight` is its weight (1 if not given), and a directed graph transmits only along its edges (`one_way`).
+    The graph is taken as its edges, and not kept.
+
     If "seed=True" is passed as a keyword argument or a parameter in pars, the graph is made with the network's own random numbers.
     The parameter "n" is supplied automatically to be equal to n_agents. With no graph, it is a random (Erdős–Rényi)
     graph: the one `nx.fast_gnp_random_graph()` would make, edge for edge, made without NetworkX (see `random_graph()`).
@@ -82,7 +88,7 @@ class StaticNet(ss.Network):
         import networkx as nx
         import starsim as ss
         import starsim.library as ssl
-        g = nx.scale_free_graph(n=10000)
+        g = nx.barabasi_albert_graph(n=10000, m=2)
         ssl.StaticNet(graph=g)
 
         # Pass a networkx graph generator to Starsim
@@ -94,7 +100,8 @@ class StaticNet(ss.Network):
 
     def __init__(self, graph=None, pars=None, **kwargs):
         super().__init__()
-        self.nx_graph = graph # Not self.graph, which is the graph of states and transitions of a declared model
+        self.nx_graph = graph if callable(graph) else None # A function that makes the graph (not self.graph, which is the graph of states and transitions of a declared model)
+        self.graph_edges = None if graph is None or callable(graph) else graph_edges(graph) # A graph given, as its edges: not kept itself, since deep-copying and searching a large one is slow
         self.define_pars(**self.graph_pars())
         self.graph_kwargs = {} if self.own_graph else {k:kwargs.pop(k) for k in list(kwargs) if k not in self.pars and k not in ss.modules.module_args} # Other arguments are passed to the graph generator
         self.update_pars(pars, **kwargs)
@@ -127,8 +134,8 @@ class StaticNet(ss.Network):
         graph = self.nx_graph
         if self.own_graph:
             return super().mean_contacts(sim)
-        elif graph is not None and not callable(graph):
-            return 2*graph.number_of_edges()/max(graph.number_of_nodes(), 1), 'the mean degree of its graph'
+        elif self.graph_edges is not None:
+            return 2*len(self.graph_edges.p1)/max(self.graph_edges.n_nodes, 1), 'the mean degree of its graph'
         elif graph is None or getattr(graph, '__name__', None) in ['fast_gnp_random_graph', 'gnp_random_graph', 'erdos_renyi_graph']: # A random graph: a number of contacts, or a chance of each pair
             p = self.pars.get('p')
             return (ss.solvers.ContactRates.mean(self.pars.get('n_contacts'), sim.unit_base), 'its mean number of contacts') if p is None else (p*sim.pars.total_pop, 'its chance of each pair, times the population')
@@ -138,7 +145,8 @@ class StaticNet(ss.Network):
         super().init_post()
         given = self.pars.get('seed', True)
         seed = self.dist.rng if given is True else given # The network's own random numbers, unless a seed was given (a subclass's graph always uses them)
-        if self.nx_graph is None: # A random (Erdős–Rényi) graph
+        edges = self.graph_edges
+        if edges is None and self.nx_graph is None: # A random (Erdős–Rényi) graph
             if isinstance(seed, np.random.Generator) and 0 < self.p < 1 and not self.graph_kwargs:
                 p1, p2 = random_graph(self.n_agents, self.p, seed)
                 if not len(p1):
@@ -147,47 +155,52 @@ class StaticNet(ss.Network):
                 return
             import networkx as nx # Lazy import since slow
             self.nx_graph = nx.fast_gnp_random_graph
-        if callable(self.nx_graph):
+        if edges is None: # Made by a function
             args = inspect.signature(self.nx_graph).parameters
             pars = dict(self.pars, seed=seed) if self.own_graph else {k:v for k,v in dict(self.pars, p=self.p, seed=seed).items() if k != 'n_contacts'} # Its own graph's parameters, or the chance of each pair (from n_contacts if p was not given)
             kw = {k:v for k,v in pars.items() if k in args} # Only pass p and seed if the generator accepts them
             try:
-                self.nx_graph = self.nx_graph(n=self.n_agents, **kw, **self.graph_kwargs)
+                edges = graph_edges(self.nx_graph(n=self.n_agents, **kw, **self.graph_kwargs))
             except TypeError as e:
                 ss.warn(f"{e}: the graph generator {self.nx_graph.__name__} is not supported: make the graph first, and pass it as graph=")
                 raise e
-        self.validate_pop(self.n_agents)
-        self.get_edges()
+        self.validate_pop(self.n_agents, edges)
+        self.one_way = edges.directed
+        self.append(p1=edges.p1, p2=edges.p2, weight=edges.weight) # Their UIDs are checked against the agents (see ss.Network.validate())
         return
 
-    def validate_pop(self, n_agents):
+    def validate_pop(self, n_agents, edges):
         """ Check that the graph fits the number of agents and has edges
 
         Args:
             n_agents (int): the number of agents
+            edges (dict): the graph's edges, from `graph_edges()`
         """
-        n_nodes = self.nx_graph.number_of_nodes()
-        if n_nodes > n_agents:
-            errmsg = (f"Please ensure the number of nodes in graph ({n_nodes}) is less than "
+        if edges.n_nodes > n_agents:
+            errmsg = (f"Please ensure the number of nodes in graph ({edges.n_nodes}) is less than "
                       f"or equal to (<=) the agent population size ({n_agents}).")
             raise ValueError(errmsg)
 
-        if not self.nx_graph.number_of_edges():
-            errmsg = f"The nx generator {self.nx_graph.name} produced a graph with no edges"
+        if not len(edges.p1):
+            errmsg = f'The graph of "{self.name}" has no edges'
             raise ValueError(errmsg)
-
-    def get_edges(self):
-        p1s = []
-        p2s = []
-        for p1,p2 in self.nx_graph.edges():
-            p1s.append(p1)
-            p2s.append(p2)
-        edges = dict(p1=p1s, p2=p2s, weight=np.ones_like(p1s))
-        self.append(edges)
-        return
 
     def step(self):
         pass
+
+
+def graph_edges(graph):
+    """ The edges of a NetworkX graph as arrays, p1, p2, and weight (the edge attribute "weight", 1 if not given), with its number of nodes and whether it is directed """
+    nodes = list(graph.nodes)
+    if not all(isinstance(node, (int, np.integer)) for node in nodes):
+        bad = [node for node in nodes if not isinstance(node, (int, np.integer))][:3]
+        errormsg = (f'The nodes of the graph are the agents\' UIDs, whole numbers from 0, but they include {sc.strjoin(repr(node) for node in bad)}; '
+                    f'relabel them first, e.g. G = nx.convert_node_labels_to_integers(G, label_attribute="label"), which keeps each original label as the node attribute "label"')
+        raise ValueError(errormsg)
+    m = graph.number_of_edges()
+    ends = np.fromiter(itertools.chain.from_iterable(graph.edges()), dtype=ss.dtypes.int, count=2*m)
+    weight = np.fromiter((w for *_, w in graph.edges(data='weight', default=1.0)), dtype=ss_float, count=m)
+    return sc.objdict(p1=ends[0::2], p2=ends[1::2], weight=weight, n_nodes=len(nodes), directed=graph.is_directed())
 
 
 def random_graph(n, p, rng):

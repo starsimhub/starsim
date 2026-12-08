@@ -109,8 +109,11 @@ def rate_per_of(per, rates, name):
     size = rate_size(rates)
     if size is not None and size > 1:
         many = not (sc.isnumber(rates) or isinstance(getattr(rates, 'raw', rates), ss.Rate))
-        errormsg = (f'The {name} is {size:.4g} per person per year{" (the median)" if many else ""}, more than 1, which is far too high for a rate per person. '
-                    f'If it is per 1,000 people, give rate_per=1000; if per person is meant, give rate_per=1.')
+        unit = getattr(getattr(rates, 'raw', rates), 'base', None) # E.g. per day, as a bare number is with unit='day'
+        hint = 'If it is per 1,000 people, give rate_per=1000; if per person is meant, give rate_per=1.'
+        if unit not in [None, 'years']:
+            hint += f' It is a rate per {unit[:-1]} (a bare number is in the unit= of the sim): if it is per year, give a typed rate, ss.peryear(...).'
+        errormsg = f'The {name} is {size:.4g} per person per year{" (the median)" if many else ""}, more than 1, which is far too high for a rate per person. {hint}'
         raise ValueError(errormsg)
     return 1
 
@@ -157,6 +160,9 @@ def bare_rate(rate, name, rate_per=None):
 
 def say_bare(note, sim):
     """ Say the note from `bare_rate()`, if any: kept in `sim.notes`, and printed at `verbose=2` """
+    unit = sim.pars.unit
+    if note is not None and unit is not None and unit.removesuffix('s') != 'year': # In the unit given instead (see ss.solvers.build.bare_units())
+        note = note.removesuffix(' per year') + f' per {unit.removesuffix("s")}, the unit given'
     if note is not None:
         ss.note(note, sim=sim, verbose=None if sim.pars.verbose >= 2 else 0)
     return
@@ -374,7 +380,6 @@ class Births(Demographics):
         )
         given = dict(birth_rate=birth_rate, rel_birth=rel_birth, min_age=min_age, max_age=max_age, rate_per=rate_per) # The rates as loaded, for a place by name
         self.update_pars(pars, **{k:v for k,v in given.items() if v is not None}, **kwargs)
-        self.pars.forget_bare(['birth_rate']) # A bare number here has its own meaning, per year, so no warning that it has no unit
         check_rate_per(self.pars.rate_per, 'birth_rate of ss.Births')
 
         # The columns of a table of rates. The year column may equivalently be labeled "Time" (as in UN data); see ss.utils.col_synonyms
@@ -423,8 +428,8 @@ class Births(Demographics):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('birth', dtype=int,   scale=True,  kind='flow',  label='New births'),
-            ss.Result('cbr',   dtype=float, scale=False, kind='ratio', label='Crude birth rate'),
+            ss.FlowResult('birth', dtype=int,   scale=True,  label='New births'),
+            ss.RatioResult('cbr',   dtype=float, scale=False, unit='year', label='Crude birth rate'),
         )
         return
 
@@ -576,7 +581,6 @@ class Deaths(Demographics):
         )
         given = dict(rel_death=rel_death, death_rate=death_rate, rate_per=rate_per) # The rates as loaded, for a place by name or a life table
         self.update_pars(pars, **{k:v for k,v in given.items() if v is not None}, **kwargs)
-        self.pars.forget_bare(['death_rate']) # A bare number here has its own meaning, per year, so no warning that it has no unit
         check_rate_per(self.pars.rate_per, 'death_rate of ss.Deaths')
         self.metadata = data_columns(defaults, columns, sex_keys) # The columns of a table of rates
         self.load_rates() # Here, so that errors in the data show at once; again in init_pre(), for any change to the parameters since
@@ -653,8 +657,8 @@ class Deaths(Demographics):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('death', dtype=int,   scale=True,  kind='flow',  label='Deaths', auto_plot=False), # Use sim deaths instead
-            ss.Result('cmr',   dtype=float, scale=False, kind='ratio', label='Crude mortality rate'),
+            ss.FlowResult('death', dtype=int,   scale=True,  label='Deaths', auto_plot=False), # Use sim deaths instead
+            ss.RatioResult('cmr',   dtype=float, scale=False, unit='year', label='Crude mortality rate'),
         )
         return
 
@@ -1001,24 +1005,38 @@ class Pregnancy(Demographics, ss.Disease):
             self.fertility_rate_data = self.standardize_fertility_data()
             pars.rate_per = rate_per_of(pars.rate_per, self.fertility_rate_data, 'fertility_rate of ss.Pregnancy')
             self.fertility_rows = rate_rows(self.fertility_rate_data)
-        self._gate_infant()
+        infants_die = self._gate_infant()
         if 'parity' in [strat.name for strat in sim.groups.strats] and self.graph.transitions.delivery.increment is None: # Parity as a counter: up one at each delivery
             self.graph.transitions.delivery.increment = dict(parity=1)
         dist = self.graph.pars.dur_pregnancy.raw
         self.mean_dur_pregnancy = ss.transitions.dwell_stats(dist, lambda v: ss.solvers.convert(v, 'year'))[0]
         super().init_pre(sim)
         self._init_fetus()
+        if self.abm and self.t.dt_year > 28/365.25 and (infants_die or self._newborns_die(sim)): # Children face half their birth step's rates, and are a step old at the next, so neonatal deaths are counted only in that half step
+            ss.note(f'"{self.name}" runs with a step of {self.t.dt}, longer than 28 days: children face death rates for half the step they are born in, and are {self.t.dt} old at the next, so neonatal_death (deaths within 28 days) counts only the deaths in that first half step. Use a step of a week or less for neonatal and infant deaths', sim=sim)
         return
 
+    def _newborns_die(self, sim):
+        """ Whether another module can kill newborns: ss.Deaths, a disease written as code, or a declared death (not an inflow, or migration) """
+        for mod in sim.modules:
+            graph = getattr(mod, 'graph', None)
+            if mod is self:
+                continue
+            elif isinstance(mod, Deaths) or (isinstance(mod, ss.Disease) and graph is None):
+                return True
+            elif graph is not None and any(tr.people and (tr.may_die or not (tr.dest or tr._inflow or tr.migration)) for tr in graph.transitions.values()):
+                return True
+        return False
+
     def _gate_infant(self):
-        """ Infant mortality is `infant_death_rate` for the children (age 0 to 1, not fetuses); when it is 0, ages are not read (which is faster, and lets a compartmental run have no age group ending at 1) """
+        """ Infant mortality is `infant_death_rate` for the children (age 0 to 1, not fetuses); when it is 0, ages are not read (which is faster, and lets a compartmental run have no age group ending at 1). Returns whether it is not 0 """
         rate = self.graph.pars.infant_death_rate
         unborn = [node for node in ss.expressions.nodes(rate.raw) if isinstance(node, ss.expressions.mother) and not node.include_born]
         if unborn: # Read on the mothers of the children, who are born, so it needs no fetuses as agents
             rate.value = ss.expressions.substitute(rate.raw, {id(node):ss.expressions.mother(node.x, include_born=True) for node in unborn})
         zero = isinstance(rate.raw, ss.TimePar) and not np.any(np.asarray(rate.raw.value) > 0)
         self.graph.transitions.infant_mortality.rate = rate if zero else rate*((ss.person.age >= 0) & (ss.person.age < 1))
-        return
+        return not zero
 
     def burnin_plan(self, engine):
         """
@@ -1180,6 +1198,9 @@ class Pregnancy(Demographics, ss.Disease):
             np.add.at(self.n_pregnancies.raw, new, 1) # Each conception, including a second in a step after an abortion at once
             self.preterm_risk(new.unique())
         if self.fetal_agents:
+            lost = self.engine.fresh('lost', 'miscarriage').concatenate(self.engine.fresh('lost_late', 'stillbirth'))
+            if len(lost): # The fetuses of a pregnancy lost by a rate die with it (all of them, for twins), before those of a new pregnancy in the step are made
+                self.sim.people.request_death(self._unborn(lost))
             new = self.engine.fresh('fetus', 'conception')
             if len(new):
                 self._conceive(new, self.engine.ti)
@@ -1328,15 +1349,17 @@ class Pregnancy(Demographics, ss.Disease):
         super().init_results()
         kw = dict(dtype=float, scale=False)
         self.define_results(
-            ss.Result('maternal_death', label='Maternal deaths', kind='flow', auto_plot=False, **kw),
-            ss.Result('preterm', label='Preterm births', kind='flow', auto_plot=False, **kw),
-            ss.Result('very_preterm', label='Very preterm births', kind='flow', auto_plot=False, **kw),
-            ss.Result('preterm_rate', label='Preterm birth rate', kind='ratio', auto_plot=False, **kw),
-            ss.Result('unborn', label='Unborn (fetuses as agents; not counted among the people)', kind='stock', auto_plot=False, **kw),
-            ss.Result('neonatal_death', label='Neonatal deaths (within 28 days of birth)', kind='flow', auto_plot=False, **kw),
-            ss.Result('cbr', label='Crude birth rate', kind='ratio', **kw),
-            ss.Result('tfr', label='Total fertility rate', kind='ratio', **kw), # A rate per year, not a count of events, so averaged rather than summed
-            ss.Result('mmr', label='Maternal mortality ratio (per 100,000 births)', kind='ratio', auto_plot=False, **kw),
+            ss.FlowResult('maternal_death', label='Maternal deaths', auto_plot=False, **kw),
+            ss.FlowResult('preterm', label='Preterm births', auto_plot=False, **kw),
+            ss.FlowResult('very_preterm', label='Very preterm births', auto_plot=False, **kw),
+            ss.StockResult('unborn', label='Unborn (fetuses as agents; not counted among the people)', auto_plot=False, **kw),
+            ss.FlowResult('neonatal_death', label='Neonatal deaths (within 28 days of birth)', auto_plot=False, **kw),
+            ss.RatioResult('cbr', label='Crude birth rate', unit='year', **kw),
+            ss.RatioResult('tfr', label='Total fertility rate', unit='year', **kw), # A rate per year, not a count of events, so averaged rather than summed
+        )
+        self.define_results( # Ratios of two flows (given their parts once the births are a result: see finalize_results())
+            ss.RatioResult('preterm_rate', label='Preterm birth rate', auto_plot=False, **kw),
+            ss.RatioResult('mmr', label='Maternal mortality ratio (per 100,000 births)', auto_plot=False, **kw),
         )
         self.asfr_step = np.zeros((len(self.asfr_bins) - 1, self.t.npts)) # The ASFR of each step; self.asfr is its rolling annual sum
         self.asfr = self.asfr_step.copy()
@@ -1398,6 +1421,8 @@ class Pregnancy(Demographics, ss.Disease):
         res.maternal_death[:] = self._md_delivery + res.antepartum[:] # Set, not added, so that finalizing again gives the same (and the same as during the run, unless the engine fills in flows only now)
         res.mmr[:] = sc.safedivide(res.maternal_death[:], res.birth[:], default=0)*100e3 # Antepartum deaths and deaths at delivery, per 100,000 births
         res.preterm_rate[:] = sc.safedivide(res.preterm[:], res.birth[:], default=0)
+        res.mmr.parts = (1e5*res.maternal_death, res.birth) # Ratios of two flows, so over a period (summarize(), resample()) each is totaled, then divided
+        res.preterm_rate.parts = (res.preterm, res.birth)
         inds = self.match_time_inds()
         res.cbr[:] = sc.safedivide(res.birth[:], self.sim.results.alive[inds], default=0)*1000/self.t.dt_year if 'alive' in self.sim.results else 0 # Per 1,000 people per year
         tdim = min(int(1/self.t.dt_year), self.t.npts) # The ASFR as rolling annual sums

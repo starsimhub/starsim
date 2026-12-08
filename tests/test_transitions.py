@@ -104,6 +104,10 @@ def test_names():
         ss.Disease(a=ss.Transition(I, H, p=0.2, dur=3), b=ss.Transition(I, R, p=0.7, dur=3))
     with pytest.raises(KeyError): # No such parameter
         make_sir(gamma=0.1)
+    for beta, dur, match in [(-0.3, 10, 'negative'), (0.3, ss.days(-10), 'negative'), (np.nan, 10, 'not a number')]: # Checked before the run, as each solver would give a different wrong answer
+        S, I, R = ss.states(3)
+        with pytest.raises(ValueError, match=match):
+            ss.Sim(ss.Disease(S >> I @ beta*I, I >> R @ dur, name='sir'), stop=5, **kw).init()
     with pytest.raises(KeyError): # No such disease
         ss.Sim(make_sir(), interventions=ss.vaccinate(ss.Vaccine(efficacy=0.5), when=[5], disease='flu'), **kw).init()
 
@@ -304,6 +308,11 @@ def test_cross_disease():
         return ss.Sim([syph, hiv], total_pop=20_000, n_agents=20_000, stop=10, solver=solver, verbose=0).run().results.hiv.I[-1]
     for solver in ['ode', 'abm']:
         assert np.isclose(final(True, solver), final(False, solver), rtol=1e-9) # syph.I is syphilis's, not HIV's own I
+    S, I = ss.states('S I')
+    flu = ss.Disease(S >> I @ 0.3*I, I >> S @ ss.days(10), name='flu')
+    U, A = ss.states('U A')
+    with pytest.raises(ValueError, match='flu.I.frac'): # Not a transmission from an empty copy of flu.I
+        ss.Disease(U >> A @ 5*flu.I, name='aware')
 
     # The people left over start in the first state: first=, else the state named S, else the first made (which describe() says is a guess)
     R, I, S = ss.states(3)
@@ -318,11 +327,12 @@ def test_cross_disease():
 
 def test_seeded_stay():
     sc.heading('Testing that people infectious at the start have been so for the first step, as if infected in the step before')
-    for solver in ['ode', 'binomial', 'abm']: # A seeded case with a fixed stay of one step leaves after it, as in the Reed-Frost model
+    for solver in ['ode', 'binomial', 'abm']: # A seeded case with a fixed stay of one step leaves after it, as in the Reed-Frost model (on average, under the ODE)
         S, I, R = ss.states(3)
         rf = ss.Disease(infection=S >> I @ ss.perday(0.0)*I.n, recovery=I >> R @ ss.constant(ss.days(1)), init_n=dict(I=10), name='rf')
         sim = ss.Sim(rf, unit='day', stop=5, total_pop=100, n_agents=100, solver=solver, verbose=0).run()
-        assert sim.results.rf.I[0] == 10 and sim.results.rf.I[1] == 0
+        assert sim.results.rf.I[0] == 10 and sim.results.rf.I[1] == (5 if solver == 'ode' else 0) # The ODE releases them over the step, so it holds half for one more, to leave as agents do on average
+        assert sim.results.rf.I[2] == 0
     for solver in ['binomial', 'abm']: # So the seeds infect for one generation, as the people they infect do
         S, I, R = ss.states(3)
         rf = ss.Disease(infection=S >> I @ ss.perday(0.001)*I.n, recovery=I >> R @ ss.constant(ss.days(1)), init_n=dict(I=100), name='rf')
@@ -394,6 +404,13 @@ def test_dwells():
         return np.array([n[int(y/0.25)]/20_000 for y in years])
     assert np.allclose(still_in('attr'), still_in('plain'), atol=0.02)
 
+    # A fixed delay of counts (a fixed EIP) is a fixed delay as agents too, since counts are stepped as compartments: e^-1 of mosquitoes survive 10 days at 0.1 a day
+    Ev, Iv = ss.states('Ev Iv', people=False)
+    d = ss.Disease(ss.State('S'), emerge=ss.outside >> Ev @ ss.perday(100), incubation=Ev >> Iv @ ss.constant(ss.days(10)), mortality=(Ev | Iv) >> ss.dead @ ss.perday(0.1), name='d')
+    for solver in ['ode', 'abm']:
+        res = ss.Sim(d, unit='day', stop=100, solver=solver, total_pop=100, n_agents=100, verbose=0).run().results.d
+        assert np.isclose(res.Iv[-1]/(res.Ev[-1] + res.Iv[-1]), np.exp(-1), atol=0.01), solver
+
     # Exits are scheduled at entry: p= is read then, and nobody in a state has no scheduled exit
     early = lambda sim: 1.0*(sim.ti < 5)
     def check(sim): # An HIV-like hook after the step
@@ -438,22 +455,22 @@ def test_agent_steps():
     sir = ss.Disease(S, I, R, infection=S >> I @ ss.perday(0.25)*I, recovery=I >> R @ ss.perday(1/8), init_prev=0.001, name='sir') # R0 = 2
     attack = lambda solver: 1 - ss.Sim(sir, solver=solver, n_agents=20_000, unit='day', stop=250, dt=ss.days(4), rand_seed=1, verbose=0).run().results.sir.S[-1]/20_000
     assert np.isclose(attack('abm'), 0.797, atol=0.02) # At a step of half the infectious period, R0 holds (0.61 with a whole step at the first draw)
-    assert 0.5 < attack(ss.solvers.abm(step='wholestep')) < 0.75 # A whole step of recovery at the first draw, as written as code with ss.bernoulli()
+    assert 0.5 < attack(ss.solvers.abm(stepping='wholestep')) < 0.75 # A whole step of recovery at the first draw, as written as code with ss.bernoulli()
 
-    # With step='wholestep', rates act on those in the state at the start of the step only; a module's own way of running overrides the sim's
+    # With stepping='wholestep', rates act on those in the state at the start of the step only; a module's own way of running overrides the sim's
     def make(**kwargs):
         A, B, C = ss.states('A B C')
         return ss.Disease(A, B, C, tick=A >> B @ ss.constant(ss.days(3)), leave=B >> C @ ss.perday(0.5), default_state='A', name='d', **kwargs) # Everyone reaches B in step 3
     res = {}
     for step in ['midstep', 'wholestep']:
-        sim = ss.Sim(make(), solver=ss.solvers.abm(step=step), n_agents=10_000, unit='day', stop=10, verbose=0).run()
+        sim = ss.Sim(make(), solver=ss.solvers.abm(stepping=step), n_agents=10_000, unit='day', stop=10, verbose=0).run()
         assert sim.diseases.d.engine.wholestep == (step == 'wholestep')
         res[step] = sim.results.d
     assert res['midstep'].tick[3] == 10_000 and np.isclose(res['midstep'].leave[3]/10_000, 1 - np.exp(-0.25), atol=0.02) and res['wholestep'].leave[3] == 0
     assert np.isclose(res['wholestep'].leave[4]/10_000, 1 - np.exp(-0.5), atol=0.02)
     wholestep = lambda sim_solver, **kw: ss.Sim(make(**kw), solver=sim_solver, n_agents=500, unit='day', stop=5, verbose=0).init().diseases.d.engine.wholestep
-    assert wholestep('abm', solver=ss.solvers.abm(step='wholestep')) and not wholestep(ss.solvers.abm(step='wholestep'), solver=ss.solvers.abm(step='midstep')) # A module's own step wins
-    assert wholestep(ss.solvers.abm(step='wholestep'), solver='abm') # A module's own solver with no step takes the sim's
+    assert wholestep('abm', solver=ss.solvers.abm(stepping='wholestep')) and not wholestep(ss.solvers.abm(stepping='wholestep'), solver=ss.solvers.abm(stepping='midstep')) # A module's own step wins
+    assert wholestep(ss.solvers.abm(stepping='wholestep'), solver='abm') # A module's own solver with no step takes the sim's
 
     # Splits, branches, a time after an event, a condition, and a competing rate beside a dwell time: each moves people, the same way each run
     def make(seed):
@@ -475,11 +492,11 @@ def test_agent_steps():
     res = sims[0].results.d
     assert all(res[name].sum() > 0 for name in ['infection', 'onset', 'severe', 'mild', 'flag', 'unflag', 'release', 'die', 'wane']), {name: res[name].sum() for name in sims[0].diseases.d.graph.transitions}
 
-    # A function marked with ss.lifelong() is worked out once for each person, and gives the same run as unmarked
+    # A function marked with ss.fixed_for_life() is worked out once for each person, and gives the same run as unmarked
     female = lambda sim: np.asarray(sim.people.female.raw, dtype=bool)
     frac = lambda sim, uids: np.where(sim.people.female[uids], 0.8, 0.2)
     def make(mark):
-        f = ss.lifelong if mark else (lambda func: func)
+        f = ss.fixed_for_life if mark else (lambda func: func)
         S, I, H, R = ss.states('S I H R')
         return ss.Disease(S, I, H, R, infection=ss.Transition(S, I, rate=0.3*I), course=ss.Transition(I, {H: f(frac), R: None}, dur=ss.days(8)),
                           recover=ss.Transition(H, R, dur=ss.days(10), who=f(female)), init_prev=0.02, name='d')

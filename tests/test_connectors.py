@@ -24,6 +24,29 @@ def test_connectors():
     after = stop_hiv.timevec > 2010
     assert base.hiv.infection[after].sum() > 0 and stop_hiv.hiv.infection[after].sum() == 0 # No HIV transmission after 2010
     assert base.sis.infection.sum() > 0 and no_sis.sis.infection.sum() == 0
+    hiv_only = run(lambda hiv, sis: ss.modify(sis.rel_sus, multiply=0, who=hiv.susceptible)) # A state of a disease written as code, not taken as the modifier's own
+    assert 0 < hiv_only.sis.infection.sum() < base.sis.infection.sum()
+    for bad in [-1, np.nan]:
+        with pytest.raises(ValueError, match='multiplier'):
+            ss.modify('sis.rel_sus', multiply=bad)
+
+
+def test_who_forms():
+    sc.heading('A strain on either side of a condition, and an array of a connector kept in a variable of another name')
+    S, I, R = ss.states('S I R')
+    strains = ss.Strains(['H1', 'H3'])
+    H1, H3 = strains
+    flu = ss.Disease(infection=S >> I @ ss.perday(0.4)*I, recovery=I >> R @ ss.days(5), init=dict(I=0.01), strains=strains, name='flu')
+    S, C = ss.states('S C')
+    pn = ss.Disease(acquisition=S >> C @ ss.perday(0.04)*C, clearance=C >> S @ ss.days(30), init=dict(C=0.2), name='pneumo')
+    res = [ss.Sim([flu, pn], connectors=ss.modify(pn.rel_sus, multiply=8, who=who), total_pop=10_000, stop=ss.days(30), verbose=0).run().results.pneumo.acquisition.sum() for who in [H3 & flu.I, flu.I & H3]]
+    assert res[0] == res[1]
+
+    class Factor(ss.Connector):
+        factor = ss.FloatArr(default=0.0)
+    infl = Factor() # Named "infl" by the sim, not "factor"
+    sim = ss.Sim(diseases='sis', networks='random', connectors=[infl, ss.modify('sis.rel_sus', multiply=infl.factor)], n_agents=500, stop=2002, dt=ss.months(1), verbose=0).run()
+    assert sim.results.sis.infection.sum() == 0
 
 
 def test_lazy_arrays():
@@ -64,7 +87,7 @@ def test_lazy_arrays():
         assert len(new) and not protected.any(), f'{which}: {protected.sum()} of {len(new)} infected were protected'
 
 
-def test_where_count():
+def test_where_count(monkeypatch):
     sc.heading('A condition on a count in when= is worked out at each step, under every solver; in who=, it raises')
     def make():
         S, I, R = ss.states(3)
@@ -83,6 +106,18 @@ def test_where_count():
         ss.modify(d.infection, multiply=0.5, who=d.I.n > 200)
     with pytest.raises(TypeError): # ...and a condition on people is not when=
         ss.modify(d.pars.beta, multiply=0.5, when=d.I)
+    with pytest.raises(ss.CapabilityError, match='incidence'): # An incidence decides when, not by how much
+        ss.modify(d.pars.beta, multiply=1/(1 + 100*d.infection.incidence(over=ss.days(7))))
+
+    def orv():
+        S, I, R = ss.states(3)
+        d = ss.Disease(infection=S >> I @ 0.3*I, recovery=ss.Transition(I, R, dur=10), init=dict(I=ss.by(area={'a': 0.01})), name='d')
+        orv = ss.Event(S >> R, who=d.infection.incidence(over=ss.days(7), by='area') > 0.01, p=0.2, name='orv')
+        return ss.Sim(d, interventions=orv, stratify=dict(area=['a', 'b']), stop=ss.days(300), solver='ode', verbose=0).run().results
+    full = orv()
+    monkeypatch.setattr(ss.solvers.Engine, 'group_bytes', 2e4) # Results by group kept every few steps: an incidence by group is the same
+    thin = orv()
+    assert thin.d.infection.group_ti is not None and full.orv.delivered.sum() > 0 and np.array_equal(full.orv.delivered.values, thin.orv.delivered.values)
 
 
 def test_count_is_when():

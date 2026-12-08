@@ -110,6 +110,23 @@ def test_econ():
     assert 30 < dalys.yll.sum()/ref.results.sir.death.sum() < 89, 'Expected the years of life lost per death to be from the life table'
     assert np.isclose(dalys.dalys.sum(), dalys.yld.sum() + dalys.yll.sum())
 
+    # Only a disease's own deaths count, not those from other causes it declares, found whatever their name; and per person, also while a sim runs
+    sis = ss.Disease(infection, recovery, deaths=ss.death(I, rate=ss.peryear(0.05)), background=ss.death(rate=ss.peryear(0.05)), init_prev=0.1, name='sis')
+    kw = dict(total_pop=10_000, n_agents=1000, start=2000, stop=2010, verbose=0)
+    ode = ss.Sim(sis, analyzers=ssl.DALYs(life_lost=30), solver='ode', **kw).run()
+    assert np.isclose(ode.results.dalys.yll.sum(), 30*ode.results.sis.deaths.sum()), 'Expected the years of life lost to count the deaths of sis.deaths'
+    make = lambda *extra: [ssl.Costs(), ssl.DALYs(weights={'sis.I': 0.1})] + list(extra)
+    base = ss.Sim(sis, analyzers=make(), label='Base', **kw).run()
+    assert base.results.dalys.yll.sum()/base.results.sis.deaths.sum() < 89, 'Expected the years of life lost to leave out the deaths from other causes'
+    again = ss.Sim(sis, analyzers=make(ssl.ICER(dict(Base=base))), label='Again', **kw).run()
+    assert np.isclose(again.analyzers.icer.df.outcome['Again'], base.results.dalys.dalys.sum()), 'Expected ssl.ICER in a sim to compare people, not agents'
+    make = lambda *extra: ss.Sim(diseases=ssl.AgentSIS(), networks='random', analyzers=[ssl.Costs(), ssl.DALYs(weights={'agentsis.infected': 0.1}), *extra], **kw) # Written as code, so its results are agents until the end
+    base = make().run()
+    assert np.isclose(make(ssl.ICER(dict(Base=base))).run().analyzers.icer.df.outcome['This sim'], base.results.dalys.dalys.sum()), 'Expected ssl.ICER in a sim to compare people for a disease written as code too'
+    nodeaths = ss.Disease(infection, recovery, init_prev=0.1, name='nodeaths')
+    ode = ss.Sim(nodeaths, analyzers=ssl.DALYs(life_lost=30), solver='ode', **kw).run()
+    assert ode.results.dalys.yll.sum() == 0, 'Expected no years of life lost with no deaths'
+
     return df
 
 

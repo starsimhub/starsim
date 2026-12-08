@@ -110,10 +110,11 @@ def load_summer2(source, pars=None, verbose=None):
         sim = ss.import_from('model.json', format='summer2')
         ```
     """
-    d = read(source, pars=pars)
-    values = {**d.get('parameters', {}), **(pars or {})}
     file = source if isinstance(source, str) else None
     src = Source(name='summer2', format='summer2', file=file)
+    pars = src.given_pars(pars)
+    d = read(source, pars=pars)
+    values = {**d.get('parameters', {}), **pars}
     comps = d['compartments']
     infectious = d['infectious']
     src.totals = ['N']

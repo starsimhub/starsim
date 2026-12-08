@@ -126,8 +126,8 @@ class VaccineDemand(ss.Intervention):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('doses', kind='flow', scale=False, label='Doses given'),
-            ss.Result('remembered', kind='stock', scale=False, label='Cases remembered'),
+            ss.FlowResult('doses', scale=False, label='Doses given'),
+            ss.StockResult('remembered', scale=False, label='Cases remembered'),
         )
         return
 
@@ -206,7 +206,7 @@ class Antibodies(ss.Module):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('mean_level', label='Mean antibody level', kind='ratio'), # A mean (a ratio), so not scaled by the number of people per agent
+            ss.RatioResult('mean_level', label='Mean antibody level'), # A mean (a ratio), so not scaled by the number of people per agent
         )
         return
 
@@ -262,7 +262,7 @@ class Reinfections(ss.Analyzer):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('reinfections', kind='flow', label='Reinfections'),
+            ss.FlowResult('reinfections', label='Reinfections'),
         )
         return
 

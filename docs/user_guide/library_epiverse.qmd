@@ -120,7 +120,7 @@ counts = E.offspring(sim, until='2025-04-01').n_offspring
 print(f'Mean offspring: {counts.mean():.2f}; variance: {counts.var():.2f}')
 ```
 
-Over a network, each infection has a source. Over a mixing pool or a contact matrix, an infection comes from the fraction infectious in a group rather than from one person, so it has no source and starts a chain of its own, unless the sim runs event by event (`ss.solvers.abm(step='events')`).
+Over a network, each infection has a source. Over a mixing pool or a contact matrix, an infection comes from the fraction infectious in a group rather than from one person, so it has no source and starts a chain of its own, unless the sim runs event by event (`ss.solvers.abm(stepping='events')`).
 
 `incidence()` works with any solver. In a compartmental run its counts are numbers of people, not whole.
 

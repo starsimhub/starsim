@@ -214,6 +214,49 @@ def test_import(tmp_path, fmt, filename, model, kwargs, solver):
     assert np.allclose(I.values[:51], ref.I.values, rtol=1e-9), 'The import should be the SIR written by hand'
 
 
+def test_odin_groups(tmp_path):
+    sc.heading('Testing an odin model by group with a contact matrix: frequency-dependent, with the sum inline, and its parameters')
+    model = '''
+deriv(S[]) <- -beta * S[i] * sum(s_ij[i, ])
+deriv(I[]) <- beta * S[i] * sum(s_ij[i, ]) - gamma * I[i]
+deriv(R[]) <- gamma * I[i]
+s_ij[, ] <- C[i, j] * I[j] / N[j]
+initial(S[]) <- N[i] - I0[i]
+initial(I[]) <- I0[i]
+initial(R[]) <- 0
+N[] <- user()
+I0[] <- user()
+C[, ] <- user()
+beta <- user(0.05)
+gamma <- user(0.1)
+dim(S) <- 2
+dim(I) <- 2
+dim(R) <- 2
+dim(N) <- 2
+dim(I0) <- 2
+dim(C) <- c(2, 2)
+dim(s_ij) <- c(2, 2)
+'''
+    sc.savetext(tmp_path/'twogroups.R', model)
+    C = [[6., 2.], [2., 4.]]
+    sim = ss.import_from(tmp_path/'twogroups.R', pars=dict(N=[8000, 2000], I0=[10, 0], C=C, beta=ss.par(0.05, bounds=[0.01, 0.1])), stop=100, **kw) # Arrays as lists, and a parameter with bounds
+    assert not sim.imported.incomplete and 'beta = ss.par(0.05, bounds=[0.01, 0.1])' in sim.imported.code
+
+    # By hand: exposure through the contacts is divided by the infector's group size, N[j]
+    S, I, R = ss.states('S I R')
+    d = ss.Disease(S >> I @ 0.05*I, I >> R @ 0.1, init_n=dict(I=ss.by(group=[10, 0])), name='twogroups')
+    d.stratify(group={'1': 0.8, '2': 0.2})
+    ref = ss.Sim(d, networks=ss.contacts(group=C), solver='ode', unit='day', stop=100, total_pop=10_000, **kw).run()
+    assert np.allclose(sim.run().results.twogroups.R.values, ref.results.twogroups.R.values, rtol=1e-6)
+
+    # Divided by something other than the group sizes: not translated, but it still runs
+    sc.savetext(tmp_path/'other.R', model.replace('/ N[j]', '/ M[j]') + 'M[] <- user()\ndim(M) <- 2\n')
+    with pytest.warns(ss.errors.ImportIncomplete):
+        other = ss.import_from(tmp_path/'other.R', pars=dict(N=[8000, 2000], M=[7000, 3000], I0=[10, 0], C=C), stop=10, **kw)
+    assert any('M[j]' in why for _,why in other.imported.incomplete)
+    other.run()
+
+
 def test_atomica(tmp_path):
     sc.heading('Testing importing an Atomica framework and databook')
     sheets = dict( # An SIR with a probability, a duration, a rate, a number, and a function

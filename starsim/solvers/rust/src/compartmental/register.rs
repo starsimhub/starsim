@@ -101,7 +101,6 @@ pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, t
                     continue;
                 }
                 let p = sh.cov.at(k, c, g);
-                tally.add(k, 0, sh.rest.u(k, g), n*e*p);
                 tally.add(k, 1, g, n*e);
                 let (a, b);
                 if whole {
@@ -111,13 +110,25 @@ pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, t
                     a = n*e*p;
                     b = n*e*(1.0 - p);
                 }
-                let (to, rest) = (sh.to.u(k, g), sh.rest.u(k, g));
+                let (to, rest, miss) = (sh.to.u(k, g), sh.rest.u(k, g), sh.miss.u(k, g));
+                tally.add(k, 0, rest, a); // The number reached (drawn, where people are whole), in the group of those offered it
+                let q = sh.take.at(k, g);
+                let mut a = a;
+                let mut m = 0.0; // Of those reached, those not protected by an all-or-nothing product
+                if q < 1.0 && a > 0.0 {
+                    m = if whole { a - binomial(rng, a, q) } else { a*(1.0 - q) };
+                    a -= m;
+                }
                 if moves && a > 0.0 {
                     y.set(c, g, y.at(c, g) - a);
                     arrived.add(to, a);
                 } else if a > 0.0 && to != g {
                     y.set(c, g, y.at(c, g) - a);
                     y.add(c, to, a);
+                }
+                if m > 0.0 && miss != g {
+                    y.set(c, g, y.at(c, g) - m);
+                    y.add(c, miss, m);
                 }
                 if b > 0.0 && rest != g {
                     y.set(c, g, y.at(c, g) - b);

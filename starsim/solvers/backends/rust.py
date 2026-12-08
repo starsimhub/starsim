@@ -1,7 +1,7 @@
 """
 Not for the user: Starsim's compiled kernels in Rust, as the other kernels to Numba's: with `ss.options.backend = 'auto'` (the default) when they are there (in
 the wheels, or built), or `'rust'` (or `STARSIM_BACKEND=rust`), the
-serial and threaded passes over the agents and a network's edges (`ss.solvers.numba.passes`), the pass of `solver=ss.solvers.abm(step='events')` (`ss.solvers.numba.agent_events`), the small kernels of `ss.arrays`, `ss.networks`,
+serial and threaded passes over the agents and a network's edges (`ss.solvers.numba.passes`), the pass of `solver=ss.solvers.abm(stepping='events')` (`ss.solvers.numba.agent_events`), the small kernels of `ss.arrays`, `ss.networks`,
 `ss.dists`, `ss.distributions` and `ss.People`, the draws of `ss.Dist` (`draws.many`), and the compartmental kernels (`ss.solvers.numba.compartmental`: see
 `compartmental()`) run in Rust, with the same arguments and results (the same
 numbers, bit for bit, whatever the number of threads). The Rust kernels are compiled ahead of time, so a first run takes no compiling, and

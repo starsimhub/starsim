@@ -48,7 +48,7 @@ def takes(what, low, high):
 # Starsim's functions that take long enough to compile to say so, by module and function (or by module): what they are, and how long compiling them takes (s), erring long (measured 2026-11-07: 34 to 43 s for many runs, 32 to 46 and 33 to 55 s for the particle filter's)
 slow = {
     'starsim.solvers.numba.passes':                         takes('the agent solver', 2, 15), # And for ss.compile(), the rest of what sims with agents compile (30 s measured), as 'agents'
-    'starsim.solvers.numba.agent_events.step_events':       takes('the agent solver by events', 3, 15), # Not compiled by ss.compile(): on the first run with abm(step='events')
+    'starsim.solvers.numba.agent_events.step_events':       takes('the agent solver by events', 3, 15), # Not compiled by ss.compile(): on the first run with abm(stepping='events')
     'agents':                                               takes('the agent solver and what sims with agents use', 20, 60),
     'starsim.solvers.numba.compartmental.run':              takes('the compartmental solvers', 60, 150), # 63 s measured
     'starsim.solvers.numba.compartmental.one_step':         takes('a step of the compartmental solvers', 5, 20),
@@ -91,11 +91,17 @@ def with_deps(cls):
     return Locator
 
 
+def say(text):
+    """ Print a line about compiling: to stdout in a terminal or a notebook, otherwise to stderr, so that it does not mix with what a program writes (e.g. a service whose output is read) """
+    print(text, file=sys.stdout if ss.progress.mode() != 'lines' else sys.stderr, flush=True)
+    return
+
+
 def announce(what, engine, low, high):
     """ Say that something is being compiled, and about how long it takes (in seconds), once a session for each thing; True if it was said (see `timed()` to say how long it took, too) """
     if what not in said and ss.options.verbose:
         said.add(what)
-        print(f'  Compiling {what} with {engine}, estimated time: {low}-{high} s')
+        say(f'  Compiling {what} with {engine}, estimated time: {low}-{high} s')
         return True
     return False
 
@@ -107,7 +113,7 @@ def timed(what, engine, low, high):
     start = time.time()
     yield
     if said_now:
-        print(f'  Compiled {what} with {engine} in {time.time() - start:.1f} s')
+        say(f'  Compiled {what} with {engine} in {time.time() - start:.1f} s')
     return
 
 
@@ -305,7 +311,7 @@ def note_uncompiled():
     if ss.options.uncompiled_warning and mp.parent_process() is None and not command:
         status = compile_status()
         if not status.compiled:
-            print(status.summary)
+            say(status.summary)
     return
 
 
@@ -357,7 +363,11 @@ class Ticker:
         self.stop.set()
         if self.thread is not None:
             self.thread.join()
-        self.progress.finish(f'  Compiled {self.what} with {self.engine} in {time.time() - self.start:.1f} s')
+        text = f'  Compiled {self.what} with {self.engine} in {time.time() - self.start:.1f} s'
+        if self.progress.mode == 'lines':
+            say(text)
+        else:
+            self.progress.finish(text)
         return
 
 

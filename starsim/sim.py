@@ -18,6 +18,18 @@ import starsim as ss
 __all__ = ['Sim', 'demo'] # The public names, shown in the API reference; the rest are helpers
 
 
+def columns_json(df):
+    """ A dataframe of results as a list for each column, with times as ISO dates (or date-times, if any is not at midnight), for `sim.to_json()` """
+    out = {}
+    for col in df.columns:
+        vals = df[col]
+        if pd.api.types.is_datetime64_any_dtype(vals):
+            out[col] = list(vals.dt.strftime('%Y-%m-%d') if (vals == vals.dt.normalize()).all() else vals.map(lambda t: t.isoformat()))
+        else:
+            out[col] = vals.tolist()
+    return out
+
+
 class Sim(ss.modules.Base):
     """
     The sim: a model, how to run it, and its results
@@ -41,7 +53,7 @@ class Sim(ss.modules.Base):
         analyzers (str/Analyzer/list): as above, for analyzers
         modules (Module/list): modules of any kind, sorted by kind, as the model is
         custom (Module/list): as above, for modules of your own of no standard kind (an `ss.Module`, or a function of the sim, which becomes its `step()`); kept in `sim.custom`
-        solver (str/Solver): how a declared model is run: 'auto' (the default: chosen from the model; `sim.solver_reason` says why), 'ode' (deterministic and fastest), 'binomial' (stochastic compartments, a chain binomial), 'gillespie' (stochastic and exact, event by event), 'tau' (tau-leaping, a faster approximation to Gillespie), or 'abm' (agents, for detail about individuals). A solver can take options, e.g. `ss.solvers.ode(integrator=, substeps=, dwells=)` (`dwells='exact'` keeps each dwell time as it is, rather than as a chain of stages), `ss.solvers.binomial(substeps=)`, or `ss.solvers.abm(step=, rescale=, keep_times=)` (e.g. `step='events'` for agents in continuous time, or `rescale=True` for dynamic rescaling, as in Covasim). How strict to be about approximations, common random numbers, and requiring compiled runs are `ss.options` (`approximations`, `crn`, `require_compiled`). A declared module can have its own way of running as agents, `ss.Disease(..., solver=ss.solvers.abm(step='wholestep'))`, which the sim's does not override. `sim.solver` is the one that runs, e.g. `isinstance(sim.solver, ss.solvers.abm)`
+        solver (str/Solver): how a declared model is run: 'auto' (the default: chosen from the model; `sim.solver_reason` says why), 'ode' (deterministic and fastest), 'binomial' (stochastic compartments, a chain binomial), 'gillespie' (stochastic and exact, event by event), 'tau' (tau-leaping, a faster approximation to Gillespie), or 'abm' (agents, for detail about individuals). A solver can take options, e.g. `ss.solvers.ode(integrator=, substeps=, dwells=)` (`dwells='exact'` keeps each dwell time as it is, rather than as a chain of stages), `ss.solvers.binomial(substeps=)`, or `ss.solvers.abm(stepping=, rescale=, keep_times=)` (e.g. `stepping='events'` for agents in continuous time, or `rescale=True` for dynamic rescaling, as in Covasim). How strict to be about approximations, common random numbers, and requiring compiled runs are `ss.options` (`approximations`, `crn`, `require_compiled`). A declared module can have its own way of running as agents, `ss.Disease(..., solver=ss.solvers.abm(stepping='wholestep'))`, which the sim's does not override. `sim.solver` is the one that runs, e.g. `isinstance(sim.solver, ss.solvers.abm)`
         branching (bool): run the declared model as a branching process, under any solver: infection takes no one from the uninfected and gives no one back, so the susceptible side stays as it would with no infection. This is useful for the early growth or extinction of an outbreak, and for the size of chains of transmission; as agents, only the infected are made, so a large population costs little. See `sim.branching` for the size and outcome of each run, and `sim.run(until=)` to stop one
         unit (str): the unit of bare numbers in declared transitions, e.g. 'day'; if nothing in the model has a unit, time is in timesteps
         stratify (dict): stratify every module by properties of people, e.g. `dict(age=[0, 15, 65], risk={'low': 0.8, 'high': 0.2})`, as `sim.stratify()` takes them
@@ -54,8 +66,9 @@ class Sim(ss.modules.Base):
         dur (float/dur): the length of the run from its start, e.g. `start=2000, dur=10` (a bare number is in years in a sim of calendar years, as a bare stop is, else in the sim's unit) or `start='2020-01-01', dur=ss.days(90)`; any two of the start, stop, and length define the third (`stop=2035, dur=10` starts in 2025), and all three must agree
         dt (float/dur): the timestep, in the sim's unit (default 1.0); a smaller step is more accurate but slower (`sim.check_dt()` shows how much the results depend on it)
         rand_seed (int): the random seed, from which every module's random numbers are drawn; the same seed gives the same results, and different seeds give different runs of a stochastic model
-        aging (bool/str): whether people age (by default, they age if there are births or deaths); in a compartmental run with age groups of one width, they age by cohort, all moving up a group at once every width, which keeps ages exact; `aging='rate'` ages them at a rate instead (one over the width), as most compartmental models do
+        aging (bool/str): whether people age (by default, they age if there are births or deaths); in a compartmental run, they move up the age groups at a rate (one over each group's width), as most compartmental models do; `aging='cohort'` moves everyone up a group at once every width instead (Schenzle's realistic age structure, for groups of one width, e.g. single years), which keeps each cohort together
         group_results (list): the results to keep by group (e.g. by age), by name, e.g. `['I', 'cases']` or `['sir.I']`; the others keep only their totals, which saves memory in a sim with many groups (default: all, at every few steps if every step would take more than about 100 MB)
+        cross_deliveries (bool): whether results by group keep the dimensions that deliveries add (e.g. `has_vaccine`) crossed with every group, so that e.g. `res.I.select(age=0, has_vaccine=True)` works; by default (False), they are by the model's own groups, plus each such dimension on its own (`res.I.select(has_vaccine=True)`, `res.I.by('has_vaccine')`)
         verbose (int/float): how much to print: 0 nothing, 1 the solver, notes, and progress (default), 2 everything (e.g. each step); a fraction is as 1, with progress at each such fraction of the run (e.g. 0.1 for every 10%)
         kwargs (dict): the settings above, by name (they are kept in `sim.pars`, an `ss.SimPars`)
 
@@ -203,7 +216,7 @@ class Sim(ss.modules.Base):
         """ A module by its name, or its default name if no module is called that (see `ss.utils.find_module()`), e.g. `sim.sir` for `sim.diseases.sir` """
         mods = []
         kinds = ss.simpars.module_kinds()
-        if not attr.startswith('_') and 'pars' in self.__dict__ and attr not in kinds: # Not the module types, which init() sets
+        if not attr.startswith('_') and 'pars' in self.__dict__ and attr not in kinds and attr not in self._attrs: # Not the module types, which init() sets, nor the sim's own attributes (e.g. imported, set only for an import), whatever a module is called
             mods = self._named_modules()
             if (mod := ss.utils.find_module(mods, attr)) is not None:
                 return mod
@@ -293,6 +306,7 @@ class Sim(ss.modules.Base):
         ss.networks.resolve_routes(self) # A beta by route that names a network by its kind, e.g. dict(random=...) for one called after its variable
         np.random.seed(self.pars.rand_seed) # Reset the seed before the population is created -- shouldn't matter if only using Dist objects
         ss.solvers.choose_solver(self) # Build the declared model, and choose the unit and the solver
+        ss.transitions.check_values(self) # Its parameters, now that pars= is applied
         self._init_time()
         if 'aging' not in self.given and not self.pars.aging and any(strat.kind == 'age' and strat.edges is not None for strat in self.groups.strats):
             long = self.t.dt_year*(self.t.npts - 1) >= 1 # Only then does it matter much
@@ -521,7 +535,7 @@ class Sim(ss.modules.Base):
             raise TypeError(f'sim.optimize() got an unexpected keyword argument "{list(kwargs)[0]}"')
         return fit.optimize(self, goal=goal, total=total, start=start, spend=spend, bounds=bounds, target=target, maxiter=maxiter, verbose=verbose)
 
-    def sensitivity(self, **kwargs):
+    def sensitivity_analysis(self, **kwargs):
         """ Which parameters matter: partial rank correlations of each parameter with bounds and each result, over samples within the bounds; see `ss.fitting.sensitivity()`
 
         Args:
@@ -700,6 +714,7 @@ class Sim(ss.modules.Base):
         self.pars[key][module.name] = module.pars
 
         # Initialize the module, as in sim.init()
+        ss.solvers.build.bare_units(self, [module])
         module.init_pre(self)
         self.dists.init(obj=self) # Only initializes the new distributions
         self.dists.copy_to_module(module)
@@ -913,8 +928,9 @@ class Sim(ss.modules.Base):
 
         # With dynamic rescaling, store the scale factor for each timestep, and the people no agent stands for yet (see rescale())
         if self._rescaling:
-            self.results += ss.Result('pop_scale', label='Population scale factor', kind='ratio', scale=False, auto_plot=False, timevec=self.timevec, values=np.ones(self.t.npts))
-            self.results += ss.Result('unrepresented', label='People no agent stands for yet', kind='stock', scale=False, auto_plot=False, timevec=self.timevec, values=np.full(self.t.npts, (self.pop_scale - 1)*self.people._n_agents_alive(), dtype=float))
+            self._stock_scale = np.ones(self.t.npts) # The people each agent counted in a stock stands for at each step, those no agent stands for yet included: filled by ss.People.record_states(), read by result_scale()
+            self.results += ss.RatioResult('pop_scale', label='Population scale factor', scale=False, auto_plot=False, timevec=self.timevec, values=np.ones(self.t.npts))
+            self.results += ss.StockResult('unrepresented', label='People no agent stands for yet', scale=False, auto_plot=False, timevec=self.timevec, values=np.full(self.t.npts, (self.pop_scale - 1)*self.people._n_agents_alive(), dtype=float))
 
         # A product with no results of its own (most are only given by a delivery, which keeps the results) is left out
         for prod in self.products():
@@ -957,16 +973,17 @@ class Sim(ss.modules.Base):
             return 1.0 # With rescaling, the scale starts at 1
         return self.results.pop_scale[self.ti]
 
-    def result_scale(self, module=None):
+    def result_scale(self, module=None, _stock=False):
         """
         The factor to scale results by: a number, or an array with one value per timestep if `ss.solvers.abm(rescale=True)`
 
         Args:
             module (`ss.Module`): if provided, map the scale onto the module's timevec (if different from the sim's)
+            _stock (bool): for a stock (e.g. the number alive): with dynamic rescaling, it includes the people no agent stands for yet, who are like the agents, shared out as the agents alive are
         """
         if not self._rescaling:
             return self.pop_scale
-        scale = self.results.pop_scale.values
+        scale = self._stock_scale if _stock else self.results.pop_scale.values
         if module is not None and not np.array_equal(module.t.yearvec, self.t.yearvec):
             inds = np.searchsorted(self.t.yearvec, module.t.yearvec + 1e-9, side='right') - 1 # Use the most recent sim timestep, since the scale only changes on sim timesteps; 1e-9 avoids floating-point error
             scale = scale[np.maximum(inds, 0)]
@@ -1430,6 +1447,7 @@ class Sim(ss.modules.Base):
         self.results_ready = False
         self.t.ti = 0
         ss.solvers.hold_flows(self, restore=True) # The results the run writes to
+        ss.results.unfold_deliveries(self)
         for mod in self.declared:
             mod.t.ti = 0
             mod.finalized = False
@@ -1467,6 +1485,7 @@ class Sim(ss.modules.Base):
         ss.solvers.record_people(self)
         ss.solvers.hold_flows(self) # The sim's birth and death count them now
         self.drop_unused_flows()
+        ss.results.fold_deliveries(self)
         return
 
     def drop_unused_flows(self):
@@ -1483,6 +1502,7 @@ class Sim(ss.modules.Base):
             for name in mod.graph.states:
                 res = mod.results.get(name)
                 if res is not None and not np.all(np.isfinite(res.values)):
+                    ss.transitions.check_values(self) # A parameter that is not a number, or negative, e.g. set by sim.restart(pars=...), is the likelier cause
                     ti = int(np.flatnonzero(~np.isfinite(res.values))[0])
                     errormsg = (f'The number of people in "{name}" of "{mod.name}" is not a number from time point {ti} on. A rate too fast for the step can do this, '
                                 f'e.g. a count of people where a fraction was meant (I.n rather than I.frac); see sim.notes, or use a smaller dt')
@@ -1496,10 +1516,7 @@ class Sim(ss.modules.Base):
             # otherwise the scale factor will be applied multiple times
             raise ss.AlreadyRunError('Simulation has already been finalized')
 
-        scale = stock_scale = self.result_scale()
-        if self._rescaling and 'alive' in self.results: # With dynamic rescaling, a count of people (e.g. alive) includes those no agent stands for yet, who are like the agents, shared out as the agents alive are
-            n = np.asarray(self.results.alive.values, dtype=float)
-            stock_scale = scale + np.divide(self.results.unrepresented.values, n, out=np.zeros(len(n)), where=n>0)
+        scale, stock_scale = self.result_scale(), self.result_scale(_stock=True)
         for reskey, res in self.results.items():
             if isinstance(res, ss.Result):
                 if res.scale: # Scale results; NB: disease-specific results are scaled in module.finalize() below
@@ -1561,14 +1578,14 @@ class Sim(ss.modules.Base):
         Make the sim much smaller, for keeping many sims in memory or saving them, by removing the people and other large objects (in place by default)
 
         The results are kept, so a shrunk sim can still be plotted and summarized.
-        Each module is then checked: if it is still larger than `size_limit*(base_size + n_timesteps)`
+        Each module is then checked: if it is still larger than `size_limit*(base_size + n_timesteps + n_groups)`
         KB, not counting its results, it is most likely holding an array of its agents that it failed
         to let go of (e.g. a module of your own whose `shrink()` misses one).
 
         Args:
             inplace (bool): whether to shrink this sim (default), or return a shrunk copy
             full (bool): whether to remove the people and the large parts of each module (otherwise, only the references back to the sim, so that it is freed as soon as it is no longer used, without waiting for the garbage collector; either way, the sim can no longer be run again or copied with `sim.new()`)
-            size_limit (float): the size each module may have, in KB per timestep (None to skip the check)
+            size_limit (float): the size each module may have, in KB per timestep and per group (None to skip the check)
             base_size (float): the size each module may have whatever the length of the sim, in timesteps' worth of `size_limit` (for its parameters and the like)
             die (bool): whether a module that is too large raises an error (otherwise, a warning)
 
@@ -1611,11 +1628,12 @@ class Sim(ss.modules.Base):
                 # Check that each module did shrink
                 if size_limit:
                     npts = len(sim)
-                    max_size = size_limit*(base_size + npts) # In KB
+                    n_groups = getattr(sim.groups, 'n_groups', 1) if getattr(sim, 'groups', None) is not None else 1 # What a module keeps by group (e.g. its compartments) grows with them
+                    max_size = size_limit*(base_size + npts + n_groups) # In KB
                     for mod in sim.modules:
                         size = ss.utils.own_size(mod)/1e3 # In KB, not counting its results, which grow with its stratifications as well as with time
                         if size > max_size:
-                            errormsg = f'Module {mod.name} did not successfully shrink: {size:n} KB, not counting its results, > {max_size:n} KB (= {size_limit:n} KB/timestep × ({base_size:n} base + {npts} timesteps)); use die=False to turn this message into a warning, or increase base_size/size_limit'
+                            errormsg = f'Module {mod.name} did not successfully shrink: {size:n} KB, not counting its results, > {max_size:n} KB (= {size_limit:n} KB × ({base_size:n} base + {npts} timesteps + {n_groups} groups)); use die=False to turn this message into a warning, or increase base_size/size_limit'
                             if die:
                                 raise RuntimeError(errormsg)
                             ss.warn(errormsg)
@@ -1765,7 +1783,8 @@ class Sim(ss.modules.Base):
         Export the results and the sim's parameters as JSON
 
         This is a record of a run's output, for reading elsewhere; it cannot be loaded
-        back into a sim (see `sim.save()`).
+        back into a sim (see `sim.save()`). Each result is a list, with the times as ISO dates in a sim with
+        dates; the parameters are the sim's settings and each module's parameters, once, by kind, as their code (e.g. `"days(10)"`).
 
         Args:
             filename (str): the file to write to, if any
@@ -1786,12 +1805,14 @@ class Sim(ss.modules.Base):
         d = sc.obj()
         for key in sc.tolist(keys or ['pars', 'summary', 'results']):
             if key in ['pars', 'parameters']:
-                d.pars = self.pars.to_json()
+                d.pars = self._pars_json()
             elif key == 'summary':
                 d.summary = self.summarize().value.to_dict() if self.results_ready else 'Summary not available (Sim has not yet been run)'
             elif key == 'results':
                 df = self.to_df() # For sims with heterogeneous timelines, a dict of dataframes rather than a single dataframe
-                d.results = {k:v.to_dict() for k,v in df.items()} if isinstance(df, dict) else df.to_dict()
+                d.results = {k:columns_json(v) for k,v in df.items()} if isinstance(df, dict) else columns_json(df)
+                if units := sc.mergedicts(*[v.attrs.get('units') for v in (df.values() if isinstance(df, dict) else [df])]): # The unit of time each rate is per
+                    d.units = units
             else:
                 errormsg = f'keys="{key}" is not something sim.to_json() writes; the choices are "pars", "summary", and "results"'
                 raise ValueError(errormsg)
@@ -1800,6 +1821,21 @@ class Sim(ss.modules.Base):
         if filename is not None:
             sc.savejson(filename=filename, obj=d, indent=indent)
         return d
+
+    def _pars_json(self):
+        """ The sim's settings, and each module's parameters once, by kind, as plain data (see `sim.to_json()`) """
+        writer = ss.converters.starsim_json.Writer()
+        kinds = ['demographics', 'networks', 'diseases', 'connectors', 'interventions', 'analyzers', 'custom']
+        out = {}
+        for key,val in self.pars.items():
+            if key in kinds and isinstance(val, dict):
+                out[key] = {name:{k:writer.value(v) for k,v in mpars.items()} if isinstance(mpars, dict) else writer.value(mpars) for name,mpars in val.items()}
+            elif isinstance(val, ss.Pars): # A product's, or a module's under its own name too
+                if not any(key in (self.pars[kind] or {}) for kind in kinds if isinstance(self.pars[kind], dict)):
+                    out.setdefault('products', {})[key] = {k:writer.value(v) for k,v in val.items()}
+            elif not key.startswith('_') and key != 'modules':
+                out[key] = writer.value(val)
+        return out
 
     def plot(self, key=None, fig=None, show_data=True, show_skipped=False, annualize=False, show_interventions=True, **kwargs):
         """

@@ -33,7 +33,7 @@ replaced = {
     ('Sim', None, 'profile'): "use sim.perf_profile(), which takes kind='line' (the default), 'function', or 'loop' (a profile of the likelihood is ss.fitting.likelihood_profile())",
     ('Sim', None, 'summary'): 'use sim.summarize(), which makes the table of each result over the run',
     ('Sim', None, 'cprofile'): "use sim.perf_profile(kind='function')",
-    ('People', None, 'n_alive'): 'the number of people alive is people.n (as agents, the people they stand for), and the number of agents alive is people.alive.count()',
+    ('People', None, 'n_alive'): 'the number of people alive is people.n (as agents, the people they stand for), and the number of agents alive is people.alive.count_agents()',
 
     # Running many sims
     ('MultiSim', '__init__', 'base_sim'): 'the first sim is the one whose label and settings the MultiSim shows (msim.base_sim)',
@@ -49,6 +49,7 @@ replaced = {
     ('HybridNet', '__init__', 'beta'): "a route's transmissibility is the disease's, by route; Covasim's for each layer is ssl.HybridNet.betas(), e.g. ss.SIS(beta=ssl.HybridNet.betas())",
     ('HybridNet', '__init__', 'contacts'): 'the number of contacts in each network is n_contacts=, e.g. n_contacts=dict(s=10)',
     ('HouseholdNet', '__init__', 'update_freq'): 'to update the households less often, give the network its own step, e.g. dt=ss.years(1)',
+    ('NullNet', '__init__', 'n_people'): 'use n_agents=',
     **{(cls, '__init__', 'diseases'): 'every communicable disease transmits over a mixing pool; to keep one off it, give its beta on the pool as 0, e.g. ss.SIS(beta=dict(mixingpool=0, randomnet=0.05))' for cls in ['MixingPool', 'MixingPools']},
     ('Pregnancy', '__init__', 'embryos_per_pregnancy'): 'use children=, e.g. children=ss.choice(a=[1, 2], p=[0.98, 0.02])',
     ('Pregnancy', '__init__', 'preterm_threshold'): 'use preterm=ss.preterm(threshold=...)',
@@ -64,9 +65,12 @@ replaced = {
     ('treat_pregnant', '__init__', 'pars'): 'give each parameter as its own keyword',
     ('Intervention', '__init__', 'eligibility'): 'use who=, a condition on people or a function of the sim, e.g. ss.Intervention(who=lambda sim: sim.people.age < 5); check_eligibility() returns the people it holds for',
     ('Event', '__init__', 'product'): 'give it as the first argument, e.g. ss.Delivery(vaccine)',
+
+    # States
+    **{(cls, None, 'count'): 'use count_agents(), the number of agents (the number of people is .n, under every solver)' for cls in ['Arr', 'CountState']},
 }
 
-instances = dict(Sim='sim', MultiSim='msim', People='people') # How the methods and attributes of each are written in a message
+instances = dict(Sim='sim', MultiSim='msim', People='people', Arr='arr', CountState='state') # How the methods and attributes of each are written in a message
 
 
 def find(cls, method, key):
@@ -115,8 +119,9 @@ def check_attr(cls, attr):
     """ Raise an `AttributeError` for an attribute that Starsim 3 had and Starsim 4 does not, saying what replaces it; do nothing for any other """
     text = find(cls, None, attr)
     if text is not None:
-        name = cls.__name__ if isinstance(cls, type) else cls
-        raise AttributeError(f'{instances.get(name, name.lower())}.{attr} was removed in Starsim 4: {text}')
+        names = [c.__name__ for c in cls.__mro__] if isinstance(cls, type) else [cls]
+        obj = next((instances[n] for n in names if n in instances), names[0].lower()) # e.g. arr for any state of the agents
+        raise AttributeError(f'{obj}.{attr} was removed in Starsim 4: {text}')
     return
 
 

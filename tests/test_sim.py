@@ -24,7 +24,7 @@ def test_api():
     s3 = ss.Sim(dict(diseases=ss.SIR(beta=ss.perday(0.03)), networks=ss.RandomNet())).run() # Objects (a module's name seeds its random numbers, so the network is not held in a variable, which would name it)
     assert ss.debugtools.check_sims_match(s1, s2, s3), 'Sims should match'
     kw = dict(n_agents=n_agents, networks='random')
-    s4 = ss.Sim(diseases=dict(type='sir', dur_inf=10), **kw).run() # A scalar duration is in the model's unit, days here
+    s4 = ss.Sim(diseases=dict(type='sir', dur_inf=10), **kw).run() # A scalar duration is in the unit of its default, days
     s5 = ss.Sim(diseases=dict(type='sir', dur_inf=ss.days(10)), **kw).run()
     assert ss.debugtools.check_sims_match(s4, s5), 'Sims should match'
     sim = ss.Sim(dict(diseases='sir', networks='random', n_agents=100), diseases=ss.SIS(), verbose=0).init() # A keyword wins over a dict of parameters
@@ -48,7 +48,7 @@ def test_api():
         networks = ss.ndict(ss.RandomNet(name='random1', n_contacts=6), ss.RandomNet(name='random2', n_contacts=4)),
         diseases = ss.ndict(ss.SIR(dur_inf=ss.expon(mean=ss.years(6.0))), ss.SIS(beta=ss.prob(0.07, 'year'), init_prev=0.1)),
         demographics = ss.ndict(ss.Births(birth_rate=ss.peryear(0.02)), ss.Deaths(death_rate=ss.peryear(0.02))),
-        interventions = ss.ndict(ss.Intervention.from_func(jump_age)),
+        interventions = ss.ndict(ss.Intervention.from_func(jump_age, name='jump')), # The same, named
     ).run()
     assert ss.debugtools.check_sims_match(s1, s2), 'Sims should match'
 
@@ -129,7 +129,9 @@ def test_new():
 
 def test_add_module():
     """ Adding a module to a sim that has been partly run """
-    kw = dict(n_agents=n_agents, diseases='sis', networks='random', start='2000-01-01')
+    class Tag(ss.Intervention): # A module with an array of its own, added after deaths
+        x = ss.FloatArr(default=1.0)
+    kw = dict(n_agents=n_agents, diseases='sis', networks='random', demographics=[ss.birth(rate=ss.peryear(0.03)), ss.death(rate=ss.peryear(0.3))], start='2000-01-01')
     base = ss.Sim(**kw).run()
     sim = ss.Sim(**kw)
     sim.run(until='2000-02-01')
@@ -139,7 +141,9 @@ def test_add_module():
         sim.add_module(ss.vaccinate(ss.Vaccine(efficacy=0.9), coverage=0.5)) # A new product adds a dimension (has_vaccine), which is laid out at init()
     with pytest.raises(ValueError, match='already exists in diseases'): # The kind of the module whose name it is
         sim.add_module(ss.Analyzer(name='sis'))
+    tag = sim.add_module(Tag())
     sim.run()
+    assert len(tag.x.raw) == sim.people.uid.len_tot and tag.x.sum() == len(sim.people)
     assert sim.connectors.masks is vx and vx.ti == sim.ti # It was added, and kept in step with the sim
     assert np.array_equal(sim.results.sis.I[:ti], base.results.sis.I[:ti]) and sim.results.sis.I[-1] < base.results.sis.I[-1]
     with pytest.raises(ss.AlreadyRunError):
@@ -152,10 +156,14 @@ def test_pars():
     sim = ss.Sim(n_agents=n_agents, diseases='sis', networks='random').init()
     with pytest.raises(sc.KeyNotFoundError):
         sim.diseases.sis.pars.bta = 0.1
+    with pytest.raises(sc.KeyNotFoundError, match='total_pop'): # Other frameworks' names
+        ss.Sim(diseases='sis', N=1000).init()
     sim.diseases.sis.beta = 0.2 # Directly
     assert sim.diseases.sis.pars.beta.value == 0.2 and ss.SIS(beta=0.3).beta.value == 0.3 # Each module has its own, not the class's
     with pytest.raises(RuntimeError):
         sim.pars.rand_seed = 2 # The sim's settings are its run's: sim.new(rand_seed=2)
+    with pytest.raises(ValueError, match='whole number'):
+        ss.Sim(diseases='sis', rand_seed=1.5).init()
 
     with pytest.warns(RuntimeWarning): # Keeps the std, but says so
         sir = ssl.AgentSIR(init_prev=0.05, dur_inf=6, p_death=0)
@@ -184,7 +192,9 @@ def test_save(tmp_path):
     sim.save(filename=tmp_path/'test.sim')
     sim.to_json(filename=tmp_path/'test.json')
     assert sim.summarize().equals(sc.load(tmp_path/'test.sim').summarize())
-    assert sim.to_json(strkeys=True) == sc.loadjson(tmp_path/'test.json') # Keys as strings, as loaded
+    js = sim.to_json(strkeys=True)
+    assert js == sc.loadjson(tmp_path/'test.json') # Keys as strings, as loaded
+    assert js['results']['time'][:2] == [0.0, 1.0] and isinstance(js['results']['sis_infected'], list) and 'sis' in js['pars']['diseases'] and 'sis' not in js['pars'] # Lists (with dates, times as ISO dates), and each module's parameters once
     sim.shrink()
     assert isinstance(sim.diseases.sis.pars.dur_inf.dist, ss.utils.Shrunk)
 
@@ -196,6 +206,8 @@ def test_save(tmp_path):
     assert sim.results.tb.I.values.sum() > 0 and sim.results.tpt.delivered.values.sum() > 0
     with pytest.raises(RuntimeError):
         sim.tb.current_state()
+    vx = ss.Sim(ss.SIR(), interventions=ss.vaccinate(ss.Vaccine(efficacy=0.9), when=ss.days(9)), n_agents=20_000, start='2020-01-01', stop='2020-01-11', verbose=0).run()
+    vx.save(filename=tmp_path/'vx.sim') # Without the people the delivery reached on its last step
     return sim
 
 
@@ -218,6 +230,8 @@ def test_rescale():
     deadly = ss.SIR(beta=ss.perday(0.3), dur_inf=ss.days(10), p_death=0.5, init_prev=0.002)
     res = ss.Sim(diseases=deadly, networks='random', n_agents=2000, total_pop=2e6, solver=ss.solvers.abm(rescale=True), stop=40, unit='day', verbose=0).run().results
     assert res.death.cum[-1] > 0 and np.allclose(res.alive, 2e6 - (res.death.cum - res.death)) and np.allclose(res.sir.S + res.sir.I + res.sir.R, res.alive)
+    coded = ss.Sim(ssl.AgentSIR(name='asir', init_prev=0.005), networks='random', total_pop=1e6, n_agents=2000, stop=60, unit='day', solver=ss.solvers.abm(rescale=True), verbose=0).run().results # A module written as code: its stocks are people too
+    assert np.allclose(coded.asir.susceptible + coded.asir.infected + coded.asir.recovered, coded.alive)
     return rescaled
 
 
@@ -315,6 +329,10 @@ def test_module_names():
     assert list(sim.diseases.keys()) == ['m'] and list(sim.networks.keys()) == ['net'] and list(sim.analyzers.keys()) == ['infection_log']
     assert sim.diseases.sir is sim.diseases['sir'] is sim.sir is sim.diseases.m and 'sir' not in sim.diseases # By the default name, without changing what is stored
     assert sim.networks.randomnet is sim.networks.net and sim.results.sir is sim.results.m and sim.results['sir.I'] is sim.results.m.I
+    s = ss.Sim(diseases=ss.SIR(name='s'), **kw).init() # A module named like one of its states (S) by its default name is the module, not the state
+    assert s.results.sir is s.results.s and s.results['sir.I'] is s.results.s.I
+    Imported = type('Imported', (ss.SIR,), {}) # A default name that is an attribute of the sim's own (sim.imported, for an import) is not taken for it
+    ss.Sim(diseases=Imported(name='flu'), **kw).run()
     a = ss.SIR() # An ambiguous default name
     b = ss.SIR()
     two = ss.Sim(diseases=[a, b], networks='random', **kw).init()
@@ -338,8 +356,9 @@ def test_module_names():
         measles = ss.SIR(beta=0.1)
         return ss.Sim(diseases=measles, networks='random', **kw, **kwargs)
     sim = make(pars={'sir.beta':0.2}).init()
-    assert sim.diseases.measles.pars.beta.raw == 0.2 and sim.pars.sir is sim.pars.measles
+    assert sim.diseases.measles.pars.beta.raw == ss.perday(0.2) and sim.pars.sir is sim.pars.measles # In the unit of its default
     assert ss.parallel(make(), pars={'sir.beta':[0.1, 0.2]}, workers=1, verbose=0).runs['sir.beta'].tolist() == [0.1, 0.2]
+    assert ss.parallel(make(), pars={'sir.beta':[ss.perday(0.1), ss.perday(0.2)]}, workers=1, verbose=0).runs['sir.beta'].tolist() == [0.1, 0.2] # A rate as its number
     assert make(connectors=ss.modify('sir.pars.beta', multiply=0.5, who='sir.I')).run().results.sir.infection.sum() > 0
     assert make(interventions=ss.vaccinate(efficacy=0.9, disease='sir', who='sir.S', coverage=0.5, when=2)).init().interventions[0].disease == 'measles'
 
@@ -399,11 +418,11 @@ def test_solver_options():
         with pytest.raises(TypeError):
             make_solver()
     assert ss.solvers.ode(integrator='map').substeps == 1 and ss.solvers.ode(integrator='map', substeps=3).substeps == 3 # The map takes each step whole unless given substeps
-    named = ss.solvers.abm(step='midstep') # A step named as the default still overrides a module's suggested step, so it is not the same as abm()
-    assert named != ss.solvers.abm() and repr(named) == "ss.solvers.abm(step='midstep')" and ss.solvers.abm(step='events') == ss.solvers.abm(step='events')
+    named = ss.solvers.abm(stepping='midstep') # A step named as the default still overrides a module's suggested step, so it is not the same as abm()
+    assert named != ss.solvers.abm() and repr(named) == "ss.solvers.abm(stepping='midstep')" and ss.solvers.abm(stepping='events') == ss.solvers.abm(stepping='events')
     agents = ss.Sim(make(), solver='abm', n_agents=500, total_pop=5000, unit='day', stop=5, verbose=0).init()
     assert agents.pop_scale == 10 and ss.Sim(make(), solver='ode', **kw).init().pop_scale == 1
-    sir = ss.Disease(infection=S >> I @ 0.3*I, recovery=ss.Transition(I, R, dur=10), init_prev=0.01, solver=ss.solvers.abm(step='wholestep'), name='sir')
+    sir = ss.Disease(infection=S >> I @ 0.3*I, recovery=ss.Transition(I, R, dur=10), init_prev=0.01, solver=ss.solvers.abm(stepping='wholestep'), name='sir')
     assert isinstance(ss.Sim(sir, unit='day', stop=5, verbose=0).init().solver, ss.solvers.abm)
     sim = ss.Sim(diseases=ss.SIR(beta=0.1), networks='random', n_agents=500, total_pop=1e4, stop=10, verbose=0, solver=ss.solvers.abm(rescale=True)).run() # Settings for agents only are dropped for what R0() and Rt() work out as an ODE
     assert sim.diseases.sir.R0() > 0 and len(sim.diseases.sir.Rt())
@@ -464,6 +483,10 @@ def test_notes():
             assert not sim.init().notes, sim.notes
     meant = ss.Sim(ss.Disease(S >> I @ ss.perday(0.3)*I.n, I >> R @ ss.perday(0.1), init_n=dict(I=10)), total_pop=10_000, **kw).init()
     assert any('density-dependent' in note for note in meant.notes)
+    flow = ss.Sim(ss.Disease(S >> I @ 0.3*S*I, I >> R @ ss.perday(0.1), init_n=dict(I=10)), total_pop=10_000, **kw).init() # The whole flow, with counts for fractions
+    assert any('density-dependent' in note for note in flow.notes)
+    spontaneous = ss.Sim(ss.Disease(S >> I @ 0.3, I >> R @ ss.perday(0.1), init_n=dict(I=10)), total_pop=10_000, **kw).init() # Transmission missing its * I
+    assert any('reads no state' in note for note in spontaneous.notes)
     sim = ss.Sim(ss.Disease(S >> I @ 1.4*I, I >> R @ ss.perday(0.14), init=dict(I=1e-6), name='sir'), total_pop=1, **kw).run() # In proportions: shares, and no note about chance
     assert not any('chance' in note for note in sim.notes) and 'in proportions' in sim.describe()
     rerun = ss.Sim(diseases='sir', networks='random', n_agents=500, stop=2005, verbose=0).run() # A restarted run takes its first step as a run would
@@ -568,7 +591,7 @@ def test_shrink_size():
         tx = ss.treat(ss.Treatment(cure={seirs.R: 1.0}), who=seirs.I, rate=ss.peryear(2), name='tx')
         sim = ss.Sim(seirs, diseases='sis', interventions=tx, networks='random', demographics=True, solver=solver, n_agents=n, dur=ss.years(5), dt=ss.months(1), verbose=0)
         return sim.run().shrink()
-    for solver in ['abm', ss.solvers.abm(step='wholestep')]:
+    for solver in ['abm', ss.solvers.abm(stepping='wholestep')]:
         small, large = shrunk(1000, solver), shrunk(8000, solver)
         for a,b in zip([small] + list(small.modules), [large] + list(large.modules)):
             size_a, size_b = ss.utils.own_size(a), ss.utils.own_size(b)

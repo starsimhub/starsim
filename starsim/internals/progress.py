@@ -32,6 +32,11 @@ def style(text, *names, color=True):
     return f'\033[{";".join(styles[name] for name in names)}m{text}\033[0m'
 
 
+def mode():
+    """ How progress is shown: in a notebook, drawn over in a terminal, or as lines (e.g. to a log, or output read by another program) """
+    return 'notebook' if sc.isjupyter() else 'terminal' if sys.stdout.isatty() else 'lines'
+
+
 class Progress:
     """
     The progress of a run as it goes: a bar redrawn in place in a terminal or a notebook, or otherwise (e.g. to a
@@ -43,7 +48,7 @@ class Progress:
 
     def __init__(self, sim=None):
         self.sim = sim
-        self.mode = 'notebook' if sc.isjupyter() else 'terminal' if sys.stdout.isatty() else 'lines'
+        self.mode = mode()
         self.color = in_color()
         self.handle = None # Of the bar in a notebook
         self.lines = 0 # The number of lines drawn in a terminal, to draw over

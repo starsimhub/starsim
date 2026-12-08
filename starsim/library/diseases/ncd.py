@@ -74,9 +74,9 @@ class NCD(ss.Disease):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('not_at_risk',   dtype=int,   label='Not at risk', kind='stock'),
-            ss.Result('prevalence',    dtype=float, label='Prevalence'),
-            ss.Result('death',         dtype=int,   label='Deaths', kind='flow'),
+            ss.StockResult('not_at_risk',   dtype=int,   label='Not at risk'),
+            ss.RatioResult('prevalence',    dtype=float, label='Prevalence'),
+            ss.FlowResult('death',         dtype=int,   label='Deaths'),
         )
         return
 

@@ -3,7 +3,6 @@ Not for the user: the agent engine, continued: the steps of a declared model run
 
 Used with: agents; declared modules
 """
-import operator
 import itertools
 import numpy as np
 import sciris as sc
@@ -39,6 +38,7 @@ class Stepping:
             self.step_held(dt)
         missed = {name:self.schedule(self.graph.states[name], members[name]) if self.unscheduled is None or name in self.unscheduled else None for name in members if name in self.listed} # Who has a draw of the competing rates to catch up on, by state: see schedule()
         self.unscheduled = set() if self.live is not None else None
+        births = self.birth_amounts(dt) # From the people at the start of the step, before anyone leaves (or dies)
         for name in self.listed: # In order, since each state's moves are made as it is taken
             if name in quick:
                 self.leave(self.graph.states[name])
@@ -50,7 +50,7 @@ class Stepping:
         self.finish_moves(ti)
         self._row = None
         self.step_per(ti)
-        self.step_births(dt)
+        self.step_births(births)
         self.step_transfers(dt)
         return
 
@@ -247,8 +247,12 @@ class Stepping:
         if val is not None:
             return val
         val = self.eval_for(tr.rate, uids)
-        if np.ndim(val) == 0 and self.is_route_fixed(tr.rate):
-            kept[key] = val
+        if np.ndim(val) == 0:
+            fixed = kept.get(('fixed', tr.name))
+            if fixed is None: # Whether it is, worked out once
+                fixed = kept[('fixed', tr.name)] = self.is_route_fixed(tr.rate)
+            if fixed:
+                kept[key] = val
         return val
 
     def after_of(self, tr):
@@ -322,8 +326,10 @@ class Stepping:
         return
 
     def cause_of(self, tr):
-        """ What the people who die by a transition die of: the module, or for deaths declared for the population (`ss.Sim(demographics=ss.death(...))`), the transition's own name (e.g. "deaths"), as `ss.Deaths` gives its module's """
-        return tr.name if tr.of_population else self.mod
+        """ What the people who die by a transition die of: the module; for deaths declared for the population (`ss.Sim(demographics=ss.death(...))`), the transition's own name (e.g. "deaths"), as `ss.Deaths` gives its module's; and for a disease's own deaths of everyone, from other causes, the transition by its path (e.g. "measles.deaths"), so they are not deaths of the disease """
+        if tr.of_population:
+            return tr.name
+        return f'{self.mod.name}.{tr.name}' if tr.every_state else self.mod
 
     def uncount_deaths(self):
         """ Take out of this step's death flows anyone who died of something else, when another module requested their death in the same step too (see `People.request_death()`) """
@@ -364,10 +370,10 @@ class Stepping:
             self.mod[state.name][uids] = False
         return
 
-    def step_births(self, dt):
-        """ Inflows of people (`ss.birth`): a number of new agents in each place, and at each level the inflow is given at, drawn from the expected number """
+    def birth_amounts(self, dt):
+        """ The expected number of agents born in the step by each inflow of people (`ss.birth`), by group, from the people at its start, with the split between states and the parents of a rate of each person's own """
         sim = self.sim
-        d = sim.contact_rates.space
+        out = []
         for tr in self.graph.inflows:
             if not tr.people or getattr(tr, 'birth_on', None) is not None: # Driven by a flow: see step_per()
                 continue
@@ -383,7 +389,14 @@ class Stepping:
                 uids, rates = parents
                 groups = self.groups(uids)
                 amount = np.bincount(groups, weights=rates*np.broadcast_to(adjust, sim.groups.n_groups)[groups]*dt, minlength=sim.groups.n_groups)
-            amount = np.broadcast_to(amount, sim.groups.n_groups)
+            out.append((tr, np.broadcast_to(amount, sim.groups.n_groups), ps, parents))
+        return out
+
+    def step_births(self, births):
+        """ Inflows of people (`ss.birth`): a number of new agents in each place, and at each level the inflow is given at, drawn from the expected number (see `birth_amounts()`) """
+        sim = self.sim
+        d = sim.contact_rates.space
+        for tr,amount,ps,parents in births:
             dims = ([d] if d is not None else []) + ([] if parents is not None else [dim for dim in self.inflow_dims(tr) if dim != d]) # The place, and the levels the inflow is given at
             cells, cell = np.unique(sim.groups.group_coords[:, dims], axis=0, return_inverse=True) if dims else (np.zeros((1, 0), dtype=int), np.zeros(sim.groups.n_groups, dtype=int))
             expected = np.bincount(cell.ravel(), weights=amount, minlength=len(cells))
@@ -409,6 +422,7 @@ class Stepping:
                     if len(inds):
                         self.record(tr, inds, -1, self.state_index[dst.name])
                 add_events(self.events, tr.name, new)
+                self.arrive_from_outside(new, tr.dest)
             if sim.groups.n_groups > 1:
                 self.flow_groups[tr.name] = np.bincount(self.groups(new), weights=self.weights(new), minlength=sim.groups.n_groups)
         return
@@ -496,12 +510,9 @@ class Stepping:
             keep = strat.shifted(tf.increment)[level] != level
         else:
             keep = (level == strat.index(tf.src)) if tf.src is not None else (level != strat.index(tf.dst))
-        states = [name for name in (tf.states or [s.name for s in self.graph.people_states]) if self.applies[name][d]] # Only people in states that have the dimension can move along it
+        states = [name for name in (tf.states or [s.name for s in self.graph.people_states]) if self.applies[name][d] and self.graph.states[name].people] # Only people in states that have the dimension can move along it (counts move as compartments: see step_counts())
         if len(states) < len(self.graph.people_states):
-            in_states = mod[states[0]]
-            for state in states[1:]:
-                in_states = in_states | mod[state]
-            keep &= in_states.raw[uids]
+            keep &= np.logical_or.reduce([mod[state].raw[uids] for state in states], initial=False)
         return strat, uids[keep], level[keep]
 
     def schedule_transfer(self, name, uids, dt, ti):
@@ -518,6 +529,8 @@ class Stepping:
         mod = self.mod
         self.new_round()
         for name,tf in self.graph.transfers.items():
+            if tf.states and not any(self.graph.states[state].people for state in tf.states): # Of counts only: see step_counts()
+                continue
             strat, uids, level = self.transfer_uids(name, tf)
             arr = sim.people[strat.attr]
             self.events[name] = ss.uids() # The people who moved this step, as an event (e.g. a delivery triggered by a symptom kept as a stratification)
@@ -570,119 +583,32 @@ class Stepping:
 
     def step_counts(self, dt):
         """
-        States that are not people (a reservoir, mosquitoes): advanced as an ODE over the step by RK4, with the people as they were at its start
-
-        A count that is filled at a steady rate and decays settles where it would in
-        continuous time (as for SimInf's environmental pressure), and a chain of counts
-        (mosquitoes that are infected, then infectious) passes people along within a step.
-        As the ODE does, the step is split into enough substeps that no count turns over
-        by more than a quarter in one, so a long step (a month) does not make it grow
-        or die out. Modifiers of the transitions act on them, as on any other.
+        States that are not people (a reservoir, mosquitoes): a step of the ODE of their compartments (see `Compartmental._for_counts()`), with the people as
+        they are at the start of the step, so that their fixed delays, transfers, and modifiers by level are those of a compartmental run
         """
-        graph = self.graph
-        trs = [tr for tr in graph.transitions.values() if not tr.people]
-        if not trs:
+        c = self.counter
+        if c is None:
             return
-        with self.evaluating(by_group=True): # Rates are worked out for each group, not for each agent
-            plan = [] # For each transition, what holds for the whole step: its rate as a function of the counts, its modifier, where an inflow arrives, and where each source's flow goes
-            for tr in trs:
-                name = tr.name
-                mult = self.mult_raw('transition', name)*(1.0 if self.adjust[name] is None else self.adjust[name])
-                if np.ndim(mult) and np.shape(mult)[-1] != self.sim.groups.n_groups:
-                    raise ss.CapabilityError(f'a modifier of "{self.mod.name}.{name}" has a condition on people, which a transition of counts ({tr._arrow}) cannot take; give it no who=, or a when= on time')
-                if tr.dur is not None and not tr._inflow:
-                    hazard = 1/self.dwell_mean(name)
-                    rate = lambda hazard=hazard: hazard
-                else:
-                    rate = self.count_rate(tr.rate)
-                srcs = [None] if tr._inflow else [src.name for src in tr.source]
-                dsts = {src:[(dst.name, self.dim_map(src, dst.name), f'{name}.{dst.name}' if len(tr.dest) > 1 else None) for dst in tr.dest] for src in srcs}
-                plan.append((tr, rate, mult, self.inflow_split(tr) if tr._inflow else None, dsts))
-            start = {name:np.asarray(val, dtype=float) for name,val in self.counts.items()}
-
-            def deriv(counts):
-                """ The rate of change of each count, and the rate of each transition, with the counts given """
-                self.counts = counts
-                change = dict.fromkeys(counts, 0.0)
-                flows = {}
-                for tr,rate,mult,split,dsts in plan:
-                    if tr._inflow:
-                        amounts = {None: rate()*mult*split}
-                    else:
-                        hazard = rate()*mult
-                        amounts = {src:counts[src]*hazard for src in dsts}
-                        if self._fastest is not None: # Only the first derivative's is used
-                            self._fastest = max(self._fastest, float(np.max(hazard)))
-                    probs = self.branch_probs(tr) # A split's probabilities can use the counts
-                    total = 0.0
-                    for src,amount in amounts.items():
-                        if src is not None:
-                            change[src] = change[src] - amount
-                        for (dst,dim_map,key),p in zip(dsts[src], probs):
-                            out = amount*p
-                            change[dst] = change[dst] + (out if dim_map is None else out @ dim_map)
-                            if key is not None: # The flow to each destination
-                                flows[key] = flows.get(key, 0.0) + out
-                        total = total + amount
-                    flows[tr.name] = total
-                return change, flows
-
-            def ahead(k, h):
-                return {name:np.maximum(start[name] + h*k[name], 0) for name in start}
-
-            self._fastest = 0.0 # The fastest rate out of a count, as the ODE works out its substeps
-            k1, f1 = deriv(start)
-            n_sub = max(1, int(np.ceil(self._fastest*dt/0.25)))
-            self._fastest = None
-            h = dt/n_sub
-            total = dict.fromkeys(f1, 0.0)
-            for sub in range(n_sub):
-                if sub:
-                    k1, f1 = deriv(start)
-                k2, f2 = deriv(ahead(k1, h/2))
-                k3, f3 = deriv(ahead(k2, h/2))
-                k4, f4 = deriv(ahead(k3, h))
-                start = {name:np.maximum(start[name] + h/6*(k1[name] + 2*k2[name] + 2*k3[name] + k4[name]), 0) for name in start}
-                for name in total:
-                    total[name] = total[name] + h/6*(f1[name] + 2*f2[name] + 2*f3[name] + f4[name])
-            self.counts = start
-            grouped = self.sim.groups.n_groups > 1
-            for name,val in total.items():
-                self.flowcounts[name] += np.sum(val)
-                if grouped:
-                    self.flow_groups[name] = self.flow_groups.get(name, 0) + val
+        weighted = self.sim.people.scale.weighted
+        for state in self.graph.people_states: # The agents, as the people of its compartments, in the group each is counted in
+            name = state.name
+            if self.held is not None and name in self.held: # The uninfected of a branching process, as numbers of people
+                c.y[c.state_comps[name][0]] = self.held[name]
+                continue
+            n = self.start_weighted[name] if weighted else np.bincount(self.collapse[name], weights=np.broadcast_to(self.start[name], self.sim.groups.n_groups), minlength=self.sim.groups.n_groups)
+            c.y[c.state_comps[name][0]] = n*self.scale
+        c.step_rates()
+        tables, row = c.step_tables()
+        kn = c.kernels()
+        c.y, flows = kn.one_step(c.kernel_rng, c.y, c.program, dt, ss.solvers.numba.compartmental.RK4, c.substeps(), tables, row)
+        flows = c.count_deaths(flows)
+        grouped = self.sim.groups.n_groups > 1
+        rows = list(c.tr_index.items()) + [(mv.name, c.n_trans + i) for i,mv in enumerate(c.movers) if mv.name is not None]
+        for name,i in rows:
+            self.flowcounts[name] += flows[i].sum()
+            if grouped:
+                self.flow_groups[name] = self.flow_groups.get(name, 0) + flows[i]
         return
-
-    def count_rate(self, expr):
-        """
-        A rate of counts, as a function of them to call at each derivative of `step_counts()`
-
-        The people are as they were at the start of the step, so only the parts of the rate
-        that use a count of states that are not people (e.g. `Iv.n`) change within it; the
-        rest is worked out once, rather than at every call.
-        """
-        E = ss.expressions
-        known = self.count_exprs.get(id(expr))
-        if known is None or known[0] is not expr: # Whether it uses the counts, worked out once
-            def changes(leaf):
-                if isinstance(leaf, E.Count):
-                    return any(not state.people for state in leaf.states)
-                if isinstance(leaf, ss.transitions.State):
-                    return not leaf.people
-                return isinstance(leaf, E.par) and (isinstance(leaf.raw, E.Expr) or (callable(leaf.raw) and not isinstance(leaf.raw, ss.parameters.TimeValue))) # A function of the sim can give an expression of counts
-            known = self.count_exprs[id(expr)] = (expr, any(changes(leaf) for leaf in expr.leaves))
-        if not known[1]:
-            val = self.eval(expr)
-            return lambda: val
-        if isinstance(expr, E.BinOp):
-            a, b = self.count_rate(expr.a), self.count_rate(expr.b)
-            op = {'+':operator.add, '-':operator.sub, '*':operator.mul, '/':E.divide, '**':operator.pow}[expr.op]
-            return lambda: op(a(), b())
-        if isinstance(expr, E.Func) and expr.name != 'expit':
-            args = [self.count_rate(arg) for arg in expr.args]
-            func = getattr(np, expr.name)
-            return lambda: 1.0*func(*[arg() for arg in args])
-        return lambda: self.eval(expr)
 
     def step(self):
         """ Contact-mediated transitions """
@@ -863,8 +789,12 @@ class Stepping:
             sim.groups.set_sex(new) # A dimension called sex follows (it was set from the default when they were made)
         dsts = np.concatenate([np.full(k, dst) for dst,states,k in enter])
         d = sim.contact_rates.space
+        joint = sim.groups.joint[0] if sim.groups.joint is not None and not sim.groups.joint_from_people else []
+        pending = [] # The dimensions of a split over several, drawn below given the levels known
         for i,strat in enumerate(sim.groups.strats): # The place given, and the other levels as people are born into them
-            if i == d:
+            if i in joint and i != d and (levels is None or i not in levels) and strat.kind != 'age' and strat.female is None:
+                pending.append(i)
+            elif i == d:
                 people[strat.attr][new] = strat.value(dsts)
             elif levels is not None and i in levels:
                 people[strat.attr][new] = strat.value(levels[i])
@@ -876,6 +806,11 @@ class Stepping:
             elif strat.female is None: # A sex dimension is people.female, as drawn when the agents were made: see ss.People.grow()
                 rvs = self.draw(f'{key}_{strat.name}', new)
                 people[strat.attr][new] = strat.value(np.minimum(np.searchsorted(np.cumsum(strat.fractions), rvs, side='right'), strat.n - 1))
+        known = [i for i in joint if i not in pending]
+        for i in pending: # E.g. access within each district: from the joint split, given the district they are born in
+            strat = sim.groups.strats[i]
+            people[strat.attr][new] = strat.value(sim.groups.draw_given(i, new, self.draw(f'{key}_{strat.name}', new), known))
+            known.append(i)
         if newborn and not any(strat.kind == 'age' for strat in sim.groups.strats): # Born at 0, before they enter their states (whose dwell times can read their age)
             people.age[new] = 0
         rvs = self.draw(f'{key}_state', new)
@@ -891,7 +826,10 @@ class Stepping:
             for dst,states,k in enter: # The same states for each entry's people, so they are chosen for all of them at once
                 names = [(s[1] if s[0] == mod.name else None) if isinstance(s, tuple) else s for s in (states or [])]
                 own = np.array([name for name in names if name in placed] or placed[:1], dtype=object)
-                choice[start:start+k] = own[np.minimum((rvs[start:start+k]*len(own)).astype(int), len(own) - 1)] # Shared equally between the states named
+                if newborn and engine.graph.born_into is not None and not any(name in placed for name in names): # Where the disease's own births would put them
+                    choice[start:start+k] = engine.born_where(new[start:start+k])
+                else:
+                    choice[start:start+k] = own[np.minimum((rvs[start:start+k]*len(own)).astype(int), len(own) - 1)] # Shared equally between the states named
                 start += k
             for name in dict.fromkeys(choice): # In a fixed order, since the draws are made in it
                 engine.enter(mod.graph.states[name], new[choice == name], ti)

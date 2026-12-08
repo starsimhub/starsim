@@ -47,6 +47,9 @@ def test_products():
     assert sim.results.sis.infection[y < 2005].mean() > sim.results.sis.infection[y > 2005].mean(), 'Expected vaccine to reduce infections'
     assert len(sim.products()) == 2
     assert sim.results.vx1.delivered.sum() + sim.results.vx2.delivered.sum() == sim.interventions.vx1.product.ti_delivered.notnan.sum() > 0, 'Expected each person to be vaccinated by one delivery, once'
+    shared = ss.Vaccine(efficacy=0.9)
+    again = ss.Sim(make_pars(n_agents=2e3), interventions=[ss.vaccinate(shared, when=[2005], coverage=0.5, name='a'), ss.vaccinate(shared, when=[2005], coverage=0.5, name='b')]).run()
+    assert again.results.a.delivered.sum() + again.results.b.delivered.sum() > 1.2*shared.ti_delivered.notnan.sum() # Without who=~ever, a shared product reaches those who hold it too, each a dose, with their protection unchanged
 
     # Treatment of a fixed number each step (Starsim 3's treat_num): those not served wait, and leave the queue if no longer infected
     sis = ss.SIS(beta=ss.peryear(0.5), dur_inf=ss.years(10))
@@ -77,10 +80,17 @@ def test_delivery_years():
     assert r.once.delivered[on].sum() > 0 and r.once.delivered[~on].sum() == 0
     on = np.isin(y, years)
     assert r.rounds.delivered[~on].sum() == 0 and np.all(np.diff(r.rounds.delivered[on]) > 0), 'Expected each round to reach its own coverage'
-    assert r.late.delivered.sum() == r.late_start.delivered.sum() == 0
+    assert r.late.delivered.sum() == r.late_start.delivered.sum() == 0 and any('"late" are after the end' in note for note in sim.notes) # With a note
     assert r.always.delivered.min() > 0 and np.isclose(r.always.delivered[0]/2000, 1 - 0.5**0.5, atol=0.05), 'Expected the probability per year to be per step'
-    with pytest.raises(ValueError, match='outside the sim'): # Before the sim starts is an error
+    with pytest.raises(ValueError, match='outside the sim.*init='): # Before the sim starts is an error, saying how to start with those it protected
         ss.Sim(make_pars(), interventions=ss.screen(make_dx(), when=[1950], coverage=0.5)).init()
+
+    # Wrong inputs fail when the delivery is made: inside ss.by() and time series too, and numbers as text
+    for err, kwargs in [(ValueError, dict(coverage=ss.by(age=[0.8, np.nan]))), (ValueError, dict(coverage=ss.timeseries(years, [0.3, 1.2, 0.7]))),
+                        (ValueError, dict(capacity=np.nan)), (ValueError, dict(when=[])), (TypeError, dict(coverage='0.5')),
+                        (TypeError, dict(coverage=ss.timeseries({2005: ss.by(age=[0.8, 0.9])})))]:
+        with pytest.raises(err):
+            ss.vaccinate(**dict(dict(efficacy=0.9, coverage=0.5, when=[2010]), **kwargs))
     return sim
 
 
@@ -139,6 +149,11 @@ def test_modify_fast_paths():
     S, I, R = ss.states('S I R')
     written = ss.Sim(ss.Disease(infection=S >> I @ (beta2*(1 - 0.25*(I.n >= 20_000)))*I, recovery=I >> R @ ss.days(10), init_n=dict(I=100), name='sir'), **kw).run()
     assert sim.interventions()[0].inlined and np.allclose(sim.results.sir.I.values, written.results.sir.I.values, rtol=1e-12)
+
+    # A vaccine's coverage and efficacy given as parameters (e.g. to fit or sweep) are fixed for the run, as numbers are, so are tabulated, not worked out at each step
+    with ss.options.context(require_compiled=True):
+        vaxed = ss.Sim(make_sir(), interventions=ss.vaccinate(efficacy=ss.par(0.8), coverage=ss.par(0.5), when=ss.days(30)), **kw).run()
+    assert vaxed._compiled_reason() is None
     return sim
 
 
@@ -320,6 +335,8 @@ def test_doses_and_holding():
     assert d2[:start + 6].sum() == 0 and d2[start + 6] > 0 # No second dose within 6 months of the first
     assert np.isclose(d2[start + 6:].sum(), 0.9*d1[:-6].sum(), rtol=0.05)
     assert np.isclose(res.first.delivered.by('age').values[:, [0, 2]].sum(), 0)
+    with pytest.raises(ValueError, match='all-or-nothing'): # Each dose would need its own take, which it does not have (yet)
+        ss.Vaccine(efficacy=0.9, leaky=False, doses=[0.5, 1.0])
 
     # Held while any protection is left, then not: it acts only while held; monthly rounds for a year reach each person at most twice, 6 months apart
     S, L = ss.states('S L')
@@ -330,6 +347,13 @@ def test_doses_and_holding():
     assert sim.results.tb.cure[12:].sum() > 0 and sim.results.tb.cure[36:].sum() == 0 and not sim.people.has_tpt.values.any()
     give = sim.interventions.give
     assert len((give.n_times == 2).uids) and not len((give.n_times > 2).uids)
+
+    # A treatment that cures and is then held for its protection cures everyone, in compartments too
+    S, I = ss.states('S I')
+    sis = ss.Disease(S >> I @ ss.perday(0.05)*I, I >> S @ ss.days(100), init=dict(I=0.5), name='sis')
+    drug = ss.Treatment(cure=1.0, efficacy=dict(acquisition=0.95), waning=ss.boxcar(plateau=ss.days(28)))
+    res = ss.Sim(sis, interventions=ss.treat(drug, when=[30], coverage=1.0, name='tx'), unit='day', stop=40, solver='ode', verbose=0).run().results
+    assert res.tx.cured.sum() > 0 and res.sis.I[31] < 1
     return sim
 
 

@@ -90,8 +90,11 @@ class BaseArr(np.lib.mixins.NDArrayOperatorsMixin):
             return self.__getattribute__(attr)
         elif self.columns is not None and attr in self.columns:
             return self[attr] # The column, as a 1D array or result
-        else:
+        try:
             return object.__getattribute__(self, 'values').__getattribute__(attr) # Be explicit to avoid possible recursion
+        except AttributeError:
+            ss.v3_deprecations.check_attr(type(self), attr) # One of Starsim 3's, e.g. count()
+            raise
 
     def __setattr__(self, attr, value):
         """ Set the values of a named column, e.g. arr.alpha = 0; also needed so arr.alpha += 1 doesn't store the column as an attribute """
@@ -376,10 +379,11 @@ class Arr(BaseArr):
         return
 
     def __repr__(self):
-        try:
-            arr_str = np.array2string(self.values, max_line_width=200)
-        except ValueError: # Not initialized yet
+        auids = self.auids
+        if auids.size and len(self.raw) <= auids.max(): # Not initialized yet: checked first, since indexing past the end of raw can fail in a compiled kernel
             arr_str = f'(not initialized; raw={self.raw})'
+        else:
+            arr_str = np.array2string(self.values, max_line_width=200)
         if self.name:
             string = f'<{self.__class__.__name__} "{str(self.name)}", len={len(self)}, {arr_str}>'
         else:
@@ -626,7 +630,7 @@ class Arr(BaseArr):
                 ss.warn('Trying to access non-initialized Arr object; in most cases, Arr objects need to be initialized with a Sim object, but set skip_init=True if this is intentional.')
             return uids(np.arange(len(self.raw)))
 
-    def count(self, axis=None):
+    def count_agents(self, axis=None):
         """
         Count the number of nonzero (truthy) values among active agents (for 2D arrays, use `axis=0` to count each column)
 
@@ -738,8 +742,7 @@ class Arr(BaseArr):
         # Physically reshape the arrays, if needed
         if orig_len + n_new > self.len_tot:
             n_grow = max(n_new, self.len_tot//5)  # Minimum 20% growth, since growing arrays is slow (but each agent's arrays take a fifth more memory at most)
-            new_room = np.empty((n_grow, *self.item_shape), dtype=self.dtype) if self.nan is None else np.full((n_grow, *self.item_shape), self.nan, dtype=self.dtype) # The room holds NaN, if the array has one
-            self.raw = np.concatenate([self.raw, new_room], axis=0)
+            self.raw = np.concatenate([self.raw, self._room(n_grow)], axis=0)
             self.len_tot = len(self.raw)
 
         # Set new values; with no default, the room's NaN is already theirs
@@ -747,6 +750,10 @@ class Arr(BaseArr):
             return
         self.set(new_uids, new_vals=new_vals) # Assign new default values to those agents
         return
+
+    def _room(self, n):
+        """ Room for `n` agents not yet made, which holds NaN if the array has one """
+        return np.empty((n, *self.item_shape), dtype=self.dtype) if self.nan is None else np.full((n, *self.item_shape), self.nan, dtype=self.dtype)
 
     def link_people(self, people):
         """ Link a People object to this state, to access auids """
@@ -759,7 +766,12 @@ class Arr(BaseArr):
         if self.initialized:
             errormsg = f'Cannot re-initialize state {self}; use set() instead'
             raise RuntimeError(errormsg)
-        self.grow(self.people.uid)
+        uid = self.people.uid
+        self.grow(uids(np.arange(uid.len_used))) # Every agent made so far, alive or not, as for a module added part-way through a run (len(uid) counts only those alive)
+        if self.len_tot < uid.len_tot: # And the same room for agents not yet made as the people's other arrays, so they can be combined
+            room = uid.len_tot - self.len_tot
+            self.len_tot = uid.len_tot
+            self.raw = self.shared_raw() if self.shared is not None else np.concatenate([self.raw, self._room(room)])
         self.initialized = True
         return
 
@@ -1195,7 +1207,7 @@ class BoolArr(Arr):
         # Create a standalone BoolArr
         infected = ss.BoolArr('infected', mock=5)
         infected[ss.uids([0, 2, 4])] = True
-        infected.count()  # Returns 3
+        infected.count_agents()  # Returns 3
         infected.uids     # Returns ss.uids([0, 2, 4])
         ```
     """
@@ -1208,7 +1220,7 @@ class BoolArr(Arr):
         """ The number of people it is True for now, each counted by their weight and the sim's scale, as `(sir.I | sir.R).n` counts them under every solver (`count()` is the number of agents) """
         sim = getattr(self.people, 'sim', None)
         if sim is None or not getattr(sim, 'initialized', False):
-            return float(self.count())
+            return float(self.count_agents())
         return ss.conditions.count_now(sim, self)
 
     @property
@@ -1516,7 +1528,7 @@ class GroupAlive(BoolState):
     """
     `people.alive` in a run without agents: one row per group of people, not one per person
 
-    Counting it (`.sum()`, `.count()`) counts agents, which a run without agents does not have, so these raise, as do
+    Counting it (`.sum()`, `.count_agents()`) counts agents, which a run without agents does not have, so these raise, as do
     `.uids` and `.true()`, saying what to use instead: the number of people alive under every solver is `people.n` (or `people.alive.n`).
     """
     @property
@@ -1531,7 +1543,7 @@ class GroupAlive(BoolState):
                                  f'     Use the number of people alive (people.n) or the number in a disease\'s states (e.g. sir.I.n), or run with solver="abm", e.g. ss.Sim(..., solver="abm") or sim.new(solver="abm").run(); a module written as code that reads agents can say so with compartmental = False.')
 
     def sum(self, *args, **kwargs): self.no_agents('sum()')
-    def count(self, *args, **kwargs): self.no_agents('count()')
+    def count_agents(self, *args, **kwargs): self.no_agents('count_agents()')
     def mean(self, *args, **kwargs): self.no_agents('mean()')
     def true(self): self.no_agents('true()')
     def false(self): self.no_agents('false()')

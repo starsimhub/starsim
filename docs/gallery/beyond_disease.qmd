@@ -43,7 +43,7 @@ class Wealth(ss.Module):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('gini', label='Gini coefficient', kind='ratio'),
+            ss.RatioResult('gini', label='Gini coefficient'),
         )
         return
 
@@ -75,7 +75,7 @@ Wealth <- Class("Wealth", ss$Module, # Each person starts with 1 unit of wealth;
 
   init_results = function(self) {
     ss$Module$init_results(self)
-    self$define_results(ss$Result("gini", label = "Gini coefficient", kind = "ratio"))
+    self$define_results(ss$RatioResult("gini", label = "Gini coefficient"))
   },
 
   step = function(self) {
@@ -172,7 +172,7 @@ class Boids(ss.Module):
 
     def init_results(self):
         super().init_results()
-        self.define_results(ss.Result('aligned', label='Alignment with neighbors', kind='ratio'))
+        self.define_results(ss.RatioResult('aligned', label='Alignment with neighbors'))
         return
 
     def snapshot(self):
@@ -248,7 +248,7 @@ Boids <- Class("Boids", ss$Module, # Flocking: each boid steers towards the head
 
   init_results = function(self) {
     ss$Module$init_results(self)
-    self$define_results(ss$Result("aligned", label = "Alignment with neighbors", kind = "ratio"))
+    self$define_results(ss$RatioResult("aligned", label = "Alignment with neighbors"))
   },
 
   snapshot = function(self) { # A copy of the boids' positions and velocities

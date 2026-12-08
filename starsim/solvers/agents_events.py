@@ -1,5 +1,5 @@
 """
-Not for the user: agents taken event by event in continuous time within each step (`solver=ss.solvers.abm(step='events')`; see `ss.solvers.Events`)
+Not for the user: agents taken event by event in continuous time within each step (`solver=ss.solvers.abm(stepping='events')`; see `ss.solvers.Events`)
 
 Used with: agents; declared modules
 """
@@ -16,7 +16,7 @@ __all__ = ['Events']
 
 class Events(Agents):
     """
-    Runs a graph as agents, event by event in continuous time within each step (`solver=ss.solvers.abm(step='events')`)
+    Runs a graph as agents, event by event in continuous time within each step (`solver=ss.solvers.abm(stepping='events')`)
 
     It exists so that a model whose events are fast against a step (an epidemic on a network) needs neither small steps nor a pass over
     every edge in each of them. The engine is called once a step, as the agent engine is, and takes its agents through the step in one
@@ -36,7 +36,7 @@ class Events(Agents):
 
     def refuse_because(self, what, why='which the events do not take yet', fix=''):
         """ Refuse to run: a `CapabilityError` that says what the events do not take, and why (and `fix`, anything more to say of running it with solver="abm") """
-        errormsg = f'"{self.mod.name}" cannot run with solver=ss.solvers.abm(step="events"): {what}, {why}. Run it with solver="abm"{fix} (a module can have its own, e.g. ss.Disease(..., solver=ss.solvers.abm())).'
+        errormsg = f'"{self.mod.name}" cannot run with solver=ss.solvers.abm(stepping="events"): {what}, {why}. Run it with solver="abm"{fix} (a module can have its own, e.g. ss.Disease(..., solver=ss.solvers.abm())).'
         raise ss.CapabilityError(errormsg)
 
     def refuse(self):

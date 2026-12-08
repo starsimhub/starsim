@@ -20,14 +20,14 @@ from .agents_transmission import Transmission, Transmitting
 __all__ = ['agent_solver', 'Transmission', 'Agents']
 
 def suggested_step(module):
-    """ The step that a declared module's class suggests it run by as agents (its `suggested_solver`: `ss.solvers.abm(step=...)`, or the step by name), or None """
+    """ The step that a declared module's class suggests it run by as agents (its `suggested_solver`: `ss.solvers.abm(stepping=...)`, or the step by name), or None """
     val = getattr(module, 'suggested_solver', None)
     if val is None or isinstance(val, ss.solvers.abm):
-        return getattr(val, 'step', None)
-    steps = [s for s in ss.solvers.abm.options['step'][1] if s is not None]
+        return getattr(val, 'stepping', None)
+    steps = [s for s in ss.solvers.abm.options['stepping'][1] if s is not None]
     step = val.removeprefix('abm-') if isinstance(val, str) else None # 'wholestep', or as it was once spelled, 'abm-wholestep'
     if step not in steps:
-        errormsg = f'"{module.name}" has suggested_solver={val!r}, but it must be ss.solvers.abm(step=...) or one of its steps, {sc.strjoin(steps)}'
+        errormsg = f'"{module.name}" has suggested_solver={val!r}, but it must be ss.solvers.abm(stepping=...) or one of its steps, {sc.strjoin(steps)}'
         raise ValueError(errormsg)
     return step
 
@@ -41,17 +41,17 @@ def internal(arr):
 def agent_solver(module, sim, why=False):
     """
     How a declared module's agents are stepped, one of the steps of `ss.solvers.abm()` ('midstep', 'wholestep', or 'events'): its own
-    (`ss.Disease(..., solver=ss.solvers.abm(step=...))`), if it has one; else the sim's, if it names a step (`ss.Sim(solver=ss.solvers.abm(step=...))`);
-    else what its class suggests (`suggested_solver = ss.solvers.abm(step='wholestep')` in the class body); else 'midstep'.
+    (`ss.Disease(..., solver=ss.solvers.abm(stepping=...))`), if it has one; else the sim's, if it names one (`ss.Sim(solver=ss.solvers.abm(stepping=...))`);
+    else what its class suggests (`suggested_solver = ss.solvers.abm(stepping='wholestep')` in the class body); else 'midstep'.
     With `why=True`, also where it came from: `'own'`, `'sim'`, `'suggested'`, or `'default'`.
     """
     own = getattr(module, 'solver', None)
     ran = sim.solver if isinstance(sim.solver, ss.solvers.abm) else ss.solvers.abm()
     suggested = suggested_step(module)
-    if own is not None and own.step is not None:
-        step, source = own.step, 'own'
-    elif ran.step is not None:
-        step, source = ran.step, 'sim'
+    if own is not None and own.stepping is not None:
+        step, source = own.stepping, 'own'
+    elif ran.stepping is not None:
+        step, source = ran.stepping, 'sim'
     elif suggested is not None:
         step, source = suggested, 'suggested'
     else:
@@ -224,10 +224,8 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
             mod.setattribute(f'ti_{name}', ss.arrays.Unkept(f'ti_{name}', mod))
         for state in graph.people_states: # Each change to who is in a state is counted: see wrote()
             mod[state.name].watch = ss.arrays.Watch(self)
-        self.counts = dict()
-        self.count_exprs = dict() # Whether each part of a rate of counts uses them: see count_rate()
+        self.counter = None # The states that are not people, as compartments: see init_pre()
         for state in graph.count_states:
-            self.counts[state.name] = np.zeros(self.sim.groups.n_groups) # One number per group; all but the first are zero unless the state has dimensions of its own
             mod.setattribute(state.name, CountState(self, state))
 
         return hazards
@@ -252,6 +250,8 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         add('seed_who', ss.random()) # Who is seeded, by an init_prev for each agent: see init_post()
         add('seed_where', ss.random()) # Where the seeded go, if a new infection has several destinations: see seed()
         add('move', ss.random()) # Who code moves (ss.move()): see move_some()
+        if graph.born_into is not None:
+            add('born_where', ss.random()) # Which state newborns made by code start in: see born_where()
         if type(self.mod).burnin_plan is not ss.Disease.burnin_plan:
             add('burnin', ss.random()) # Who starts part way through, and since when: see backfill_burnin()
         for state in graph.people_states:
@@ -400,11 +400,16 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         for tr in self.graph.transmissions: # Not yet built for agents either, so not silently ignored
             if getattr(tr, 'min_stay', None) is not None:
                 raise ss.CapabilityError(f'"{tr.name}" has a minimum stay (min_stay=), which a transmission cannot have yet; put it on the transition out of the state before, or out of the state infected people enter')
-        for tr in self.graph.transitions.values(): # Noise on a rate (noise=): a multiplier on it, drawn once a step for each group, as the chain binomial draws it
-            if tr.noise is not None:
+        for tr in self.graph.transitions.values(): # Noise on a rate (noise=): a multiplier on it, drawn once a step for each group, as the chain binomial draws it (counts are an ODE: see init_pre())
+            if tr.noise is not None and tr.people:
                 self.sim.modifiers[(self.mod.name, 'transition', tr.name)].append(RateNoise(tr))
+        for tr in self.graph.inflows: # The amount is worked out by group, but a modifier's by agent
+            if tr.rate is not None and tr.people and self.added_dims(tr):
+                raise ss.CapabilityError(f'a modifier adds to (or sets) the inflow "{self.mod.name}.{tr.name}" by level (e.g. add=ss.by(patch=[...])), which agents cannot run yet; give it one number, or run with solver="ode" or "binomial"')
         self.init_immunity()
         self.init_adjust()
+        if self.graph.count_states: # Stepped as a compartmental run steps them, with the agents as its people (see step_counts())
+            self.counter = Compartmental._for_counts(self)
         self.init_results()
         self.note_steps()
         for arr in self.mod.state_list:
@@ -588,17 +593,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         agents who die (or leave) at the end of the step, or are made now; returns the number of people moved
         """
         if not (srcs[0] if srcs else dst).people: # A count: an exact fraction, as its flows are
-            have = sum(self.counts[state.name].sum() for state in srcs)
-            if n is not None:
-                p = min(n/have, 1.0) if have > 0 else 0.0
-            moved = 0.0 if srcs else n*self.state_split[dst.name]
-            for state in srcs:
-                amount = self.counts[state.name]*p
-                self.counts[state.name] = self.counts[state.name] - amount
-                moved = moved + amount
-            if dst is not None:
-                self.counts[dst.name] = self.counts[dst.name] + moved
-            return float(np.sum(moved))
+            return self.counter.move_some(srcs, dst, p=p, n=n, where=where, outside=outside)
         mod = self.mod
         self.new_round()
         if not srcs: # Made: n people, as a whole number of agents
@@ -660,8 +655,10 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
             if not hasattr(people, name):
                 raise sc.KeyNotFoundError(f'"{mod.name}" reads people.{name}, which is not a property of the people{ss.expressions.did_you_mean(name, list(people.states.keys()))}')
         fracs, counts = self.init_fractions()
-        for name,count in counts.items():
-            self.counts[name] = count*self.state_split[name]
+        if self.counter is not None:
+            self.counter.update_targets()
+            for name,count in counts.items():
+                self.counter.arrive(name, count*self.state_split[name], self.counter.y)
         if fracs and self.sim.pars.branching:
             self.init_branching(fracs)
         elif fracs:
@@ -682,11 +679,21 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                 plan[g] = (inds, frac*len(inds), Compartmental.round_preserving(frac*len(inds))) # The number in each state is exact, as it is in a compartmental run
                 wanted += frac*len(inds)
                 placed += plan[g][2]
+            groups_ = self.sim.groups
+            F = np.array([np.broadcast_to(fracs[name], groups_.n_groups) for name in names if name != self.graph.default_state.name]).reshape(-1, groups_.n_groups) # The fractions starting in each state but the first
+            if np.ptp(F, axis=1).any(): # Fractions that differ by group: one asked of a group with no agents (e.g. a small town among many people) seeds nobody there
+                split = groups_.group_split
+                empty = np.flatnonzero((np.bincount(groups, minlength=groups_.n_groups) == 0) & (split > 0) & (F > 0).any(axis=0))
+                if len(empty):
+                    labels = ['(' + ', '.join(f'{strat.name}={strat.labels[lev]}' for strat,lev in zip(groups_.strats, groups_.group_levels[g]) if lev >= 0) + ')' for g in empty[:3]]
+                    need = np.max(1/(split[empty]*np.where(F[:, empty] > 0, F[:, empty], np.inf).min(axis=0))) # For an agent in each group, and in each state asked for
+                    ss.note(f'"{mod.name}" starts people at {sc.strjoin(labels)}{f" and {len(empty)-3} more" if len(empty) > 3 else ""}, which {"has" if len(empty) == 1 else "have"} no agents, so nobody starts there; for that, give more agents (about n_agents={sc.sigfig(need, 2, sep=True)})', sim=self.sim)
             for i in np.flatnonzero((wanted > 0) & (placed == 0)): # Rounded to whole agents, a small seed would be nobody at all: one agent instead, in the group that wanted the most, taken from its largest state
                 g = max(plan, key=lambda g: plan[g][1][i])
                 n = plan[g][2]
-                if n.max() > 1:
-                    n[np.argmax(n)] -= 1
+                j = np.argmax(n)
+                if n[j] > 1 or (n[j] == 1 and names[j] == self.graph.default_state.name): # Not the only agent of another state, but the only one of a group (a place with one agent) can be the seed
+                    n[j] -= 1
                     n[i] += 1
             for g,(inds,_,n) in plan.items():
                 edges = np.cumsum(np.append(0, n)).astype(int)
@@ -716,24 +723,21 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
             if len(unborn):
                 mod[self.graph.default_state.name][unborn] = True
                 self.stamp(self.graph.default_state.name, unborn, 0)
-            if mod.infection_log is not None: # Whoever starts where a new infection goes is a seed
-                infected = [name for name in names if any(state.name == name for tr in self.graph.transmissions for state in tr.dest)]
-                for name in infected:
+            if mod.infection_log is not None: # Whoever starts infected (e.g. in E, or in I with init=dict(I=...)) is a seed
+                infected = {state.name for state in self.graph.infected}
+                for name in [name for name in names if name in infected]:
                     self.log_infections(self.members(mod[name]), seeds=True)
             final = sum((n for _,_,n in plan.values()), np.zeros(len(names)))
             for name,want,got,now in zip(names, wanted, placed, final): # Rounded to whole agents, a small seed would be none at all
-                if want > 0 and got == 0:
+                if want > 0 and got == 0 and now != round(want): # The state's total, not each group's: e.g. 0.1 in each of 10 groups is the 1 placed
                     start = f'starts with one agent in {name} ({self.scale:n} {"person" if self.scale == 1 else "people"})' if now else f'starts with nobody in {name}'
-                    ss.note(f'"{mod.name}" {start}: its initial number is {want:.2g} agents at {self.scale:n} people per agent, which rounds to 0. For the number given, give more agents (n_agents=), or rescale=True', sim=self.sim)
+                    where = '' if round(want) == 0 else ' in each of its groups'
+                    ss.note(f'"{mod.name}" {start}: its initial number is {want:.2g} agents at {self.scale:n} people per agent, which rounds to 0{where}. For the number given, give more agents (n_agents=), or rescale=True', sim=self.sim)
         self.draw_traits(self.sim.people.auids)
         if self.sim.contact_rates.register is not None and mod is self.sim.declared[-1]: # The events dated at the start, once every module has its people
             self.step_register(0)
             self.sim.people.step_die() # Whoever left is gone before the start is counted
             self.sim.people.remove_dead()
-        for name,tr in self.graph.transitions.items(): # A dwell time of counts is a rate out of them, as agents (see step_counts())
-            dw = self.dwells.get(name)
-            if not tr.people and dw is not None and dw.family != 'exponential':
-                ss.note(f'"{mod.name}.{name}" moves counts ({tr._arrow}), which as agents take its dwell time ({dw.family}) as exponential with the same mean; a compartmental run keeps its shape', sim=self.sim)
         for name,tf in self.graph.transfers.items(): # Those who can move by a transfer at the start have been there since it, as if they arrived in the step before
             if name in self.tf_dists:
                 self.schedule_transfer(name, self.transfer_uids(name, tf)[1], self.dt, -1)
@@ -930,11 +934,27 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         if len(new):
             if self.sim.groups.n_groups > 1:
                 self.sim.groups.groups_changed(new) # Before they enter the state, so they are counted in their groups: see wrote()
-            first = self.graph.default_state.name
-            mod[first][new] = True
-            self.stamp(first, new, self.ti)
-            self.fire(None, new, -1, self.state_index[first]) # Placement is entering the state
+            where = np.full(len(new), self.graph.default_state.name, dtype=object)
+            born = self.sim.people.parent.raw[new] >= 0
+            if self.graph.born_into is not None and born.any():
+                where[born] = self.born_where(new[born])
+            for name in dict.fromkeys(where):
+                uids = new[where == name]
+                mod[name][uids] = True
+                self.stamp(name, uids, self.ti)
+                self.fire(None, uids, -1, self.state_index[name]) # Placement is entering the state
         return
+
+    def born_where(self, uids):
+        """ The states that newborns made by code (`ss.Births`, `ss.Pregnancy`) start in: those of the disease's own births, which yield to the sim's (see `ss.solvers.build.init_flows()`), in their proportions """
+        births = self.graph.born_into
+        names = np.array([dst.name for tr in births for dst in tr.dest], dtype=object)
+        if len(names) == 1:
+            return names.repeat(len(uids))
+        with self.evaluating(by_group=True):
+            ws = np.array([np.broadcast_to(self.eval(tr.rate)*p, self.sim.groups.n_groups) for tr in births for p in self.branch_probs(tr)])[:, self.groups(uids)]
+        edges = np.cumsum(ws/ws.sum(axis=0), axis=0)
+        return names[np.minimum((edges <= self.draw('born_where', uids)[None, :]).sum(axis=0), len(names) - 1)]
 
     #%% The context used to evaluate expressions
 
@@ -944,9 +964,10 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
             if self.sim.groups.n_groups > 1:
                 self.stock_groups[state.name] = counts
             return float(counts.sum())
+        counts = self.counter.count([state], total=False)
         if self.sim.groups.n_groups > 1:
-            self.stock_groups[state.name] = self.counts[state.name].copy()
-        return self.counts[state.name].sum()
+            self.stock_groups[state.name] = counts
+        return float(counts.sum())
 
     #%% Counting the agents in each state
 
@@ -1099,14 +1120,12 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                     n = np.count_nonzero(self.mod[state.name])
                 out += n*self.scale
             else:
-                out += self.counts[state.name].sum() if total else self.counts[state.name]
+                out += self.counter.count([state], total)
         return out
 
     def set_count(self, state, value):
         """ Set the number in a state that is not people, keeping its split between groups """
-        current = self.counts[state.name]
-        total = current.sum()
-        self.counts[state.name] = current*(value/total) if total > 0 else value*self.state_split[state.name]
+        self.counter.set_count(state, value)
         return
 
     def n_people(self, total=True):
@@ -1161,7 +1180,14 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         return self.sim.groups.level_raw(self.sim.contact_rates.space)
 
     def local_count(self, states):
-        """ In a model with places: the number in the same place as each agent, or, when the counts are being advanced, as each group """
+        """ The number in some states as a rate reads it, for each agent (or, for the counts, each group: see `Compartmental._for_counts()`): of people, in the same place; of a count that is not people, at their own level of its dimensions (see `Compartmental.local_count()`) """
+        counts = [state for state in states if not state.people]
+        if counts:
+            out = self.counter.local_count(counts)
+            if np.ndim(out) and not self._by_group:
+                out = self.for_uids(out[self.sim.groups.group_raw()])
+            people = [state for state in states if state.people]
+            return out + self.local_count(people) if people else out
         mixing = self.sim.contact_rates
         if mixing.space is None:
             return self.count(states)
@@ -1172,14 +1198,11 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         counts = self.start if members is not None else self.live_counts() # At the start of the step, while its rates are worked out, or now
         weights = self.sim.people.scale.raw if self.sim.people.scale.weighted else None # Agents of different weights: each counted by its weight, as in count()
         for state in states:
-            if state.people:
-                placed = self.by_place(counts[state.name]) if weights is None else None
-                if placed is None: # Counted from the agents themselves (who were all listed by the census, if this is the start of the step; a state that is not listed has had nobody leave it yet)
-                    uids = members[state.name] if members is not None and state.name in members else self.members(state)
-                    placed = np.bincount(places[uids], weights=None if weights is None else weights[uids], minlength=n_places)
-                out += placed*self.scale
-            else:
-                out += np.bincount(mixing.places, weights=self.counts[state.name], minlength=n_places)
+            placed = self.by_place(counts[state.name]) if weights is None else None
+            if placed is None: # Counted from the agents themselves (who were all listed by the census, if this is the start of the step; a state that is not listed has had nobody leave it yet)
+                uids = members[state.name] if members is not None and state.name in members else self.members(state)
+                placed = np.bincount(places[uids], weights=None if weights is None else weights[uids], minlength=n_places)
+            out += placed*self.scale
         return out[mixing.places] if self._by_group else self.for_uids(out[places]) # For each group, or for the agents the rate is being worked out for, so it combines with a value by person (e.g. ss.by(patch=...))
 
     def count_matrices(self):
@@ -1345,12 +1368,12 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         if uids is not None and not self.sim.people.initialized: # A distribution's parameter, tried when the distribution is made, before there are people
             return np.ones(np.size(uids))
         uids = self._uids if uids is None else uids
-        if self.is_lifelong(by):
+        if self.fixed_for_life(by):
             vals = self.lifelong_table(id(by), lambda new: by.lookup(self.sim, self.convert, year=self.year, cache=self.cache, uids=new), uids)
             return vals.copy() if uids is None else vals[uids] # Everyone, or these agents
         return by.lookup(self.sim, self.convert, year=self.year, cache=self.cache, uids=uids)
 
-    def is_lifelong(self, by):
+    def fixed_for_life(self, by):
         """ Whether a value by people's properties is the same for each person for the whole run: by sex alone, with values that do not change in time """
         if by.table is not None or not all(dim in ['sex', 'female'] for dim in by.dims):
             return False
@@ -1376,8 +1399,8 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
     def is_fixed(self, x):
         """
         Whether a value (an expression of parameters, or a condition) is the same for each person for the whole run, so it can be worked out for
-        everyone once (see fixed_edges()): numbers, parameters with no modifiers whose values are numbers or values by sex (see is_lifelong()),
-        conditions on sex, and functions marked with `ss.lifelong()`
+        everyone once (see fixed_edges()): numbers, parameters with no modifiers whose values are numbers or values by sex (see fixed_for_life()),
+        conditions on sex, and functions marked with `ss.fixed_for_life()`
         """
         E = ss.expressions
         for part in E.nodes(x):
@@ -1388,14 +1411,14 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                 if self.par_mods(part):
                     return False
                 if isinstance(v, ss.by):
-                    if not self.is_lifelong(v):
+                    if not self.fixed_for_life(v):
                         return False
-                elif not isinstance(v, (int, float, np.number, E.Expr, ss.conditions.Cond)) and not ss.transitions.is_lifelong(v):
+                elif not isinstance(v, (int, float, np.number, E.Expr, ss.conditions.Cond)) and not ss.transitions.is_fixed_for_life(v):
                     return False
             elif isinstance(part, ss.conditions.Cond):
                 if part.op in ss.conditions.leaves and not (part.op == 'people' and tuple(part.args) in [('female',), ('male',)]):
                     return False
-            elif not (isinstance(part, ss.by) and self.is_lifelong(part)) and not ss.transitions.is_lifelong(part): # A function marked with ss.lifelong()
+            elif not (isinstance(part, ss.by) and self.fixed_for_life(part)) and not ss.transitions.is_fixed_for_life(part): # A function marked with ss.fixed_for_life()
                 return False
         return True
 
@@ -1459,7 +1482,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
 
     def lifelong_table(self, key, values, uids=None):
         """
-        Values for everyone, by UID, kept for the run (see is_lifelong()), from `values(uids)`. The arrays have room for agents not yet made, whose
+        Values for everyone, by UID, kept for the run (see fixed_for_life()), from `values(uids)`. The arrays have room for agents not yet made, whose
         values (e.g. their sex) are not known until they are, so those of agents made since are worked out when they are needed: when the table
         is read for them (`uids`, or everyone if None)
         """
