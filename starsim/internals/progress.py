@@ -32,6 +32,11 @@ def style(text, *names, color=True):
     return f'\033[{";".join(styles[name] for name in names)}m{text}\033[0m'
 
 
+def mode():
+    """ How progress is shown: in a notebook, drawn over in a terminal, or as lines (e.g. to a log, or output read by another program) """
+    return 'notebook' if sc.isjupyter() else 'terminal' if sys.stdout.isatty() else 'lines'
+
+
 class Progress:
     """
     The progress of a run as it goes: a bar redrawn in place in a terminal or a notebook, or otherwise (e.g. to a
@@ -43,7 +48,7 @@ class Progress:
 
     def __init__(self, sim=None):
         self.sim = sim
-        self.mode = 'notebook' if sc.isjupyter() else 'terminal' if sys.stdout.isatty() else 'lines'
+        self.mode = mode()
         self.color = in_color()
         self.handle = None # Of the bar in a notebook
         self.lines = 0 # The number of lines drawn in a terminal, to draw over
@@ -103,7 +108,7 @@ class Progress:
 
 
 def start_lines(sim, notes=()):
-    """ What a run says as it starts: what is run and how, R0 (as a check that the model and its seed are what was meant), and the notes """
+    """ What a run says as it starts: what is run and how, and the notes (R0 is in `sim.describe()`, which works it out only when asked) """
     t = sim.t
     mods = list(sim.diseases.keys()) or [mod.name for mod in sim.modules]
     when = f'{ss.utils.time_str(t.tvec[0], None)} to {ss.utils.time_str(t.tvec[-1], None)}' if t.is_absolute else f'{ss.utils.time_str(t.tvec[0], sim, plural=True)} to {ss.utils.num_str(t.tvec[-1])}' # On the timeline's own axis, though stop may be given in another unit (e.g. ss.weeks(8))
@@ -125,29 +130,6 @@ def start_lines(sim, notes=()):
     label = f' "{sim.label}"' if sim.label else ''
     what = f'{sc.strjoin(mods)}, ' if mods else ''
     lines = [style(f'Sim{label}: {what}{how}, {when}', 'bold', color=in_color())]
-    if not isinstance(sim.solver, ss.solvers.abm):
-        for dis in sim.declared:
-            sources = dis.graph.infectious or dis.graph.count_sources
-            if dis.graph.transmissions or sources:
-                try:
-                    ngm, ngm_start = dis.engine.next_generation(), dis.engine.next_generation(start=True) # In a population with no immunity, and as it starts
-                except Exception: # Not every model has one; the line is only a check
-                    ngm = None
-                if ngm is not None:
-                    R0, R = [float(np.max(np.abs(np.linalg.eigvals(m)))) for m in [ngm, ngm_start]]
-                    count = float(dis.engine.count(sources))
-                    shown = ss.results.format_value(count) # A fraction, with total_pop=1, is not 0
-                    at_start = ''
-                    if abs(R - R0) > 0.01*R0: # Some start immune
-                        graph = dis.graph
-                        sources = {id(s):s for tr in graph.acquisitions for s in tr.source or [] if s.people}.values() # Every state infected from, as susceptible as its rel_sus, up to fully
-                        susceptible = sum(float(dis.engine.count([s]))*(min(s.rel_sus, 1) if sc.isnumber(s.rel_sus) else 1) for s in sources)
-                        infected = {id(s) for s in graph.infected}
-                        frac = susceptible/float(dis.engine.count([s for s in graph.people_states if id(s) not in infected]))
-                        at_start = f' (R = {R:.3g} at the start, with {frac:.0%} susceptible)'
-                    timed = [name for name,p in dis.graph.pars.items() if isinstance(p.raw, ss.parameters.TimeValue)] # So R0 is at the start time
-                    when = f' at the start ({sc.strjoin(timed)} {"varies" if len(timed) == 1 else "vary"} in time)' if timed else ''
-                    lines.append(f'  {dis.name}: R0 = {R0:.3g}{when}{at_start}, with {shown} infectious at the start')
     if sim.pars.solver == 'auto' and isinstance(sim.solver, ss.solvers.abm) and sim.declared and not any(sim.solver_reason in note for note in notes):
         lines.append(f'  Running as agents: {sim.solver_reason}')
     lines += [f'  Note: {note}' for note in notes]

@@ -44,36 +44,44 @@ def modules_of(sim, key):
     return [m for m in sim.pars[key].values() if isinstance(m, ss.Module)]
 
 
-def memory_needs(sim):
+def _conds_in(sim):
     """
-    The events whose memory something in the sim reads, by (module name, outcome): the kinds read (`ever`, `count`, `since`)
+    Every condition that something in the sim reads, e.g. `who=`, each once
 
     Found by walking every expression of the interventions, connectors, diseases, and demographics: conditions, rates, `p=`, `dur=`, attributes, results, and modifier amounts.
     """
+    def walk(val):
+        for part in ss.expressions.nodes(val):
+            if isinstance(part, (ss.expressions.Prop, ss.expressions.mother)): # A condition in a rate, or one read on the mother
+                yield from walk(part.cond if isinstance(part, ss.expressions.Prop) else part.x)
+            elif isinstance(part, ss.conditions.Cond):
+                yield part
+        return
+    vals = []
+    for mod in modules_of(sim, 'interventions') + modules_of(sim, 'connectors'):
+        for holder in [mod, getattr(mod, 'product', None)]:
+            vals.append(list(vars(holder).values()) if holder is not None else [])
+    for mod in modules_of(sim, 'diseases') + modules_of(sim, 'demographics'):
+        graph = getattr(mod, 'graph', None)
+        if graph is not None:
+            vals.append([vars(tr) for tr in graph.transitions.values()] + [graph.attrs, graph.exprs, graph.outcomes])
+    return list({id(cond):cond for val in vals for cond in walk(val)}.values())
+
+
+def memory_needs(sim):
+    """ The events whose memory something in the sim reads, by (module name, outcome): the kinds read (`ever`, `count`, `since`); see `_conds_in()` """
     out = sim.__dict__.get('_memory_needs')
     if out is not None:
         return out
     out = {}
     events = sim.__dict__['_memory_events'] = {} # The events other than transitions whose memory is read, by key, for the engine to record (see ss.Disease.init_pre())
-    def walk(val):
-        for part in ss.expressions.nodes(val):
-            if isinstance(part, (ss.expressions.Prop, ss.expressions.mother)): # A condition in a rate, or one read on the mother
-                walk(part.cond if isinstance(part, ss.expressions.Prop) else part.x)
-            elif isinstance(part, ss.conditions.Cond) and part.op == 'memory':
-                event, kind = part.args
-                key = (ss.conditions.modname(event.module), event.memory_key) if isinstance(event, ss.conditions.Event) else (ss.conditions.modname(event.args[0]), event.args[1]) # A declared transition (tb.diagnosis.since), a branch of one or entering a state (sir.I.enter.ever), or an event of a delivery or product
-                out.setdefault(key, set()).add(kind)
-                if isinstance(event, ss.conditions.Event) and event.args[0] != 'tr':
-                    events[key] = event
-        return
-    mods = modules_of(sim, 'interventions') + modules_of(sim, 'connectors')
-    for mod in mods:
-        for holder in [mod, getattr(mod, 'product', None)]:
-            walk(list(vars(holder).values()) if holder is not None else [])
-    for mod in modules_of(sim, 'diseases') + modules_of(sim, 'demographics'):
-        graph = getattr(mod, 'graph', None)
-        if graph is not None:
-            walk([vars(tr) for tr in graph.transitions.values()] + [graph.attrs, graph.exprs, graph.outcomes])
+    for part in _conds_in(sim):
+        if part.op == 'memory':
+            event, kind = part.args
+            key = (ss.conditions.modname(event.module), event.memory_key) if isinstance(event, ss.conditions.Event) else (ss.conditions.modname(event.args[0]), event.args[1]) # A declared transition (tb.diagnosis.since), a branch of one or entering a state (sir.I.enter.ever), or an event of a delivery or product
+            out.setdefault(key, set()).add(kind)
+            if isinstance(event, ss.conditions.Event) and event.args[0] != 'tr':
+                events[key] = event
     sim.__dict__['_memory_needs'] = out
     return out
 
@@ -243,9 +251,10 @@ def movers(sim, modname, name):
 
 #%% Deliveries in a compartmental run
 
-def memory_strats(delivery, sim=None):
-    """ In a compartmental run: the properties of people that keep whether the events of a delivery, and of its product (by its first delivery), happened, if something reads it """
-    if sim is None or (sim.solver is None or isinstance(sim.solver, ss.solvers.abm)):
+def memory_strats(delivery, sim=None, solver=None):
+    """ In a compartmental run (under the sim's solver, or `solver`): the properties of people that keep whether the events of a delivery, and of its product (by its first delivery), happened, if something reads it """
+    solver = solver or getattr(sim, 'solver', None)
+    if sim is None or solver is None or solver.agents:
         return []
     product = delivery.product
     owners = [delivery.name] + ([product.name] if product is not None and next((d for d in modules_of(sim, 'interventions') if isinstance(d, ss.Event) and d.product is product), None) is delivery else [])
@@ -270,7 +279,9 @@ def remember_levels(owner, outcome, sel, before, eng):
     shifter = owner if isinstance(owner, ss.Event) else next(d for d in sim.interventions() if isinstance(d, ss.Event) and d.product is owner)
     after = eng.state_counts()
     now = frac_of(sel*before, after)
-    shifter.in_compartments.follow(now, now, {sim.groups.dim_index(strat.name):1}, ss.conditions.Cond('event', owner, outcome))
+    cd = shifter.in_compartments
+    given = cd.eng.whole_moves(now, cd.selector.states) # Exactly the whole people it happened to
+    cd.follow(now, now, {sim.groups.dim_index(strat.name):1}, ss.conditions.Cond('event', owner, outcome), given=given)
     return
 
 
@@ -375,6 +386,7 @@ class CompartmentalDelivery(sc.prettyobj):
     """
     def __init__(self, delivery):
         self.delivery = delivery
+        self.whole_ok = None # Whether the kernels take it, once worked out (see step_whole())
         return
 
     @property
@@ -408,8 +420,8 @@ class CompartmentalDelivery(sc.prettyobj):
 
     #%% Moving people between groups
 
-    def shift(self, sel, changes, mover=None):
-        """ Move the selected people to other levels of some dimensions, in every declared disease (`mover` is the event they are, if known: see `carry_events()`) """
+    def shift(self, sel, changes, mover=None, given=None):
+        """ Move the selected people to other levels of some dimensions, in every declared disease (`mover` is the event they are, if known: see `carry_events()`; `given`, see `follow()`) """
         d = self.delivery
         sim = self.sim
         if not changes:
@@ -418,7 +430,7 @@ class CompartmentalDelivery(sc.prettyobj):
             eng = mod.engine
             if mod is d._dis:
                 before = eng.state_counts()
-                eng.shift(sel, changes)
+                eng.shift(sel, changes, given=given)
                 target = eng.targets(changes)
                 self.carry_events(sel*(target != np.arange(len(target)))[None, :], before, mover, target=target)
             elif eng.joint is None or eng.joint is not self.eng.joint: # Another disease has other states, so the selection cannot depend on the state; one tracked jointly has the same people (see ss.solvers.JointStates)
@@ -462,12 +474,12 @@ class CompartmentalDelivery(sc.prettyobj):
         after = self.eng.state_counts()
         return frac_of(sel*before, after)
 
-    def follow(self, sel, chosen, changes, mover=None):
-        """ Move the selected people to other levels of some dimensions; returns those chosen among them, as they now are """
+    def follow(self, sel, chosen, changes, mover=None, given=None):
+        """ Move the selected people to other levels of some dimensions (with `given`, that number from each compartment: see `whole_moves()`); returns those chosen among them, as they now are """
         eng = self.eng
         before = eng.state_counts()
         target = eng.targets(changes)
-        self.shift(sel, changes, mover)
+        self.shift(sel, changes, mover, given=given)
         after = eng.state_counts()
         moved = np.zeros_like(chosen)
         np.add.at(moved, (slice(None), target), chosen*before) # The people chosen are now in another group, along with whoever was offered it before
@@ -478,7 +490,8 @@ class CompartmentalDelivery(sc.prettyobj):
         eng = self.eng
         N = eng.state_counts()
         target = eng.targets(changes)
-        self.shift(frac_of(amount, N), changes)
+        sel = frac_of(amount, N)
+        self.shift(sel, changes, given=eng.whole_moves(sel, self.selector.states)) # Exactly the whole people reached
         out = np.zeros_like(N)
         np.add.at(out, (slice(None), target), amount)
         return out
@@ -511,17 +524,33 @@ class CompartmentalDelivery(sc.prettyobj):
 
     #%% Choosing
 
+    def reach(self, sel, p):
+        """ Those reached of the people selected, each with chance `p`: that fraction of them, or, where the solver keeps whole numbers, whole people drawn from them (a selection that is whole already is not drawn again) """
+        p = np.clip(p, 0, 1)
+        if not self.eng.integer:
+            return sel*p
+        N = self.eng.state_counts()
+        drawn = self.eng.rng.binomial(self.eng.whole_people(sel, N).astype(np.int64), np.broadcast_to(p, sel.shape))
+        return frac_of(drawn, N)
+
     def take(self, cands, n, key=None, wait=None):
-        """ Choose `n` people from the candidates: whole cells in the order of the priority (`key`) and how long they have waited, and pro rata within a tie (see `ss.Event._take()`) """
+        """
+        Choose `n` people from the candidates: whole cells in the order of the priority (`key`) and how long they have waited, and pro rata within a tie (see `ss.Event._take()`);
+        where the solver keeps whole people (see reach()), `n` is rounded at random and those taken in a tie are drawn at random, as agents are (and moved exactly by give())
+        """
         N = self.eng.state_counts()
         amount = cands*N
         if amount.sum() <= n:
             return cands
         keys = ([] if key is None else [key]) + ([] if wait is None else [-np.broadcast_to(wait, N.shape)])
-        if not keys:
-            return cands*(n/amount.sum())
-        served = water_fill(amount, n, keys)
-        return frac_of(served, N)
+        if not self.eng.integer:
+            return frac_of(water_fill(amount, n, keys), N) if keys else cands*(n/amount.sum())
+        rng = self.eng.rng
+        n = int(n) + int(rng.random() < n - int(n))
+        served = water_fill(amount, n, keys) if keys else amount*(n/amount.sum())
+        tie = (served > 0) & (served < amount)
+        drawn = rng.multivariate_hypergeometric(np.round(amount*tie).astype(np.int64).ravel(), int(round(served[tie].sum())))
+        return frac_of(np.where(tie, drawn.reshape(N.shape), served), N)
 
     #%% What is given
 
@@ -534,17 +563,19 @@ class CompartmentalDelivery(sc.prettyobj):
             states = d._dis.graph.states
             dst = states[d.move_states[1]]
             before = eng.state_counts()
-            moved = eng.move_states(chosen, [states[name] for name in d.move_states[0]], dst, move=None if d.strain_move is None else (d.strain_move,)) # Arriving with a strain, if strain= is given
+            given = self.eng.whole_moves(chosen, d.move_states[0], before) # The whole people reached
+            moved = eng.move_states(chosen, [states[name] for name in d.move_states[0]], dst, move=None if d.strain_move is None else (d.strain_move,), given=given) # Arriving with a strain, if strain= is given
             self.carry_events(chosen*self.selector.in_states(d.move_states[0]), before, d.event, dst=dst)
             d._fire(None, self.arrived(dst, moved))
             return
         if product is None: # A transfer, or a step with neither (a visit)
-            d._fire(None, self.follow(chosen, chosen, d.changes, d.event) if d.changes else chosen)
+            given = self.eng.whole_moves(chosen, self.selector.states) if d.changes else None # The whole people reached
+            d._fire(None, self.follow(chosen, chosen, d.changes, d.event, given=given) if d.changes else chosen)
             return
         parts = [] # Those reached, as they now are, with the people in each state and group they are a fraction of
         if getattr(product, 'take', None) is not None: # All or nothing: a fraction of those reached are protected, and the rest are not (they have still received it)
-            parts.append((chosen*(1 - product.take), eng.state_counts()))
-            chosen = chosen*product.take
+            chosen, unprotected = self.eng.split(chosen, [product.take, 1 - product.take])
+            parts.append((unprotected, eng.state_counts()))
         if product.holds:
             chosen = self.hold(chosen) # Those chosen as they are now, holding it (to cure them too)
         if d.edges: # A treatment that cures with a probability
@@ -562,7 +593,8 @@ class CompartmentalDelivery(sc.prettyobj):
         d = self.delivery
         dim = self.sim.groups.dim_index(d.product.dim)
         if not d.product.doses:
-            return self.follow(chosen, chosen, {dim:1}, d.event)
+            given = self.eng.whole_moves(chosen, self.selector.states) # The whole people reached
+            return self.follow(chosen, chosen, {dim:1}, d.event, given=given)
         return self.relocated(chosen, [dim])
 
     def cure(self, chosen):
@@ -586,14 +618,14 @@ class CompartmentalDelivery(sc.prettyobj):
         for e in d.edges:
             has = selector.in_states([s.name for s in e.srcs])*selector.everyone() # In a source, so the treatment can move them
             p = np.clip(d._edge_prob(e, eng), 0, 1)
-            cured = chosen*p*has
-            fail = chosen*(1 - p)*has
+            cured, fail = self.eng.split(chosen*has, [p, 1 - p])
             part = (e.dis, None if e.tr is None else e.tr.name)
             d._add('cured', groups=(cured*N).sum(axis=0), part=part)
             d._add('failed', groups=(fail*N).sum(axis=0), part=part)
             now = self.same_people(cured, before) # After the moves before it
             b = eng.state_counts()
-            total = eng.force(now, e.tr, e.dst, srcs=e.srcs)
+            given = self.eng.whole_moves(now, [s.name for s in e.srcs], b) # Exactly the whole people cured
+            total = eng.force(now, e.tr, e.dst, srcs=e.srcs, given=given)
             self.carry_events(now, b, ss.conditions.Cond('event', d, 'cured'), dst=e.dst)
             totals[e.dst.name] = totals.get(e.dst.name, 0.0) + total
             failed = failed + fail
@@ -620,7 +652,11 @@ class CompartmentalDelivery(sc.prettyobj):
         joint = home.joint
         rows = home.people_comps
         state_of = [home.selector.states.index(home.comps[i].state.name) for i in rows]
-        C = home.take(home.y[rows], chosen[state_of]) # The people chosen, by compartment and group
+        if home.integer: # Exactly the whole people reached
+            given = home.whole_moves(chosen, home.selector.states)
+            C = np.array([given[c] for c in rows])
+        else:
+            C = home.y[rows]*np.clip(chosen[state_of], 0, 1) # The people chosen, by compartment and group
         U = C.copy() # Of them, those in no source of any disease's moves so far
         cur = home
         parts = []
@@ -680,27 +716,48 @@ class CompartmentalDelivery(sc.prettyobj):
     def test(self, chosen, tails):
         """ The results of a test, every one now (a delay is agents only): the fraction of those tested with each, from the probability of each result or a more severe one (`tails`) """
         probs = [1 - tails[0]] + [tails[k] - tails[k+1] for k in range(len(tails) - 1)] + [tails[-1]]
-        self.delivery._report([chosen*np.clip(p, 0, 1) for p in probs])
+        self.delivery._report(self.eng.split(chosen, [np.clip(p, 0, 1) for p in probs])) # Whole people with each result, where the solver keeps whole numbers
         return
 
     #%% In a whole run in the kernels
 
     def tabulated(self):
         """ Whether the kernels can take the delivery in a whole run: see `ss.Event.tabulated` """
+        return self.stepped_by() is None
+
+    def stepped_by(self):
+        """ Why the kernels cannot take the delivery in a whole run, as words after "a delivery that" (for `sim.describe()`), or None if they can """
         d = self.delivery
         sim = self.sim
         if len(sim.declared) != 1 or self.eng.joint is not None:
-            return False
+            return 'acts in a sim of more than one declared module'
+        if d.t.npts != sim.t.npts:
+            return 'has a timestep of its own'
         product = d.product
-        moves = (product is None and (d.move_states is None or self.plain_move())) or (product is not None and product.holds and getattr(product, 'take', None) is None) # A move between states only within each group, and not an all-or-nothing vaccine, whose doses are not all held
-        scheduled = d._routine or (d._in_rounds and d._trigger is None)
-        watched = d.name in [ss.utils.own_name(sim.modules, ss.conditions.modname(leaf.args[0])) for mod in sim.interventions() if isinstance(mod, ss.Event) for leaf in ss.conditions.event_leaves(mod._trigger)] or d._needs # Its events are read, which the kernels do not keep
-        fixed = d.coverage is None or sc.isnumber(d.coverage) or isinstance(d.coverage, ss.by)
+        moves = (product is None and (d.move_states is None or self.plain_move())) or (product is not None and product.holds and not d.edges) # A move between states only within each group, or a product that is held (all or nothing too), not a treatment that also cures (the kernels take only the change of level)
+        watched = d.name in [ss.utils.own_name(sim.modules, ss.conditions.modname(leaf.args[0])) for mod in sim.interventions() if isinstance(mod, ss.Event) for leaf in ss.conditions.event_leaves(mod._trigger)] or any(o is not None for o in d._needs) # Its events are read, which the kernels do not keep (whether it happened, .ever, is a level they move people to: see shifts())
+        coverage = d.coverage.raw if isinstance(d.coverage, ss.par) else d.coverage # A parameter (e.g. to fit or sweep) is fixed for the run if its value is
+        fixed = coverage is None or sc.isnumber(coverage) or isinstance(coverage, ss.by)
         typed = d.rate is None or (isinstance(d.rate, ss.TimePar) and not d._in_rounds) # A rate among those eligible, the same fraction at each step
-        static = ss.conditions.is_static(d._who_now, sim) and fixed and typed
-        past = d._at_age is not None # The people past the age are left out on the first step: see ss.Event._skip_past()
-        limited = d.capacity is not None or d.queue is not None or bool(getattr(product, 'doses', None)) or getattr(product, 'during', None) is not None # Served in an order, given in doses, or held only in some states, which the kernels do not take
-        return moves and scheduled and static and not limited and d._when_date is None and d._or_when is None and not watched and not past
+        if not moves:
+            return 'moves people to other groups or with a strain, or gives a product that is not held, or that cures'
+        if not (d._routine or (d._in_rounds and d._trigger is None)) or d._when_date is not None or d._or_when is not None:
+            return 'is triggered by an event, a condition, or a function'
+        if not (ss.conditions.is_static(d._who_now, sim) and fixed and typed):
+            return 'reaches people by a condition or a coverage that changes during the run'
+        if d.capacity is not None or d.queue is not None or getattr(product, 'doses', None) or getattr(product, 'during', None) is not None: # Served in an order, given in doses, or held only in some states, which the kernels do not take
+            return 'has a capacity (n=), a queue, doses, or a product held only in some states'
+        if watched:
+            return 'has events that other modules read'
+        return None
+
+    def step_whole(self):
+        """ In a run taken a step at a time, take a delivery the kernels can take in a whole run as they do (see `Compartmental.step_shifts()`); returns whether it did """
+        if self.whole_ok is None:
+            self.whole_ok = self.tabulated()
+        if self.whole_ok:
+            self.eng.step_shifts()
+        return self.whole_ok
 
     def plain_move(self):
         """ Whether a move between states (`move=S >> I`) keeps everyone in their group, so the kernels can take it: no strain to arrive with, no record of who was offered it, and states of the same dimensions """
@@ -713,8 +770,9 @@ class CompartmentalDelivery(sc.prettyobj):
     def shifts(self):
         """
         The delivery as the kernels take it (see `ss.solvers.numba.compartmental.Shifts`): the steps it happens on; the fraction of the people in each state and group
-        who are eligible, and of those, who are reached; the group that each group's people move to if reached, and if not; and for a move
-        between states, the fraction of those reached who land in each compartment (by compartment and group; otherwise all zero)
+        who are eligible, and of those, who are reached; the group that each group's people move to if reached, and if not; of those reached, the
+        fraction who go there (an all-or-nothing product's take), and the group the rest go to; and for a move between states, the fraction of
+        those reached who land in each compartment (by compartment and group; otherwise all zero)
         """
         d = self.delivery
         sim = self.sim
@@ -728,13 +786,17 @@ class CompartmentalDelivery(sc.prettyobj):
         cov = np.broadcast_to(np.clip(d._chance(selector), 0, 1), selector.shape)
         changes = dict(d.changes) if d.product is None else {sim.groups.dim_index(d.product.dim):1}
         offered = {sim.groups.dim_index(d._offered):1} if d._remembers else {}
-        to = eng.targets(changes | offered)
         rest = eng.targets(offered) if offered else np.arange(eng.n_groups)
+        ever = {sim.groups.dim_index(strat.name):1 for key in [(d.name, None)] + ([(d.product.name, None)] if d.product is not None else []) if (strat := memory_layout(sim, key)) is not None} # Whether it happened, if read (see remember_levels())
+        to = eng.targets(changes | offered | ever)
+        miss = eng.targets(offered | ever) # Received, but not protected by an all-or-nothing product
+        take = getattr(d.product, 'take', None)
+        take = np.full(eng.n_groups, 1.0 if take is None else take)
         land = np.zeros((len(eng.comps), eng.n_groups))
         if d.move_states is not None: # Into the compartments the state is entered by (see ss.solvers.Compartmental.arrive())
             for ind,w in eng.entry[d.move_states[1]][0]:
                 land[ind] += w
-        return due, np.broadcast_to(sel, selector.shape), cov, to, rest, land
+        return due, np.broadcast_to(sel, selector.shape), cov, to, rest, take, miss, land
 
     def respell(self):
         """
@@ -777,7 +839,7 @@ class CompartmentalDelivery(sc.prettyobj):
             res.coverage[:] = np.divide(res.delivered.values, res.eligible.values, out=np.zeros(len(res.coverage)), where=res.eligible.values>0)
             if getattr(res.coverage, 'strata', None) is not None:
                 res.coverage.strata[:] = res.delivered.strata
-                res.coverage.denom[:] = res.eligible.strata
+                res.coverage._den_strata[:] = res.eligible.strata
         return
 
     def many_shifts(self, tally, tally_g=None, group_ti=None):

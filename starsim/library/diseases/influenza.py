@@ -71,7 +71,7 @@ class Influenza(ss.Disease):
 
     Args:
         beta (`ss.seasonal`/`ss.per`): the transmission rate over the year, as a cycle around its mean (per contact, with a contact matrix)
-        rel_asym (float): the infectiousness of asymptomatic infections, relative to symptomatic ones
+        rel_trans_asym (float): the infectiousness of asymptomatic infections, relative to symptomatic ones
         p_sym (float): the fraction of infections with symptoms
         p_hosp (float/`ss.by`): the fraction of symptomatic cases who are hospitalized, by age
         p_death (float/`ss.by`): the fraction of those hospitalized who die, by age
@@ -107,7 +107,7 @@ class Influenza(ss.Disease):
 
     beta     = ss.par(ss.seasonal(mean=ss.perday(0.87), amplitude=0.3, peak='January'),
                       doc='Transmission rate over the year, as a cycle around a mean giving R0 of 1.3', source='Biggerstaff et al. (2014); the cycle is illustrative')
-    rel_asym = ss.par(0.5,   doc='Infectiousness of asymptomatic infections, relative to symptomatic ones', source='Illustrative')
+    rel_trans_asym = ss.par(0.5,   doc='Infectiousness of asymptomatic infections, relative to symptomatic ones', source='Illustrative')
     p_sym    = ss.par(0.669, doc='Fraction of infections with symptoms', source='Carrat et al. (2008)')
     p_hosp   = ss.par(by_age(0.0070, 0.0070, 0.0027, 0.0056, 0.0056, 0.0106, 0.091), doc='Fraction of symptomatic cases hospitalized', source=cdc)
     p_death  = ss.par(by_age(0.010, 0.010, 0.0086, 0.029, 0.029, 0.057, 0.104),     doc='Fraction of those hospitalized who die', source=cdc)
@@ -132,7 +132,7 @@ class Influenza(ss.Disease):
     R = ss.State(init=0.3)
     V = ss.State(label='Vaccinated')
 
-    infection   = S >> E @ beta*(I + rel_asym*A)
+    infection   = S >> E @ beta*(I + rel_trans_asym*A)
     importation = S >> E @ import_rate
     onset       = E >> {I: p_sym, A: None} @ dur_exp
     hospital    = I >> {H: p_hosp, R: None} @ dur_inf

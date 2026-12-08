@@ -122,8 +122,8 @@ fn register_of<'py>(o: &Bound<'py, PyAny>, k: &mut Keep<'py>) -> PyResult<Regist
 
 /// The deliveries (`kernels.Shifts`)
 fn shifts<'py>(o: &Bound<'py, PyAny>, k: &mut Keep<'py>) -> PyResult<Shifts> {
-    let f = items(o, 6, "Shifts")?;
-    Ok(Shifts { due: b2(&f[0], k, false)?, sel: a3(&f[1], k, false)?, cov: a3(&f[2], k, false)?, to: a2(&f[3], k, false)?, rest: a2(&f[4], k, false)?, land: a3(&f[5], k, false)? })
+    let f = items(o, 8, "Shifts")?;
+    Ok(Shifts { due: b2(&f[0], k, false)?, sel: a3(&f[1], k, false)?, cov: a3(&f[2], k, false)?, to: a2(&f[3], k, false)?, rest: a2(&f[4], k, false)?, take: a2(&f[5], k, false)?, miss: a2(&f[6], k, false)?, land: a3(&f[7], k, false)? })
 }
 
 /// A tape (`kernels.Tape`)

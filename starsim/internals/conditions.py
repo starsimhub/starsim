@@ -776,7 +776,9 @@ def is_static(cond, sim):
         name = args[1]
         mods = [m for m in sim.declared if modname(args[0]) in [None, m.name]]
         return any(name in m.graph.states for m in mods) and not any(name in m.graph.transitions for m in mods)
-    elif op in ['array', 'incidence', 'event', 'memory', 'move']:
+    elif op == 'memory': # Whether an event of a delivery or product happened is a level (see ss.solvers.memory_layout())
+        return args[1] == 'ever' and not isinstance(args[0], Event)
+    elif op in ['array', 'incidence', 'event', 'move']:
         return False
     elif op == 'isin':
         return is_static(args[0], sim)
@@ -819,6 +821,8 @@ def as_cond(obj):
         return obj
     elif isinstance(obj, (ss.Event, ss.Product)): # A delivery (or product) as an event: the people who received it this step
         return Cond('event', obj, None)
+    elif isinstance(obj, ss.strains.Strain): # The people who carry it, whichever side of & or | it is on
+        return obj.cond
     elif isinstance(obj, ss.solvers.CountState): # A declared state after a compartmental run (e.g. sir.S once sir has run): the state it counts
         return as_cond(obj.state)
     elif isinstance(obj, ss.State): # Looked up by name when the sim runs, since the sim works on copies
@@ -1078,6 +1082,9 @@ def split_delivery(trigger=None, who=None, gate=None):
 
 def from_arr(arr):
     """ The leaf for an array that has not been initialized: one of the people's own arrays, or a module's """
+    if arr.name is None: # E.g. sim.people.role == 1, a result computed now, which a condition (read by name when the sim runs) cannot refer to
+        errormsg = 'An unnamed array (e.g. sim.people.role == 1) cannot be part of a condition; write it on people instead, e.g. ss.person.role == 1'
+        raise TypeError(errormsg)
     people = getattr(arr, 'people', None)
     if people is not None and people.states.get(arr.name) is arr:
         return Cond('people', arr.name)
@@ -1222,6 +1229,10 @@ class Selector(sc.prettyobj):
             return np.isin(self.dim(mod.name), self.dim_strat(mod.name).state_levels[name])
         elif name in dims:
             return self.dim(name)
+        elif not self.abm and graph is not None and name in graph.states: # Read person by person in a rate of another disease, which compartments do not track jointly
+            raise ss.CapabilityError(f'the condition {cond} cannot run with solver="{sim.solver}".\n'
+                                     f'     "{name}" is a state of another disease, "{mod.name}", which "{self.mod.name}" can read person by person only as agents. Run with solver="abm"; '
+                                     f'or, for the fraction of people in it, use {mod.name}.{name}.frac.')
         elif not self.abm:
             raise ss.CapabilityError(f'the condition {cond} cannot run with solver="{sim.solver}".\n'
                                      f'     "{name}" is a per-agent attribute of "{mod.name}", not one of its states or a stratification. Run with solver="abm".')
@@ -1239,8 +1250,16 @@ class Selector(sc.prettyobj):
             return np.asarray(vals if vals is not None else np.asarray(res[key].values)[:, None])
         ti = min(sim.ti, len(res[name]) - 1) # This step, whose stocks (the people at its start) are recorded already, and whose flows are not yet
         steps = 1 if over is None else ss.connectors.to_steps(sim, over)
-        flows = strata(name)[max(ti - steps, 0):ti].sum(axis=0) # Over the steps before it
-        people = sum(strata(key)[ti] for key,state in mod.graph.states.items() if state.people)
+        if getattr(mod.engine, 'rows', None) is not None: # The results by group are kept every few steps: the flows of the last steps are kept for this instead
+            window = mod.engine.windows.get(name)
+            if window is None or len(window) < steps:
+                errormsg = f'{cond} cannot be read: the results of "{mod.name}" are kept by group every few steps, and the flows of its last steps were not kept for it; keep them more often with group_results=[...]'
+                raise ValueError(errormsg)
+            flows = sum((window[t % len(window)] for t in range(max(ti - steps, 0), ti)), np.zeros(window.shape[1]))
+            people = mod.engine.people_now
+        else:
+            flows = strata(name)[max(ti - steps, 0):ti].sum(axis=0) # Over the steps before it
+            people = sum(strata(key)[ti] for key,state in mod.graph.states.items() if state.people)
         level = np.zeros(len(flows), dtype=int) if by is None else np.maximum(sim.groups.group_levels[:, sim.groups.dim_index(by)], 0)
         num = np.bincount(level, weights=flows)
         den = np.bincount(level, weights=people)
@@ -1423,6 +1442,8 @@ class Selector(sc.prettyobj):
                     mask[sim.people.auids] = out
                     return mask
                 errormsg = f'The condition {cond} returned an array of shape {out.shape}; expected a boolean per agent or UIDs'
+                if out.dtype.kind in 'iu': # Not read as UIDs, since an array as long as the people would then mean two things
+                    errormsg += f'. If these are UIDs, return them as ss.uids(...), e.g. ss.uids([{sc.strjoin(out[:3])}{", ..." if len(out) > 3 else ""}])'
                 raise ValueError(errormsg)
             return as_bool(out)
         if isinstance(out, ss.uids):

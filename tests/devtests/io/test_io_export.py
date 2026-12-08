@@ -70,6 +70,15 @@ def test_json(tmp_path):
     with pytest.raises(ValueError):
         ss.import_from(model, format='json')
 
+    # A contact matrix is carried (a compartmental run makes it contact rates, which are not networks), and a vaccination is listed as lost, not written without its settings
+    sim = ss.Sim(sir, networks=ss.contacts(patch=[[3, 1], [1, 2]]), interventions=ss.vaccinate(efficacy=0.9, when=20, coverage=0.5), total_pop=2000, unit='day', stop=100, **kw)
+    with pytest.warns(ss.errors.LossyExport, match='intervention'):
+        ss.export_to(sim, 'json', filename=filename, verbose=False)
+    back = ss.import_from(filename, **kw)
+    assert np.allclose(sim.new(interventions=None).run().results.sir.I.values, back.run().results.sir.I.values)
+    with pytest.warns(ss.errors.LossyExport, match='no single number of contacts'): # In odin, as homogeneous mixing
+        ss.export_to(sim, 'odin', filename=tmp_path/'sir.R', verbose=False)
+
 
 def test_sbml(tmp_path):
     sc.heading('Testing export to SBML, run in libRoadRunner')

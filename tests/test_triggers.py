@@ -17,7 +17,7 @@ def test_lazy():
         d = ss.Disease(S, I, onset=ss.Transition(S, I, rate=ss.peryear(0.5), who=cond), name='d')
         return ss.Sim(d, n_agents=2000, start=2000, stop=2005, unit='year', **kw).run().diseases.d
     new = make(ss.person.female & (ss.person.age >= 15)) # Before there are any people
-    assert new.I.count() > 100
+    assert new.I.count_agents() > 100
     ppl = new.sim.people
     assert np.all(ppl.female[new.I.uids]) and np.all(ppl.age[new.I.uids] >= 15)
 
@@ -30,7 +30,7 @@ def test_lazy():
         return ss.Sim([a, b], n_agents=2000, start=2000, stop=2005, unit='year', **kw).run()
     sim = pair(ss.ref('a.I'))
     a, b = sim.diseases.a, sim.diseases.b
-    assert np.all(a.I[b.I.uids]) and b.I.count() > 100
+    assert np.all(a.I[b.I.uids]) and b.I.count_agents() > 100
     return sim
 
 

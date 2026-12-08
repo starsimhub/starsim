@@ -5,6 +5,7 @@ import operator
 import warnings
 import datetime as dt
 import numpy as np
+import pandas as pd
 import sciris as sc
 import starsim as ss
 import starsim.library as ssl
@@ -25,6 +26,8 @@ def test_dates():
     assert [str(d) for d in dates] == ['2020-01-31', '2020-02-29', '2020-03-31', '2020-04-30', '2020-05-31']
     assert len(ss.date.arange('2020-03-01', '2020-01-01', ss.days(1))) == 0
     assert ss.date('2020-05') == ss.date('2020-05-01') and ss.date('2020') == ss.date(2020)
+    assert ss.date(pd.Timestamp('2020-05-01 23:00', tz='Australia/Sydney')) == ss.date('2020-05-01 23:00') # A time zone is dropped, keeping the local time
+    assert ss.date(np.array(['2020-05-01'], dtype='datetime64[ns]')) == ss.date('2020-05-01') # As reticulate gives an R POSIXct
     monthly = ss.Sim(stop=2, dt=1/12, unit='year', verbose=0).init()
     assert ss.connectors.to_ti(monthly, ss.months(7)) == 7 # The step that starts at 7 months
 
@@ -161,6 +164,30 @@ def test_bare_units():
     sir = ss.Disease(S >> I @ 1.9*I, I >> R @ ss.days(8), name='sir')
     sim = ss.Sim(sir, demographics=[ss.birth(rate=ss.peryear(0.02)), ss.death(rate=ss.peryear(0.02))], start='2000', stop='2001', n_agents=500, verbose=0).init()
     assert sim.unit == 'day'
+    for beta in [2.8, ss.timeseries({2000: 2.8, 2001: 1.4})]: # Bare beside typed values in weeks and years, as a number or a series of them, its unit is not known
+        mixed = ss.Disease(S, I, R, infection=S >> I @ beta*I, recovery=I >> R @ ss.weeks(1), wane=R >> S @ ss.years(1), name='mixed')
+        with pytest.raises(TypeError, match='not known'):
+            ss.Sim(mixed, start=2000, stop=2001, n_agents=100, verbose=0).init()
+    flu = ss.Disease(S >> I @ 0.3*I, I >> R @ ss.weeks(1), name='flu') # A bare beta beside a duration in weeks, in a run written in another unit (days, years, dates, or calendar years), could be per either
+    for run in [dict(stop=ss.days(200)), dict(stop=ss.years(1)), dict(start='2020-01-01', stop='2020-12-31'), dict(start=2000, stop=2001)]:
+        with pytest.raises(TypeError, match='not clear'):
+            ss.Sim(flu, n_agents=100, verbose=0, **run).init()
+    assert ss.Sim(flu, stop=ss.days(200), unit='day', n_agents=100, verbose=0).init().unit == 'day'
+
+    # A bare number in place of a typed value is in its unit, unless unit= is given: in a declared and a coded disease, and in pars=
+    for unit in [None, 'day']:
+        for make, default in [(ss.SIR, 'day'), (ssl.AgentSIR, 'year')]:
+            sim = ss.Sim(make(beta=0.1, name='d'), networks='random', n_agents=100, start=2000, stop=2001, unit=unit, verbose=0).init()
+            beta = sim.diseases.d.pars.beta
+            beta = getattr(beta, 'raw', beta)
+            typed = beta if isinstance(beta, ss.Rate) else ss.per(beta, sim.unit)
+            assert np.isclose(typed.to(unit or default).value, 0.1), (make, unit, beta)
+    wane = ss.Disease(S >> I @ ss.perday(0.3)*I, I >> R @ ss.days(10), R >> S @ ss.par(ss.peryear(1), bounds=[0.1, 3], name='wane'), name='w')
+    assert ss.Sim(wane, stop=ss.days(50), pars=dict(wane=1.5), verbose=0).init().diseases.w.pars.wane.raw == ss.peryear(1.5) # Per year, the unit of its value
+    mu = 1/(70*365) # A crude rate of deaths is per year without unit=, else in that unit: here births and deaths are both per day
+    births = ss.Disease(S >> I @ ss.perday(0.3)*I, I >> R @ ss.days(7), ss.birth(S, rate=mu), ss.death(rate=mu), init=dict(I=1e-4), name='kr')
+    res = ss.Sim(births, total_pop=1e6, dur=2000, unit='day', solver='ode', verbose=0).run().results.kr
+    assert np.isclose((res.S + res.I + res.R)[-1], 1e6, rtol=1e-3)
 
     # A rate of zero needs no unit, with no warning that its unit was guessed
     with warnings.catch_warnings():
@@ -170,7 +197,7 @@ def test_bare_units():
 
     # A bare number is a year in a sim with a calendar, dates or numeric years alike; a duration is that long after the start
     for start in [2020, '2020-01-01']:
-        sim = ss.Sim(sir, start=start, stop=2021, n_agents=100, verbose=0).init()
+        sim = ss.Sim(sir, start=start, stop=2021, unit='day', n_agents=100, verbose=0).init()
         assert np.allclose(ss.timeseries({2000: 1, 2030.5: 2, '2040-01-01': 3}).years(sim), [2000, 2030.5, 2040])
         assert ss.timeseries({2000: 1, 2030: 2}).years(sim) is ss.timeseries({2000: 3, 2030: 4}).years(sim) # Bare times are worked out once for each sim, as a model can have thousands of time series
         with pytest.raises(ValueError, match='calendar year'): # The year 30, not 30 days after the start
@@ -260,13 +287,19 @@ def test_sim_times():
 
     # With a calendar, a duration is that long after the start: until=, a module's start=, and the keys of a periodic ss.timeseries
     assert ss.Sim(start=2000, stop=2030, **kw).run(until=ss.years(5)).t.ti == 5
+    assert ss.Sim(start='2027-07-01', stop='2027-08-01', dt=ss.days(1.5), **kw).init().t.datevec[-1] == ss.date('2027-07-31') # The last step that starts by the stop
     sim = ss.Sim(ss.Module(name='late', start=ss.days(200)), start='2020-01-15', stop='2021-01-01', dt=ss.days(1), **kw).init()
     assert sim.late.t.start == ss.date('2020-08-02')
     S, I, R = ss.states('S I R')
     ts = ss.timeseries({ss.years(k/12): ss.peryear(1 + k % 12) for k in range(13)}, interpolation='linear', period=ss.years(1))
     sim = ss.Sim(ss.Disease(S >> I @ ts*I, I >> R @ ss.days(10), init_prev=0.01), start='2020-03-01', stop='2022-01-01', dt=ss.days(7), n_agents=100, verbose=0).run()
     y0 = sim.t.yearvec[0]
-    assert [ts.at(y, sim).value for y in [y0, y0 + 0.5, y0 + 1.5]] == [1, 7, 7] # From the sim's start, each year
+    a_year_on = ss.date.from_year(y0 + 0.5, day_round=False).replace(year=2021).years # The same date and time a year later
+    assert np.allclose([ts.at(y, sim).value for y in [y0, y0 + 0.5, a_year_on]], [1, 7, 7]) # From the sim's start, each year
+    holiday = ss.timeseries({'2028-01-01': 1, '2028-07-20': 0, '2028-09-01': 1}, period=ss.years(1)) # Given over a leap year
+    assert [holiday.at(ss.date(d).years, sim) for d in ['2029-07-19', '2029-07-20', '2032-07-20']] == [1, 0, 0] # On the same dates in every year
+    as_series = pd.Series([1, 0, 1], index=pd.to_datetime(['2028-01-01', '2028-07-20', '2028-09-01'])) # As read with index_col=0, parse_dates=True
+    assert [ss.timeseries(data, period=ss.years(1)).at(ss.date('2029-07-20').years, sim) for data in [as_series, as_series.to_frame()]] == [0, 0]
     return
 
 
@@ -297,6 +330,7 @@ def test_schedule():
     assert sim.clinic.log.weekly == 53
     t = ss.Timeline(start=0, stop=ss.days(30), dt=ss.days(1)) # A duration is a time, that long after the start
     assert list(ss.schedule(at=ss.days(10)).init(t).steps) == [10]
+    assert list(ss.schedule(start=ss.days(10), stop=ss.days(20)).init(t).steps) == list(range(10, 20)) # Up to its stop, as for ss.modify()
 
     # A date given to a delivery in a sim in calendar years is the step from it
     sim = ss.Sim(ss.SIS(), interventions=ss.vaccinate(efficacy=0.8, when=['2001'], coverage=0.5, capacity=50), n_agents=500, start=2000, stop=2002, dt=ss.months(1), verbose=0).run()

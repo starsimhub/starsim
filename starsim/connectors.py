@@ -376,8 +376,10 @@ class modify(Connector):
         add (value/func): add this to the quantity: a parameter, or an inflow (a transition from `ss.outside`, e.g. CFUs shed into a reservoir), to which it adds an amount per unit time from outside the model
         set (value/func): replace the quantity with this (a parameter only)
         efficacy (float): for protection such as a condom or a needle program, the fraction of the risk it removes: the same as `multiply=1 - efficacy` (give one of them)
-        frac (float): with `multiply=` or `efficacy=`, the fraction of acts (or, on a route without acts, of contacts) it acts on: the hazard is multiplied by
-            `1 − frac·(1 − multiply)`, exactly, since hazards add; a number, an `ss.timeseries`, an `ss.by`, or (with `network=`, as agents) a function of
+        frac (float): with `multiply=` or `efficacy=`, the fraction of exposure it acts on, for everyone: of acts, or on a route without acts, of contacts
+            (or, for a rate that is not a transmission, of the time). Condoms used in 60% of acts are one example (`efficacy=0.9, frac=0.6`). The hazard is
+            multiplied by `1 − frac·(1 − multiply)`, exactly, since hazards add. To protect a fraction of people fully instead, give `who=`
+            (e.g. a state that a fraction of people have). A number, an `ss.timeseries`, an `ss.by`, or (with `network=`, as agents) a function of
             the network returning one value per edge (e.g. `lambda net: net.edges.condoms`)
         network (str/list): for a modifier of a transmission, the network or networks (by name, as in the sim's `networks=`, including mixing pools) it applies on; by default, every one. On a parameter (e.g. `tb.pars.beta`), it acts on every transmission the parameter scales (e.g. an infection and its reinfections). A disease written as code has no transmission to name, so on a network the target is its `rel_sus` (of the people who would be infected over it)
         who (Cond/str/func): who it applies to: a condition (e.g. `sir.vaccinated`, or a state by its path, `who='sir.I'`, as `ss.ref('sir.I')`), or a function of the sim (default: everyone); a condition on the population, such as a count, goes in `when=`; with `network=`, the people who would be infected
@@ -442,11 +444,18 @@ class modify(Connector):
         if name is None: # Until it is named from its variable: what it does, so several unnamed modifiers do not clash
             self.name = self.label = f'{getattr(self.target_name, "name", self.target_name) or self.target_kind}_{self.op}'
         self.amount = dict(multiply=multiply, add=add, set=set)[self.op]
+        if efficacy is not None: # Checked here, since a negative or NaN multiplier would otherwise run as 0
+            ss.interventions.check_range(efficacy, 'efficacy= of ss.modify()', 'a fraction', high=1)
+        else:
+            ss.interventions.check_range(self.amount, f'{self.op}= of ss.modify()', 'a multiplier' if self.op == 'multiply' else 'an amount', low=0 if self.op == 'multiply' else None)
+        if any(isinstance(c, ss.conditions.Cond) and c.op == 'incidence' for c in ss.expressions.nodes(self.amount)): # The amount is tabulated or read per person, neither of which counts a flow over a window
+            raise ss.CapabilityError(f'{self.op}= of ss.modify() reads an incidence ({self.amount}), which can be used only in who= or when=, e.g. ss.modify(..., multiply=0.6, when=sir.infection.incidence(over=ss.days(7)) > 0.001).\n'
+                                     f'     For an amount that changes smoothly with it, use a count of a state (e.g. multiply=1/(1 + 10*sir.I.frac)), or a function of the sim that reads its results.')
         if isinstance(self.amount, ss.Arr) and getattr(self.amount, 'mod', None) is not None: # A module's array, e.g. multiply=coded.factor: read from the sim by name, so it is not taken as a state of this modifier, and follows the sim's own copy
-            modname, arrname = self.amount.mod.name, self.amount.name
-            self.amount = lambda sim: getattr(sim.get_module(modname), arrname).raw
-            self.amount.__name__ = f'{modname}.{arrname}'
-        elif isinstance(self.amount, ss.par): # Also one of its parameters (multiply, add, set, or efficacy), so sim.fit(), sensitivity(), and ss.parallel(pars=) find it whatever it changes; its code uses the parameter, which keeps a value set by name
+            mod, arrname = self.amount.mod, self.amount.name
+            self.amount = lambda sim: getattr(sim.get_module(mod.name), arrname).raw # Its name when the sim runs, since the sim may rename it after its variable
+            self.amount.__name__ = f'{mod.name}.{arrname}'
+        elif isinstance(self.amount, ss.par): # Also one of its parameters (multiply, add, set, or efficacy), so sim.fit(), sim.sensitivity_analysis(), and ss.parallel(pars=) find it whatever it changes; its code uses the parameter, which keeps a value set by name
             named = self.amount.name
             self.define_pars(**{'efficacy' if efficacy is not None else self.op:self.amount})
             self.amount.name = named # Named by its target when the sim is built, if it is not named (see ss.solvers.choose)

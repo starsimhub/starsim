@@ -254,7 +254,7 @@ class AgentSIS(ss.AgentDisease):
     def init_results(self):
         """ As for `ss.AgentDisease`, and the mean susceptibility """
         super().init_results()
-        self.define_results(ss.Result('rel_sus', dtype=float, label='Relative susceptibility', kind='ratio'))
+        self.define_results(ss.RatioResult('rel_sus', dtype=float, label='Relative susceptibility'))
         return
 
     def step_state(self):

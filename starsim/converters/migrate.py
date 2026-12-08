@@ -17,7 +17,7 @@ its meaning, and `ss.Infection` is now `ss.AgentDisease`), a `beta` pair on `ss.
 way), `ss.uids.cat()` (now `ss.uids.concatenate()`), an override of `step_die(uids)` (now `on_death(uids)`), `preg.breastfeeding`
 (now `preg.lactating`), `ss.RandomNet(uniform_targets=True)` (now `method='uniform'`), the keywords of `ss.SIR`, `ss.SIS`, and `ss.SEIR` that Starsim 3 read itself
 (`init_prev=ss.bernoulli(0.1)` and `p_death=ss.bernoulli(0.1)` are numbers, `init_prev=ss.choose_n(20)` is `init_n=20`, and `dur_inf=10` is
-`ss.years(10)`, since a bare number is in the model's unit), `p_loss=` of `ss.Pregnancy` (now `loss_rate=ss.probperweek(...)`), `rate_units=` (now `rate_per=`, 1000 for Starsim 3's 1e-3; with none, `rate_per=1000` is added to `ss.Births`, `ss.Deaths`, and `ss.Pregnancy` given a rate, since Starsim 3's were per 1,000 by default and Starsim 4's are per person), `rr_ptb=` (now `preterm=ss.preterm(rel=...)`, listed), `embryos_per_pregnancy=` (now `children=`), `people.person()` (now `people.get_person()`), `ss.MaternalNet` (now `ss.PrenatalNet`, so `maternalnet` keys are `prenatalnet`), `ss.MixingPools` (now `ss.networks.MixingPools`), `ss.AgeGroup(lo, hi)` (now a condition on age), `src=` and `dst=` of mixing pools (now `source=` and `target=`), `age_range=[lo, hi]` of `ss.RandomNet` (now `who=`, a condition on age), and the counts of the states of Starsim's own
+`ss.years(10)`, since a bare number for them is in days, the unit of their defaults), `p_loss=` of `ss.Pregnancy` (now `loss_rate=ss.probperweek(...)`), `rate_units=` (now `rate_per=`, 1000 for Starsim 3's 1e-3; with none, `rate_per=1000` is added to `ss.Births`, `ss.Deaths`, and `ss.Pregnancy` given a rate, since Starsim 3's were per 1,000 by default and Starsim 4's are per person), `rr_ptb=` (now `preterm=ss.preterm(rel=...)`, listed), `embryos_per_pregnancy=` (now `children=`), `people.person()` (now `people.get_person()`), `ss.MaternalNet` (now `ss.PrenatalNet`, so `maternalnet` keys are `prenatalnet`), `ss.MixingPools` (now `ss.networks.MixingPools`), `ss.AgeGroup(lo, hi)` (now a condition on age), `src=` and `dst=` of mixing pools (now `source=` and `target=`), `age_range=[lo, hi]` of `ss.RandomNet` (now `who=`, a condition on age), and the counts of the states of Starsim's own
 modules after results (`results.n_alive`, `res['n_infected']`, now `results.alive`, `res['infected']`; a result the code makes
 itself keeps its name, and other counts are listed), the results of `ss.Infection` (`new_infections` is `infection`, and `cum_infections` is
 `infection.cum`), the deaths and emigrants of the sim (`new_deaths` is `death`, `cum_deaths` is `death.cum`, and `new_emigrants` is `emigration`) and of a disease (`death`), results of demographics (`births.new` is `births.birth`, `deaths.cumulative` is `deaths.death.cum`, `pregnancy.n_preterm` is `pregnancy.preterm`, `maternal_deaths` is `maternal_death`), `on=` of a modifier (now `who=`), `ss.change()` (now `ss.modify()` of an `ss.timeseries()`), `use_aging=` (now `aging=`), `n_cpus=` (now `workers=`), `sim.profile()` (now `sim.perf_profile()`), and `debug=True` of a MultiSim (now `workers=1`); and `dur=0` of `ss.RandomNet` (the default, removed). It also rewrites the spellings of Starsim 4 before its release: `where=` of `ss.Transition` and `ss.modify` (now `who=`), `on=` of `ss.Transition`, `ss.attr`, and `ss.birth` (now `when=`; a transition's `dur=` with it is `when=ss.on(event, delay=...)`), and `start=` and `stop=` of `ss.modify` (now `when=ss.schedule(start=..., stop=...)`); and lists `fractions=` and `adjust=` of `stratify()`, and `sim.run(n_runs=)`. Read the diff
@@ -139,7 +139,7 @@ dist_keywords = {f'ss.{name}':mapping for name,mapping in dict(
 flags = [
     (r'\bdef infect\(\s*self\s*\)|\b(super\(\)|self)\.infect\(\s*\)', "ss.Infection's transmission pass, infect(self), is ss.AgentDisease's transmit(), which returns the UIDs of the new cases (and records their sources and routes in an ss.infection_log); an override of it calls super().transmit(rel_trans=..., rel_sus=...) for its own arrays, e.g. once for each strain (infect(uids) now infects those agents at once)"),
     (r'\bvalidate_beta\(|\btransmit_route\(|\bfinalize_infections\(', "These steps of ss.Infection's transmission were removed: ss.AgentDisease's transmit(rel_trans=..., rel_sus=..., beta=...) is the whole of it, over every network and route, with the modifiers on rel_trans and rel_sus applied (by default, from transmissibility() and susceptibility(), and the beta of each route from route_betas(), which validate_beta() was)"),
-    (r'\b(people|ppl)\.n_alive\b', 'people.n_alive (the number of agents alive) was removed: people.n is the number of people alive (as agents, the people they stand for, which is the number of agents only with no population scale), and people.alive.count() is the number of agents alive'),
+    (r'\b(people|ppl)\.n_alive\b', 'people.n_alive (the number of agents alive) was removed: people.n is the number of people alive (as agents, the people they stand for, which is the number of agents only with no population scale), and people.alive.count_agents() is the number of agents alive'),
     (r'\bss\.datedur\b', 'ss.datedur was removed: whole ss.months(n) and ss.years(n) added to a date follow the calendar (ss.datedur(months=1) is ss.months(1))'),
     (r'\bss\.beta_mean\b', "ss.beta_mean(mean=m, var=v) is ss.beta_dist(mean=m, std=s), with the standard deviation s = sqrt(v)"),
     (r'\bss\.lognorm_im\b|\blognorm_im\b', "ss.lognorm_im(m, s) is ss.lognormal(log_mean=m, log_std=s) (by keyword, since ss.lognormal(m, s) is its own mean and standard deviation)"),
@@ -196,7 +196,7 @@ flags = [
     (r'\bss\.MultiSim\((?![^)]*\bn_runs\s*=)', 'ss.MultiSim(sim) of one sim runs it once (Starsim 3 ran it 4 times): give n_runs=4, or use ss.parallel(sim, n_runs=4)'),
     (r'\.compare\(', 'if this is msim.compare(), it is msim.summarize(each=True) (a column for each run), with t= for the values at one time point'),
     (r'\.plot_compare\(', 'msim.summarize(each=True) gives a column for each run (t= for the values at one time point), to plot as a table, e.g. msim.summarize(each=True).T.plot.barh(subplots=True)'),
-    (r'''\bss\.Result\((?![^)]*\bkind\s*=)(?!\s*['"](\w*new_|n_|\w*cum_|\w*prevalence))''', "ss.Result() should give kind= ('flow', a number of events in each step; 'stock', a quantity at each time point; 'ratio', a fraction or a mean; or None), unless the name says it (new_..., n_..., cum_..., prevalence): otherwise it is guessed from the dtype, as in Starsim 3, with a warning"),
+    (r'''\bss\.Result\((?![^)]*\bkind\s*=)(?!\s*['"](\w*new_|n_|\w*cum_|\w*prevalence))''', "ss.Result() should say its kind: ss.FlowResult (a number of events in each step), ss.StockResult (a quantity at each time point), or ss.RatioResult(numerator=, denominator=) (one over another), unless the name says it (new_..., n_..., cum_..., prevalence); otherwise it has no kind, so it can't be summarized or resampled"),
     (r'\bss\.dynamics_by_age\b', "ss.dynamics_by_age was removed: stratify the sim by age (sim.stratify(age=[0, 20, 40])) and read a result by age group (res.I.by('age')), or write an analyzer of your own (see the user guide on analyzers)"),
     (r'\b(ppl|people)\.filter\(|\bss\.Filter\b', "People.filter() and its Filter were removed: use the states as arrays and conditions, e.g. ppl.female.uids, (ppl.female & (ppl.age > 5)).uids, or who=ss.person.age < 15"),
     (r'\.to_df\(.*\bdescend\s*=', 'results.to_df() always includes the results of the modules too (as sim.to_df() did), with the times as the column time, or as the index with set_date_index=True'),
@@ -362,6 +362,7 @@ def removed_keyword(key, call='ss.Sim'):
 
 
 targeted = ['ss.Delivery', 'ss.vaccinate', 'ss.screen', 'ss.treat', 'ss.modify', 'ss.Transition'] # What takes who=, where=, when=, or on=
+agent_states = ['susceptible', 'exposed', 'infected', 'recovered', 'ti_exposed', 'ti_infected', 'ti_recovered'] # The agent states of Starsim 3's ss.SIR, ss.SIS, and ss.SEIR
 agent_bases = {'SIR': 'ssl.AgentSIR', 'SIS': 'ssl.AgentSIS', 'SEIR': 'ssl.AgentSEIR'} # Starsim 3's diseases written as code, which are declared in Starsim 4
 mf_keys = {'mf', 'mfnet'} # ss.MFNet (now ss.SexualNet), which puts men in p1, so a pair [p1 to p2, p2 to p1] is [m2f, f2m]
 one_way_keys = {'prenatal', 'prenatalnet', 'maternal', 'maternalnet', 'postnatal', 'postnatalnet', 'breastfeeding', 'breastfeedingnet'} # Mother to child only
@@ -645,11 +646,11 @@ def migrate_ast(text, analyzers=None):
                     edits.add(keywords['init_prev'], f'init_n={ast.unparse(value.args[0])}', f'init_prev= of {func} is a fraction; init_n= is a number of people, as ss.choose_n() was')
             beta = keywords['beta'].value if 'beta' in keywords else None
             if isinstance(beta, ast.Constant) and type(beta.value) in (int, float) and beta.value:
-                found.append((beta.lineno, f'the beta {beta.value} of {func} is a bare number: Starsim 3 used it as a probability per step (of a year, by default), but Starsim 4 reads it as a rate in the unit of the model\'s typed values (days, for the defaults of {func}). Give its meaning, e.g. beta=ss.prob({beta.value}, "year") for yearly steps'))
+                edits.add(beta, f'ss.peryear({beta.value})', f"a bare number is in the unit of the default (per day for {func}) or of unit=; Starsim 3's beta of {func} was a rate per year (only a bare number in a beta dict was a probability per step)")
             for key in ['dur_inf', 'dur_exp']:
                 value = keywords[key].value if key in keywords else None
                 if isinstance(value, ast.Constant) and isinstance(value.value, (int, float)):
-                    edits.add(value, f'ss.years({value.value})', f"a bare number is in the model's unit; Starsim 3's {key} was in years")
+                    edits.add(value, f'ss.years({value.value})', f"a bare number is in the unit of the default (days for {func}) or of unit=; Starsim 3's {key} was in years")
         if func in demog_rates and demog_rates[func] in keywords and not {'rate_per', 'pars', None} & set(keywords) and not call.args: # Starsim 3's rates were per 1,000 (rate_units=1e-3) by default; Starsim 4's are per person
             kw = keywords[demog_rates[func]]
             if not (isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str)) and kw.lineno == kw.end_lineno: # Not a place by name, whose rates Starsim 4 knows
@@ -658,6 +659,14 @@ def migrate_ast(text, analyzers=None):
             value = keywords['p_loss'].value
             p = bernoulli_p(value) or ast.unparse(value)
             edits.add(keywords['p_loss'], f'loss_rate={p}' if re.match(r'ss\.\w+\(', p) else f'loss_rate=ss.probperweek({p})', "p_loss of ss.Pregnancy is loss_rate, the hazard of a spontaneous loss")
+
+    # Code that reads or sets the agent states of Starsim 3's ss.SIR, ss.SIS, or ss.SEIR (e.g. sim.diseases.sir.infected), which the declared models do not have
+    declared = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) in ['ss.SIR', 'ss.SIS', 'ss.SEIR']]
+    if declared:
+        diseases = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) and (n.value in declared or '.diseases' in ast.unparse(n.value)) for t in n.targets if isinstance(t, ast.Name)}
+        lines = {n.lineno for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr in agent_states and ((isinstance(n.value, ast.Name) and n.value.id in diseases) or '.diseases' in ast.unparse(n.value))}
+        for line in sorted(lines):
+            found.append((line, f"this uses an agent state of Starsim 3's ss.SIR, ss.SIS, or ss.SEIR (e.g. infected), which the declared models of Starsim 4 do not have (their states are S, E, I, and R): for code that reads or sets agents' states, use ssl.AgentSIR, ssl.AgentSIS, or ssl.AgentSEIR in place of {ast.unparse(declared[0].func)} (line {declared[0].lineno})"))
 
     # Calls to the methods of the base written as code, e.g. ss.SIS.set_prognoses(self, ...)
     for node in ast.walk(tree):

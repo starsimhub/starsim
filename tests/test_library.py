@@ -3,6 +3,7 @@ Test the Starsim library (starsim.library, i.e. ssl): each module runs, and its 
 """
 
 # %% Imports and settings
+import re
 import sciris as sc
 import numpy as np
 import pytest
@@ -63,6 +64,64 @@ def test_networks():
 
 
 @sc.timer()
+def test_surveillance():
+    """ Genomes that evolve along the chains of transmission, sampled from cases and from wastewater by sewershed, in agents placed in shapes and linked by rank of distance """
+    sc.heading('Testing surveillance')
+    gpd = pytest.importorskip('geopandas')
+    import shapely
+    box = lambda *args: shapely.box(*args)
+    towns = ss.geo.geography(gpd.GeoDataFrame(dict(name=['west', 'east'], population=[3, 1]), geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)], crs='EPSG:4326'))
+    sheds = ss.geo.geography(gpd.GeoDataFrame(dict(name=['north', 'south']), geometry=[box(0, 0.5, 2, 1), box(0, 0, 2, 0.5)], crs='EPSG:4326'))
+    fitness = np.zeros((500, 4))
+    fitness[:, 1:] = 0.02 # Any change from the reference (all A) is fitter
+    genomes = ssl.Genomes(reference='A'*500, rate=0.1, fitness=fitness)
+    analyzers = [ssl.CaseSampler(times=[20, 40], n=[5, 10]), ssl.EnvironmentalSampler(times=[40], catchments=sheds)]
+    sim = ss.Sim(n_agents=2000, diseases='sis', networks=ssl.RankNet(places=towns, n_contacts=8), connectors=genomes, analyzers=analyzers, dur=50, verbose=0).run()
+    genomes, (cases, ww) = sim.connectors.genomes, sim.analyzers.values()
+    net, dis = sim.networks[0], sim.diseases[0]
+
+    # Places and points: each agent is in the shape of their place, and their sewershed is the one that holds them
+    assert ((net.x.values < 1) == (net.place.values == 0)).all() and np.isclose((net.place.values == 0).mean(), 0.75, atol=0.05)
+    assert (sheds.locate(net.x.values, net.y.values) == (net.y.values < 0.5)).all()
+    d = np.hypot(net.x.raw[net.p1] - net.x.raw[net.p2], net.y.raw[net.p1] - net.y.raw[net.p2])
+    assert np.median(d) < 0.25 # Mostly with those nearby (random pairs would be about 0.7 apart)
+
+    # Genomes: the mutations, fitness, and samples
+    df = genomes.to_df()
+    assert df.n_mutations.sum() > 0 and len(genomes.haplotypes) > 1 and (df.parent >= 0).sum() > 0
+    assert genomes.rel_fitness.values.max() > 1 and np.allclose(dis.rel_trans.values, genomes.rel_fitness.values) # Fitter genomes transmit more
+    assert len(cases.samples) == 15 and np.allclose(ww.samples.groupby('catchment').fraction.sum(), 1)
+    assert genomes.to_fasta(cases.samples).count('>') == 15
+
+    # The tree of the samples: each tip is as far from the root as the time it was sampled at is from the first seed
+    tree = genomes.to_newick(cases.samples)
+    depth, stack, last, tips = {}, [[]], None, {} # Each open node's children, as (name, length, children)
+    for tok in re.findall(r'[(),;]|[^(),;]+', tree):
+        if tok == '(':
+            stack.append([])
+        elif tok == ')':
+            last = (None, 0.0, stack.pop())
+            stack[-1].append(last)
+        elif tok not in ',;':
+            name, _, length = tok.rpartition(':')
+            if tok.startswith(':'): # The length of the node just closed
+                stack[-1][-1] = (None, float(length), last[2])
+            else:
+                stack[-1].append((name, float(length), []))
+    def walk(node, d):
+        name, length, kids = node
+        if name:
+            tips[name] = d + length
+        for kid in kids:
+            walk(kid, d + length)
+    walk(stack[0][0], 0.0)
+    years = sim.t.yearvec
+    expected = {genomes.label(s.infection):years[s.ti] - years[0] for s in cases.samples.drop_duplicates('infection').itertuples()}
+    assert set(tips) == set(expected) and all(np.isclose(tips[k], v, atol=1e-4) for k,v in expected.items())
+    return sim
+
+
+@sc.timer()
 def test_econ():
     """ Check that ssl.Costs adds up every cost, that ssl.discount() weights by time, that ssl.DALYs counts years of life, and that ssl.ICER compares scenarios with the baseline """
     sc.heading('Testing health economics...')
@@ -109,6 +168,23 @@ def test_econ():
     dalys = ref.results.dalys
     assert 30 < dalys.yll.sum()/ref.results.sir.death.sum() < 89, 'Expected the years of life lost per death to be from the life table'
     assert np.isclose(dalys.dalys.sum(), dalys.yld.sum() + dalys.yll.sum())
+
+    # Only a disease's own deaths count, not those from other causes it declares, found whatever their name; and per person, also while a sim runs
+    sis = ss.Disease(infection, recovery, deaths=ss.death(I, rate=ss.peryear(0.05)), background=ss.death(rate=ss.peryear(0.05)), init_prev=0.1, name='sis')
+    kw = dict(total_pop=10_000, n_agents=1000, start=2000, stop=2010, verbose=0)
+    ode = ss.Sim(sis, analyzers=ssl.DALYs(life_lost=30), solver='ode', **kw).run()
+    assert np.isclose(ode.results.dalys.yll.sum(), 30*ode.results.sis.deaths.sum()), 'Expected the years of life lost to count the deaths of sis.deaths'
+    make = lambda *extra: [ssl.Costs(), ssl.DALYs(weights={'sis.I': 0.1})] + list(extra)
+    base = ss.Sim(sis, analyzers=make(), label='Base', **kw).run()
+    assert base.results.dalys.yll.sum()/base.results.sis.deaths.sum() < 89, 'Expected the years of life lost to leave out the deaths from other causes'
+    again = ss.Sim(sis, analyzers=make(ssl.ICER(dict(Base=base))), label='Again', **kw).run()
+    assert np.isclose(again.analyzers.icer.df.outcome['Again'], base.results.dalys.dalys.sum()), 'Expected ssl.ICER in a sim to compare people, not agents'
+    make = lambda *extra: ss.Sim(diseases=ssl.AgentSIS(), networks='random', analyzers=[ssl.Costs(), ssl.DALYs(weights={'agentsis.infected': 0.1}), *extra], **kw) # Written as code, so its results are agents until the end
+    base = make().run()
+    assert np.isclose(make(ssl.ICER(dict(Base=base))).run().analyzers.icer.df.outcome['This sim'], base.results.dalys.dalys.sum()), 'Expected ssl.ICER in a sim to compare people for a disease written as code too'
+    nodeaths = ss.Disease(infection, recovery, init_prev=0.1, name='nodeaths')
+    ode = ss.Sim(nodeaths, analyzers=ssl.DALYs(life_lost=30), solver='ode', **kw).run()
+    assert ode.results.dalys.yll.sum() == 0, 'Expected no years of life lost with no deaths'
 
     return df
 
@@ -280,6 +356,7 @@ def test_declared_diseases(key):
 if __name__ == '__main__':
     test_hiv()
     test_networks()
+    test_surveillance()
     test_econ()
     for _key in declared:
         test_declared_diseases(_key)

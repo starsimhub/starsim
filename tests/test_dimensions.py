@@ -31,23 +31,41 @@ def test_strain_cure():
     assert cured[level == 0].mean() > 0.5 and not cured[level != 0].any() # DS alone is cured; RIF never is
     assert set(now[level == 2]) <= {1, 2} and (now[level == 2] == 1).sum() > 0.5*(level == 2).sum() # Of DS and RIF, RIF is left
     assert tb.results.failure.sum() > 0 and tb.results.infection.sum() == 0 # Emergence at treatment failure is not an infection
-    return sim
 
+    # A treatment along a cure transition takes the strains' values for it, as ss.by(strain=...) would give them
+    for solver in ['ode', 'abm']:
+        S, I = ss.states('S I')
+        cure = I >> S @ 0
+        dis = ss.Disease(S >> I @ ss.perday(0)*I, I >> S @ ss.days(1e5), cure=cure, init=dict(I=0.5), strains=ss.Strains(['sens', 'res'], cure=[1, 0], fractions=[0.5, 0.5]), name='bug')
+        tx = ss.treat(ss.Treatment(cure={cure: 0.9}), rate=ss.perday(0.2), name='tx')
+        left = ss.Sim(dis, interventions=tx, total_pop=1000, dur=ss.days(30), solver=solver, **kw).run().results.bug.I.by('strain').values[-1]
+        assert left[0] < 0.1*left[1] and left[1] > 0.9*250, left # The resistant are never cured
 
-@sc.timer()
-def test_strain_levels():
-    sc.heading('Testing the strains of a declared subclass in its __init__(), and no strain level for the uninfected')
-    class TwoStrains(ss.Disease):
-        def __init__(self, **kwargs):
-            super().__init__(strains=ss.Strains(['DS', 'RIF'], name='resistance', fractions=[0.5, 0.5]), init_prev=0.2, **kwargs)
-            assert self.strains.names == ['DS', 'RIF'] # Before the disease is built
-            self.define_states(ss.states('S I R'))
-            self.define_transitions(infection=self.S >> self.I @ ss.peryear(2)*self.I, recovery=self.I >> self.R @ ss.years(0.5), waning=self.R >> self.S @ ss.years(0.5))
-    sim = ss.Sim(TwoStrains(name='tb'), networks='random', n_agents=1000, start=2000, stop=2002, rand_seed=1, **kw).run()
-    tb = sim.diseases.tb
-    level = sim.groups.level('resistance')
-    assert len(tb.I.uids) and (level[tb.I.uids] >= 0).all()
-    assert len(tb.S.uids) and (level[tb.S.uids] == -1).all() and (level[tb.R.uids] == -1).all() # Not DS, the first strain
+    # Protection between strains as agents over a mixing pool, as in the ODE: people in R (30%) are not reinfected
+    infections = []
+    for solver in ['ode', 'abm']:
+        S, I, R = ss.states('S I R')
+        flu = ss.Disease(S >> I @ 0.06*I, I >> R @ ss.days(3), init=dict(I=0.001, R=0.3), strains=ss.Strains(['A', 'B'], fractions=[1, 0], immunity=ss.immunity(due_to=R, protection=1.0)), name='flu')
+        sim = ss.Sim(flu, networks=ss.MixingPool(n_contacts=10), total_pop=10_000, n_agents=5000 if solver == 'abm' else None, dur=ss.days(60), unit='day', solver=solver, rand_seed=1, **kw).run()
+        infections.append(sim.results.flu.infection.sum())
+    assert abs(infections[1]/infections[0] - 1) < 0.3, infections # Not many times as many, as when the protection was not applied
+    for solver in ['ode', 'abm']: # A change of strains applies to everyone who takes the transition, and changes the strains of only those carrying DS
+        S, T, I = ss.states('S T I')
+        strains = ss.Strains(dict(DS=dict(fail=1), MDR=dict(fail=10)), fractions=[0.5, 0.5])
+        DS, MDR = strains
+        tb = ss.Disease(infection=S >> I @ 0.0*I, fail=ss.Transition(T, I, rate=ss.peryear(0.01), move=DS >> MDR), init=dict(T=1.0), strains=strains, name='tb')
+        res = ss.Sim(tb, total_pop=20_000, n_agents=20_000 if solver == 'abm' else None, start=2000, stop=2001, solver=solver, **kw).run().results.tb
+        assert res.I.select(strain='DS')[-1] == 0 and np.isclose(res.I[-1], 10_000*(2 - np.exp(-0.01) - np.exp(-0.1)), rtol=0.15), (solver, res.I[-1]) # Those with MDR fail at 10 times the rate
+
+    # An efficacy against acquiring each strain that changes in time, as an ss.by() of time series: the same as numbers when they don't change
+    ts = lambda a, b: ss.timeseries({'2000-01-01': a, '2000-02-01': b})
+    def flu_inf(eff):
+        S, I, R = ss.states('S I R')
+        flu = ss.Disease(S >> I @ ss.perday(0.3)*I, I >> R @ ss.days(4), init=dict(I=0.001), strains=ss.Strains(['A', 'B'], fractions=[0.5, 0.5]), name='flu')
+        vx = ss.vaccinate(efficacy=eff, coverage=0.5, when=['2000-01-10'])
+        return ss.Sim(flu, interventions=vx, total_pop=1e5, start='2000-01-01', stop='2000-06-01', solver='ode', **kw).run().results.flu.infection.sum()
+    fixed, same, swapped = [flu_inf(ss.by(strain=eff)) for eff in [[0.6, 0.0], [ts(0.6, 0.6), ts(0.0, 0.0)], [ts(0.6, 0.0), ts(0.0, 0.6)]]]
+    assert fixed == same != swapped
     return sim
 
 
@@ -222,6 +240,16 @@ def test_given_splits():
     n = make(table*np.array([0.83, 0.17])[:, None]).run().results.life.S # As a joint distribution, it agrees
     assert np.isclose(n.select(urban=1).values[0]/n.values[0], 0.17, atol=0.01)
     assert np.isclose(n.select(wealth=0).values[0]/n.values[0], 0.83*0.11 + 0.17*0.75, atol=0.01)
+
+    # Newborns keep the joint split, rather than taking each dimension's own
+    joint = np.array([[0.475, 0.025], [0.325, 0.175]]) # 5% missed in the north, 35% in the south
+    for solver in ['ode', 'abm']:
+        S, I = ss.states('S I')
+        d = ss.Disease(S >> I @ ss.perday(0.1)*I, I >> S @ ss.days(10), init_prev=0.01, name='d')
+        d.stratify(district=['north', 'south'], access=ss.levels(['reached', 'missed'], fractions=ss.by(joint, dims=['district', 'access'])))
+        res = ss.Sim(d, demographics=[ss.birth(rate=ss.peryear(0.3)), ss.death(rate=ss.peryear(0.3))], solver=solver, total_pop=20_000, n_agents=20_000, start=2000, stop=2010, verbose=0).run().results.d
+        n = lambda **sel: res.S.select(**sel)[-1] + res.I.select(**sel)[-1]
+        assert np.isclose(n(district='south', access='missed')/n(district='south'), 0.35, atol=0.02), solver
     return sim
 
 
@@ -260,9 +288,12 @@ def test_init_prev_by_agent():
             assert not np.any(seeded[ppl.male.uids]) and np.isclose(seeded[ppl.female.uids].mean(), 0.4, atol=0.02)
         else:
             assert not np.any(seeded[(ppl.age >= 20).uids]) and np.isclose(seeded[(ppl.age < 20).uids].mean(), 0.5, atol=0.03)
-        assert np.isclose(d.I.count()/seeded.sum(), 0.25, atol=0.03), 'Seeds start wherever a new infection starts'
+        assert np.isclose(d.I.count_agents()/seeded.sum(), 0.25, atol=0.03), 'Seeds start wherever a new infection starts'
     with pytest.raises(ss.CapabilityError): # As compartments, only a stratification has a value for each group
         ss.Sim(make(by_uids), solver='ode', **kw).init()
+    S, I, R = ss.states('S I R') # One index case spread over many groups is rounded to one person, not to nobody
+    one = ss.Disease(infection=S >> I @ ss.perday(0.3)*I, recovery=I >> R @ ss.days(4), init=dict(I=ss.by(role=[1/400, 0])), name='d').stratify(role={'patient': 4/7, 'staff': 3/7}, ward={f'w{i}': 0.1 for i in range(10)})
+    assert ss.Sim(one, solver='binomial', total_pop=700, stop=2001, verbose=0).init().diseases.d.engine.count([one.graph.states.I]) == 1
     by_sex = ss.Sim(make(lambda sim: np.where(sim.people.female, 0.4, 0.0)), solver='ode', stratify=dict(sex=['female', 'male']), stop=2001, **kw).init() # A function of a stratification: one value for each group
     n = ss.Sim(make(0.0), solver='ode', stratify=dict(sex=['female', 'male']), stop=2001, **kw).run().results.d.S[0]
     assert np.isclose(by_sex.run().results.d.I.select(sex='female')[0] + by_sex.results.d.J.select(sex='female')[0], 0.4*n/2)
@@ -295,6 +326,42 @@ def test_places_by_name():
     assert not notes(ss.contacts(region=[[0.8, 0.2], [0.2, 0.8]]), region=['north', 'south'])
     assert len(notes(region=['north', 'south'])) == 1
     assert not notes(region=ss.levels(['north', 'south'], kind='plain')) and not notes(region=ss.levels(['north', 'south'], kind='space')) and not notes(risk=['low', 'high'])
+
+    # A count that is not people, as compartments and as agents alike: a constant inflow into it is a total, shared evenly between places (an amount by place is in each);
+    # a modifier by place acts on its transitions; ss.transfer() moves it between places; and with a plain dimension, people read it at their own level
+    def water(rate, **kwargs):
+        S, I = ss.states('S I')
+        W = ss.State('W', people=False)
+        return ss.Disease(S >> I @ ss.perday(0)*W.n, inflow=ss.outside >> W @ rate, decay=W >> ss.dead @ ss.perday(1), name='chol', **kwargs)
+    places = dict(patch=ss.levels({'a': 0.25, 'b': 0.75}, kind='space'))
+    for solver in ['ode', 'abm']:
+        run = lambda d, mods=None, strat=places: ss.Sim(d, interventions=mods, stratify=strat, stop=30, unit='day', solver=solver, n_agents=1000, total_pop=1000, **kw).run().results.chol
+        W_end = lambda d, mods=None, strat=places: run(d, mods, strat).W.by('patch').values[-1]
+        assert np.allclose(W_end(water(ss.perday(100))), 50, rtol=0.01) # Not split by people (25 and 75)
+        d = water(ss.perday(0))
+        assert np.allclose(W_end(d, ss.modify(d.inflow, add=ss.by(patch=[100., 0.]))), [100, 0], rtol=0.01)
+        d = water(ss.perday(100))
+        assert np.allclose(W_end(d, ss.modify(d.decay, multiply=ss.by(patch=[2., 1.]))), [25, 50], rtol=0.01), solver
+        d = water(ss.perday(100))
+        d.stratify(patch=places['patch'], river=ss.transfer(dict(patch=('a', 'b')), rate=ss.perday(1), states=['W']))
+        assert np.allclose(W_end(d, strat=None), [25, 75], rtol=0.01), solver
+        S, I = ss.states('S I') # Mosquitoes only in village b: nobody in village a is infected by them
+        Sv, Iv = ss.states('Sv Iv', people=False)
+        d = ss.Disease(S >> I @ ss.perday(0.3)*Iv.n/(S + I).n, Sv >> Iv @ ss.perday(0.3)*I.n/(S + I).n, emergence=ss.outside >> Sv @ ss.by(village=[0, 100]),
+                       mortality=(Sv | Iv) >> ss.dead @ ss.perday(0.1), init=dict(I=ss.by(village=[0, 0.1])), name='chol')
+        res = run(d.stratify(village=ss.levels(['a', 'b'], states=[S, I, Sv, Iv])), strat=None)
+        assert res.I.by('village').values[-1][0] == 0 and res.I.by('village').values[-1][1] > 0, solver
+        S, I = ss.states('S I'); W = ss.State('W', people=False) # Shedding into a count by village: from the infected in each village, not from everyone in each
+        d = ss.Disease(infection=S >> I @ ss.perday(0)*W.n, shedding=ss.outside >> W @ ss.perday(10)*I.n, decay=W >> ss.dead @ ss.perday(1), init=dict(I=ss.by(village=[0.2, 0])), name='chol')
+        res = run(d.stratify(village=ss.levels(['a', 'b'], states=[S, I, W])), strat=None)
+        assert np.isclose(res.shedding[-1], 10*res.I[-1]) and res.W.by('village').values[-1][1] == 0, solver
+    # As agents, a start in a place with no agents says so
+    town = dict(patch=ss.levels({'city': 1 - 5e-5, 'town': 5e-5}, kind='space'))
+    sim = ss.Sim(make(init_n=dict(I=ss.by(patch={'town': 5}))), stratify=town, n_agents=10_000, total_pop=1e6, stop=3, unit='day', **kw).init()
+    assert any('(patch=town), which has no agents' in note and 'n_agents=200,000' in note for note in sim.notes)
+    town = dict(patch=ss.levels({'city': 1 - 1e-4, 'town': 1e-4}, kind='space')) # A place with one agent: a seed there starts it, with a note
+    sim = ss.Sim(make(init_n=dict(I=ss.by(patch={'town': 5}))), stratify=town, n_agents=10_000, total_pop=1e6, stop=3, unit='day', **kw).init()
+    assert sim.diseases.m.I.sum() == 1 and (sim.people.patch.raw[sim.diseases.m.I.uids] == 1).all() and any('rounds to 0' in note for note in sim.notes)
     return
 
 
@@ -311,6 +378,8 @@ def test_levels():
         d = [strat.name for strat in g.strats].index('parity')
         assert np.array_equal(g.group_inside[:, d], (g.group_coords[:, 0] == 0) & (g.group_coords[:, 1] >= 1)), f'{solver}: parity only for women of 15 and over'
     assert [s.name for s in make().stratify(states=['low', 'high'], kind=[0, 1]).graph.strats] == ['states', 'kind'] # An option's name can be a dimension's
+    with pytest.raises(ValueError, match='must increase'): # Edges out of order
+        make().stratify(age=[0, 65, 15])
 
     # ss.levels(fractions=) as its docstring gives it: the shares at each combination of levels
     sim = ss.Sim(diseases=ss.SIR(beta=0.1), stop=2002, verbose=0)

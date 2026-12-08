@@ -95,7 +95,7 @@ sim$diseases$measles$plot("cases", "n_hosp")
 
 - **The source is a fraction of a flow**, or a sum of fractions of several: `0.5*onset` is half of those who become infectious. The fraction is the probability of being counted. Reporting that depends on severity is a sum: `ss.outcome(0.1*mild + 0.6*severe)`, where `mild` and `severe` are transitions.
 - **Outcomes can follow from outcomes**: `hosp` is a fraction of `cases`, and `deaths` a fraction of `hosp`, so a chain of events is a line for each.
-- **`delay=`** is the time from the source event to this one: a duration (exponentially distributed, as for any duration), a distribution such as `ss.constant(ss.days(4))` or `ss.lognormal(...)`, or a function of the sim.
+- **`delay=`** is the time from the source event to this one: a duration (exponentially distributed, as for any duration), or a distribution such as `ss.constant(ss.days(4))` (fixed) or `ss.lognormal(...)`. A duration with bounds, `ss.par(ss.days(4), bounds=[ss.days(1), ss.days(10)])`, can be fitted, by a method without gradients (e.g. `method='nelder-mead'`).
 - **`dur=`** is how long each event counted stays in the outcome (here, a stay in hospital), and gives a second result, `n_<name>`: the number currently in it, here the number in hospital.
 - **A fraction can be a parameter**: `ss.par(0.5, bounds=[0.1, 0.9])` makes the reporting rate fittable, and `ss.by(age=[...])` gives a fraction for each age group, as for any value ([Parameters](building_parameters.qmd)).
 

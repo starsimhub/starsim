@@ -196,6 +196,7 @@ Modifiers run under every solver, unless what they read needs agents (below). A 
 
 - **Multipliers multiply.** Two modifiers whose conditions both hold for someone give the product of their multipliers (2 × 2.5 = 5 above); to give people with AIDS a factor of 5 in all, the second is 2.5, not 5.
 - **Setting arrays in code erases other effects.** See the warning above.
+- **A rate that reads another disease's state reads its fraction or count.** For people who become aware at a rate proportional to the fraction with flu, write `U >> A @ 5*flu.I.frac` (or `flu.I.n` for the number). A bare `flu.I` in a rate would be a transmission from it, which comes only from a disease's own states, so it raises an error.
 
 The API reference for this page: [Connectors](../api/connectors.qmd).
 

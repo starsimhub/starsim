@@ -63,6 +63,8 @@ def test_fit_keywords():
     assert fit.measure == 'negative log-likelihood' and np.isclose(fit.pars.beta, 0.5, rtol=0.05) and fit.objective < fit.objective_before
     assert np.isclose(fit.loglik(), -fit.objective) and fit.loglik() == ss.fitting.loglik(fit.sim, likelihood=ss.poisson()) # By the fit's own likelihood
     assert fit.mismatch() == ss.fitting.mismatch(fit.sim) and set(fit.loglik(by_series=True).keys()) == {'cases', 'I'}
+    disp = sim.fit(likelihood=ss.nbinom(n=ss.par(10, bounds=[1, 500], name='dispersion')), method='nelder-mead', scan=0) # A likelihood's own parameter is not the sim's, so a projection leaves it out
+    assert 'dispersion' not in disp.pars and 'dispersion' in disp.scoring.lik_pars and 'dispersion' in list(disp.table['par']) and disp.project(stop=50).results.sir.cases.values.shape[-1] == 51
     # Spending allocated to reach a goal
     S, I, R = ss.states(3)
     a, b = ss.par(50.0, name='spend_a'), ss.par(50.0, name='spend_b') # Program a cuts transmission twice as much as b
@@ -71,6 +73,31 @@ def test_fit_keywords():
     sim = ss.Sim(sir, total_pop=10_000, unit='day', stop=100, verbose=0)
     best = sim.optimize(ss.fitting.minimize('sir.R'), spend=['spend_a', 'spend_b'])
     assert best.value < best.value_before and best.alloc['spend_a'] > best.alloc['spend_b'] # The program that does more gets more
+    return fit
+
+
+@sc.timer()
+def test_fit_start():
+    sc.heading('Testing fitting the start date (bounds as text, a date back, sensitivity over runs of different lengths), and a fit that cannot start saying which row and why')
+    beta = ss.par(0.3, bounds=[0.1, 1])
+    S, I, R = ss.states(3)
+    infection = S >> I @ beta*I
+    sir = ss.Disease(infection, I >> R @ ss.days(8), ss.outcome(0.5*infection, name='cases', likelihood=ss.poisson()), init_n=dict(I=10), name='sir')
+    pars = dict(total_pop=10_000, stop='2024-04-01', verbose=0)
+    data = ss.Sim(sir, pars=dict(beta=0.5), start='2024-01-15', **pars).run().to_synthetic_data('cases', resample='week', rand_seed=1)
+    sim = ss.Sim(sir, data=data, pars=dict(beta=0.5), start=ss.par('2024-01-10', bounds=['2024-01-01', '2024-02-01']), **pars)
+    fit = sim.fit(pars=['start'], method='nelder-mead', scan=0)
+    assert isinstance(fit.pars.start, ss.date) and isinstance(fit.table.best[0], ss.date)
+    assert abs(fit.pars.start.years - ss.date('2024-01-15').years)*365 <= 3, fit.pars.start # The true start
+    assert list(sim.sensitivity_analysis(n=8, verbose=False).index) == ['beta', 'start']
+    lagged = lambda delay: ss.Disease(infection, I >> R @ ss.days(8), ss.outcome(0.5*infection, name='cases', delay=delay, likelihood=ss.poisson()), init_n=dict(I=10), name='sir') # An outcome's delay, exponential as a duration is, fitted
+    lag_data = ss.Sim(lagged(ss.days(8)), pars=dict(beta=0.5), start='2024-01-15', **pars).run().to_synthetic_data('cases', resample='week', rand_seed=1)
+    lag = ss.Sim(lagged(ss.par(ss.days(3), bounds=[ss.days(1), ss.days(15)], name='delay')), data=lag_data, pars=dict(beta=0.5), start='2024-01-15', **pars).fit(pars=['delay'], method='nelder-mead', scan=0)
+    assert abs(lag.pars.delay.days - 8) < 1.5, lag.pars.delay
+    bad = data.copy()
+    bad.loc[3, 'cases'] = -2
+    with pytest.raises(ValueError, match=f'cases at {bad.date[3].date()} is -2, which ss.poisson'):
+        ss.Sim(sir, data=bad, start='2024-01-15', **pars).fit(verbose=0)
     return fit
 
 
@@ -92,6 +119,13 @@ def test_posterior_choices():
     assert list(draws.keys()) == ['a.beta', 'b.beta']
     new = sim2.new(pars={k:v[0] for k,v in draws.items()}).init()
     assert new.diseases.b.pars.beta.value == draws['b.beta'][0]
+
+    # A rate per year in a sim in days: its draws stay typed, and a bare number is checked in the unit it runs in (per day)
+    wane = ss.par(ss.peryear(1), bounds=[ss.peryear(0.5), ss.peryear(2)], name='wane')
+    sim3 = ss.Sim(ss.Disease(S >> I @ 0.3*I, I >> R @ ss.days(8), R >> S @ wane, init=dict(I=0.01), name='sir'), unit='day', stop=30, verbose=0)
+    assert all(isinstance(v, ss.peryear) and 0.5 <= v.value <= 2 for v in ss.fitting.prior_draws(sim3, 4, rand_seed=1)['wane'])
+    with pytest.raises(ValueError, match='outside its bounds'):
+        sim3.new(pars=dict(wane=1.5)).init()
 
     # Synthetic data drawn from a lognormal given by its log_std, as its log-likelihood reads it
     vals = ss.fitting.draw(ss.lognormal(log_std=0.3), np.full(20_000, 100.0), np.random.default_rng(1))
@@ -265,6 +299,7 @@ def test_stochastic_scoring():
 if __name__ == '__main__':
     test_best_trial()
     test_fit_keywords()
+    test_fit_start()
     test_posterior_choices()
     test_pmcmc()
     test_smc()

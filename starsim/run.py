@@ -1005,7 +1005,10 @@ class MultiResults(ss.Results):
             df.insert(0, 'module', modname or 'sim')
             df.insert(1, 'result', key if res.columns is None else key + '_' + df.pop('column').astype(str))
             dfs.append(df)
-        return sc.dataframe(pd.concat(dfs, ignore_index=True))
+        out = sc.dataframe(pd.concat(dfs, ignore_index=True))
+        if units := {key if modname is None else f'{modname}_{key}':res.unit for modname,key,res in self.walk() if res.unit is not None}: # The unit of time each rate is per, as for a sim
+            out.attrs['units'] = units
+        return out
 
     def diff(self, baseline):
         """ The difference of every result from the baseline scenario: a dict by scenario, then module, then result
@@ -1042,10 +1045,10 @@ class MultiResults(ss.Results):
         for (modname,key),arr in arrays.items():
             like = arr['like']
             values = np.asarray(arr['values'])
-            res = like.asnew(values=values, _shape=values.shape, runs=arr['runs'] if 'runs' in arr else runs, low=None, high=None, dests=None, by_edge=arr.get('by_edge')) # The destinations are linked again as they are added
+            res = like.asnew(values=values, _shape=values.shape, runs=arr['runs'] if 'runs' in arr else runs, low=None, high=None, dests=None, by_edge=arr.get('by_edge'), _by_delivery=arr.get('_by_delivery'), parts=arr.get('parts')) # The destinations are linked again as they are added
             res.run_pos = arr.get('run_pos') # For a result of only some of the runs, their positions among all the runs
             if getattr(like, 'strata', None) is not None or arr.get('strata') is not None:
-                res.strata, res.denom = arr.get('strata'), arr.get('denom')
+                res.strata, res._den_strata = arr.get('strata'), arr.get('denominator')
                 res.group_ti = arr.get('group_ti', getattr(like, 'group_ti', None))
                 if res.strata is None:
                     res._no_groups = 'it was not kept by group in every run'
@@ -1055,12 +1058,6 @@ class MultiResults(ss.Results):
                 if modname not in out:
                     out[modname] = ss.Results(modname)
                 out[modname][key] = res
-        for (modname,key),arr in arrays.items(): # A ratio made of other results (e.g. a delivery's coverage, of its deliveries and those eligible) is made of theirs across the runs
-            parts = getattr(arr['like'], 'parts', None)
-            if parts is not None and modname is not None:
-                mod = out[modname]
-                res = mod[key]
-                res.parts = tuple(mod[part.name] for part in parts) if all(part.name in mod and mod[part.name].values.shape == res.values.shape for part in parts) else None # Without them, summarized as the mean over time
         if timevec is not None:
             out['timevec'] = timevec
         if order is not None: # The modules and the sim's own results in the sim's order
@@ -1092,13 +1089,17 @@ class MultiResults(ss.Results):
                 arr['run_pos'] = pos
                 arr['runs'] = runs.iloc[pos].reset_index(drop=True) if runs is not None else None
             strata = [getattr(r, 'strata', None) for r in found]
+            denom = [getattr(r, '_den_strata', None) for r in found]
             if all(x is not None for x in strata) and len({x.shape for x in strata}) == 1:
                 arr['strata'] = np.stack(strata)
-                denom = [getattr(r, 'denom', None) for r in found]
-                arr['denom'] = np.stack(denom) if all(x is not None for x in denom) else None # A ratio's denominator by group, so that selecting groups adds up each part before dividing
-            stacked = lambda parts: {key:parts[0][key].asnew(values=np.stack([part[key].values for part in parts]), runs=arr.get('runs', runs), strata=None, denom=None, group_ti=None) for key in parts[0]}
+                arr['denominator'] = np.stack(denom) if all(x is not None for x in denom) and len({x.shape for x in denom}) == 1 else None # A ratio's denominator by group, so that selecting groups adds up each part before dividing
+            stacked = lambda parts: {key:parts[0][key].asnew(values=np.stack([part[key].values for part in parts]), runs=arr.get('runs', runs), strata=None, _den_strata=None, group_ti=None, parts=None) for key in parts[0]}
             if found[0].by_edge:
                 arr['by_edge'] = stacked([r.by_edge for r in found])
+            if all(r._by_delivery and r._by_delivery.keys() == found[0]._by_delivery.keys() for r in found): # Each dimension a delivery adds, on its own, if every run has the same
+                arr['_by_delivery'] = stacked([r._by_delivery for r in found])
+            if all(r.parts is not None for r in found): # A ratio's numerator and denominator (see ss.RatioResult)
+                arr['parts'] = tuple(stacked([dict(enumerate(r.parts)) for r in found]).values())
             return arr
 
         first = sims[0] # Sims at different times are DifferentTimes instead (see MultiSim.collect())
@@ -1139,7 +1140,7 @@ class MultiResults(ss.Results):
             if keep == []:
                 continue
             sub = res.take(inds if keep is None else [j for j,_ in keep])
-            arrays[modname, key] = dict(like=sub, values=sub.values, strata=getattr(sub, 'strata', None), denom=getattr(sub, 'denom', None), by_edge=sub.by_edge)
+            arrays[modname, key] = dict(like=sub, values=sub.values, strata=getattr(sub, 'strata', None), denominator=getattr(sub, '_den_strata', None), by_edge=sub.by_edge, _by_delivery=sub._by_delivery, parts=sub.parts)
             if keep is None:
                 runs = sub.runs if runs is None else runs
             else:
@@ -1161,8 +1162,9 @@ class MultiResults(ss.Results):
             found = [o.get((modname, key)) for o in others]
             if any(r is None or getattr(r, 'run_pos', None) is not None for r in found): # Only results of every run
                 continue
-            join = lambda attr: None if any(getattr(r, attr, None) is None for r in found) else np.concatenate([getattr(r, attr) for r in found])
-            arrays[modname, key] = dict(like=res, values=join('values'), strata=join('strata'), denom=join('denom'))
+            join = lambda attr, found=found: None if any(getattr(r, attr, None) is None for r in found) else np.concatenate([getattr(r, attr) for r in found])
+            parts = None if any(r.parts is None for r in found) else tuple(part.asnew(values=join('values', [r.parts[i] for r in found]), runs=runs) for i,part in enumerate(res.parts))
+            arrays[modname, key] = dict(like=res, values=join('values'), strata=join('strata'), denominator=join('_den_strata'), parts=parts)
         return cls.build(arrays, runs, timevec=first.get('timevec'))
 
 
@@ -1172,9 +1174,10 @@ def own_disease(sim):
 
 
 def run_row(sim, p, seed, draws=False):
-    """ The row of a run in `msim.runs`: its scenario, its values, and its seed; a set of swept values is a scenario of its own, and a draw or a seed swept is a run of its sim's scenario """
-    tag = '' if draws else ', '.join(f'{k}={v:n}' if sc.isnumber(v) else f'{k}={v}' for k,v in (p or {}).items() if k != 'rand_seed')
-    return dict(scenario=f'{sim.label}: {tag}' if sim.label and tag else (sim.label or tag), **(p or {})) | dict(rand_seed=seed)
+    """ The row of a run in `msim.runs`: its scenario, its values (a rate or a duration as its number, in its own unit), and its seed; a set of swept values is a scenario of its own, and a draw or a seed swept is a run of its sim's scenario """
+    num = lambda v: v.value if isinstance(v, ss.TimePar) else v # A rate or a duration by its number, in the parameter's unit
+    tag = '' if draws else ', '.join(f'{k}={num(v):n}' if sc.isnumber(num(v)) else f'{k}={num(v)}' for k,v in (p or {}).items() if k != 'rand_seed')
+    return dict(scenario=f'{sim.label}: {tag}' if sim.label and tag else (sim.label or tag), **{k:num(v) for k,v in (p or {}).items()}) | dict(rand_seed=seed) # Plain numbers, so the column has a mean
 
 
 def run_seed(seed, p, j, i, n_runs, draws=False):
@@ -1355,8 +1358,10 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None):
         return None
     sets = [[sc.mergedicts(base, p) or None for p in sets] for base in bases]
     values = sc.ddict(list)
-    groups = sc.ddict(list)
+    groups = sc.ddict(list) # By the model's own groups (see ss.results.fold_deliveries())
     denoms = sc.ddict(list)
+    crossed = sc.ddict(list) # Both crossed with the dimensions deliveries add, for the results by each of these
+    parts = sc.ddict(list) # The numerator and denominator of each ratio (see ss.RatioResult)
     group_ti = dict()
     for r,sim in enumerate(runners):
         first = r*len(sets[r])*n_runs # The position of the sim's first run
@@ -1382,12 +1387,18 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None):
                         outs += joint.run_many(run_seeds, start=start)
         for modname,out in list(outs):
             outs += list(out.pop('deliveries', {}).items()) # The results of the deliveries the kernels took, as those of modules of their own
+        folding = ss.results.delivery_fold(sim) # By the model's own groups, as each sim keeps them (see ss.results.fold_deliveries())
+        fold = (lambda arr: arr) if folding is None else folding[0]
         for modname,out in outs:
             group_ti[modname] = out.pop('group_ti', None) # The time point of each row of the values by group, if they are kept every few steps
             for key,vals in out.pop('denoms', {}).items():
-                denoms[modname, key].append(vals)
+                denoms[modname, key].append(fold(vals))
+                crossed[modname, key, 'den'].append(vals)
             for key,vals in out.pop('groups').items():
-                groups[modname, key].append(vals)
+                groups[modname, key].append(fold(vals))
+                crossed[modname, key].append(vals)
+            for key,vals in out.pop('parts', {}).items():
+                parts[modname, key].append(vals)
             for key,vals in out.items():
                 values[modname, key].append(vals)
         sim.restart(pars=sets[r][-1], rand_seed=seeds[first + len(sets[r])*n_runs - 1]).run() # The sim itself is left as its last run
@@ -1397,12 +1408,23 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None):
     for (modname,key),vals in values.items():
         if (modname, key) in held:
             continue
-        res = next(sim.results[modname][key] for sim in runners if modname in sim.results) # A delivery may be in some of the sims only
+        mod_res = next(sim.results[modname] for sim in runners if modname in sim.results) # A delivery may be in some of the sims only
+        res = mod_res[key]
         vals = join(vals)
         if len(vals) == len(runs): # A result that every sim has
             strata, denom = [join(d[modname, key]) if (modname, key) in d else None for d in [groups, denoms]]
             strata = strata if strata is not None and len(strata) == len(runs) else None
-            arrays[modname, key] = dict(like=res, values=vals, strata=strata, denom=denom if strata is not None else None, group_ti=group_ti.get(modname))
+            arrays[modname, key] = arr = dict(like=res, values=vals, strata=strata, denominator=denom if strata is not None else None, group_ti=group_ti.get(modname))
+            if res.parts is not None: # A ratio's numerator and denominator: worked out with it, or results of its module (e.g. a delivery's coverage, of those reached and eligible)
+                own = {id(r):k for k,r in mod_res.items()}
+                arrs = [join([p[i] for p in parts[modname, key]]) for i in range(2)] if (modname, key) in parts else [join(values[modname, own[id(p)]]) if id(p) in own else None for p in res.parts]
+                if all(a is not None and len(a) == len(runs) for a in arrs):
+                    arr['parts'] = tuple(p.asnew(values=a, runs=runs, strata=None, _den_strata=None, group_ti=None, parts=None, _by_delivery=None) for p,a in zip(res.parts, arrs))
+            if res._by_delivery and strata is not None and (full := join(crossed[modname, key])) is not None: # By each dimension a delivery adds (see ss.results.fold_deliveries())
+                whole = res.asnew(values=vals, _shape=vals.shape, runs=runs, strata=full, _den_strata=join(crossed[modname, key, 'den']) if denom is not None else None, strats=res._unfold[0], dims=res._unfold[1], parts=arr.get('parts'), _by_delivery=None)
+                arr['_by_delivery'] = {name:whole.by(name) for name in res._by_delivery}
+                for col in arr['_by_delivery'].values():
+                    col.split = None
     sim = runners[0]
     if 'alive' in sim.results: # The sim's own results (alive, birth, death, emigration), as one run gives them
         def get(mod, key):
@@ -1417,7 +1439,7 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None):
         for key,vals in (counts or {}).items():
             if key not in sim.results: # A flow that nothing in the sim makes (see Sim.drop_unused_flows())
                 continue
-            arrays[None, key] = dict(like=sim.results[key], values=vals, strata=None, denom=None)
+            arrays[None, key] = dict(like=sim.results[key], values=vals, strata=None, denominator=None)
     timevec = sim.results.get('timevec')
     makers = [(sim, p) for sim,ps in zip(runners, sets) for p in ps for i in range(n_runs)] # The sim and values of each run, in order
     makers = [None if starts is not None else (sim, p, seed) for (sim,p),seed in zip(makers, seeds)] # A sim cannot start from the starts given
@@ -1436,7 +1458,7 @@ def parallel(*args, n_runs=None, pars=None, priors=False, **kwargs):
         n_runs (int): if provided, run each sim this many times, each with its own seed (the sim's seed, plus 1, 2, ...)
         pars (dict/list): sets of values of parameters to run each sim with, to compare them (a sweep): a dict with a list of values for each parameter (`dict(beta=[0.2, 0.3])`), or a list of dicts; see below
         priors (bool/dict): True to draw `n_runs` sets of values from the priors of the parameters, to carry the uncertainty in them into a projection; or the draws themselves (e.g. from a posterior); see below
-        kwargs (dict): how to run them: `workers` (the number of worker processes: by default one per CPU; 1 runs them one after another in this process, e.g. to debug a run), `until` and `verbose` (as for `sim.run()`), `shrink` (whether to shrink each sim after it runs, to save memory), `par_args` (passed to `sc.Parallel()`), and `run_args` (passed to each `sim.run()`)
+        kwargs (dict): how to run them: `workers` (the number of worker processes: by default one per CPU; 1 runs them one after another in this process, e.g. to debug a run), `until` and `verbose` (as for `sim.run()`), `shrink` (whether to shrink each sim after it runs, keeping its results but not its people, which saves memory and the time to send each back from its worker; default False), `par_args` (passed to `sc.Parallel()`), and `run_args` (passed to each `sim.run()`)
 
     With `pars=`, each set of values is run `n_runs` times (default 1), with the same seeds for every set, and each set is a
     scenario of its own. The values are in `msim.runs` (and can be selected, e.g. `res.select(beta=0.2)`), with each run's
@@ -1455,7 +1477,7 @@ def parallel(*args, n_runs=None, pars=None, priors=False, **kwargs):
         s1 = ss.Sim(n_agents=1000, label='Small', diseases='sis', networks='random')
         s2 = ss.Sim(n_agents=2000, label='Large', diseases='sis', networks='random')
         ss.parallel(s1, s2).plot()
-        msim = ss.parallel([s1, s2], shrink=False)
+        msim = ss.parallel([s1, s2], shrink=True) # Keep the results of each sim, not its people
         msim = ss.parallel(s1, n_runs=10) # Ten runs of one sim
         msim = ss.parallel(s1, n_runs=10, workers=1) # The same, one after another in this process
         msim = ss.parallel({'Baseline': s1, 'With vaccine': s2}, n_runs=10) # Two scenarios; see msim.diff('Baseline')

@@ -84,8 +84,8 @@ class RSV(ss.Disease):
         rel_sus1 (float): the susceptibility after one infection, relative to before
         rel_sus2 (float): the susceptibility after two infections
         rel_sus3 (float): the susceptibility after three or more infections
-        rel_inf2 (float): the infectiousness of second infections, relative to first infections
-        rel_inf3 (float): the infectiousness of third and later infections
+        rel_trans2 (float): the infectiousness of second infections, relative to first infections
+        rel_trans3 (float): the infectiousness of third and later infections
         dur_mat (`ss.Duration`): the mean time babies are protected by maternal antibodies
         dur_inf1 (`ss.Duration`): the mean time infectious in a first infection
         dur_inf2 (`ss.Duration`): the mean time infectious in a second infection
@@ -126,8 +126,8 @@ class RSV(ss.Disease):
     rel_sus1 = ss.par(0.76, doc='Susceptibility after one infection',            source=pitzer)
     rel_sus2 = ss.par(0.6,  doc='Susceptibility after two infections',           source=pitzer)
     rel_sus3 = ss.par(0.4,  doc='Susceptibility after three or more infections', source=pitzer)
-    rel_inf2 = ss.par(0.75, doc='Infectiousness of second infections',           source=pitzer)
-    rel_inf3 = ss.par(0.51, doc='Infectiousness of third and later infections',  source=pitzer)
+    rel_trans2 = ss.par(0.75, doc='Infectiousness of second infections',           source=pitzer)
+    rel_trans3 = ss.par(0.51, doc='Infectiousness of third and later infections',  source=pitzer)
     dur_mat  = ss.par(ss.days(112), doc='Mean time protected by maternal antibodies (16 weeks)', source=pitzer)
     dur_inf1 = ss.par(ss.days(10),  doc='Mean time infectious in a first infection',          source=pitzer)
     dur_inf2 = ss.par(ss.days(7),   doc='Mean time infectious in a second infection',         source=pitzer)
@@ -152,7 +152,7 @@ class RSV(ss.Disease):
     infected = I1 + I2 + I3 + I4
     init = dict(M=by_age(1.0, 0.5, 0, 0, 0, 0, 0, 0, 0, 0), S3=by_age(0, 0, 0, 0, 0, 0.5, 0.99, 0.99, 0.99, 0.99), I4=by_age(0, 0, 0, 0, 0, 0, 0.01, 0.01, 0.01, 0.01)) # Near the endemic state
 
-    _foi       = beta*(I1 + rel_inf2*I2 + rel_inf3*(I3 + I4)) # The force of infection (with an underscore, not a result)
+    _foi       = beta*(I1 + rel_trans2*I2 + rel_trans3*(I3 + I4)) # The force of infection (with an underscore, not a result)
     infection1 = S0 >> I1 @ _foi
     infection2 = S1 >> I2 @ rel_sus1*_foi
     infection3 = S2 >> I3 @ rel_sus2*_foi

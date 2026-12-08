@@ -314,7 +314,7 @@ class People:
         """
         The number of people alive now, under every solver, as `sir.I.n` counts the people in a state (the same as `people.alive.n`):
         as agents, each agent counted by the people it stands for (its weight and the sim's scale), not counting those not yet born
-        (made at conception by `ss.Pregnancy`); in a compartmental run, the people in the compartments. `people.alive.count()` counts agents.
+        (made at conception by `ss.Pregnancy`); in a compartmental run, the people in the compartments. `people.alive.count_agents()` counts agents.
         """
         return self.alive.n
 
@@ -443,13 +443,14 @@ class People:
         """
         if not getattr(self.sim.solver, 'agents', False):
             return
-        kw = dict(module='People', shape=self.sim.t.npts, timevec=self.sim.t.timevec, dtype=int, scale=True)
-        results = [ss.Result(state.name, label=state.label, kind='stock', **kw) for state in self.auto_state_list]
+        kw = dict(module='People', shape=self.sim.t.npts, timevec=self.sim.t.timevec, dtype=float, scale=True)
+        results = [ss.StockResult(state.name, label=state.label, **kw) for state in self.auto_state_list]
         results += [
-            ss.Result('birth', label='Births', kind='flow', **kw),
-            ss.Result('death', label='Deaths', kind='flow', **kw),
-            ss.Result('emigration', label='Emigrants', kind='flow', **kw),
+            ss.FlowResult('birth', label='Births', **kw),
+            ss.FlowResult('death', label='Deaths', **kw),
+            ss.FlowResult('emigration', label='Emigrants', **kw),
         ]
+        ss.results.in_people(*results) # Written in people (see record_states()), so a module reads them as people during the run
         self.sim.results += results
         return
 
@@ -470,8 +471,8 @@ class People:
         Args:
             module (Module): the module to add
         """
-        if hasattr(self, module.name):
-            existing = getattr(self, module.name)
+        if module.name in vars(self) or hasattr(type(self), module.name): # Not hasattr(self, ...), which evaluates a property (e.g. people.n), which may raise
+            existing = vars(self).get(module.name)
             what = 'a module of that name is already in the sim' if isinstance(existing, ss.Module) else f'people already have a property called "{module.name}"'
             raise AttributeError(f'The {type(module).__name__} "{module.name}" cannot be added to the people, since {what}; give it another name, e.g. name="{module.name}_mod"')
         setattr(self, module.name, module)
@@ -911,7 +912,7 @@ class People:
         return self._dying if self._dying is not None else ss.uids()
 
     def record_states(self):
-        """ Record the population counts at the start of the step (each `ss.BoolState`, e.g. alive, female), at its index (see `ss.loop.Loop`) """
+        """ Record the population counts at the start of the step (each `ss.BoolState`, e.g. alive, female), at its index (see `ss.loop.Loop`), in people """
         ti = self.sim.ti
         res = self.sim.results
         states = [getattr(self, state.name) for state in self.auto_state_list] # Each automatic result, e.g. alive, female
@@ -921,20 +922,26 @@ class People:
             counts = [float(w[state.raw[self.auids]].sum()) for state in states]
         elif all(state.raw.ndim == 1 for state in states):
             counts = ss.solvers.numba.passes.count_alive(tuple(state.raw for state in states), self.alive.raw[:self.uid.len_used]) # In one pass by UID, if the active agents are those alive (as they are at the start of a step, the dead having been taken out at the end of the last)
-            counts = counts[:-1] if counts[-1] == len(self.auids) else [state.count() for state in states]
+            counts = counts[:-1] if counts[-1] == len(self.auids) else [state.count_agents() for state in states]
         unborn = self.unborn_uids()
         if len(unborn): # Agents made at conception (by ss.Pregnancy) are not yet people, so are not counted (ss.Pregnancy counts them: pregnancy.unborn)
             if counts is None:
-                counts = [state.count() for state in states]
+                counts = [state.count_agents() for state in states]
             w = self._weights(unborn)
             counts = [count - w[state.raw[unborn] != 0].sum() for state,count in zip(states, counts)]
+        counts = counts if counts is not None else [state.count_agents() for state in states]
+        sim = self.sim
+        scale = sim.current_scale # In people
+        if sim._rescaling: # Those no agent stands for yet are like the agents, shared out as the agents alive are
+            n = counts[[st.name for st in states].index('alive')]
+            scale = sim._stock_scale[ti] = scale + (res.unrepresented[ti]/n if n else 0.0)
         for i,state in enumerate(states):
-            res[state.name][ti] = counts[i] if counts is not None else state.count()
+            res[state.name][ti] = counts[i]*scale
         self._births = 0 # Counted from the start of the step: see count_births()
         return
 
     def record_events(self):
-        """ Record the people born, who died, and who left in the step, at its index; those who died or left are taken out at the end of it (see `finish_step()`), whenever in the step it was requested """
+        """ Record the people born, who died, and who left in the step, at its index, in people; those who died or left are taken out at the end of it (see `finish_step()`), whenever in the step it was requested """
         ti = self.sim.ti
         res = self.sim.results
         dying = self.dying() # Those who died or left in the step, who are all the active agents not alive
@@ -947,8 +954,9 @@ class People:
             w = self._weights(unborn)
             out = ~self.alive.raw[unborn]
             gone = [gone[0] - w[out & (self.ti_dead.raw[unborn] <= ti)].sum(), gone[1] - w[out & (self.ti_removed.raw[unborn] <= ti)].sum()]
-        res.death[ti], res.emigration[ti] = gone
-        res.birth[ti] = self._births
+        scale = self.sim.current_scale # In people
+        res.death[ti], res.emigration[ti] = gone[0]*scale, gone[1]*scale
+        res.birth[ti] = self._births*scale
         return
 
     def _weights(self, uids):
@@ -1113,13 +1121,17 @@ class People:
 
 def population(place, year=None, n_agents=None, revision=None):
     """
-    A named population: the size, age structure, and sex ratio of a country or a US state
+    A named population: the size, age structure, and sex ratio of a country or a US state, as on 1 July of the year (the UN's mid-year population)
 
     The data are the UN World Population Prospects, bundled with `starsim_data` (for a US state, the US Census for 2023, downloaded on first use: see `ss.data.population()`). The
     sim takes its population size (`total_pop`) from them, unless it is given one, and
     the split of an age stratification that is not given one, so a compartmental model
     can use a named population as well as agents can. Where the population came from is
     shown by `sim.describe()`.
+
+    So results are for the whole place under every solver: as agents, `n_agents` sets only how many agents there are,
+    each standing for total / n_agents people (`sim.pop_scale`). For results for fewer people with the place's ages, give
+    `total_pop=` too (e.g. `ss.Sim(..., people=ss.population('Kenya'), total_pop=100_000, n_agents=10_000)`).
 
     Args:
         place (str): a country, by name or code ('Kenya', 'KE', 'KEN'), or a US state ('United States:Massachusetts')

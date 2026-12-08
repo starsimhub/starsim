@@ -170,6 +170,7 @@ class Graph:
         self.strats = [] # Stratifications, filled by stratify()
         self.transfers = sc.obj() # Movement between the levels of a stratification
         self.marked_results = set() # The results in exprs worked out from the infected states (infected, prevalence): see resolve_derived()
+        self.born_into = None # Its own births, which yield to the sim's made by code, so say only where newborns start: see ss.solvers.build.init_flows()
 
         self.collect(list(args or []), dict(members or {}))
         if isinstance(init_prev, par):
@@ -248,6 +249,8 @@ class Graph:
             if isinstance(obj, ss.modify): # Part of the model, given to the sim with it (see ss.solvers.build.init_where())
                 self.add(self.modifiers, name or self.names.get(id(obj)) or obj.name, obj)
                 continue
+            if isinstance(obj, ss.Intervention): # e.g. ss.Event(S >> I, ...), which is a module of its own
+                raise TypeError(f'{type(obj).__name__}() is an intervention, a module of its own, not part of the disease; give it to the sim, e.g. ss.Sim(disease, interventions=ss.{type(obj).__name__}(...))')
             if isinstance(obj, ss.expressions.attr):
                 if name is not None:
                     obj.name = name
@@ -762,8 +765,8 @@ class Graph:
                         q.name = f'{p.name}_{field}'
 
         # Register the explicit ss.par objects used in the module
-        for oc in self.outcomes.values(): # A parameter written inside a likelihood, e.g. ss.nbinom(n=ss.par(10, bounds=[1, 100])), is named after the outcome and its keyword
-            for key,val in oc.likelihood_pars.items():
+        for oc in self.outcomes.values(): # A parameter written inside a likelihood, e.g. ss.nbinom(n=ss.par(10, bounds=[1, 100])), or as the delay, is named after the outcome and its keyword
+            for key,val in {**oc.likelihood_pars, 'delay': oc.delay}.items():
                 if isinstance(val, par) and not val.literal and val.name is None and self.names.get(id(val)) is None:
                     val.name = f'{oc.name}_{key}'
         used = self.exprs_with_pars()
@@ -795,7 +798,7 @@ class Graph:
         for oc in self.outcomes.values(): # The weights and likelihoods of the outcomes
             used += [(oc.name, weight) for weight in oc.weights]
         for oc in self.outcomes.values():
-            used += [(oc.name, val) for val in oc.likelihood_pars.values() if isinstance(val, par)]
+            used += [(oc.name, val) for val in list(oc.likelihood_pars.values()) + [oc.delay] if isinstance(val, par)]
         for state in self.states.values(): # An initial value, so it can be fitted
             used += [(f'init of {state.name}', init) for init in [state.init, state.init_n] if isinstance(init, Expr)]
         for name,tf in self.transfers.items(): # The rate of a transfer
@@ -1039,7 +1042,8 @@ class Graph:
             return self.module
         for strat in strats:
             if strat.name in old:
-                raise ValueError(f'"{self.module.name}" is already stratified by "{strat.name}", in another way. stratify() works in place, so the stratification can be given once; to change it, build the model again.')
+                hint = ' To split its age groups by a population\'s ages, give the sim the people instead, e.g. ss.Sim(..., people=ss.population("Kenya")) or people=ss.People(1000, age_data=...), under every solver (total_pop= still sets the size).' if strat.kind == 'age' and old[strat.name].kind == 'age' else ''
+                raise ValueError(f'"{self.module.name}" is already stratified by "{strat.name}", in another way. stratify() works in place, so the stratification can be given once; to change it, build the model again.{hint}')
             self.strats.append(strat)
             for key,leaf in ({} if strat.mobility is None else strat.mobility.fitted()).items(): # A parameter of the movement between places, e.g. ss.geo.Mobility(..., away=ss.par(0.1, bounds=[0.01, 0.5])), so it can be fitted
                 if not any(p is leaf for p in self.pars.values()):
@@ -1092,13 +1096,18 @@ class Graph:
         """ Add a birth, death, or migration declared for the whole population (`ss.Sim(demographics=[ss.birth(...)])`), after the graph is built; see `ss.solvers.build.init_flows()` """
         name = tr.name or ('births' if tr.per_capita else 'immigration' if tr._inflow else 'emigration' if tr.migration else 'deaths')
         if name in self.transitions:
+            old = self.transitions[name]
+            if (old._inflow and old.people) or getattr(old, 'every_state', False): # Its own births or deaths of everyone: another name would count people twice
+                raise ValueError(f'"{self.module.name}" declares births or deaths of everyone of its own ("{name}"), so "{name}" in demographics= would count people twice. '
+                                 f'Give one or the other: leave it out of demographics= to keep those of "{self.module.name}".')
             raise ValueError(f'"{self.module.name}" already has a transition named "{name}"; give the one in demographics= another name, e.g. ss.birth(..., name="{name}2")')
         tr.name = name
-        if tr._inflow: # Born into (or arriving in) the state given, or else the state people are in unless they are put elsewhere
-            dst = tr.dest[0] if tr.state_given else self.default_state
-            if not any(s is dst for s in self.people_states):
-                raise sc.KeyNotFoundError(f'"{name}" in demographics= adds people to "{getattr(dst, "name", None)}", which is not a state of people of "{self.module.name}"; its states are {sc.strjoin(s.name for s in self.people_states)}')
-            tr.dest = [dst]
+        if tr._inflow: # Born into (or arriving in) the states given, or else the state people are in unless they are put elsewhere
+            dests = tr.dest if tr.state_given else [self.default_state]
+            for dst in dests:
+                if not any(s is dst for s in self.people_states):
+                    raise sc.KeyNotFoundError(f'"{name}" in demographics= adds people to "{getattr(dst, "name", None)}", which is not a state of people of "{self.module.name}"; its states are {sc.strjoin(s.name for s in self.people_states)}')
+            tr.dest = list(dests)
         if tr.rate is None and tr.dur is None:
             raise ValueError(f'"{name}" in demographics= has no rate; give it one, e.g. ss.birth(rate=ss.peryear(0.02))')
         tr.const, tr.terms = linear(tr.rate) if tr.rate is not None else (None, {})

@@ -16,6 +16,12 @@ def get_result(results, path):
     return results[mod][key] if key else results[mod]
 
 
+def in_people(sim, res, ind):
+    """ The values of a result at some time points, in people: during the run, one kept in agents until the end (a module written as code: see `ss.results.in_people()`) is scaled as it will be then """
+    vals = np.asarray(res)[ind]
+    return vals if sim.complete or not res.scale or res.in_people else vals*sim.current_scale
+
+
 def years(res):
     """ The time of each point of a result, in years """
     tv = res.timevec
@@ -73,7 +79,8 @@ class Costs(ss.Analyzer):
         names = [mod.name for mod in self.sim.modules if self.deliveries and mod is not self and 'cost' in mod.results]
         names += [path.replace('.', '_') for path in self.unit_costs]
         names += ['fixed'] if self.fixed is not None else []
-        self.define_results(*[ss.Result(name, kind='flow') for name in names + ['total']]) # Costs in each step; filled in again after the sim's results are scaled
+        self.define_results(*[ss.FlowResult(name) for name in names + ['total']]) # Costs in each step, in people (filled in again once the sim's results are)
+        ss.results.in_people(*self.results.flatten().values())
         return
 
     def fill(self, ind=slice(None)):
@@ -81,9 +88,9 @@ class Costs(ss.Analyzer):
         res = self.results
         for mod in self.sim.modules:
             if mod.name in res and mod is not self:
-                res[mod.name][ind] = mod.results.cost[ind]
+                res[mod.name][ind] = in_people(self.sim, mod.results.cost, ind)
         for path, unit_cost in self.unit_costs.items():
-            res[path.replace('.', '_')][ind] = unit_cost * get_result(self.sim.results, path)[ind]
+            res[path.replace('.', '_')][ind] = unit_cost * in_people(self.sim, get_result(self.sim.results, path), ind)
         if self.fixed is not None:
             t = self.t.yearvec
             start = t[0] if self.start is None else in_years(ss.connectors.to_time(self.sim, self.start))

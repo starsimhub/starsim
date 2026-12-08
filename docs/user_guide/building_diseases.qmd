@@ -465,6 +465,32 @@ sim.run()
 sim.diseases.cholera.plot('I', 'W') # The infectious, and the bacteria in the water
 ```
 
+A count is not whole and random under any solver: it changes as its expected value (an ODE, over each step; as agents too, by the same ODE as a compartmental run, with the agents as they are at the start of the step), and only the people are whole and random under the stochastic solvers (so `noise=` on a transition of counts is left out, with a note). So the chance that a small count dies out (a few mosquitoes, and with them the infection) is not modeled, and a stochastic run overstates how often an infection persists; for that, model them as people (agents or compartments of their own).
+
+A count is kept where it is. With places, or another dimension it is stratified by (`states=` of `ss.levels()`), each level has its own count, and a rate reads it at the reader's own level: the mosquitoes of a person's own village, or the water of their own town. A constant inflow into a count is a total, shared evenly between its levels (`ss.outside >> Sv @ ss.perday(100)` brings 50 a day into each of two villages), and `ss.by()` gives it for each level, as for people. Here two villages have the same people and ten times as many mosquitoes in one:
+
+```{python}
+S, I = ss.states('S I')
+Sv, Iv = ss.states('Sv Iv', people=False) # Mosquitoes: counts, not people
+N = (S + I).n
+malaria = ss.Disease(
+    infection = S >> I @ ss.perday(0.15)*Iv.n/N, # Bites from the infectious mosquitoes of their own village
+    recovery  = I >> S @ ss.days(100),
+    biting    = Sv >> Iv @ ss.perday(0.15)*I.n/N, # Mosquitoes infected by the people of their own village
+    emergence = ss.outside >> Sv @ ss.by(village=[100, 1000]), # Mosquitoes a day, in each village
+    mortality = (Sv | Iv) >> ss.dead @ ss.perday(0.1),
+    init      = dict(I=0.05),
+)
+malaria.stratify(village=ss.levels(['A', 'B'], kind='space'))
+for solver in ['ode', 'abm']:
+    res = ss.Sim(malaria, total_pop=4000, n_agents=4000, unit='day', stop=730, solver=solver, verbose=0).run().results.malaria
+    mosquitoes = res.Sv.by('village').values[-1] + res.Iv.by('village').values[-1]
+    prevalence = res.I.by('village').values[-1]/2000
+    print(f'{solver}: mosquitoes {mosquitoes.round()}, prevalence {prevalence.round(2)}')
+```
+
+With a plain dimension instead of places (`ss.levels(['A', 'B'], states=[S, I, Sv, Iv])`), the mosquitoes are still those of each village, but the people mix between villages, so `I.n` and `N` are everyone's. Movement between places does not carry a count (see [Places](populations_places.qmd#movement-between-places)); `ss.transfer(..., states=[W])` does.
+
 The infection here is **spontaneous** (no bare state), but still the acquisition of the disease, which a vaccine acts on. A count can weight each person: `(ss.by(biting=[0.5, 1, 2])*I).n` by how much they are bitten, and `I.n_infectious` by their `rel_trans`, so that a treatment that halves infectiousness halves shedding too (`xi*I.n_infectious`). Weighted counts work under every solver.
 
 ## Advanced: transmission as code {#transmission-as-code}
@@ -472,7 +498,7 @@ The infection here is **spontaneous** (no bare state), but still the acquisition
 What an expression can't say about transmission can be written in Python, without leaving the declared disease:
 
 - **A rate that is a function**, `S >> I @ fn`, takes any of `self` (the disease), `sim`, and `uids` by name. One without `uids` runs under every solver; one with `uids` gives each person their own rate, as agents only. In a class, it can be a method.
-- **The disease's own `transmit()`** gives who is infected in each step (as agents, their UIDs; as compartments, the number in each group). An override can add to `super().transmit()` (e.g. imported cases), and is told which transmission, `def transmit(self, transition)`, if there are several. Under the ODE, it is taken once a step.
+- **The disease's own `transmit()`** gives who is infected in each step (as agents, their UIDs; as compartments, the number in each group). An override can add to `super().transmit()` (e.g. imported cases), and is told which transmission, `def transmit(self, transition)`, if there are several. In compartments (under every solver), it is taken once a step, at its start, so it changes the run even if it only returns `super().transmit()`: the results depend on the step.
 
 ## Advanced: declaring in `__init__()` {#declaring-in-__init__}
 

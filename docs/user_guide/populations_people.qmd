@@ -225,21 +225,21 @@ msim$plot(c("alive", "measles.I"))
 
 ### Rates from data
 
-Birth and death rates usually come as data: crude birth rates by year, and death rates by year, sex, and age. `ss.birth()` and `ss.death()` take these too, or a country by name for the UN's rates. Here is the population of Kenya from 2000, checked against the UN's own estimates:
+Birth and death rates usually come as data: crude birth rates by year, and death rates by year, sex, and age. `ss.birth()` and `ss.death()` take these too, or a country by name for the UN's rates (bundled for every 10 years, and interpolated linearly between them, so they miss changes within a decade). Here is the population of Kenya from 2000, checked against the UN's own estimates, which are for 1 July of each year (as is `ss.population()`), so the run starts then too:
 
 ```{python}
 kenya = dict(
     people = ss.population('Kenya', year=2000, n_agents=20_000),
     demographics = [ss.birth(rate='Kenya'), ss.death(rate='Kenya')],
-    start = 2000,
-    stop = 2030,
+    start = '2000-07-01',
+    stop = '2030-07-01',
     dt = ss.months(1),
 )
 sim = ss.Sim(**kenya)
 sim.run()
 sim.results.alive.plot()
 for year in [2010, 2020, 2030]:
-    ti = sc.findnearest(sim.t.yearvec, year)
+    ti = sc.findnearest(sim.t.yearvec, year + 0.5) # 1 July
     print(year, 'model:', round(sim.results.alive[ti]), 'UN:', round(ss.population('Kenya', year=year).named.total))
 ```
 
@@ -255,7 +255,7 @@ Rates of your own are given as a table: crude birth rates with columns `Year` an
 
 ### Life tables
 
-A life table says how many of a cohort die at each age. `ss.death(lifetable=ss.lifetable(ages=ages, deaths=dx))` takes one and runs under every solver, as a death rate for each of its age bands; it also takes a table for each sex (`dict(female=..., male=...)`) or year (`{2000: ..., 2010: ...}`), which needs agents. The UN's complete life tables come from `starsim_data` (`ssd.download('Kenya', which='life_table')`). Death rates by age, or a life table, keep the population from growing implausibly old, as it does with a constant death rate.
+A life table says how many of a cohort die at each age. `ss.death(lifetable=ss.lifetable(ages=ages, deaths=dx))` takes one and runs under every solver, as a death rate for each of its age bands; it also takes a table for each sex (`dict(female=..., male=...)`) or year (`{2000: ..., 2010: ...}`), which needs agents. The UN's complete life tables come from `starsim_data` (`ssd.download('Kenya', which='life_table')`). Death rates by age, or a life table, keep the population from growing implausibly old, as it does with a constant death rate. In a compartmental run, each age group takes one rate from the table: weighted by the ages of the people given (`people=ss.population('Kenya')`, or `ss.People(age_data=...)`), so that as many die in a year as agents of those ages would; with no people given, by the ages of a population that is as old as the table makes it, which in a wide group of a growing population overstates deaths.
 
 ### Migration
 
@@ -279,20 +279,29 @@ The UN's rates are net, so emigrants are chosen at random. For movement between 
 
 ### Aging
 
-People age if the model has births or deaths (or with `aging=True` in the sim). In a compartmental model stratified by age, how they move between the age groups depends on their widths:
+People age if the model has births or deaths (or with `aging=True` in the sim). As agents, each person ages by their own age. In a compartmental model stratified by age, people move to the next age group *at a rate*, one over the group's width (or, for a named population, set by its age pyramid), as most compartmental models do. This spreads each cohort's ages: some children leave a 0-4 group in their first year, so over many years wide groups move people into the older groups too early (in one test, three groups gave 50% more deaths after 20 years than agents).
 
-- **Groups of one width** (single years, or 5-year groups, with an open last group): people age *by cohort*. Everyone moves up one group at once, every width, so ages stay exact, as agents' do. Between moves, a value by age (such as a death rate) is averaged with the group below, since each group's people are spread over its own ages and the next.
-- **Groups of different widths** (such as `[0, 15, 65]`): people move to the next group *at a rate* set by its width (or, for a named population, by its age pyramid). This spreads each cohort's ages: some children leave the 0-14 group in their first year. It is the usual approach in compartmental models, and less accurate: with 5-year groups, after 60 years the share over 65 was 21% off with aging at a rate and 0.7% off by cohort.
+For precision, use groups of mixed widths: narrow where rates change quickly with age (the young, often), and wide where they don't. Groups of a few months for infants and wider ones for adults are close to agents at little cost:
 
-`sim.describe()` says which, and why. `aging='rate'` ages at a rate whatever the widths, to match another model that does; `aging='cohort'` is an error where aging by cohort can't be used. Diseases tracked jointly (see [Stratification](building_stratification.qmd)) age at a rate for now. People move up at the start of a step, so if the width isn't a whole number of steps, they move at the first step after each width.
+```{python}
+import pandas as pd
+
+S, I, R = ss.states('S I R')
+measles = ss.Disease(S, I, R, infection=S >> I @ ss.peryear(30)*I, recovery=I >> R @ ss.days(10), init=dict(I=0.001), name='measles')
+measles.stratify(age=[0, 0.25, 0.5, 1, 2, 5, 10, 20, 50]) # Fine for the young, wide for adults
+pars = dict(people=ss.population('Kenya', year=2000), demographics=[ss.birth(rate=ss.peryear(0.035)), ss.death(rate=ss.peryear(0.01))], start=2000, stop=2010, dt=ss.weeks(1), verbose=0)
+groups = ss.Sim(measles, **pars).run()
+agents = ss.Sim(measles, n_agents=50_000, solver='abm', **pars).run()
+print(pd.DataFrame({'Groups': groups.results.measles.S.by('age').summarize(), 'Agents': agents.results.measles.S.by('age').summarize()}).round(-3)) # Susceptible by age in 2010
+```
+
+`aging='cohort'` moves everyone up one group at once instead, every width, so each cohort stays together. With single-year groups this is Schenzle's realistic age structure: children move up a year together, as they do at the start of a school year, which matters for diseases of school children such as measles. It needs groups of one width (with an open last group), and is an error otherwise. Between moves, a group's people are spread over its ages and the next, so a value by age (such as a death rate) is averaged with the group below; with groups wider than a year, people are up to a group width older than their group between moves (the youngest group is empty right after each move), with a warning. People move up at the start of a step, so if the width isn't a whole number of steps, they move at the first step after each width. Diseases tracked jointly (see [Stratification](building_stratification.qmd)) age at a rate. `sim.describe()` says how a model ages.
 
 ## Pregnancy
 
 `ss.Pregnancy` models pregnancy itself, for models where it matters: mother-to-child transmission, maternal health, or contraception. Women conceive at age-specific fertility rates; a pregnancy ends in a delivery, a loss, or a maternal death; and each delivery adds a child, whose mother is known. It runs as agents, and takes the place of `ss.birth()` (given both, their births add up, with a warning). Fertility rates come from the UN for a place by name (`fertility_rate='Nigeria'`), or as a table (columns `Time`, `AgeGrp` or `AgeGrpStart`, and `ASFR`):
 
 ```{python}
-import pandas as pd
-
 fertility = pd.read_csv('test_data/nigeria_asfr.csv') # Age-specific fertility rates by year and single year of age
 pregnancy = ss.Pregnancy(fertility_rate=fertility, rate_per=1000) # Per 1,000 women per year, as the UN's; or fertility_rate='Nigeria'
 

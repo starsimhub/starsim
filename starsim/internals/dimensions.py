@@ -102,6 +102,9 @@ class Strat:
         self.edges = None
         if numeric: # Bin edges; the last bin is open-ended
             self.edges = np.array(levels, dtype=float)
+            if not np.all(np.diff(self.edges) > 0):
+                errormsg = f'the levels of "{name}", {levels}, are the lower edges of its groups, so must increase, e.g. {sorted(set(levels))}'
+                raise ValueError(errormsg)
             ends = list(levels[1:]) + [None]
             self.labels = [f'{lo:n}+' if hi is None else f'{lo:n}' if hi - lo <= 1 else f'{lo:n}-{hi-1:n}' for lo,hi in zip(levels, ends)] # e.g. 0, 1-4, 5+
         else:
@@ -1305,6 +1308,25 @@ class Groups(sc.prettyobj):
         self.groups_changed()
         self.vals_set = True # Agents added from now on are placed as they are made: see place_new()
         return
+
+    def draw_given(self, d, uids, rvs, known):
+        """
+        In an agent-based run: a level of dimension `d` (of the split over several dimensions, `self.joint`) for each of some agents, from uniform
+        random numbers, given their levels of the others in it that are `known` (positions), summed over the rest; so drawing them one at a time draws them together
+        """
+        people = self.sim.people
+        ds, grid = self.joint
+        others = [dd for dd in ds if dd != d]
+        grid = np.moveaxis(grid, ds.index(d), -1).sum(axis=tuple(k for k,dd in enumerate(others) if dd not in known))
+        def levels(dd): # Each agent's level of a known dimension
+            strat = self.strats[dd]
+            if strat.female is not None:
+                return np.where(people.female.raw[uids], strat.female, 1 - strat.female)
+            return strat.level_of(people[strat.attr].raw[uids])
+        rows = np.broadcast_to(grid[tuple(levels(dd) for dd in others if dd in known)], (len(uids), grid.shape[-1]))
+        cdf = np.cumsum(rows, axis=1)
+        cdf = cdf/np.maximum(cdf[:, -1:], 1e-300)
+        return np.minimum((cdf <= rvs[:, None]).sum(axis=1), grid.shape[-1] - 1)
 
     def draw_joint(self, uids):
         """ In an agent-based run: the levels of a split over several dimensions at once, together, for some agents, given their age group if age is one of them """

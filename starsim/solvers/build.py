@@ -37,11 +37,11 @@ def init_model(sim):
     set_par_values(sim)
     for mod in sim.declared: # A level left out of a starting value by label starts at 0
         mod.graph.resolve_starting()
-    check_par_values(sim) # Not on a restart, so a fit can probe values at its bounds
     init_named_people(sim)
     sim.groups.init()
     sim.contact_rates = ss.solvers.ContactRates(sim)
     init_unit(sim)
+    check_par_values(sim) # Not on a restart, so a fit can probe values at its bounds; after the unit, which a bare value is in
     return
 
 
@@ -81,21 +81,75 @@ def init_flows(sim):
     People are born and die once, so these become the transitions of one disease, the first declared that is not a demographic module such as `ss.Pregnancy` (or, for births into a
     state that is given, the one it is a state of), whose people are everyone's: as agents, the diseases share the people, and
     in a compartmental run with several declared diseases, their states are tracked jointly (see `ss.solvers.init_joint_states()`). For the
-    same reason, births or deaths of everyone declared in more than one disease are an error.
+    same reason, births or deaths of everyone declared in more than one disease are an error, and a disease's own (e.g. `ssl.TB`'s, see
+    `background_of()`) births yield to the sim's births, and its deaths to the sim's deaths, with a note: the sim says how many are born and
+    die, and newborns start where the disease's own births put them, in the same proportions (e.g. `ssl.Measles`'s, into maternal immunity),
+    whether the sim's births are `ss.birth()`, `ss.Births`, or `ss.Pregnancy` (see `ss.solvers.Agents.born_where()`).
     """
+    dems = sim.pars.demographics.values()
+    flows = [tr for mod in dems if isinstance(mod, ss.demographics.Flows) for tr in mod.transitions]
+    coded = any(isinstance(mod, (ss.Births, ss.Pregnancy)) for mod in dems) # Newborn agents made by a module, not by a transition of the disease
+    born = coded or any(tr._inflow and not tr.migration for tr in flows)
+    dies = any(isinstance(mod, ss.Deaths) for mod in dems) or any(getattr(tr, 'every_state', False) for tr in flows)
+    removed = {}
+    for mod in [mod for mod in sim.declared if not isinstance(mod, ss.Demographics)]:
+        own = [tr for tr in background_of(mod) if (born if tr._inflow else dies)]
+        for tr in own:
+            del mod.graph.transitions[tr.name]
+        if own:
+            graph = mod.graph
+            graph.resolve_exits()
+            removed[mod.name] = own
+            if coded:
+                graph.born_into = [tr for tr in own if tr._inflow] or None
+            pruned = [tr for tr in own if not (coded and tr._inflow)]
+            exprs = [x for tr in graph.transitions.values() for x in [tr.rate, tr.dur, tr.noise, *sc.tolist(tr.p)]] + list(graph.exprs.values()) + [x for tf in graph.transfers.values() for x in [tf.rate, tf.dur]]
+            used = {id(leaf) for x in exprs if x is not None for leaf in x.leaves}
+            for key in [key for key,p in graph.pars.items() if id(p) not in used and any(p is leaf for tr in pruned for x in [tr.rate, tr.dur] if x is not None for leaf in x.leaves)]: # Those only they used, which would do nothing (any the sim's births keep are added again)
+                del graph.pars[key]
+                mod.pars.pop(key, None)
+            kinds = ' and '.join(kind for kind,inflow in [('births', True), ('deaths', False)] if any(tr._inflow == inflow for tr in own))
+            ss.note(f'"{mod.name}" leaves its own {sc.strjoin(tr.name for tr in own)} to the sim\'s {kinds}, which say how many are born and die', sim=sim)
     for flows in [mod for mod in sim.pars.demographics.values() if isinstance(mod, ss.demographics.Flows)]:
         for tr in flows.transitions:
-            named = tr.dest[0] if tr._inflow and tr.state_given else None # A state of one of the diseases
+            named = tr.dest if tr._inflow and tr.state_given else [] # States of one of the diseases (or several, split between them)
             hosts = [mod for mod in sim.declared if not isinstance(mod, ss.Demographics)] or sim.declared # Not a declared demographic module (ss.Pregnancy), whose own states (P) the deaths of everyone would end without its knowing
-            holder = next((mod for mod in sim.declared if named is not None and any(st is named for st in mod.graph.states.values())), hosts[0])
-            tr = sc.dcp(tr, memo={} if named is None else {id(named):named}) # The sim's own, so the module is unchanged if it is built again
+            holder = next((mod for mod in sim.declared if named and any(st is named[0] for st in mod.graph.states.values())), hosts[0])
+            tr = sc.dcp(tr, memo={id(st):st for st in named}) # The sim's own, so the module is unchanged if it is built again
             tr.of_population = True
-            holder.graph.add_flow(tr)
+            births = [b for b in removed.get(holder.name, []) if b.per_capita] if tr.per_capita and not named else []
+            for b in births: # Into the states of the disease's own births, in their proportions
+                into = sc.dcp(tr)
+                into.name, into.dest, into.state_given = (tr.name if len(births) == 1 else b.name), list(b.dest), True
+                if len(births) > 1:
+                    into.rate = tr.rate*(b.per_person/sum((o.per_person for o in births[1:]), births[0].per_person))
+                holder.graph.add_flow(into)
+            if not births:
+                holder.graph.add_flow(tr)
     holders = [mod.name for mod in sim.declared if flows_of(mod) and not isinstance(mod, ss.Demographics)] # A demographic module's own births (ss.Pregnancy's) beside the population's are warned of by the module (see ss.Pregnancy.init_pre())
     if len(holders) > 1:
         raise ValueError(f'births or deaths of everyone are declared in {sc.strjoin(holders)}; people are born and die once, whatever their diseases, so this would count them twice.\n'
                                       f'     Declare them once, for the population: ss.Sim(..., demographics=[ss.birth(rate=...), ss.death(rate=...)]).')
     return
+
+
+def background_of(mod):
+    """
+    A declared disease's own flows of everyone, which the sim's demographics replace (see `init_flows()`): its deaths from every state
+    (`ss.death(rate=...)`), and its births, at a crude rate (`ss.birth(rate=...)`, wherever its newborns start) or into its default state
+    (e.g. `ssl.TB`'s births that replace its deaths); not its deaths of the disease (`I >> ss.dead`), nor births into another state driven by
+    the people in its states (vertical transmission, e.g. `ss.unborn >> I @ p*b*I.n`)
+    """
+    graph = mod.graph
+    def background(tr):
+        if getattr(tr, 'every_state', False):
+            return True
+        if not tr._inflow or tr.migration or getattr(tr, 'of_population', False):
+            return False
+        Count, is_total = ss.expressions.Count, ss.expressions.is_total
+        counts = any(isinstance(leaf, Count) and not is_total(leaf, graph.people_states) and any(st.module is mod and st.people for st in leaf.states) for leaf in tr.rate.leaves)
+        return all(st is graph.default_state for st in tr.dest) or not counts
+    return [tr for tr in flows_of(mod) if background(tr)]
 
 
 def flows_of(mod):
@@ -124,6 +178,49 @@ def set_par_values(sim):
         else: # A setting kept as an attribute, or several holding the same ss.par (see collect_attr_pars())
             for attr in attrs:
                 mods[0].setattribute(attr, val)
+    bare_units(sim)
+    return
+
+
+def bare_units(sim, mods=None):
+    """
+    The unit of each bare number given in place of a typed value: a module's default or a value given with pars= (ss.SIR(beta=0.1),
+    ssl.AgentSIR(beta=0.1); see `ss.par.unit_of` and `ss.Pars.note_bare()`), or a crude rate of births, deaths, or migration, per year
+    (ss.birth(rate=0.02); see `ss.demographics.bare_rate()`). Without unit=, it is in that value's unit; with unit=, every bare number is in it.
+    Given `mods` (a module added to a sim already initialized), only theirs
+    """
+    declared = sim.declared if mods is None else []
+    if sim.pars.unit is None: # A module written as code keeps its default's unit already (see ss.Pars.update())
+        acts = any(isinstance(net, ss.Network) and net.has_acts for net in sim.pars.networks.values())
+        per_act = {id(leaf) for mod in declared for tr in mod.graph.transmissions for leaf in tr.rate.leaves} if acts else set() # On a network with acts, a bare beta is a probability per act, which has no unit
+        for p in [p for mod in declared for p in mod.graph.all_pars()]:
+            if p.unit_of is not None and sc.isnumber(p.raw) and id(p) not in per_act:
+                p.value = p.unit_of(p.raw)
+        return
+    unit = ss.time.normalize_unit(sim.pars.unit) # e.g. 'days'
+    def in_unit(v, kinds=ss.TimePar): # The same kind of value in the unit given, e.g. ss.peryear(0.02) as ss.perday(0.02)
+        return getattr(ss, type(v).__name__.replace(v.base[:-1], unit[:-1]))(v.value) if isinstance(v, kinds) and v.base not in [None, unit] else v
+    mods = sc.ifelse(mods, [mod for key in ss.modules.module_types() + ['custom'] for mod in sim.pars[key].values() if isinstance(mod, ss.Module)])
+    for pars in [mod.pars for mod in mods if isinstance(mod.pars, ss.Pars)]: # Written as code: the parameters set to a bare number
+        for key in pars._bare or []:
+            old = pars[key]
+            if isinstance(old, ss.TimePar):
+                pars[key] = in_unit(old)
+            elif in_unit(val := old.pars[first := next(iter(old.pars))]) is not val: # A distribution, whose first parameter was set (see _update_dist())
+                old.set(**{first:in_unit(val)})
+        pars.setattribute('_bare', None)
+    for mod in declared: # A crude rate given as a bare number, per year
+        for tr in [tr for tr in mod.graph.transitions.values() if tr.rate_note is not None]:
+            for p in [leaf for leaf in tr.rate.leaves if isinstance(leaf, ss.par)]:
+                raw = p.raw
+                given = raw.values if isinstance(raw, ss.timeseries) else [raw]
+                vals = [in_unit(v, ss.peryear) for v in given]
+                if all(new is v for new,v in zip(vals, given)): # Per year already, or retyped before (a restart)
+                    continue
+                p.value = ss.timeseries(raw.times, vals, interpolation=raw.interpolation, period=raw.period) if isinstance(raw, ss.timeseries) else vals[0]
+                size = ss.demographics.rate_size(p.raw)
+                if size is not None and size > 1: # Above 1 per person per year, so likely meant per year
+                    ss.warn(f'the rate of "{mod.name}.{tr.name}" is a bare number, so per {unit[:-1]}, the unit given: {size:.3g} per person per year. If it is per year, give ss.peryear(...)')
     return
 
 
@@ -194,6 +291,12 @@ def unknown_par(sim, coded, key, mods):
         listed += f' "{key}" is an option of Starsim: ss.options.{key} = ..., or for one sim, with ss.options.context({key}=...): sim.run().'
     elif not mods and (near := ss.expressions.did_you_mean(key, sorted(ss.SimPars.names()))) != '.': # Perhaps a setting of the sim, misspelled
         listed += f' Of the settings of the sim, {near[2:]}'
+    elif not mods and key in ['N', 'n', 'pop_size', 'popsize', 'n_people', 'population']: # Other frameworks' names
+        listed += f' The number of people is total_pop= (e.g. ss.Sim(..., total_pop=10_000)), and the number of agents, if run as agents, n_agents=.'
+    elif not mods and key in ['gamma', 'R0']:
+        durs = [opt for opt in options if opt.rpartition('.')[2].startswith('dur')]
+        listed += (f' A recovery rate gamma is given as its duration, 1/gamma, e.g. {durs[0].rpartition(".")[2] if durs else "dur_I"}=ss.days(1/gamma).' if key == 'gamma' else
+                   f' R0 is not a parameter: it follows from the model (sim.diseases[0].R0()); set the rate of transmission, beta, for the R0 wanted.')
     what = 'is no setting of the sim or parameter of the model' if not mods else 'is a parameter of more than one module'
     return sc.KeyNotFoundError(f'"{key}" (given by keyword, or in pars=) {what}. {listed}')
 
@@ -229,7 +332,7 @@ def check_par_values(sim):
             val = raw.value if isinstance(raw, ss.TimePar) else raw.array if isinstance(raw, ss.by) else raw
             if not (sc.isnumber(val) or isinstance(val, np.ndarray)): # E.g. a distribution or a function
                 continue
-            low, high = [(type(raw)(b) if isinstance(raw, ss.TimePar) else b).value if isinstance(b, ss.TimePar) else b for b in p.bounds] # A typed bound in the unit of the value
+            low, high = [(type(raw)(b) if isinstance(raw, ss.TimePar) else b.to(sim.unit) if sim.unit else b).value if isinstance(b, ss.TimePar) else b for b in p.bounds] # A typed bound in the unit of the value: of a bare value, the sim's, which it runs in
             tol = 1e-9*abs(high - low) # For rounding, e.g. on a log scale
             val = np.asarray(val, dtype=float)
             if np.any(val < low - tol) or np.any(val > high + tol):
@@ -257,7 +360,7 @@ def init_named_people(sim):
     sim.named_unsized = False # A named population with no number of agents of its own does not make the model agent-based
     sim.people_from = None # For people that come with a contact matrix, the matrix
     if named is None and pars.people is None and sim.declared:
-        places = {net.ref['place']:name for name,net in pars.networks.items() if getattr(net, 'ref', None)} # Each country's contact matrices
+        places = {net.ref['place']:name for name,net in pars.networks.items() if (getattr(net, 'ref', None) or {}).get('place')} # Each country's contact matrices (not those from a file, e.g. socialmixr's)
         if len(places) == 1:
             place, net = list(places.items())[0]
             named = sc.obj(place=place, year=None, n_agents=None, revision=None)
@@ -285,15 +388,16 @@ def init_named_people(sim):
 
 def init_unit(sim):
     """
-    Work out the sim's unit, which is the unit of the model's bare numbers: from unit=, then the typed
-    values in the modules (declared or written as code), then calendar dates (days), then a typed dt, start,
-    or stop, then calendar years, then the typed values of the other modules (networks, interventions, ...); else
-    time is in timesteps.
-    A model in years with no start starts in the year 2000
+    Work out the sim's unit. Given unit=, every bare number is in it. Otherwise a bare number is in the unit of the typed value it
+    stands in for (its default, or a value given with pars=; a crude rate of births or deaths is per year: see `bare_units()`), else in
+    the unit of the model's own typed values (its diseases', declared or written as code): if they have more than one unit,
+    or the run is written in another (a typed start or stop, dates, or calendar years), which unit is meant is not clear, and
+    this raises, asking for unit=. With no typed values in the model, the unit is that of dates (days), a typed dt, start,
+    or stop, calendar years, or the typed values of the other modules (networks, interventions, ...); else time is in timesteps.
+    A model in years with no start starts in the year 2000.
 
-    The unit belongs to the model, so how the run is written (its step, or a stop given as weeks) does
-    not change what the bare numbers mean. Whether the sim has a calendar is decided from its start (a date, or a
-    bare year from 1800 on), whatever the unit; with no start, a bare stop from 1800 on is a year only if unit= is years or not given (see `ss.timeline.calendar_of()`).
+    Whether the sim has a calendar is decided from its start (a date, or a bare year from 1800 on), whatever the unit; with no
+    start, a bare stop from 1800 on is a year only if unit= is years or not given (see `ss.timeline.calendar_of()`).
     """
     pars = sim.pars
     if pars.dt is None: # The finest of the default steps of the modules' classes (dt = ss.weeks(1) in a class body), for those given no dt= of their own
@@ -330,19 +434,19 @@ def init_unit(sim):
         order = ['day', 'week', 'month', 'year']
         unit = sorted(set(units), key=order.index)[0]
         source = 'the typed values in the model'
-        bare_in = lambda mod: [f'{mod.name}.{p.name}' if not p.literal else f'{p.raw} in {mod.name}' for p in mod.graph.all_pars() if p.slot in ['rate', 'dur'] and sc.isnumber(p.raw) and p.raw != 0] if mod in sim.declared else [] # 0 is 0 in any unit
-        own = {u for mod in setters if bare_in(mod) for u in mod_units(mod)} # The units of the modules that have bare numbers: a module's bare numbers are in its own unit (e.g. a disease's beta in the days of its durations, beside births per year)
-        if len(set(units)) > 1 and len(own) == 1:
-            unit = own.pop()
-            source = 'the typed values of the modules with bare numbers'
-        elif len(set(units)) > 1:
+        bare = [name for mod in setters for name in bare_numbers(sim, mod)] # The model's own bare numbers, which take its unit (those in place of a typed value already took that value's: see bare_units())
+        if len(set(units)) > 1:
             disagree = sorted(set(units), key=order.index) # The units of the typed values, which differ, with nothing else to give the unit
-            bare = [name for mod in setters for name in bare_in(mod)]
             if bare: # Which unit they are in cannot be guessed
                 raise TypeError(f'the typed values in the model have different units ({sc.strjoin(disagree)}), so the unit of the bare numbers {sc.strjoin(bare)} is not known. Set it with unit=, e.g. ss.Sim(..., unit=\'{unit}\').')
             run = {base(v) for v in durs} | ({'day'} if dates else set()) # The units the run is written in (dur=ss.days(100), or dates, which step by a day)
             if pars.dt is None and unit not in run: # The finest, as the most likely, but the step is then that small, which is worth saying unless the run is written in it
                 ss.warn(f'the typed values in the model have different units ({sc.strjoin(disagree)}), so its unit is the finest, {unit}s, and it steps by one {unit}; give dt= (e.g. dt=ss.{disagree[-1]}s(1)) or unit= to say otherwise')
+        run = {base(v):f'{base(v)}s' for v in durs} | ({'day':'dates'} if dates else {}) | ({'year':'calendar years'} if years else {}) # How the run is written; not dt=, a step, which may be longer than the model's unit (an ODE in days stepping by a month)
+        other = [u for u in order if u in run and u != unit]
+        if bare and other: # The bare numbers could as well be per unit of the run (a flu "infectious for a week" run in days, or a model in days run in calendar years)
+            raise TypeError(f'the bare numbers {sc.strjoin(bare)} would be per {unit}, the unit of the typed values in the model, but the run is written in {run[other[0]]}, so which unit they are in is not clear. '
+                            f'Say with unit=: ss.Sim(..., unit=\'{unit}\') makes them per {unit}, and unit=\'{other[0]}\' per {other[0]}; or give them a unit (e.g. ss.per{unit}(...) or ss.per{other[0]}(...)).')
     elif dates:
         unit, source = 'day', 'start and stop dates'
     elif is_dur(pars.dt) or isinstance(pars.dt, str):
@@ -359,6 +463,12 @@ def init_unit(sim):
         pars.dt = ss.years(pars.dt)
     sim.unit = unit
     sim.unit_source = source
+    if source: # Said only if it may surprise (kept in sim.notes whatever the verbosity): not when it is the unit of the model's own typed values, or of dates, unless bare numbers take it and the run is not written in it (stop=ss.days(50))
+        bare = [name for mod in sim.declared for name in bare_numbers(sim, mod)]
+        run = {base(v) for v in durs + [pars.dt] if is_dur(v)} | ({'day'} if dates else set())
+        obvious = source in ['the typed values in the model', 'start and stop dates'] and (not bare or run == {unit})
+        said = f': the bare numbers {sc.strjoin(bare[:3])}{" and others" if len(bare) > 3 else ""} are read in {unit}s (give unit= to say otherwise)' if bare and unit else ''
+        ss.note(f"unit='{unit}' (from {source}){said}", sim=sim, verbose=0 if obvious else None)
     sim.unit_base = unit or 'day' # With no unit, the arithmetic is done in days, but the times have no dates (see ss.Timeline.datevec) and are said to be steps
     sim.unitless = unit is None
     if sim.unitless: # A yearly cycle has no meaning when time is counted in steps
@@ -392,7 +502,9 @@ def init_lifetables(sim):
             if age is None:
                 raise ss.CapabilityError(f'"{name}" of "{mod.name}" is a death rate by age, from a life table, which needs each person\'s age; it cannot run with solver="{sim.solver}" unless the model is stratified by age.\n'
                                          f'     Stratify by age (e.g. sir.stratify(age=[0, 5, 15, 50, 65])), or run with solver="abm".')
-            p.value = ss.by(**{age.name:[ss.peryear(h) for h in table.hazards(age.edges)]})
+            named = getattr(sim, 'named_people', None) # The people's ages, if known, weight each group's rate (see ss.lifetable.hazards())
+            ages, counts = (named.ages, named.counts) if named is not None else sim.given_pyramid if sim.given_pyramid is not None else (None, None)
+            p.value = ss.by(**{age.name:[ss.peryear(h) for h in table.hazards(age.edges, ages, counts)]})
     return
 
 
@@ -475,8 +587,8 @@ def add_who_modifiers(sim):
             else:
                 if callable(where) and not isinstance(where, ss.conditions.Cond): # A function of the sim
                     others = (lambda func: lambda self, sim: ~np.asarray(ss.utils.call_fn(func, self=self, sim=sim), dtype=bool))(where)
-                    if ss.transitions.is_lifelong(where): # So is who it is not for
-                        others = ss.lifelong(others)
+                    if ss.transitions.is_fixed_for_life(where): # So is who it is not for
+                        others = ss.fixed_for_life(others)
                 else: # A condition, a state, or an array
                     others = ~ss.conditions.as_cond(where)
                 connectors[key] = ss.modify(f'{mod.name}.{name}', multiply=0, who=others, name=key)
@@ -554,6 +666,8 @@ def check_routes(sim):
             if tr._inflow:
                 continue
             counts = [leaf for leaf in (tr.rate.leaves if tr.rate is not None else []) if isinstance(leaf, ss.expressions.Count) and any(getattr(s, 'people', True) for s in leaf.states)]
+            sources = {id(st) for st in tr.source or []}
+            noted = [c for c in counts if not {id(st) for st in c.states} <= sources] # Not a count of the transition's own sources, e.g. doses/S.n, a number a day: exposure is not what it means
             others = [r for r in routes if r not in matrices] if counts and id(counts[0]) in met else routes
             infecting = mod.graph.counted(tr) if all(s.people for s in tr.source or []) else [] # A transmission at a rate on the fraction or number of people in a state of the disease, e.g. beta*I.frac
             if infecting and others: # It would infect whoever the routes say people meet, without them: refused, rather than ignoring them
@@ -562,9 +676,17 @@ def check_routes(sim):
                 raise ValueError(f'"{mod.name}.{name}" infects at a rate on the {"fraction" if dep == "frequency" else "number"} of people in {sc.strjoin(s.name for s in infecting)}, {tr.rate}{written}, '
                                  f'of everyone, whoever they meet; but this sim has {sc.strjoin(others)}, which {"says" if len(others) == 1 else "say"} who meets whom. '
                                  f'For transmission through {"it" if len(others) == 1 else "them"}, write the bare state, e.g. {tr.source[0].name} >> {tr.dest[0].name if tr.dest else "..."} @ beta*{infecting[0].name}; or remove the {"network" if len(others) == 1 else "networks"}')
-            if counts and others:
-                ss.note(f'"{mod.name}.{name}" uses {counts[0]} literally, so {sc.strjoin(others)} {"does" if len(others) == 1 else "do"} not apply to it; write the bare state (e.g. {counts[0].states[0].label_name}) for exposure through the routes', sim=sim)
+            if noted and others:
+                ss.note(f'"{mod.name}.{name}" uses {noted[0]} literally, so {sc.strjoin(others)} {"does" if len(others) == 1 else "do"} not apply to it; write the bare state (e.g. {noted[0].states[0].label_name}) for exposure through the routes', sim=sim)
     return
+
+
+def bare_numbers(sim, mod):
+    """ The rates and durations of a declared module given as bare numbers, whose unit is the sim's (0 is 0 in any unit; a series of bare numbers is as bare) """
+    if mod not in sim.declared:
+        return []
+    is_bare = lambda raw: (sc.isnumber(raw) and raw != 0) or (isinstance(raw, ss.timeseries) and not raw.typed) or (isinstance(raw, ss.seasonal) and sc.isnumber(raw.mean))
+    return [f'{mod.name}.{p.name}' if not p.literal else f'{p.raw} in {mod.name}' for p in mod.graph.all_pars() if p.slot in ['rate', 'dur'] and is_bare(p.raw)]
 
 
 def check_betas(sim, nets):
@@ -604,5 +726,7 @@ def check_betas(sim, nets):
                             raise ValueError(f'{where} is {val}, a probability per act, but "{net.name}" has no acts, so there is no act to be per; give a probability (or rate) per contact as a bare number, or give the network acts=')
                         val.resolve(net)
                     elif acts and ss.expressions.value_dimension(val) == -1:
-                        raise TypeError(f'{where} is {val!r}, a rate per unit time, but "{net.name}" has acts per unit time, so the two would multiply to a rate squared; give the probability per act, e.g. ss.peract({getattr(val, "value", val)}), or leave out acts=')
+                        others = sc.strjoin(f'{n.name}=ss.{val!r}' for n in nets if n is not net) or f'{net.name}=ss.peract(0.01)'
+                        raise TypeError(f'{where} is {val!r}, a rate per unit time, but "{net.name}" has acts per unit time, so the two would multiply to a rate squared. If it does not spread on "{net.name}", give a beta for each route, with 0 for it, '
+                                        f'e.g. beta=dict({others}, {net.name}=0); otherwise give a probability per act there (ss.peract(), at most 1), or leave out acts=')
     return

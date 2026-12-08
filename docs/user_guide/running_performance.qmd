@@ -62,7 +62,7 @@ For the same reason, in a loop that runs one sim many times with new parameter v
 
 ### Age groups
 
-A compartmental model's cost grows with its number of groups. Age groups of one width age by cohort, which is exact, so single years are as accurate as much finer groups aged at a rate ([Aging](populations_people.qmd#aging)): a TB model of India with 1-year groups ran 4× faster than with quarter-year groups aged at a rate, and was closer to exact aging. A longer step then often costs little accuracy, since the people move up a group at once whatever the step.
+A compartmental model's cost grows with its number of groups. Use narrow age groups only where rates change quickly with age, such as `[0, 0.25, 0.5, 1, 2, 5, 10, 20, 50]`, rather than narrow groups throughout ([Aging](populations_people.qmd#aging)). With single-year groups, `aging='cohort'` moves people up a group at once, which keeps cohorts together and is faster than aging at a rate: a TB model of India with 1-year groups ran 4× faster than with quarter-year groups aged at a rate, and was closer to exact aging.
 
 ### Substeps
 
@@ -153,7 +153,7 @@ class FastSEIR(ss.Module):
 
     def init_results(self):
         super().init_results()
-        self.define_results(*[ss.Result(name, kind='stock', groups=True) for name in 'SEIR'])
+        self.define_results(*[ss.StockResult(name, groups=True) for name in 'SEIR'])
 
     def init_post(self):
         super().init_post()
@@ -331,6 +331,7 @@ A model can be put behind a web page, so that others can change its inputs and s
 
 ```python
 import streamlit as st
+import matplotlib.pyplot as plt
 import starsim as ss
 
 def run_sim(immune, coverage):
@@ -349,7 +350,9 @@ coverage = st.slider('Coverage of the campaign on day 30', 0.0, 1.0, 0.5)
 
 sim = run_sim(immune, coverage)
 st.write('Infections:', round(sim.results.measles.infection.sum()))
-st.pyplot(sim.diseases.measles.plot())
+fig = sim.diseases.measles.plot()
+st.pyplot(fig)
+plt.close(fig) # Streamlit reruns the script on every change, so close each figure, or they pile up
 ```
 
 Saved as `app.py`, it runs (after `pip install streamlit`) with `streamlit run app.py`, which opens the dashboard in a browser.

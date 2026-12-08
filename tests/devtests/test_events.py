@@ -1,5 +1,5 @@
 """
-Test events and clocks as agents, and that agents by events (solver=ss.solvers.abm(step='events')) agree with agents by steps at a small step,
+Test events and clocks as agents, and that agents by events (solver=ss.solvers.abm(stepping='events')) agree with agents by steps at a small step,
 and with the exact compartmental solver
 """
 
@@ -92,7 +92,7 @@ def test_events_vs_abm():
     S, E, I, R = ss.states('S E I R')
     seir = ss.Disease(infection=S >> E @ 0.1*I, latent=ss.Transition(E, I, dur=ss.lognormal(mean=ss.days(4), std=ss.days(2))), recovery=I >> R @ 0.2, init_prev=0.01, name='seir')
     base = ss.Sim(seir, networks=ssl.StaticNet(n_contacts=6), n_agents=2000, unit='day', stop=80, **kw)
-    ev = ss.parallel(base.new(solver=ss.solvers.abm(step='events'), dt=1), n_runs=100, workers=2)
+    ev = ss.parallel(base.new(solver=ss.solvers.abm(stepping='events'), dt=1), n_runs=100, workers=2)
     ab = ss.parallel(base.new(solver='abm', dt=0.05), n_runs=100, workers=2)
     e, a = summary(ev, 'seir', 'I'), summary(ab, 'seir', 'I')
     ef, af = summary(ev, 'seir', 'R')[2:], summary(ab, 'seir', 'R')[2:]
@@ -107,7 +107,7 @@ def test_events_vs_gillespie():
     sir = ss.Disease(infection=S >> I @ 0.03*I, recovery=ss.Transition(I, R, dur=ss.days(10)), init_prev=0.01, name='sir')
     base = ss.Sim(sir, networks=ss.MixingPool(n_contacts=10), unit='day', stop=100, dt=1, **kw)
     g = ss.parallel(base.new(solver='gillespie', total_pop=2000), n_runs=300, workers=2)
-    e = ss.parallel(base.new(solver=ss.solvers.abm(step='events'), n_agents=2000), n_runs=300, workers=2)
+    e = ss.parallel(base.new(solver=ss.solvers.abm(stepping='events'), n_agents=2000), n_runs=300, workers=2)
     for state, i in [('I', 0), ('R', 2)]:
         gs, es = summary(g, 'sir', state), summary(e, 'sir', state)
         agree(gs[i:i+2], es[i:i+2], 0.02, f'{"peak" if i == 0 else "final"} {state}')

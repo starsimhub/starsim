@@ -117,7 +117,7 @@ A fitted initial condition is where the model has to start to match the data, no
 fit.plot()
 ```
 
-The original sim is not changed. The fit holds the best values (`fit.pars`, which can be passed to `ss.Sim(pars=...)`), the calibrated sim (`fit.sim`, already run), and the sim with the starting values (`fit.before`); everything else it holds is in the [appendix](#what-a-fit-holds).
+The original sim is not changed. The fit holds the best values (`fit.pars`, which can be passed to `ss.Sim(pars=...)`; a likelihood's own parameters given to `sim.fit()`, such as a dispersion, are not the sim's, so they are in `fit.table` and `fit.scoring` instead), the calibrated sim (`fit.sim`, already run), and the sim with the starting values (`fit.before`); everything else it holds is in the [appendix](#what-a-fit-holds).
 
 ```{python}
 fit.pars
@@ -131,6 +131,7 @@ Every parameter with `bounds` is fitted, wherever it is: a rate, a fraction, a d
 - Wide positive bounds (the high end 10 or more times the low end) are searched on a log scale, since going from 0.01 to 0.02 doubles transmission, but going from 0.11 to 0.12 hardly changes it. The fit says which.
 - A prior, `ss.par(1.5, bounds=[0.5, 4], prior=ss.normal(2, 0.3))`, is used by the methods that use likelihoods; without one, the prior is uniform over the bounds.
 - `penalty=` adds a function of the values to what a best fit minimizes, e.g. to keep a curve smooth: `sim.fit(penalty=lambda pars: 10*np.sum(np.diff(pars['curve'], 2)**2))`.
+- The start date (when an outbreak was introduced) is fitted as a setting of the sim, `ss.Sim(start=ss.par('2024-01-10', bounds=['2024-01-01', '2024-02-01']))`; `fit.pars.start` is a date.
 
 ### A value that isn't a parameter
 
@@ -147,7 +148,7 @@ data = truth.to_synthetic_data('sis.prevalence', noise=None)
 fit = ss.Sim(data=data, **settings).fit() # Fits rel_trans, with any other parameters that have bounds
 ```
 
-The value is then a parameter like any other: `fit.pars.rel_trans`, `ss.Sim(pars=dict(rel_trans=2))`, `sim.sensitivity()`, and `ss.parallel(sim, pars=dict(rel_trans=[1, 2]))` all find it by name.
+The value is then a parameter like any other: `fit.pars.rel_trans`, `ss.Sim(pars=dict(rel_trans=2))`, `sim.sensitivity_analysis()`, and `ss.parallel(sim, pars=dict(rel_trans=[1, 2]))` all find it by name.
 
 ### The data
 
@@ -155,7 +156,7 @@ The data have a time column (`date`, `year`, `t`, or `time`; an integer `year` i
 
 The data need not be on the model's time step, since each result knows what kind of quantity it is:
 
-- A **flow**, like reported cases, is summed over each interval of the data, from its date to the next: each week is dated by its first day. Data dated by the end of each period ("week ending") need their dates moved back by one period first, e.g. `data['date'] -= pd.Timedelta(days=7)`; Starsim warns if the last row starts a period that ends after the run, as end-labeled data often does.
+- A **flow**, like reported cases, is summed over each interval of the data, from its date to the next: each week is dated by its first day. Data dated by the end of each period ("week ending") need their dates moved back by one period first, e.g. `data['date'] -= pd.Timedelta(days=7)`; Starsim warns if the last row starts a period that ends after the run, as end-labeled data often does. Leave a period with no report as a row with no value (NaN), not out of the file: a row left out makes the row before it cover both periods, which Starsim warns about. Rows are sorted by time, and data on a flow spaced more closely than the model's step is an error in a fit.
 - A **stock** (like the number infectious) or a **ratio** (like prevalence) is compared with the model's value at the data's time.
 - Data by calendar year are compared over the year: a flow summed, and a stock or ratio averaged.
 
@@ -170,10 +171,10 @@ A column that matches no result gets a note listing the closest result names whe
 
 ### Which parameters matter
 
-A parameter that the results don't depend on can't be fitted. `sim.sensitivity()` needs no data: it samples the parameters over their bounds, runs the model at each, and gives the partial rank correlation of each parameter with a summary of each result (near 1 or -1, the result moves with the parameter; near 0, it doesn't):
+A parameter that the results don't depend on can't be fitted. `sim.sensitivity_analysis()` needs no data: it samples the parameters over their bounds, runs the model at each, and gives the partial rank correlation of each parameter with a summary of each result (near 1 or -1, the result moves with the parameter; near 0, it doesn't):
 
 ```{python}
-sens = sim.sensitivity(n=50, verbose=False)
+sens = sim.sensitivity_analysis(n=50, verbose=False)
 sens[['measles.I peak', 'measles.cases total']]
 ```
 
@@ -304,7 +305,7 @@ Strictly speaking, this is not the right thing to do: these runs all use the bes
 
 ### What can be fitted
 
-Every kind of value that a fit can take as a parameter, and how it is named in `fit.pars` (and so in `pars=`, `ss.Sim(pars=...)`, and `sim.sensitivity()`):
+Every kind of value that a fit can take as a parameter, and how it is named in `fit.pars` (and so in `pars=`, `ss.Sim(pars=...)`, and `sim.sensitivity_analysis()`):
 
 | What | Given as | Named in `fit.pars` |
 |---|---|---|
@@ -332,7 +333,7 @@ The likelihoods that `likelihood=` (or `ss.outcome(..., likelihood=)`) takes, an
 | `ss.binom(n=...)` | The probability; `n` is the number of trials | The positives among `n` people tested, e.g. a prevalence survey or a serosurvey | Yes |
 | `ss.bernoulli()` | The probability | Whether something happened, as 0 or 1, e.g. whether an outbreak was reported | Yes |
 | `ss.normal(std=...)` | The mean; `std` is the standard deviation | A continuous measure with noise of a known size, e.g. a fraction estimated with a standard error | Yes |
-| `ss.lognormal(std=...)` | The mean; `std` is the standard deviation | A positive measure whose noise grows with its size, e.g. a concentration in wastewater | Yes |
+| `ss.lognormal(log_std=...)` | The mean; `log_std` is the standard deviation of the log, so the noise is a fixed fraction of the value (`std=` is instead a fixed standard deviation on the natural scale) | A positive measure whose noise grows with its size, e.g. a concentration in wastewater; not counts that can be zero | Yes |
 | A function `fn(observed, model)` | Whatever the function says: it returns the log-likelihood of each value | Anything else, e.g. a beta-binomial from SciPy, or a normal whose variance grows with the mean | No: the default fit uses Nelder-Mead; a method with gradients (or NUTS) needs `require_jax=False`, and runs with Python in the loop |
 
 The priors that `ss.par(..., prior=)` takes. Without one, the prior is uniform over the bounds, on the value itself, even for a parameter searched on a log scale; give a parameter whose order of magnitude is uncertain a prior such as `ss.lognormal()`:

@@ -105,23 +105,18 @@ A disease can also say which step suits it, as a default: `dt = ss.weeks(1)` in 
 
 A typed value carries its own unit (`ss.perday(1.9)`, `ss.days(8)`) and is converted to the sim's step, so a model can mix units freely.
 
-A bare number is also accepted. The slot says what it is (after `@`, it is a rate, not a duration: `I >> R @ 8` is 8 per unit of time; for `dur=`, it is a duration), and the sim's unit says its unit. This page is the reference for how that unit is chosen; other pages link here. It is the first of these that applies:
+A bare number is also accepted. The slot says what it is (after `@`, it is a rate, not a duration: `I >> R @ 8` is 8 per unit of time; for `dur=`, it is a duration), and one rule says its unit. This page is the reference for it; other pages link here.
 
-1. `unit=` given to the sim, e.g. `unit='day'`.
-2. The typed values in the model's diseases, declared or written as code (`ss.days(8)` makes it days). The rates of births and deaths declared in a disease (`ss.birth()`, `ss.death()`) don't count, unless they are its only typed values.
-3. `start` or `stop` given as dates: days.
-4. A typed `dt` (`dt=ss.weeks(1)`), or else a typed `start`, `stop`, or `dur` (`dur=ss.days(50)`).
-5. `start` or `stop` given as years: years.
-6. The typed values of the networks, demographics, and interventions given to the sim, such as the yearly rates of `ss.birth()` and `ss.death()` given as `demographics=`. These never decide the unit when anything above does.
-7. None of these: time is counted in steps ([below](#time-in-steps)).
+**Give `unit=` and every bare number is in that unit.** Without it, a bare number is in the unit of the typed value it stands in for: the parameter's default (`ss.SIR(beta=0.1)` is 0.1 per day, since its default is `ss.perday(0.3)`; `ssl.AgentSIR(beta=0.1)` is per year, as its default is), a typed value given with `pars=` (`pars=dict(wane=1.5)` for a waning rate written `ss.peryear(1)` is 1.5 per year), or for a crude rate of births, deaths, or migration of everyone (`ss.birth(rate=0.02)`, `ss.Births(birth_rate=0.02)`), per year. Any other bare number, such as a β you write yourself, is in the unit of the model's own typed values, those in its diseases (declared or written as code): in `S >> I @ 1.9*I` beside `I >> R @ ss.days(8)`, the 1.9 is per day. This is the same for a declared disease and one written as code, and for a value given to the module, in `ss.Sim(pars=)`, `sim.new()`, `ss.parallel(pars=)`, or a fit.
 
-So in `S >> I @ 1.9*I` beside `I >> R @ ss.days(8)`, the 1.9 is per day, and adding `ss.birth(S, rate=ss.peryear(0.02))` to the disease, or `ss.birth(rate=ss.peryear(0.02))` to the sim's demographics, leaves it per day. The unit is never guessed from the size of a number, since 0.05 is plausible per day and per year. Nor is how many people a rate of births, deaths, or migration is per: it is per person unless `rate_per=` says otherwise (e.g. `rate_per=1000`; see [Data of your own](populations_people.qmd#data-of-your-own)). `sim.describe()` says where the unit came from, and the sim says so in a note when it came from anything other than the diseases' typed values or dates.
+If which unit is meant is not clear, the sim raises an error that asks for `unit=`:
 
-When the typed values of rule 2 have different units (days in one disease, years in another, say):
+- the model's own typed values have more than one unit (days in one disease, years in another, say), and it has bare numbers of its own;
+- or the run is written in another unit than those typed values: a typed start or stop (`stop=ss.days(200)` beside `ss.weeks(1)`, or `stop=ss.years(1)`), dates, or calendar years (`start=2000`). A flu "infectious for a week" run in days could have its β per day or per week.
 
-- if the diseases that have bare numbers all have their typed values in one and the same unit, that is the unit (e.g. a daily disease with a bare β, beside a yearly one with none);
-- otherwise, if there are any bare numbers, which unit they are in can't be known, and the sim raises an error that asks for `unit=`;
-- with no bare numbers, nothing depends on the unit: it is the shortest, and the sim warns that it steps by one of it, unless `dt=` is given.
+With no bare numbers, nothing depends on the unit: if the typed values differ, it is the shortest, and the sim warns that it steps by one of it, unless `dt=` is given. With no typed values in the model at all, the unit is that of how the run is written (dates: days; a typed `dt`, `start`, `stop`, or `dur`; calendar years: years), else of the typed values of the other modules (networks, demographics, interventions), else time is counted in steps ([below](#time-in-steps)).
+
+The unit is never guessed from the size of a number, since 0.05 is plausible per day and per year. Nor is how many people a rate of births, deaths, or migration is per: it is per person unless `rate_per=` says otherwise (e.g. `rate_per=1000`; see [Data of your own](populations_people.qmd#data-of-your-own)). With `unit='day'`, a bare crude rate is per day, so `ss.Births(birth_rate=0.02)` raises (7.3 a year is far too high), and `ss.birth(rate=1/(70*365))` is a life expectancy of 70 years, as a textbook model in days means. `sim.describe()` says where the unit came from, and the sim says so in a note.
 
 In a model that mixes daily disease dynamics with yearly demographics, type the disease's rates (`ss.perday(1.9)`) or give `unit='day'`, so that nothing depends on these rules.
 

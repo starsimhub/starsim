@@ -73,7 +73,7 @@ sim.run()
 sim.sir.plot()
 ```
 
-The sim says what it ran and some key results: 10,000 people (the default population) as an ODE, R0 = 3 as expected (=0.3/0.1), and the number of infections. Since nothing in this model is about individual people, Starsim runs it as a deterministic compartmental model (an ODE). Which population keyword you give chooses this: `total_pop=` (or none) runs compartments, `n_agents=` runs agents, and both run agents that each stand for several people ([Solvers](user_guide/running_solvers.qmd#how-starsim-chooses)). The same model can also be run as a stochastic model or as agents, as [the last section](#uncertainty-and-many-runs) shows.
+The sim says what it ran and some key results: 10,000 people (the default population) as an ODE, and the number of infections. `sim.describe()` says how it read the model, including R0 = 3 as expected (=0.3/0.1). Since nothing in this model is about individual people, Starsim runs it as a deterministic compartmental model (an ODE). Which population keyword you give chooses this: `total_pop=` (or none) runs compartments, `n_agents=` runs agents, and both run agents that each stand for several people ([Solvers](user_guide/running_solvers.qmd#how-starsim-chooses)). The same model can also be run as a stochastic model or as agents, as [the last section](#uncertainty-and-many-runs) shows.
 
 ## Checking the model
 

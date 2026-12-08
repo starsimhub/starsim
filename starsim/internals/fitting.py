@@ -3,7 +3,7 @@ Fitting sims to data: likelihoods, particle filters, samplers, and what `sim.fit
 
 These exist so that a model can be fitted, with its uncertainty, in the same way whichever solver runs it. Parameters are chosen by giving them bounds (`ss.par`), in declared modules or in the parameters of modules written as code. Some methods are for some solvers only: gradients come from JAX, and particle filters need a stochastic compartmental solver.
 
-Imported when it is first used (by `ss.fitting.X`, `sim.fit()`, or `sim.sensitivity()`), not by `import starsim`.
+Imported when it is first used (by `ss.fitting.X`, `sim.fit()`, or `sim.sensitivity_analysis()`), not by `import starsim`.
 
 Used with: agents and compartments; declared and coded modules
 """
@@ -234,6 +234,26 @@ def loglik(sim, data=None, likelihood=None, weights=None, by_series=False):
     return out if by_series else float(sum(out.values()))
 
 
+def impossible_row(sim, likelihood=None):
+    """ For a fit that cannot start: the first row of the data that its likelihood says cannot happen, and why """
+    liks = likelihoods(sim, likelihood=likelihood)
+    for col,(expected,model) in compare(sim).items():
+        bad = np.flatnonzero(~np.isfinite(logpdf(liks[col], expected, model)))
+        if len(bad):
+            i = bad[0]
+            obs, mod, lik = expected[i], model[i], liks[col]
+            name = f'ss.{type(lik).__name__}()' if isinstance(lik, ss.Dist) else getattr(lik, '__name__', 'its likelihood')
+            when = sim.data.index[lineup(sim)[col][2][i]]
+            if obs < 0:
+                why = 'a count cannot be negative'
+            elif obs == 0 and isinstance(lik, ss.lognormal):
+                why = 'a lognormal is for positive values only'
+            else:
+                why = f'the model gives {mod:n} there'
+            return f', since the data on {col} at {when} is {obs:n}, which {name} cannot give ({why}); check that row of the data, or choose another likelihood'
+    return '; check the data and the likelihoods'
+
+
 def freeze_prior(par):
     """ A parameter's prior as SciPy's frozen distribution, for its density (None if it has no prior, or a uniform one, which `logprior()` handles itself) """
     prior = par.prior
@@ -325,7 +345,6 @@ class ParticleFilter(sc.prettyobj):
             engine = mods[s.j].engine
             s.spans = [(np.flatnonzero(w).min(initial=len(w)) if w.any() else 0, np.flatnonzero(w).max(initial=0) + 1) for w in s.W] # The steps that each data point is worked out from
             s.read = self.reader(engine, s.name)
-            s.back = 0 if s.read is not None else self.reach(engine, s.name)
         self.engines = {j:mods[j].engine for j in sorted({s.j for s in self.series})}
         self.path = None
         return
@@ -398,6 +417,9 @@ class ParticleFilter(sc.prettyobj):
         """
         if self.sim.t.ti != 0: # A sim already run (or stepped) holds its state at the end, from which the particles would start: back to its start, with the same values, as sim.run() does
             self.sim.restart()
+        mods = list(self.sim.declared)
+        for s in self.series: # How far back each data point reaches, which a fitted delay changes (see reach())
+            s.back = 0 if s.read is not None else self.reach(mods[s.j].engine, s.name)
         rng = np.random.default_rng(rand_seed)
         total = 0.0
         self.path = None if swarm is not None else sc.obj()
@@ -1371,7 +1393,7 @@ class Fit(sc.prettyobj):
 
     Attributes:
         sim (`ss.Sim`): the calibrated sim: a copy of the original with the best-fit values, already run
-        pars (dict): the best-fit value of each fitted parameter; can be passed to `ss.Sim(pars=...)`
+        pars (dict): the best-fit value of each fitted parameter of the sim, which can be passed to `ss.Sim(pars=...)`; a likelihood's own given to `sim.fit()` (e.g. a dispersion, which is not the sim's) is in `table` and `scoring` instead
         table (df): parameter, initial value, best fit, and bounds (and with `method='if2'`, the lowest and highest of the chains' estimates, as `spread_lower` and `spread_upper`)
         before (`ss.Sim`): the sim with the initial values, already run
         objective (float): what the fit minimized, for the calibrated sim: its loss, or its negative log-likelihood (or log-posterior) if the fit used likelihoods; for a stochastic sim, the particle filter's estimate of it (with Optuna, where the filter can run the sim), or else the mean over several runs of each run's
@@ -1486,7 +1508,8 @@ class Fit(sc.prettyobj):
         """
         if 'n' in kwargs:
             raise TypeError('fit.project() takes n_runs= for the number of runs of each scenario, not n=')
-        names = list(self.table['par']) # With a parameter by level, one name for each level
+        own = self.scoring.lik_pars # A likelihood's own parameters (e.g. a dispersion given to sim.fit()), which are not the sim's
+        names = [name for name in self.table['par'] if name not in own] # With a parameter by level, one name for each level
         sims = []
         for label,change in (scenarios or dict(fit=None)).items():
             if change is None:
@@ -1525,9 +1548,9 @@ class Fit(sc.prettyobj):
     def summarize(self):
         """ Print the goodness of fit before and after, and return the estimates (a dataframe), which are printed too in a script (see `ss.utils.return_table()`) """
         if self.samples is None:
-            print(f'Fitted {len(self.pars)} parameter(s) by {self.method}, with {len(self.trials)} evaluations')
+            print(f'Fitted {len(self.pars) + len(self.scoring.lik_pars)} parameter(s) by {self.method}, with {len(self.trials)} evaluations')
         else: # The evaluations in JAX are not recorded
-            print(f'Fitted {len(self.pars)} parameter(s) by {self.method}')
+            print(f'Fitted {len(self.pars) + len(self.scoring.lik_pars)} parameter(s) by {self.method}')
         ss.utils.return_table(self.table, index=False) # Printed in a script; in a notebook, shown once, as what is returned
         print(f'{self.measure.capitalize()}: {self.objective_before:.4g} before, {self.objective:.4g} after') # The measure says how many runs, if several
         print(f'{converged_label(self.converged)}: {self.why}')
@@ -1932,13 +1955,15 @@ def central_slopes(fn, x, hs):
 
 
 def bound_value(b, raw):
-    """ A bound of a parameter in the unit of its value: a typed bound (e.g. `ss.days(3)`) is converted to the type of the parameter """
+    """ A bound of a parameter in the unit of its value: a typed bound (e.g. `ss.days(3)`) is converted to the type of the parameter, and a bound of a date (e.g. "2024-01-01") to a year, as the date is fitted """
+    if ss.timeline.is_date(raw):
+        return ss.date(b).years
     return (type(raw)(b) if isinstance(raw, ss.TimePar) else b).value if isinstance(b, ss.TimePar) else b
 
 
 def bounded_pars(probe, pars=None, unused=()):
     """
-    The parameters with bounds in an initialized sim, as `sim.fit()` and `sensitivity()` vary them
+    The parameters with bounds in an initialized sim, as `sim.fit()` and `sim.sensitivity_analysis()` vary them
 
     Args:
         probe (Sim): an initialized sim
@@ -2056,10 +2081,15 @@ def entry(name, p, levels=None, elements=None):
     return p.raw
 
 
+def type_of(raw):
+    """ The type of a typed value (to keep its unit, or give a date), or None """
+    return type(raw) if isinstance(raw, ss.TimePar) else ss.date if ss.timeline.is_date(raw) else None
+
+
 def start_values(raws):
-    """ The values of entries of `expand()` as numbers, and the type of each typed one (to keep its unit), or None """
-    x0 = np.array([raw.value if isinstance(raw, ss.TimePar) else raw for raw in raws], dtype=float)
-    return x0, [type(raw) if isinstance(raw, ss.TimePar) else None for raw in raws]
+    """ The values of entries of `expand()` as numbers (a date as a year), and the type of each typed one (see `type_of()`) """
+    x0 = np.array([raw.value if isinstance(raw, ss.TimePar) else ss.date(raw).years if ss.timeline.is_date(raw) else raw for raw in raws], dtype=float)
+    return x0, [type_of(raw) for raw in raws]
 
 
 def sensitivity(sim, pars=None, results=None, n=100, rand_seed=None, verbose=None):
@@ -2085,29 +2115,31 @@ def sensitivity(sim, pars=None, results=None, n=100, rand_seed=None, verbose=Non
     if not bounded:
         raise ValueError('sensitivity() needs parameters with bounds, e.g. beta = ss.par(0.3, bounds=[0.1, 0.5]).')
     names = list(bounded.keys())
-    lows, highs = [np.array([float(p.bounds[k]) for p in bounded.values()]) for k in [0, 1]]
+    lows, highs = [np.array([float(bound_value(p.bounds[k], p.raw)) for p in bounded.values()]) for k in [0, 1]]
     logs = log_scale(lows, highs) # Sampled on a log scale, as fit() searches them
     unit = sps.qmc.LatinHypercube(d=len(names), seed=rand_seed if rand_seed is not None else 1).random(n)
-    lo, hi = np.where(logs, np.log(lows), lows), np.where(logs, np.log(highs), highs)
+    lo, hi = lows.copy(), highs.copy()
+    lo[logs], hi[logs] = np.log(lows[logs]), np.log(highs[logs])
     X = lo + unit*(hi - lo)
-    X = np.where(logs, np.exp(X), X)
-    msim = ss.parallel(sim.new(verbose=0), pars={name:X[:, j].tolist() for j,name in enumerate(names)}, verbose=False) # The samples are not scenarios to list
+    X[:, logs] = np.exp(X[:, logs]) # Only where on a log scale, since exp() of e.g. a year overflows
+    types = [type_of(p.raw) for p in bounded.values()] # Each sample in the unit of its parameter, as its bounds are, not as a bare number in the sim's
+    msim = ss.parallel(sim.new(verbose=0), pars={name:[typed(v, cls) for v in X[:, j]] for j,(name,cls) in enumerate(zip(names, types))}, verbose=False) # The samples are not scenarios to list
     summaries = sc.obj()
     counts = set() # The counts of a state, by module and name
     for mod in probe.modules:
         graph = getattr(mod, 'graph', None)
         states = [s.name for s in mod.auto_state_list] + (list(graph.states) if graph is not None else [])
         counts |= {(mod.name, state) for state in states}
-    for modname,key,res in msim.results.walk():
+    for modname,key,res in msim.sims[0].results.walk(): # Run by run, since the runs can differ in length (e.g. fitting the start)
         if modname is None or res.columns is not None:
             continue
         if results is not None and key not in results:
             continue
         if results is None and not ((modname, key) in counts or res.kind == 'flow'):
             continue
-        vals = np.asarray(res.values)
-        summaries[f'{modname}.{key} peak'] = vals.max(axis=1)
-        summaries[f'{modname}.{key} {"total" if res.kind == "flow" else "final"}'] = vals.sum(axis=1) if res.kind == 'flow' else vals[:, -1]
+        vals = [np.asarray(s.results[modname][key].values) for s in msim.sims]
+        summaries[f'{modname}.{key} peak'] = np.array([v.max() for v in vals])
+        summaries[f'{modname}.{key} {"total" if res.kind == "flow" else "final"}'] = np.array([v.sum() if res.kind == 'flow' else v[-1] for v in vals])
     ranks = lambda v: sps.rankdata(v)
     RX = np.column_stack([ranks(X[:, j]) for j in range(len(names))])
     table = sc.dataframe(index=names)
@@ -2230,7 +2262,7 @@ def prior_draws(sim, n, rand_seed=None):
     """
     Values of the model's parameters drawn from their priors (`ss.par(prior=...)`, truncated to the bounds if it has them, as the samplers use it; or uniform over the bounds of one with bounds and no prior), for `ss.parallel(sim, priors=True)`
 
-    The draws are a Latin hypercube, as in `sim.sensitivity()`: each parameter's range is cut into
+    The draws are a Latin hypercube, as in `sim.sensitivity_analysis()`: each parameter's range is cut into
     `n` slices of equal probability with one draw in each, which covers it evenly in few runs.
 
     Returns a dict with a list of `n` values for each parameter that has a prior or bounds;
@@ -2246,21 +2278,22 @@ def prior_draws(sim, n, rand_seed=None):
     if drawn:
         unit = sps.qmc.LatinHypercube(d=len(drawn), seed=rand_seed).random(n)
     for (key,p),quantiles in zip(drawn.items(), unit.T if drawn else []):
+        bounds = [bound_value(b, p.raw) for b in p.bounds] if p.bounds is not None else None # In the unit of the value, as the prior is
         if p.prior is None:
-            vals = p.bounds[0] + quantiles*(p.bounds[1] - p.bounds[0])
+            vals = bounds[0] + quantiles*(bounds[1] - bounds[0])
         else:
             prior = sc.dcp(p.prior)
             prior.strict = False
             prior.init(trace=f'prior_{key}', seed=0, force=True)
             if p.bounds is not None: # The prior truncated to the bounds, as the samplers use it: the quantiles between those of the bounds
                 try:
-                    ends = [prior.cdf(b) for b in p.bounds]
+                    ends = [prior.cdf(b) for b in bounds]
                 except NotImplementedError as e:
                     errormsg = f'The prior of "{key}" ({type(prior).__name__}) has no distribution function to truncate it to its bounds with; use e.g. ss.normal(), ss.lognormal(), ss.gamma(), ss.beta_dist(), or ss.uniform()'
                     raise TypeError(errormsg) from e
                 quantiles = ends[0] + quantiles*(ends[1] - ends[0])
             vals = prior.ppf(quantiles)
-        out[key] = [float(v) for v in vals]
+        out[key] = [typed(v, type_of(p.raw)) for v in vals] # Typed, so a rate per year stays one in a sim in days
     if not out:
         errormsg = 'priors=True needs parameters with a prior or bounds, e.g. ss.par(0.3, prior=ss.normal(0.3, 0.05)) or ss.par(0.3, bounds=[0.1, 0.5])'
         raise ValueError(errormsg)
@@ -2686,11 +2719,8 @@ class Problem(sc.prettyobj):
         """ The objective at the initial values, which has to be finite """
         self.objective_before = value = self.objective(self.x0)
         if not np.isfinite(value): # Nothing can be compared with it, so the fit would wander
-            series = loglik(self.run(self.x0), likelihood=self.likelihood, weights=self.weights, by_series=True) if self.use_lik else {}
-            bad = [col for col,val in series.items() if not np.isfinite(val)]
             errormsg = f'The fit cannot start: its {self.label} at the starting values is {value}'
-            errormsg += f', from the data series {sc.strjoin(bad)}' if bad else ''
-            raise ValueError(errormsg + '; check the data (e.g. for negative or missing values) and the likelihoods')
+            raise ValueError(errormsg + (impossible_row(self.run(self.x0), self.likelihood) if self.use_lik else '; check the data and the loss'))
         return value
 
     def encode(self, x):
@@ -2791,6 +2821,21 @@ class Problem(sc.prettyobj):
                 break
         return points[chosen]
 
+    def shown(self, i, val, spec='.4g'):
+        """ Value i as a message shows it: a date as a date, not a year """
+        return str(ss.date(val)) if self.types[i] is ss.date else format(val, spec)
+
+    def dated(self, table):
+        """ The table of the fitted parameters, with the values of a date (e.g. the start) as dates, not years """
+        rows = [i for i,cls in enumerate(self.types) if cls is ss.date]
+        cols = [col for col in ['initial', 'best', 'low', 'high', 'median', 'lower', 'upper', 'spread_lower', 'spread_upper'] if col in table]
+        if rows:
+            table[cols] = table[cols].astype(object)
+            for i in rows:
+                for col in cols:
+                    table.at[i, col] = ss.date(table.at[i, col])
+        return table
+
     def par_table(self, best):
         """ The table of the fitted parameters: each one's starting value, best value, and bounds, with its label if any has one """
         table = pd.DataFrame(dict(par=self.names, initial=self.x0, best=best, low=self.lows, high=self.highs))
@@ -2879,17 +2924,25 @@ class Problem(sc.prettyobj):
         for msg in notes:
             ss.note(msg, sim=after, verbose=self.verbose)
         zs, zlo, zhi = self.encode(best), self.encode(self.lows), self.encode(self.highs) # On the scale searched on, so a value near the low end of a log scale is not at its bound
-        for name,z,lo,hi,val,low,high in zip(names, zs, zlo, zhi, best, self.lows, self.highs):
+        for i,(name,z,lo,hi,val,low,high) in enumerate(zip(names, zs, zlo, zhi, best, self.lows, self.highs)):
             if min(z - lo, hi - z) < 0.01*(hi - lo):
-                ss.warn(f'the best-fit value of "{name}" ({val:n}) is at one of its bounds [{low:n}, {high:n}]; consider widening them', ss.errors.AtBound)
+                ss.warn(f'the best-fit value of "{name}" ({self.shown(i, val, "n")}) is at one of its bounds [{self.shown(i, low, "n")}, {self.shown(i, high, "n")}]; consider widening them', ss.errors.AtBound)
         final = float(np.mean(scores)) + self.penalty(best)
-        if out.converged and self.stochastic and 'zs' not in out and final > self.objective_before: # A best fit of a stochastic sim, whose scores are noisy, that did not find better values
-            out.converged = False
-            out.why += f'; but rerun with the same seeds, the best values score {final:.4g}, worse than the initial values ({self.objective_before:.4g}), so the best trial may have been chance; try more trials (n_trials=) or ' + ('more particles (particles=)' if self.particles else 'more runs a point (n_runs=)')
+        more = 'try more trials (n_trials=) or ' + ('more particles (particles=)' if self.particles else 'more runs a point (n_runs=)')
+        tried = [t['objective'] for t in self.trials if np.isfinite(t['objective'])] if method != 'if2' else [] # IF2's trials score its passes, with the values perturbed, not points
+        trial = min(tried, default=np.inf) # The best score of the search, which the rerun should come near
+        if self.stochastic and 'zs' not in out: # A best fit of a stochastic sim, whose scores are noisy
+            if final - trial > max(abs(trial), 1): # E.g. a run that dies out, where the best trial did not
+                ss.warn(f'rerun, the best values score {final:.4g}, far worse than the best trial ({trial:.4g}), so fit.sim may not show the fit; {more}')
+                out.converged = False
+                out.why += f'; but rerun, the best values score {final:.4g}, far worse than the best trial ({trial:.4g})'
+            elif out.converged and final >= self.objective_before: # It did not find better values
+                out.converged = False
+                out.why += f'; but rerun with the same seeds, the best values score {final:.4g}, no better than the initial values ({self.objective_before:.4g}), so the best trial may have been chance; {more}'
         if self.verbose:
             print(f'{converged_label(out.converged)}: {out.why}')
             print(f'The {self.label} is {final:.4g} at the best values and {self.objective_before:.4g} at the initial values')
-        best_pars = sc.obj(to_pars(names, self.fitted, best, self.types, self.elements, levels=self.levels)) # Every value, the likelihoods' own too, with levels gathered as the parameter was given
+        best_pars = sc.obj(to_pars(names, self.fitted, best, self.types, self.elements, external=self.external, levels=self.levels)) # The sim's, with levels gathered as the parameter was given; a likelihood's own are in scoring
         diagnostics = sc.obj(divergences=out.get('divergences'), acceptance=out.get('acceptance'), tolerance=out.get('tolerance'), generations=out.get('generations'), band=out.get('band'), rhat_target=out.get('rhat_target', RHAT_TARGET),
                              log_evidence=out.get('log_evidence'), beta=out.get('beta'), loglik_sd=out.get('loglik_sd'))
         lik_pars = {name:(p, float(val)) for name,p,val,ext in zip(names, self.fitted.values(), best, self.external) if ext} # Set on the parameter itself, see to_pars()
@@ -2897,7 +2950,7 @@ class Problem(sc.prettyobj):
         trajectories = None
         if out.get('paths') is not None: # A run kept with each draw, in the order of the samples (chain by chain)
             trajectories = [path for chain in out.paths for path in chain]
-        return Fit(sim=after, before=before, pars=best_pars, table=out.table, trials=pd.DataFrame(self.trials), method=method,
+        return Fit(sim=after, before=before, pars=best_pars, table=self.dated(out.table), trials=pd.DataFrame(self.trials), method=method,
                    objective=final, objective_before=self.objective_before,
                    measure=self.label,
                    samples=out.get('samples'), diagnostics=diagnostics, converged=out.converged, why=out.why, scores=scores, scoring=scoring, study=out.get('study'), trajectories=trajectories)
@@ -2946,7 +2999,7 @@ def fit_scipy(problem, method='nelder-mead', scan=None, restarts=None, **options
     if len(results) == 1: # Nothing to compare it with, so SciPy's own stopping rule
         return sc.obj(best=best, converged=bool(result.success), why=f'{result.message} ({evals} evaluations)')
     tol = 0.1 if p.use_lik else max(1e-3*abs(result.fun), 1e-6) # A tenth of a unit of log-likelihood, or 0.1% of a goodness of fit (which can be 0)
-    at = lambda res: f' at {sc.strjoin([f"{name}={val:.4g}" for name,val in zip(p.names, p.decode(res.x))])}' if len(p.names) <= 3 else '' # Where each search ended, if that is short
+    at = lambda res: f' at {sc.strjoin([f"{name}={p.shown(i, val)}" for i,(name,val) in enumerate(zip(p.names, p.decode(res.x)))])}' if len(p.names) <= 3 else '' # Where each search ended, if that is short
     ends = sc.strjoin([f'{res.fun:.4g}{at(res)}' for res in results], sep='; ')
     converged = bool(results[1].fun - result.fun <= tol)
     if converged:

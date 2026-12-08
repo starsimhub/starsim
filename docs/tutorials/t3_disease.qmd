@@ -254,7 +254,7 @@ for label, k in {'Everyone equally infectious': None, 'k = 1': 1, 'k = 0.2': 0.2
     print(label, '- fraction that die out:', np.mean(total < 20), '- median size of the outbreaks that take off:', np.median(total[total >= 20]))
 ```
 
-Each case infects about 1.5 others on average in all three, but the more concentrated transmission is, the more often an introduction dies out: with k = 0.2, roughly 9 in 10 do (40 runs pin a fraction down only to within about 5 points), since the first case is most likely one who infects nobody. Susceptibility can differ in the same way, with `rel_sus=`. A distribution there means variation between people, so the model runs as agents; a compartmental run would use its mean. For other values that each person has, drawn once or when something happens to them (e.g. a severity at infection), see `ss.attr()` in [Diseases](../user_guide/building_diseases.qmd).
+Each case infects about 1.5 others on average in all three, but the more concentrated transmission is, the more often an introduction dies out: with k = 0.2, about 8 in 10 do (40 runs pin a fraction down only to within about 15 points, as the first row shows against its 2 in 3), since the first case is most likely one who infects nobody. Susceptibility can differ in the same way, with `rel_sus=`. A distribution there means variation between people, so the model runs as agents; a compartmental run would use its mean. For other values that each person has, drawn once or when something happens to them (e.g. a severity at infection), see `ss.attr()` in [Diseases](../user_guide/building_diseases.qmd).
 
 ### Counting each person's infections
 

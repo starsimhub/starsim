@@ -225,7 +225,7 @@ def load_camdl(filename, pars=None, scenario=None, solver='ode', camdlc=None, ve
     file = filename if isinstance(filename, str) else None
     name = m.get('name') if m.get('name') is not None else (os.path.splitext(os.path.basename(file))[0] if file else 'camdl')
     src = Source(name, 'camdl', file)
-    pars = dict(pars or {})
+    pars = src.given_pars(pars)
     docs = ir.get('docs', {}).get('parameters', {})
     unit = units.get(m.get('time_unit', 'days'), 'day')
     used = set()

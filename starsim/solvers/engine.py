@@ -9,6 +9,7 @@ import zlib
 import inspect
 import re
 import numpy as np
+import pandas as pd
 import sciris as sc
 import starsim as ss
 from types import SimpleNamespace as Bunch # A plain object with attributes; much faster to read than an objdict, which matters inside the ODE's right-hand side
@@ -64,6 +65,12 @@ def ratio_parts(expr):
     return [expr]
 
 
+def expr_kind(expr):
+    """ The kind of a result given as an expression that is not a ratio: a flow if it is made of flows (and numbers), else a stock """
+    leaves = expr.leaves
+    return 'flow' if any(isinstance(leaf, ss.expressions.Flow) for leaf in leaves) and all(isinstance(leaf, (ss.expressions.Flow, ss.par)) for leaf in leaves) else 'stock'
+
+
 def changed(old, new):
     """ Whether the number inside a typed quantity differs from the one it was converted from, which can be changed in place: so `convert()` and `Engine.value()` convert it again """
     if isinstance(new, np.ndarray):
@@ -110,10 +117,11 @@ def group_rows(sim, npts, row_bytes, budget, name=None):
     """
     The time points at which results are kept by group: each one, or the start of every few steps if each one would take more than `budget` bytes
 
-    The number of steps between them is the shortest of a week, two weeks, four weeks, a quarter, half a year, or
-    a year (or of 2, 5, 10, 20, ... steps for a sim with no unit, or one longer than a day) that keeps them within
-    the budget. A row of values by group then holds a flow added up over its steps, and anything else as it is
-    at the start of them (so a ratio of states is the ratio then). See `ss.Result.select()`.
+    The time between them is the shortest of a calendar month, quarter, half-year, year, 2 years, 5 years, or 10 years
+    (so that resampling to months or years takes whole rows; for a sim with no dates, 1, 2, 4, 13, 26, or 52 weeks; for one
+    with no unit, or a step longer than a day, 2, 5, 10, 20, ... steps) that keeps them within the budget. A row of values
+    by group then holds a flow added up over its steps, and anything else as it is at the start of them (so a ratio of
+    states is the ratio then). See `ss.Result.select()`.
 
     Args:
         npts (int): the number of time points
@@ -131,16 +139,21 @@ def group_rows(sim, npts, row_bytes, budget, name=None):
     most = max(int(budget//row_bytes), 2) # The most rows that fit
     need = int(np.ceil((npts - 1)/(most - 1))) # The fewest steps per row
     days = float(sim.t.dt.days) if sim.unit is not None else None
-    if days is not None and days <= 1:
-        ladder = [max(int(round(d/days)), 1) for d in [7, 14, 28, 91, 182, 364]]
+    if days is not None and days <= 1 and sim.t.calendar is not None and len(sim.t.timevec) == npts: # Calendar months, quarters, half-years, and years, so that resampling to them (see ss.Result.resample()) takes whole rows
+        idx = pd.DatetimeIndex(sim.t.timevec)
+        month = np.asarray(idx.year*12 + idx.month - 1)
+        ladder = [(label, np.unique(month//m, return_inverse=True)[1]) for m,label in [(1, 'month'), (3, 'quarter'), (6, 'half-year'), (12, 'year'), (24, '2 years'), (60, '5 years'), (120, '10 years')]]
     else:
-        ladder = [m*10**e for e in range(8) for m in [1, 2, 5]]
-    every = next((k for k in ladder if k >= need), need)
-    rows = np.arange(npts)//every # Each `every` steps, from the start
-    starts = np.arange(rows[-1] + 1)*every
-    unit = sim.unit or 'step'
-    span = f'{every} {unit}s' if days is None else f'{every*days:g} days'
-    ss.note(f'the results of "{name}" are kept by group every {span} (a flow added up over them), since every {unit} would take {npts*row_bytes/1e6:,.0f} MB; '
+        if days is not None and days <= 1:
+            steps = [max(int(round(d/days)), 1) for d in [7, 14, 28, 91, 182, 364]]
+        else:
+            steps = [m*10**e for e in range(8) for m in [1, 2, 5]]
+        unit = sim.unit or 'step'
+        ladder = [(f'{k} {unit}s' if days is None else f'{k*days:g} days', np.arange(npts)//k) for k in steps if k >= need]
+    span, rows = next(((span, rows) for span,rows in ladder if rows[-1] < most), (f'{need} steps', np.arange(npts)//need)) # Each `span`, from the start
+    starts = np.flatnonzero(np.diff(rows, prepend=-1))
+    step = 'step' if days is None else f'step ({days:g} day{"s" if days != 1 else ""})'
+    ss.note(f'the results of "{name}" are kept by group every {span} (a flow added up over them), since every {step} would take {npts*row_bytes/1e6:,.0f} MB; '
             f'name the results to keep by group with group_results=[...] to keep them more often', sim=sim)
     return rows, starts
 
@@ -180,10 +193,10 @@ def init_people(sim):
     t = mods[0].t # On the timeline of the first disease, whose states hold everyone (see people_counts())
     kw = dict(module='People', timevec=t.timevec, scale=False)
     sim.results += [
-        ss.Result('alive', label='Number alive', values=np.zeros(t.npts), kind='stock', **kw),
-        ss.Result('birth', label='Births', values=np.zeros(t.npts), kind='flow', **kw),
-        ss.Result('death', label='Deaths', values=np.zeros(t.npts), kind='flow', **kw),
-        ss.Result('emigration', label='Emigrants', values=np.zeros(t.npts), kind='flow', **kw),
+        ss.StockResult('alive', label='Number alive', values=np.zeros(t.npts), **kw),
+        ss.FlowResult('birth', label='Births', values=np.zeros(t.npts), **kw),
+        ss.FlowResult('death', label='Deaths', values=np.zeros(t.npts), **kw),
+        ss.FlowResult('emigration', label='Emigrants', values=np.zeros(t.npts), **kw),
     ]
     return
 
@@ -378,9 +391,13 @@ class CountState:
         """ The number in this state as a fraction of the module's people """
         return self.engine.frac([self.state])
 
-    def count(self):
-        """ The number of agents in this state, which a compartmental run does not have (as `people.alive.count()`); the number of people in it is `.n` under every solver """
-        self.no_agents('.count()')
+    def count_agents(self):
+        """ The number of agents in this state, which a compartmental run does not have (as `people.alive.count_agents()`); the number of people in it is `.n` under every solver """
+        self.no_agents('.count_agents()')
+
+    def __getattr__(self, attr):
+        ss.v3_deprecations.check_attr(type(self), attr) # One of Starsim 3's, e.g. count()
+        raise AttributeError(f'{type(self).__name__!r} object has no attribute {attr!r}')
 
     def __or__(self, other):   return ss.conditions.as_cond(self) | ss.conditions.as_cond(other) # As a condition, as agents' states are, e.g. (sir.I | sir.R).n
     def __ror__(self, other):  return ss.conditions.as_cond(other) | ss.conditions.as_cond(self)
@@ -616,14 +633,15 @@ class Engine(Effects):
         module (`ss.Module`): the module whose graph is run
         sim (`ss.Sim`): the sim
         solver (str): the solver it is laid out for, if not the sim's (the ODE, when it is laid out to choose the solver: see `ss.solvers.choose.lay_out()`)
+        graph (`ss.graph.Graph`): the part of the module's graph it runs, if not all of it (the counts of an agent run: see `Compartmental._for_counts()`)
     """
     max_map_bytes = 2e9 # The most memory a map between groups may take in a compartmental run (see dim_map())
     group_bytes = 100e6 # The most memory that a module's results may take by group in one run; above it, they are kept every few steps (see ss.solvers.group_rows())
 
-    def __init__(self, module, sim, solver=None):
+    def __init__(self, module, sim, solver=None, graph=None):
         super().__init__(module, sim)
         self.solver = solver or sim.solver
-        self.graph = module.graph
+        self.graph = module.graph if graph is None else graph
         self.fixed = dict() # Converted values of plain parameters, which hold for the whole run
         self.arities = dict() # Whether each user function takes uids: see takes_uids()
         self.held_series = dict() # Values that vary in time, at the start of each step of the sim: see held_value()
@@ -631,7 +649,7 @@ class Engine(Effects):
         self.dwells = sc.obj() # Dwell-time information for each transition that has one
         self.flowcounts = {name:0.0 for name in list(self.graph.transitions) + self.graph.destinations()} # Events in the current step, and those of each destination of a transition with several ('cin.X')
         self.stocks = dict() # The number in each state at the start of the step
-        self._by_group = False # Whether rates are being worked out for groups rather than for agents (in an agent-based run, for the states that are counts)
+        self._by_group = False # Whether rates are being worked out for groups rather than for agents (in an agent-based run, e.g. the amount of an inflow)
         self.strain = None # The position of the module's strain dimension, if it has one
         self.move_levels = dict() # For each transition with move=: see moves()
         self._strain = None # The strain whose force of infection is being worked out
@@ -720,7 +738,7 @@ class Engine(Effects):
                 first = levels == 0
                 if flag:
                     split = split*strat.fracs(coords)
-                    frac = first if strat.kind == 'age' else strat.fracs(coords) # People are born into the youngest group
+                    frac = first if strat.kind == 'age' else strat.fracs(coords) if state.people else np.full(len(levels), 1/strat.n) # People are born into the youngest group, and a count's inflow is a total shared evenly between its levels
                     inflow = inflow*frac
                     factors.append(frac)
                     local = local*(1.0 if strat.kind == 'space' else frac)
@@ -735,6 +753,12 @@ class Engine(Effects):
                 ds, grid = sim.groups.joint
                 product = np.prod([sim.groups.strats[d].fractions[coords[:, d]] for d in ds], axis=0)
                 split = split*np.divide(grid[tuple(coords[:, d] for d in ds)], product, out=np.zeros(sim.groups.n_groups), where=product>0)
+            if sim.groups.joint is not None and not sim.groups.joint_from_people and all(flags[d] for d in sim.groups.joint[0]): # Newborns too, as agents draw them (see Groups.draw_given())
+                ds, grid = sim.groups.joint
+                ages = tuple(k for k,d in enumerate(ds) if sim.groups.strats[d].kind == 'age')
+                cond = grid/np.maximum(grid.sum(axis=tuple(k for k in range(len(ds)) if k not in ages), keepdims=True), 1e-300) # Newborns: the others given their age group (or the joint split itself, with no age)
+                product = np.prod([sim.groups.strats[d].fractions[coords[:, d]] for k,d in enumerate(ds) if k not in ages], axis=0)
+                inflow = inflow*np.divide(cond[tuple(coords[:, d] for d in ds)], product, out=np.zeros(sim.groups.n_groups), where=product>0)
             self.applies[state.name] = np.array(flags, dtype=bool)
             self.state_split[state.name] = sim.groups.fold(split) # People in a group with no level of a dimension (outside its who=) are counted at its first level
             self.inflow_splits[state.name] = sim.groups.fold(inflow)
@@ -895,12 +919,18 @@ class Engine(Effects):
         return np.where(self.sim.groups.group_coords[:, d] == strat.female, p, 1 - p)
 
     def inflow_dims(self, tr):
-        """ The dimensions an inflow with a rate is given at, so arrives at the same level (see `inflow_split()`): those of its values by level, and the places, if it uses the number in one """
+        """ The dimensions an inflow with a rate is given at, so arrives at the same level (see `inflow_split()`): those of its values by level, or of the amounts its modifiers add or set (see `added_dims()`), and if it uses a count, the places (or for an inflow into a count, all of its levels, where the count is read) """
         name = tr.dest[0].name
-        dims = set(self.by_dims(tr.rate))
+        dims = set(self.by_dims(tr.rate)) | self.added_dims(tr)
         if any(isinstance(leaf, ss.expressions.Count) for leaf in tr.rate.leaves):
-            dims |= {d for d,strat in enumerate(self.sim.groups.strats) if strat.kind == 'space'}
+            dims |= {d for d,strat in enumerate(self.sim.groups.strats) if strat.kind == 'space' or not tr.dest[0].people}
         return sorted(d for d in dims if self.applies[name][d])
+
+    def added_dims(self, tr):
+        """ The dimensions of the amounts the modifiers of an inflow add or set by level (ss.modify(..., add=ss.by(patch=[...])) adds that much in each place); a multiplier scales the inflow where it would arrive anyway """
+        keys = [(self.mod.name, 'transition', tr.name)] + [(self.mod.name, 'par', leaf.name) for leaf in tr.rate.leaves if isinstance(leaf, ss.par)] # Of the inflow, or of a parameter in its rate (an amount added to it: see ss.solvers.build.add_inflow_pars())
+        mods = [m for key in keys for m in self.sim.modifiers.get(key) or []]
+        return {d for m in mods if m.op != 'multiply' and isinstance(m.amount, (ss.by, ss.par, ss.expressions.Expr)) for d in self.by_dims(ss.expressions.as_expr(m.amount))}
 
     def init_immunity(self):
         """
@@ -1476,6 +1506,10 @@ class Engine(Effects):
         """ The number in some states as it is used in a rate: in a model with places, the number in the same place """
         return self.count(states)
 
+    def own_dims(self, state):
+        """ The dimensions besides the places of a state that is not people (mosquitoes by village), at whose level each group reads it (see `Compartmental.local_count()`); none for people """
+        return [] if state.people else [d for d in np.flatnonzero(self.applies[state.name]) if self.sim.groups.strats[d].kind != 'space']
+
     def local_frac(self, states):
         with np.errstate(invalid='ignore', divide='ignore'): # As frac()
             return self.local_count(states)/self.local_count(self.graph.people_states)
@@ -1506,6 +1540,8 @@ class Engine(Effects):
             for name,states in others.items():
                 out = out + self.sim._declared_module(name).engine.count_weighted(states, expr)
             return out
+        if expr.kind == 'group': # Of this disease's states, in each group itself (see Compartmental.at_levels())
+            return self.count(own, total=False)
         method = dict(n='local_count', total='total_count', frac='local_frac')[expr.kind]
         out = getattr(self, method)(own) if own else 0.0
         for name,states in others.items():
@@ -1666,11 +1702,19 @@ class Engine(Effects):
         return
 
     def note_density(self):
-        """ Say if an infection at a rate per person grows with a count of people (density-dependent), and is fast for that, which is often a count written for a fraction """
+        """ Say if an infection at a rate per person grows with a count of people (density-dependent), and is fast for that, which is often a count written for a fraction; or if it reads no state at all, which is often a transmission missing its `* I` """
         sim = self.sim
+        E = ss.expressions
+        for tr in self.graph.acquisitions:
+            reads = any(isinstance(leaf, (ss.transitions.State, E.Count, E.Stock, E.Flow)) for leaf in getattr(tr.rate, 'leaves', []))
+            if str(tr.guessed.get('acquisition', '')).startswith('out of') and not reads: # Taken as an acquisition only for leaving the first state, with no transmission in the module
+                ss.note(f'{tr.name} ({sc.strjoin(st.name for st in tr.source)} >> {sc.strjoin(st.name for st in tr.dest)}) has a rate that reads no state, so it is not transmission: people are infected at that rate whoever is infectious. '
+                        f'For transmission, multiply by the infectious state (e.g. beta * I); if it is meant (a force of infection from outside), give acquisition=True', sim=sim)
         for tr in self.graph.acquisitions: # An infection at a rate per person that grows with a count of people, which is often a count written for a fraction
-            if tr.people and not tr._inflow and tr.rate is not None and tr.flow_given is None and ss.expressions.count_power(tr.rate) > 0 and not self.plausible_density(tr): # Not for the whole flow written without a total (beta*S*I), which says so
-                ss.note(f'{tr.name} has a rate per person of {ss.expressions.format_expr(tr.rate)}, which grows with the number of people (density-dependent), and is fast for that: one infectious person would infect {self.density_rate(tr):,.3g} people a day, if everyone were susceptible. For a fraction of the population, write .frac (e.g. I.frac), or write the transmission with the bare state (e.g. beta * I)', sim=sim)
+            if tr.people and not tr._inflow and tr.rate is not None and ss.expressions.count_power(tr.rate) > 0 and not self.plausible_density(tr):
+                written = f'is the flow {ss.expressions.format_expr(tr.flow_given)}' if tr.flow_given is not None else f'has a rate per person of {ss.expressions.format_expr(tr.rate)}'
+                fix = 'divide the whole flow by the population (e.g. beta * S * I / N)' if tr.flow_given is not None else 'write .frac (e.g. I.frac), or write the transmission with the bare state (e.g. beta * I)'
+                ss.note(f'{tr.name} {written}, which grows with the number of people (density-dependent), and is fast for that: one infectious person would infect {self.density_rate(tr):,.3g} people a day, if everyone were susceptible. For a fraction of the population, {fix}', sim=sim)
         return
 
     def note_smoothing(self):
@@ -1757,14 +1801,17 @@ class Engine(Effects):
     def density_rate(self, tr):
         """
         For an acquisition at a rate on counts of people: how many people a day one infectious person would infect if everyone were
-        susceptible (the rate with every count 1, times the population); None if it is not known until the run
+        susceptible (the rate with a count of everyone for a count of the state it leaves, e.g. S.n or N.n, and 1 for any other, times the population); None if it is not known until the run
         """
-        one = ss.expressions.substitute(tr.rate, {id(leaf):1.0 for leaf in tr.rate.leaves if isinstance(leaf, ss.expressions.Count)})
+        n = self.sim.pars.total_pop
+        src = {id(st) for st in tr.source}
+        one = ss.expressions.substitute(tr.rate, {id(leaf):((n if leaf.kind != 'frac' else 1.0) if any(id(st) in src for st in leaf.states) else (1.0 if leaf.kind != 'frac' else 1/n))
+                                                  for leaf in tr.rate.leaves if isinstance(leaf, ss.expressions.Count)})
         try:
             per_day = float(np.max(np.asarray(self.eval(one))))*float(self.convert(ss.days(1)))
         except (ValueError, TypeError, IndexError): # A value not known until the run (see note_fast())
             return None
-        return per_day*self.sim.pars.total_pop
+        return per_day*n
 
     def plausible_density(self, tr):
         """
@@ -2039,27 +2086,31 @@ class Engine(Effects):
         for state in graph.states.values():
             key = state.name
             if key not in mod.results:
-                results += ss.Result(key, dtype=float, scale=abm and state.people, label=state.label or state.name, kind='stock')
+                results += ss.StockResult(key, dtype=float, scale=abm and state.people, label=state.label or state.name)
         for name,tr in graph.transitions.items():
             scale = abm and tr.people
-            results += ss.Result(name, dtype=float, scale=scale, label=tr.label or name, kind='flow')
+            results += ss.FlowResult(name, dtype=float, scale=scale, label=tr.label or name)
             for end in tr._ends: # A flow for each destination, e.g. res.cin.X, whose sum is the total
                 dst = graph.states.get(end)
-                results += ss.Result(f'{name}.{end}', dtype=float, scale=scale, label=f'{tr.label or name} to {"death" if dst is None else dst.label or dst.name}', kind='flow', auto_plot=False)
+                results += ss.FlowResult(f'{name}.{end}', dtype=float, scale=scale, label=f'{tr.label or name} to {"death" if dst is None else dst.label or dst.name}', auto_plot=False)
         for name in [name for name in graph.marked_results if name in mod.results]: # Its own takes the place of one worked out from the infected states
             graph.marked_results.discard(name)
             del graph.exprs[name]
-        for name,expr in graph.exprs.items(): # A ratio, a sum of flows, or otherwise a stock
-            if len(ratio_parts(expr)) == 2: # Including one scaled by a number, e.g. I/N*1e5
-                kind = 'ratio'
-            elif any(isinstance(leaf, ss.expressions.Flow) for leaf in expr.leaves) and all(isinstance(leaf, (ss.expressions.Flow, ss.par)) for leaf in expr.leaves):
-                kind = 'flow'
-            else:
-                kind = 'stock'
-            results += ss.Result(name, dtype=float, scale=False, label=name, kind=kind)
+        for name in [name for name,expr in graph.exprs.items() if any(isinstance(leaf, ss.par) and isinstance(leaf.raw, dict) for leaf in expr.leaves)]: # A helper with a beta for each route (e.g. foi = beta*I) is a rate on each route, not one number, so is not a result
+            del graph.exprs[name]
+        for name,expr in graph.exprs.items(): # A ratio, which keeps its parts (e.g. I/N*1e5, of I*1e5 and N); a sum of flows; or otherwise a stock
+            parts = ratio_parts(expr)
+            kind = 'ratio' if len(parts) == 2 else expr_kind(expr)
+            units = {leaf.raw.unit for leaf in expr.leaves if isinstance(leaf, ss.par) and isinstance(leaf.raw, ss.time.per)} # A rate in a result is in its own unit (see StockCtx.value())
+            if len(units) > 1:
+                ss.note(f'the result "{name}" of "{mod.name}" has rates in different units ({sc.strjoin(sorted(map(str, units)))}), each in its own; give them in one unit for a result in it', sim=self.sim)
+            res = ss.Result(name, kind=kind, dtype=float, scale=False, label=name, unit=str(units.pop()) if len(units) == 1 else None)
+            if kind == 'ratio':
+                res.parts = tuple(ss.Result(f'{name}.{end}', kind=expr_kind(part), dtype=float, scale=False, module=mod.name) for part,end in zip(parts, ['numerator', 'denominator']))
+            results += res
         self.init_outcomes(results)
         for name,tf in graph.transfers.items():
-            results += ss.Result(name, dtype=float, scale=abm, label=tf.label or name, kind='flow')
+            results += ss.FlowResult(name, dtype=float, scale=abm, label=tf.label or name)
             self.flowcounts[name] = 0.0
             stages = next((strat for strat in self.sim.groups.strats if getattr(strat, 'stages_of', None) == (mod.name, name)), None)
             if stages is not None and not stages.dwell.exact: # Erlang stages: see ss.dimensions.transfer_stages()
@@ -2075,6 +2126,7 @@ class Engine(Effects):
         self.keep_at = self.kept_y = None # A time point to keep the compartments at in a run the kernels take whole, and those compartments: see ss.fitting.run_kept()
         self.rows = self.group_ti = None # The row of each time point in the results by group, and the time point of each row, if they are kept every few steps: see ss.solvers.group_rows()
         self.row_flows = sc.obj() # Then, the flows by group so far in the current row
+        self.windows = {} # Then too, the flows by group of the last few steps of each transition whose incidence a condition reads, and the people by group now: see ss.conditions.Selector.incidence()
         if self.sim.groups.strats: # Even one group (a dimension with one level) is kept, so that res.by() works the same for any number of levels; its values are the totals (see fill_one_group())
             names = [strat.name for strat in self.sim.groups.strats]
             dims = sc.obj() # The dimensions of each result
@@ -2119,6 +2171,12 @@ class Engine(Effects):
                 res._init_groups(self.sim.groups.strats, [name for name,flag in zip(names, flags) if flag], (n_rows, ng), self.group_ti, ratio=res.name in self.ratios)
                 if res.name in self.denom_dims:
                     res.denom_dims = self.denom_dims[res.name]
+            if self.rows is not None:
+                for cond in ss.solvers.deliveries._conds_in(self.sim):
+                    if cond.op == 'incidence' and ss.conditions.modname(cond.args[0].module) == mod.name:
+                        tr, over, by = cond.args
+                        steps = 1 if over is None else ss.connectors.to_steps(self.sim, over)
+                        self.windows[tr.name] = np.zeros((max(steps, len(self.windows.get(tr.name, []))), ng))
         self.init_derived_results()
         return
 
@@ -2181,22 +2239,8 @@ class Engine(Effects):
                     continue
                 info = sc.obj(sources=sources, now=0.0, n=0.0)
 
-                # The delay, as the fraction of events that are reported after each number of steps
-                delay = oc.delay
-                if delay is None:
-                    kernel = np.ones(1)
-                elif isinstance(delay, ss.Dist):
-                    rvs = self.sample(delay, 20_000)
-                    steps = np.maximum(np.round(rvs/dt), 0).astype(int)
-                    kernel = np.bincount(steps)/len(steps)
-                else:
-                    steps = self.convert(delay)/dt
-                    lo = int(np.floor(steps))
-                    kernel = np.zeros(lo + 2)
-                    kernel[lo] = 1 - (steps - lo)
-                    kernel[lo + 1] = steps - lo
-                info.kernel = kernel
-                info.pending = np.zeros((len(kernel) + 1, self.sim.groups.n_groups)) # The events still to be reported at each of the next steps (in turn, as a ring), by group, so an outcome can be selected by stratum
+                info.kernel = self.delay_kernel(oc.delay)
+                info.pending = np.zeros((len(info.kernel) + 1, self.sim.groups.n_groups)) # The events still to be reported at each of the next steps (in turn, as a ring), by group, so an outcome can be selected by stratum
                 info.p_leave = info.stay = None
                 if isinstance(oc.dur, ss.Dist): # The fraction who stay each number of steps (at least one)
                     rvs = self.sample(oc.dur, 20_000)
@@ -2205,14 +2249,36 @@ class Engine(Effects):
                 elif oc.dur is not None: # An exponential stay
                     info.p_leave = -np.expm1(-dt/self.convert(oc.dur))
                 self.outcomes[name] = info
-                results += ss.Result(name, dtype=float, scale=abm, label=oc.label or name, kind='flow')
+                results += ss.FlowResult(name, dtype=float, scale=abm, label=oc.label or name)
                 if oc.dur is not None:
-                    results += ss.Result(f'n_{name}', dtype=float, scale=abm, label=f'Number in {oc.label or name}', kind='stock')
+                    results += ss.StockResult(f'n_{name}', dtype=float, scale=abm, label=f'Number in {oc.label or name}')
                 del todo[name]
                 progress = True
             if not progress:
                 raise ValueError(f'the outcomes {sc.strjoin(todo.keys())} of "{self.mod.name}" depend on each other in a loop.')
         return
+
+    def delay_kernel(self, delay):
+        """
+        An outcome's delay as the fraction of its events reported after each number of steps: a distribution is drawn from, and a duration
+        is exponential, as any duration is; each delay is rounded to the nearest step. A parameter's current value (e.g. as fitted) is used
+        """
+        dt = self.dt
+        if isinstance(delay, ss.par):
+            delay = delay.raw
+        if delay is None:
+            return np.ones(1)
+        elif isinstance(delay, ss.Dist):
+            rvs = self.sample(delay, 20_000)
+            steps = np.maximum(np.round(rvs/dt), 0).astype(int)
+            return np.bincount(steps)/len(steps)
+        mean = self.convert(delay)/dt # In steps
+        if mean <= 0:
+            return np.ones(1)
+        edges = np.exp(-np.maximum(np.arange(int(np.ceil(-np.log(1e-4)*mean)) + 2) - 0.5, 0)/mean) # The fraction still to come at each half step, until 1 in 10,000 is left, since each step of the kernel costs a step of every run
+        kernel = edges[:-1] - edges[1:]
+        kernel[-1] += edges[-1] # That last bit as late as the kernel goes
+        return kernel
 
     def sample(self, dist, n):
         """ Draw samples from a distribution of durations, in the sim's unit (used to build delay kernels, not during the run) """
@@ -2313,6 +2379,10 @@ class Engine(Effects):
     def start_step(self):
         """ Start the step: values held for the last step are worked out again """
         self.cache.clear()
+        return
+
+    def pre_shifts(self):
+        """ What a run taken a step at a time does at the start of the step, before the interventions: nothing, except in compartments (see `ss.solvers.Compartmental.pre_shifts()`) """
         return
 
     def clear_flows(self):
@@ -2416,6 +2486,8 @@ class Engine(Effects):
         for key,strat in derived.items(): # By a derived stratification instead (whose results keep every time point)
             if key in self.graph.states:
                 res[key]._store_group(ti, self.stock_derived.get(key, 0.0))
+        if self.windows:
+            self.people_now = sum(stock_groups[s.name] for s in self.graph.people_states if s.name in stock_groups)
         if scale != 1:
             for r in self.stock_people:
                 r[ti] = r[ti]*scale
@@ -2445,6 +2517,8 @@ class Engine(Effects):
         for key,strat in derived.items(): # By a derived stratification instead (whose results keep every time point)
             if key not in self.graph.states:
                 res[key]._store_group(ti, self.flow_derived.get(key, 0.0))
+        for name,window in self.windows.items():
+            window[ti % len(window)] = self.flow_groups.get(name, 0)
         if self.rows is not None: # The flows by group so far in this row, for the results worked out from them
             if ti == 0 or self.rows[ti] != self.rows[ti-1]:
                 self.row_flows = sc.obj()
@@ -2457,7 +2531,7 @@ class Engine(Effects):
                 if name in self.ratios:
                     num, den = [ss.expressions.evaluate(part, ctx) for part in self.ratios[name]]
                     row = ti if self.rows is None else self.rows[ti]
-                    res[name].strata[row], res[name].denom[row] = num, den
+                    res[name].strata[row], res[name]._den_strata[row] = num, den
                 else:
                     res[name]._store_group(ti, ss.expressions.evaluate(graph.exprs[name], ctx), self.rows)
         if scale != 1:
@@ -2543,15 +2617,18 @@ class Engine(Effects):
             expected (bool): see `derived_outcomes()`
             seeds (list): see `derived_outcomes()`
 
-        Returns a dict of the outcomes and the results given as expressions.
+        Returns a dict of the outcomes and the results given as expressions; and of the numerator and denominator of each ratio among them (see `ss.RatioResult`).
         """
         graph = self.graph
         out = self.derived_outcomes(new, expected=expected, seeds=seeds) if outcomes else sc.obj()
+        parts = sc.obj()
         if graph.exprs:
             ctx = StockCtx(self, n, new, scale=1.0)
             for name,expr in graph.exprs.items():
                 out[name] = ss.expressions.evaluate(expr, ctx)
-        return out
+                if len(subs := ratio_parts(expr)) == 2:
+                    parts[name] = [ss.expressions.evaluate(sub, ctx) for sub in subs]
+        return out, parts
 
     def store_derived(self, ti=None):
         """ The results given as expressions (e.g. prevalence), from the states and flows recorded: once the run is done, or up to time point `ti` when it pauses (`sim.run(until=)`) """
@@ -2561,8 +2638,14 @@ class Engine(Effects):
         n = sc.obj({name:res[name].values for name in self.graph.states})
         new = sc.obj({name:res[name].values for name in self.flowcounts if name in res})
         end = None if ti is None else ti + 1
-        for name,vals in self.derived_values(n, new, outcomes=False).items():
+        derived, parts = self.derived_values(n, new, outcomes=False)
+        for name,vals in derived.items():
             res[name][:end] = vals if np.ndim(vals) == 0 else vals[:end]
+        for name,arrs in parts.items(): # A ratio's numerator and denominator, from which it is aggregated over a period (see ss.RatioResult)
+            for part,vals in zip(res[name].parts, arrs):
+                if part.values is None or len(part.values) != len(res[name].values):
+                    part.update(shape=len(res[name].values), timevec=res[name].timevec)
+                part[:end] = vals if np.ndim(vals) == 0 else vals[:end]
         return
 
     def finalize_results(self):
@@ -2580,8 +2663,8 @@ class Engine(Effects):
             if isinstance(res, ss.Result) and res.strata is not None and key not in self.derived_res and res.strata.shape[1] == 1:
                 vals = np.asarray(res.values, dtype=float)
                 res.strata[:] = (vals if res.group_ti is None else vals[res.group_ti])[:, None]
-                if res.denom is not None:
-                    res.denom[:] = 1.0 # The values are already the ratio
+                if res._den_strata is not None:
+                    res._den_strata[:] = 1.0 # The values are already the ratio
         return
 
 
@@ -2617,7 +2700,10 @@ class StockCtx(sc.prettyobj):
             vals = self.engine.at_points(raw)
             vals = vals if self.ti is None else vals[self.ti]
             return vals[:, None] if np.ndim(self.ti) and np.ndim(vals) == 1 else vals # Rows by groups
-        return self.engine.value(p)
+        out = self.engine.value(p)
+        if isinstance(raw, ss.time.per): # A rate in a result is in its own unit, whatever the sim's (e.g. an inoculation rate per day), as the result says (res.unit)
+            out = out/convert(ss.time.per(1, raw.unit), self.engine.sim.unit_base)
+        return out
 
     def prop(self, cond):
         errormsg = f'a result is a sum or ratio of states and flows, which {cond} (a property of each person) is not; for a result by a property, stratify by it (sim.stratify(...)) and use res.<result>.by(...), or count the people it holds for with an analyzer'

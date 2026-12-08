@@ -68,6 +68,7 @@ Each result is an `ss.Result`. It behaves like a NumPy array, one number per tim
 | `timevec` | The time point of each value |
 | `label` | A human-readable label, used in plots |
 | `kind` | What kind of quantity it is: a stock, a flow, or a ratio (below) |
+| `unit` | For a rate (e.g. a crude birth rate, or a declared result such as `ss.perday(0.3)*I.n/N.n`), the unit of time it is per, whatever the sim's unit |
 | `scale` | Whether the result is a count that scales with the population (as agents, each agent stands for some number of people); by default, a flow or stock does and a ratio doesn't |
 | `low`, `high` | Bounds, for a result that has them |
 
@@ -77,15 +78,17 @@ print('Total infections:', round(res.infection.sum()))
 print('First time points:', res.I.timevec[:3])
 ```
 
-A result's `kind` decides how it is added up over time (its `summarize_by`), whether it has a running total, and how it is compared with data:
+A result's `kind` decides how it is added up over time, whether it has a running total, and how it is compared with data. Each kind has a class:
 
-| `kind` | `summarize_by` | What it is | Examples | Over a period |
+| Class | `kind` | What it is | Examples | Over a period |
 |---|---|---|---|---|
-| `'stock'` | `'last'` | A number at each time point | `S`, `I`, `R` | Resampled, the value at the start (a running total, `.cum`, at the end); over the whole run, the last value |
-| `'flow'` | `'sum'` | A number of events during each step | `infection`, `recovery`, `cases` | The total |
-| `'ratio'` | `'mean'` | One number divided by another | `prevalence` | The mean (for a ratio of two flows, such as a delivery's coverage, the total of one over the total of the other) |
+| `ss.StockResult` | `'stock'` | A number at each time point | `S`, `I`, `R` | Resampled, the value at the start (a running total, `.cum`, at the end); over the whole run, the last value |
+| `ss.FlowResult` | `'flow'` | A number of events during each step | `infection`, `recovery`, `cases` | The total |
+| `ss.RatioResult` | `'ratio'` | One number divided by another | `prevalence`, `1e5*infection/N` | Its numerator over its denominator, each added up by its kind: a flow summed, a stock averaged over the period |
 
-A result of your own gives it as `ss.Result('protected', kind='stock')`, or by its name ([appendix](building_writing.qmd#appendix-what-starsim-names-and-fills-in)). `scale=` overrides whether it is scaled, and `kind=None` is for a result with no meaning over time, which isn't summarized. `summarize_by=` summarizes it another way without changing what it is: `ss.Result('new_cases', kind='flow', summarize_by='mean')` is still a flow, whose summary over the run is its mean per step.
+So a ratio is the same over a period as over groups: `1e5*infection/N` resampled to years is infections per 100,000 people per year, whatever the step, and `infection/recovery` over the run is the total of one over the total of the other. A declared ratio keeps its numerator and denominator (`res.inc.parts`), as do a number times it and its mean over runs (`msim.results.sir.inc.mean()`). One result over another is a ratio of the two, and anything else keeps the kind of the first result, without parts (so `1 - res.prevalence` is a ratio averaged over a period). A median or quantiles over runs of a ratio have no parts, so resample or summarize first, then take them (`res.inc.resample('year').median()`).
+
+A result of your own is made with its class, e.g. `ss.StockResult('protected')`, or `ss.RatioResult('preterm_rate', numerator=res.preterm, denominator=res.birth)` for a ratio with its parts, which are results (`1e5*` it for one per 100,000). A ratio without them (`ss.RatioResult('mean_age')`) is averaged over each period, which is right for a mean or a rate (give it `unit=`). A plain `ss.Result` takes its kind from `kind=` (`ss.Result('protected', kind='stock')` is the same as `ss.StockResult('protected')`), or from its name ([appendix](building_writing.qmd#appendix-what-starsim-names-and-fills-in)); with neither, it has no kind, so it can't be summarized or resampled. A ratio isn't scaled by the people each agent stands for, and any other number is; `scale=` overrides it. `summarize_by=` summarizes it another way without changing what it is: `ss.FlowResult('new_cases', summarize_by='mean')` is still a flow, whose summary over the run is its mean per step.
 
 A flow's running total is `.cum`, so `res.infection.cum[-1]` is the number of infections over the whole run. Summing a stock over time does not count people (`res.I.sum()` counts each person once for every step they are infectious), and the people infectious at the start are not in `infection.sum()`. A result also does what a NumPy array does (indexing, arithmetic, `sum()`, `max()`); every method of a result is listed in the [API reference](../api/results.qmd).
 
@@ -114,7 +117,7 @@ print('Peak infectious, aged 0-14:', round(sres.I.select(age='0-14').max()))
 sres.prevalence.by('age').plot()
 ```
 
-A ratio such as prevalence is never averaged over groups: its numerator and denominator are each added up over the groups selected, and then divided. Over time it is different, with one rule for `summarize()` (over the run) and `resample()` (over each period): a ratio is the mean of its value over the steps, with or without groups, except a ratio of two flows, such as a delivery's coverage, whose parts are each summed and then divided. So select a ratio's groups before resampling it (`res.prevalence.select(sex='female').resample('year')`), since the mean of a ratio over a period is not a ratio of its groups' means. A module written as code can keep its results by group too: stratify the sim (`stratify=dict(sex=['female', 'male'])`), make the result with `ss.Result(..., groups=True)`, and set it at each step with `set_groups()` from `sim.groups.count()`, which counts the people in each group for whom a condition holds. As agents, stratifying by a property people already have, such as sex or age, changes nothing in the run, so it can be done for the results alone.
+A ratio such as prevalence is never averaged over groups: its numerator and denominator are each added up over the groups selected, and then divided, and over time the same, each by its kind, so `res.prevalence.select(sex='female').resample('year')` and `res.prevalence.resample('year').select(sex='female')` are the same. The dimensions that deliveries add (e.g. `has_vaccine` for a product held) are kept on their own, not crossed with every group: `res.I.by('has_vaccine')` is the number infectious by whether they hold the vaccine, but `res.I.select(age='0-14', has_vaccine=True)` needs `ss.Sim(cross_deliveries=True)`, which keeps every combination (and takes more memory). A module written as code can keep its results by group too: stratify the sim (`stratify=dict(sex=['female', 'male'])`), make the result with `ss.Result(..., groups=True)`, and set it at each step with `set_groups()` from `sim.groups.count()`, which counts the people in each group for whom a condition holds. As agents, stratifying by a property people already have, such as sex or age, changes nothing in the run, so it can be done for the results alone.
 
 ### Results with several columns
 
@@ -128,7 +131,7 @@ class InfectionsByAge(ss.Analyzer):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('new_infections', columns=['children', 'adults'], label='New infections'),
+            ss.FlowResult('new_infections', columns=['children', 'adults'], label='New infections'),
         )
 
     def step(self):
@@ -278,7 +281,7 @@ with ss.style():
 ## Pitfalls and further reading
 
 - **The flow at a time point is the step that starts there.** The weekly total dated 3 March is the week from 3 March. Data dated by the end of each period ("week ending") needs its dates moved back by one period to be compared.
-- **Agents' results are scaled.** With each agent standing for several people, counts are multiplied by that number when the run ends; a count read in the middle of a run is in agents (see [Branching and rescaling](running_branching.qmd)).
+- **Agents' results are scaled.** With each agent standing for several people, counts are in people: the sim's own (e.g. `alive`) and those of declared modules as they are written, and those of a module written as code when the run ends, so a count it reads from its own results in the middle of a run is in agents (see [Branching and rescaling](running_branching.qmd)).
 
 Further reading: [10 minutes to pandas](https://pandas.pydata.org/docs/user_guide/10min.html) (the tables `to_df()` gives), [Matplotlib style sheets](https://matplotlib.org/stable/gallery/style_sheets/style_sheets_reference.html) (the styles `style=` accepts), and [Ten simple rules for better figures](https://doi.org/10.1371/journal.pcbi.1003833).
 

@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import sciris as sc
 import starsim as ss
-from .costs import get_result, years, in_years
+from .costs import get_result, in_people, years, in_years
 plt = sc.lazyimport('matplotlib.pyplot') # Imported when first used, so that importing the library stays fast
 
 __all__ = ['DALYs', 'ICER']
@@ -31,7 +31,7 @@ class DALYs(ss.Analyzer):
     Args:
         weights (dict): the disability weight of a result that counts people, by its path, e.g. `{'hiv.I': 0.2}`
         life_lost (float): the years of life lost for each death; by default, with agents, those left at each person's age at death in a standard life table (from the Global Burden of Disease 2019 study). Without agents, ages at death aren't known, so give this
-        deaths (list): the paths of the results that count deaths, needed only with `life_lost` (default: each disease's `death`)
+        deaths (list): the paths of the results that count deaths, needed only with `life_lost` (default: each disease's own deaths, its transitions to `ss.dead`, not its deaths of everyone from other causes)
 
     Examples:
         ```python
@@ -56,23 +56,30 @@ class DALYs(ss.Analyzer):
         if self.life_lost is None and not self.sim.solver.agents:
             errormsg = f'ssl.DALYs() has no ages at death to work from with the "{self.sim.solver}" solver: give the years of life lost for each death, with life_lost='
             raise ValueError(errormsg)
-        self.define_results(*[ss.Result(name, kind='flow') for name in ['yld', 'yll', 'dalys']])
+        self.define_results(*[ss.FlowResult(name) for name in ['yld', 'yll', 'dalys']]) # In people, as what runs during the sim reads them (filled in again once the sim's results are)
+        ss.results.in_people(*self.results.flatten().values())
         return
 
     def death_results(self):
-        """ The paths of the results that count deaths """
+        """ The paths of the results that count deaths of each disease: of a declared disease, its transitions to `ss.dead` (not its deaths of everyone, from other causes); of one written as code, its `death` """
         if self.deaths is not None:
             return self.deaths
         res = self.sim.results
-        return [f'{dis.name}.death' for dis in self.sim.diseases.values() if 'death' in res[dis.name]]
+        paths = []
+        for dis in self.sim.diseases.values():
+            if dis.graph is None:
+                paths += [f'{dis.name}.death'] if 'death' in res[dis.name] else []
+            else:
+                paths += [f'{dis.name}.{tr.name}.dead' if f'{tr.name}.dead' in res[dis.name] else f'{dis.name}.{tr.name}' for tr in ss.solvers.choose.leaves(dis)] # A transition with several destinations counts its deaths apart
+        return paths # Empty if no disease has deaths: no years of life are lost
 
     def fill(self, ind=slice(None)):
         """ Work out the years lived with disability and, given `life_lost`, the years of life lost, at some time points """
         res = self.results
         sim = self.sim
-        res.yld[ind] = sum((weight*np.asarray(get_result(sim.results, path))[ind]*self.t.dt_year for path,weight in self.weights.items()), start=np.zeros_like(res.yld.values[ind]))
+        res.yld[ind] = sum((weight*in_people(sim, get_result(sim.results, path), ind)*self.t.dt_year for path,weight in self.weights.items()), start=np.zeros_like(res.yld.values[ind]))
         if self.life_lost is not None:
-            res.yll[ind] = sum((self.life_lost*np.asarray(get_result(sim.results, path))[ind] for path in self.death_results()), start=np.zeros_like(res.yll.values[ind]))
+            res.yll[ind] = sum((self.life_lost*in_people(sim, get_result(sim.results, path), ind) for path in self.death_results()), start=np.zeros_like(res.yll.values[ind]))
         return
 
     def step(self):
@@ -82,8 +89,8 @@ class DALYs(ss.Analyzer):
         if self.life_lost is None:
             people = self.sim.people
             for dis in self.sim.diseases.values():
-                died = people.died_of(dis)
-                self.results.yll[ti] += np.interp(people.age.raw[died], life_table.ages, life_table.left).sum()
+                died = people.died_of(dis) # Not its deaths of everyone (from other causes), whose cause is the transition (see ss.solvers.Agents.cause_of())
+                self.results.yll[ti] += np.interp(people.age.raw[died], life_table.ages, life_table.left).sum()*self.sim.current_scale # Each agent is this many people
         self.results.dalys[ti] = self.results.yld[ti] + self.results.yll[ti]
         return
 

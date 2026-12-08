@@ -200,7 +200,7 @@ def test_joint_states(dwell):
     j = ss.Sim(joint, total_pop=20_000, stop=2030, verbose=0).run().results.ab
     res = pair().run().results
     assert np.allclose(res.a.I.values, j.IS.values + j.II.values, rtol=1e-9) and np.allclose(res.b.I.values, j.SI.values + j.II.values, rtol=1e-9)
-    with ss.options.context(max_joint=3): # Above the budget, auto runs agents, and a compartmental solver that was asked for stops
+    with ss.options.context(max_compartments=3): # Above the budget, auto runs agents, and a compartmental solver that was asked for stops
         assert isinstance(pair().init().solver, ss.solvers.abm)
         with pytest.raises(ss.CapabilityError):
             pair('ode').init()

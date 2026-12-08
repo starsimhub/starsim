@@ -278,9 +278,7 @@ def check_reach(coverage, rate, cov_key, name):
     if typed(coverage):
         errormsg = f'{cov_key}= of "{name}" is a fraction of those eligible, not {coverage!r}; for a rate at which those eligible are reached (routine delivery, e.g. care-seeking), give rate={coverage!r} instead'
         raise TypeError(errormsg)
-    if sc.isnumber(coverage) and not 0 <= coverage <= 1:
-        errormsg = f'{cov_key}= of "{name}" is the fraction of those eligible who are reached, between 0 and 1, not {coverage}'
-        raise ValueError(errormsg)
+    check_range(coverage, f'{cov_key}= of "{name}"', 'the fraction of those eligible who are reached', high=1)
     if sc.isnumber(rate) or (isinstance(rate, ss.by) and not typed(rate)) or (isinstance(rate, ss.timeseries) and not all(isinstance(v, ss.TimePar) for v in rate.values)):
         errormsg = f'rate= of "{name}" is a rate, which needs a unit of time: e.g. rate=ss.peryear({rate if sc.isnumber(rate) else "..."}) (a rate), or ss.probperyear(...) (a probability per year); for a fraction of those eligible in each round, give {cov_key}='
         raise TypeError(errormsg)
@@ -288,6 +286,21 @@ def check_reach(coverage, rate, cov_key, name):
         if takes_uids(val):
             errormsg = f'{key}= of "{name}" is a function of the sim (and of the intervention, as self), fn(sim), returning {"a probability" if key == cov_key else "a rate"} (or one for each person); it is not given uids'
             raise TypeError(errormsg)
+    check_range(rate, f'rate= of "{name}"', 'a rate')
+    return
+
+
+def check_range(val, label, what, low=0, high=None):
+    """ An error for a value, including any in an ss.by(), a time series, or a dict, that is text, NaN, below `low`, or above `high` (None for no bound); see `ss.parameters.numbers_in()` """
+    if isinstance(val, ss.timeseries) and any(isinstance(v, ss.by) for v in sc.tolist(val.values)): # Read at each step as one number, so fails mid-run
+        errormsg = f'{label} is a time series of ss.by() values; give it the other way round, an ss.by() of time series, e.g. ss.by(district=[ss.timeseries({{2020: 0.8, 2021: 0.7}}), ...])'
+        raise TypeError(errormsg)
+    vals = ss.parameters.numbers_in(val, label)
+    bad = vals[~((vals >= (-np.inf if low is None else low)) & (vals <= (np.inf if high is None else high)))] # NaN too
+    if len(bad):
+        valid = f'between {low} and {high}' if low is not None and high is not None else f'which must be >= {low}' if low is not None else 'which must be a number'
+        errormsg = f'{label} is {what}, {valid}, not {bad[0]:n}'
+        raise ValueError(errormsg)
     return
 
 
@@ -335,6 +348,9 @@ def parse_when(when, name, start=None, stop=None):
     if isinstance(when, (ss.State, ss.Arr)):
         errormsg = f'when= of "{name}" is when it happens: times, an event, ss.schedule() (for how often, every=), or a condition on the population (e.g. sir.I.n > 1000), alone or joined to one of the others with & (both) or | (either), e.g. ss.schedule(every=ss.years(1)) & (sir.I.n > 1000); {when!r} is a condition on people, which goes in who='
         raise TypeError(errormsg)
+    if isinstance(when, (list, tuple, np.ndarray)) and not len(when): # Not read as no when=, which would make it routine
+        errormsg = f'when= of "{name}" is an empty list of times, so it would never happen; leave the delivery out, or for routine delivery, give no when='
+        raise ValueError(errormsg)
     out['at'] = when # A time, or a list of them: dates, years, or durations after the start (ss.days(10) is 10 days in, the same as [ss.days(10)]; how often is ss.schedule(every=...))
     return out
 
@@ -394,8 +410,8 @@ class Event(ss.products.EventSource, Intervention):
     they reach an age (`ss.at_age()`). And **when**: at times (`when=[2025, 2030]`, `when='2024-03-01'`, or `when=ss.days(30)`, 30 days after the start), on a schedule
     (`when=ss.schedule(every=ss.months(1), start='2024-01-01', stop='2025-01-01')`), when another event happens
     (`when=sir.infection`, or `when=ss.on(sir.infection, delay=ss.days(5))`), while a condition on the population holds
-    (`when=sir.I.n > 1000`, decided for everyone at once; joined with `&` (both) or `|` (either) to a schedule or an event, e.g. `when=ss.schedule(start=2025) & (sir.I.n > 1000)`), or, with no `when=`, routinely: each person once, at the first step
-    they are eligible. `start=` and `stop=` limit any of these to a window (the same as `when=ss.schedule(start=..., stop=...)`
+    (`when=sir.I.n > 1000`, decided for everyone at once; joined with `&` (both) or `|` (either) to a schedule or an event, e.g. `when=ss.schedule(start=2025) & (sir.I.n > 1000)`), or, with no `when=`, routinely: each person once per spell of eligibility, at its first step
+    (someone no longer eligible is offered it again on becoming eligible again). `start=` and `stop=` limit any of these to a window (the same as `when=ss.schedule(start=..., stop=...)`
     for routine events), e.g. `when=screening.positive, start=2001`.
 
     `n=` and `p=` say how many it reaches each time, as for `ss.move()`: at most `n` of those eligible, chosen at random, and
@@ -525,6 +541,7 @@ class Event(ss.products.EventSource, Intervention):
         self._every = every
         self._who_now = None if eligible is None else ss.conditions.as_cond(eligible)
         check_reach(coverage, rate, cov_key, called)
+        check_range(capacity, f'{cap_key}= of "{called}"', 'how many it can reach')
         self.coverage = coverage
         self.rate = rate
         self.capacity = capacity
@@ -539,7 +556,7 @@ class Event(ss.products.EventSource, Intervention):
         self.disease = None # Worked out when the sim is initialized (see _find_disease())
         self.started = False # For at_age=: whether the people already past the age have been left out (see _skip_past())
         self.in_compartments = None # In a compartmental run, what differs from agents: see ss.solvers.CompartmentalDelivery
-        self.carry = 0.0 # The part of the capacity not yet used, when it is less than one agent per step
+        self.carry = None # The part of the capacity not yet used, when it is less than one agent per step: at first a random part of an agent, so the first agent is not always late (see _take())
         self._used = (None, 0.0) # The step, and the number of people served in it, against the capacity (see _use())
         self._ti_tiebreak = None # The step the tiebreaks were drawn for, and the tiebreak of each agent (see _tiebreak())
         self._tiebreaks = None
@@ -549,6 +566,7 @@ class Event(ss.products.EventSource, Intervention):
             self.define_states(ss.FloatArr('ti_due', label='Time a delayed delivery is due'))
         self.rng_cov = ss.random()
         self.rng_cap = ss.random()
+        self.rng_carry = ss.random() # Drawn once, for the first carry
         return
 
     #%% What kind of event this is
@@ -569,7 +587,7 @@ class Event(ss.products.EventSource, Intervention):
 
     @property
     def _routine(self):
-        """ Whether each person is offered the product once, at the first step on which they are eligible """
+        """ Whether each person is offered the product once per spell of eligibility, at its first step (see `_new_spells()`) """
         return not (self._in_rounds or self._trigger is not None)
 
     @property
@@ -654,8 +672,8 @@ class Event(ss.products.EventSource, Intervention):
         dt = sim.pars.dt.to(sim.unit_base).value
         return max(1, int(np.ceil(ss.solvers.convert(self._delay, sim.unit_base)/dt - 1e-9)))
 
-    def dims(self, sim=None):
-        """ The properties of people that this event needs, as stratifications where everyone starts at the first level """
+    def dims(self, sim=None, solver=None):
+        """ The properties of people that this event needs, as stratifications where everyone starts at the first level (under the sim's solver, or `solver` if given) """
         Strat = ss.dimensions.Strat
         out = []
         for dim,level in (self.move or {}).items():
@@ -663,7 +681,7 @@ class Event(ss.products.EventSource, Intervention):
                 out.append(Strat(dim, [False, True], fractions=[1.0, 0.0]))
         if self._remembers:
             out.append(Strat(self._offered, [False, True], fractions=[1.0, 0.0]))
-        out += ss.solvers.memory_strats(self, sim)
+        out += ss.solvers.memory_strats(self, sim, solver)
         return out
 
 
@@ -713,6 +731,9 @@ class Event(ss.products.EventSource, Intervention):
         super().init_pre(sim)
         self._init_steps(sim)
         self.in_compartments = ss.solvers.CompartmentalDelivery(self) if not sim.solver.agents else None
+        cap, scale = self.capacity, sim.pop_scale
+        if sim.solver.agents and sc.isnumber(cap) and 0 < cap < scale: # Less than one agent a round is carried over (see _take()), so each agent is reached on a round of its own
+            ss.note(f'{self._keys["capacity"]}={cap:n} of "{self.name}" is {cap/scale:.2g} of an agent per round at {scale:n} people per agent; the rest is carried to the next round, so an agent is reached once every {scale/cap:.3g} rounds, from a random round; use more agents for each person to be reached by chance', sim=sim)
         return
 
     def _find_disease(self, sim):
@@ -819,7 +840,15 @@ class Event(ss.products.EventSource, Intervention):
         """
         to_ti = ss.connectors.to_ti
         npts = sim.t.npts
-        tis = [ti for time in self._rounds if (ti := to_ti(sim, time, name=f'a round of "{self.name}"', after=True)) < npts] # A round after the end is not run
+        tis, after = [], []
+        for time in self._rounds:
+            try:
+                ti = to_ti(sim, time, name=f'a round of "{self.name}"', after=True)
+            except ValueError as e: # Before the start
+                raise ValueError(f'{e} For a round before the start, start the sim before it, or leave it out and give the disease starting values for those it protected, with init= (e.g. init=dict(R=0.6))') from None
+            (tis if ti < npts else after).append(ti)
+        if after: # A round after the end is not run
+            ss.note(f'{len(after)} round(s) of "{self.name}" are after the end of the sim ({sim.t.tvec[-1]}), so they are not run', sim=sim)
         every = 1
         if self._every is not None:
             steps = self._convert(self._every)/self._dt_sim
@@ -892,7 +921,6 @@ class Event(ss.products.EventSource, Intervention):
         ss.results.in_people(*results)
         for key,parts in self.by_edge.items():
             self.results[key].by_edge = parts
-        self.results.coverage.parts = (self.results.delivered, self.results.eligible) # Over the run, the coverage is the fraction of everyone eligible who received it
         ng = self.sim.groups.n_groups
         self.rows = self.group_ti = None # As for a disease: see ss.solvers.group_rows()
         if ng > 1: # By stratum, like the results of a disease: see res.select() and res.by()
@@ -904,19 +932,17 @@ class Event(ss.products.EventSource, Intervention):
                 res.strata = np.zeros((len(res) if self.rows is None else len(self.group_ti), ng))
                 res.group_ti = self.group_ti
                 if res.name == 'coverage': # A ratio, so the delivered (strata) over the eligible (denom) of each group, which selecting several groups adds up before dividing
-                    res.denom = np.zeros_like(res.strata)
+                    res._den_strata = np.zeros_like(res.strata)
         return
 
     def _result_list(self):
         """ The results it keeps: the number reached (delivered), eligible, and covered on each step, and with a capacity, those not reached for lack of it """
         abm = self.sim.solver.agents
-        results = [
-            ss.Result('delivered', dtype=float, scale=abm, label='Number delivered', kind='flow'),
-            ss.Result('eligible', dtype=float, scale=abm, label='Number eligible', kind='flow', auto_plot=False), # Those offered it in each step, so over the run the offers made, of which coverage is the fraction delivered
-            ss.Result('coverage', dtype=float, scale=False, label='Coverage of those eligible', kind='ratio', auto_plot=False),
-        ]
+        delivered = ss.FlowResult('delivered', dtype=float, scale=abm, label='Number delivered')
+        eligible = ss.FlowResult('eligible', dtype=float, scale=abm, label='Number eligible', auto_plot=False) # Those offered it in each step, so over the run the offers made, of which coverage is the fraction delivered
+        results = [delivered, eligible, ss.RatioResult('coverage', numerator=delivered, denominator=eligible, dtype=float, scale=False, label='Coverage of those eligible', auto_plot=False)]
         if self.capacity is not None:
-            results += [ss.Result('lost_capacity', dtype=float, scale=abm, label='Number not reached for lack of capacity', kind='flow', auto_plot=False)]
+            results += [ss.FlowResult('lost_capacity', dtype=float, scale=abm, label='Number not reached for lack of capacity', auto_plot=False)]
         return results
 
     def _row(self, ti):
@@ -1036,7 +1062,8 @@ class Event(ss.products.EventSource, Intervention):
     def step(self):
         """ Deliver the product to whoever it is due to in this step (at its time point, as for all code in a step: see `ss.loop.Loop`), before the disease's transitions in it, under every solver """
         ss.solvers.deliveries.flush_memory(self.sim)
-        self._step_deliver()
+        if self.in_compartments is None or not self.in_compartments.step_whole(): # As the kernels take it in a whole run, if they can
+            self._step_deliver()
         for owner in self._event_owners: # The memory of its events, for the steps after it
             owner._ti_step = self.sim.ti # Its last step, for reached()
             if owner._pending:
@@ -1133,8 +1160,8 @@ class Event(ss.products.EventSource, Intervention):
         sel = self._offer(sel)
         self._tally('eligible', sel)
         cov = self._chance(selector)
-        if self.in_compartments is not None: # That fraction of each state and group
-            chosen = sel*np.clip(cov, 0, 1)
+        if self.in_compartments is not None: # That fraction of each state and group, or whole people drawn from them
+            chosen = self.in_compartments.reach(sel, cov)
         else:
             uids = self._uids(sel)
             p = cov if np.ndim(cov) == 0 else cov[uids]
@@ -1273,6 +1300,8 @@ class Event(ss.products.EventSource, Intervention):
         uids = self._uids(cands)
         k = n/self.sim.current_scale # In agents
         if carry:
+            if self.carry is None:
+                self.carry = float(self.rng_carry.rvs(ss.uids([0]))[0])
             k += self.carry
             self.carry = k - int(k) if len(uids) >= int(k) else 0.0
             k = int(k)
@@ -1353,7 +1382,7 @@ class Event(ss.products.EventSource, Intervention):
         if getattr(res.coverage, 'strata', None) is not None:
             row = self._row(ti)
             res.coverage.strata[row] = res.delivered.strata[row]
-            res.coverage.denom[row] = res.eligible.strata[row]
+            res.coverage._den_strata[row] = res.eligible.strata[row]
         return
 
     def describe(self):
@@ -1425,7 +1454,7 @@ class Delivery(Event):
         who (Cond/func/at_age): who is eligible, as for `ss.Event`
         when (date/list/dur/event/func/schedule): when it is delivered, as for `ss.Event`: in rounds (times, or `ss.schedule()`, e.g. with `every=`),
             on an event (with `ss.on(event, delay=...)` for a time after it, which is the time from the trigger to delivery, drawn per person
-            if a distribution, agents only), or with none, routinely: each person is offered it once, at the first step they are eligible
+            if a distribution, agents only), or with none, routinely: each person is offered it once per spell of eligibility, at its first step (so again if they stop being eligible and become so again)
         start (date/float/dur): the start of a window it is delivered in, with any `when=`, as for `ss.Event`: e.g. `when=onset, start=2001`, on an event from 2001
         stop (date/float/dur): the end of the window, likewise
         coverage (float/func): the fraction of those eligible who are reached in each round (or each step, for delivery on events); also `ss.by(...)`,
@@ -1467,6 +1496,7 @@ class Delivery(Event):
     kind = None # The kind of product it delivers (see ss.vaccinate(), ss.screen(), ss.treat())
     _keys = dict(coverage='coverage', capacity='capacity')
     edges = () # What a treatment that cures moves people along, once the disease is known (see _find_disease() and ss.products.Treatment.resolve())
+    _shared = False # Whether another delivery in the sim gives the same product (see _unheld())
 
     def __init__(self, what=None, who=None, when=None, coverage=None, rate=None, capacity=None, strain=None, increment=None, trace=None,
                  skip_reached_within=None, disease=None, start=None, stop=None, name=None, label=None, **kwargs):
@@ -1526,16 +1556,16 @@ class Delivery(Event):
 
     #%% What a delivery adds to an event: a product, contact tracing, a queue, an order of service, and several diseases
 
-    def dims(self, sim=None):
+    def dims(self, sim=None, solver=None):
         """ The properties of people that this delivery needs: holding its product (with its doses, or the levels of a boxcar), and those of an event """
         out = []
         if self._holds:
             doses = self.product.doses
             levels = [False] + [f'dose {k+1}' for k in range(len(doses))] if doses else [False, True]
-            if self._boxed(sim): # Waning as a boxcar: its levels
+            if self._boxed(sim, solver): # Waning as a boxcar: its levels
                 levels = [False] + self.product.boxcar_form.levels()
             out.append(ss.dimensions.Strat(self.product.dim, levels, fractions=[1.0] + [0.0]*(len(levels) - 1)))
-        return out + super().dims(sim)
+        return out + super().dims(sim, solver)
 
     def dim_moves(self, sim=None):
         """ Movement along those properties that happens by itself: losing the protection of a product (at a rate, or through the levels of a boxcar) """
@@ -1566,8 +1596,10 @@ class Delivery(Event):
         Args:
             sim (Sim): the sim being initialized
         """
-        for other in [self] + [iv for iv in sim.interventions() if isinstance(iv, Delivery) and iv is not self and iv.product is not None and iv.product is self.product]:
+        sharing = [iv for iv in sim.interventions() if isinstance(iv, Delivery) and iv is not self and iv.product is not None and iv.product is self.product]
+        for other in [self] + sharing:
             other._key_product(sim) # A product shared with a delivery for several diseases is keyed by them before any delivery initializes it, whatever the order
+        self._shared = bool(sharing)
         super().init_pre(sim)
         if self.trace is not None:
             if self._trigger is None:
@@ -1603,21 +1635,21 @@ class Delivery(Event):
         abm = self.sim.solver.agents
         results = super()._result_list()
         if self.cost is not None:
-            results.insert(3, ss.Result('cost', dtype=float, scale=abm, label='Cost', kind='flow'))
+            results.insert(3, ss.FlowResult('cost', dtype=float, scale=abm, label='Cost'))
         labels = dict(positive='Number testing positive', negative='Number testing negative', cured='Number cured', failed='Number treated and not cured', unneeded='Number treated who were not in a state it cures', never_ran='Number who left the queue unserved')
-        results += [ss.Result(o, dtype=float, scale=abm, label=labels.get(o, f'Number with result {o}'), kind='flow', auto_plot=o in ['positive', 'cured']) for o in self.outcome_names()]
+        results += [ss.FlowResult(o, dtype=float, scale=abm, label=labels.get(o, f'Number with result {o}'), auto_plot=o in ['positive', 'cured']) for o in self.outcome_names()]
         if self.queue is not None:
             results += [
-                ss.Result('waiting', dtype=float, scale=abm, label='Number waiting', kind='stock'),
-                ss.Result('waited', dtype=float, scale=False, label='Mean time waited, of those served', kind='ratio', auto_plot=False),
-                ss.Result('left', dtype=float, scale=abm, label='Number who left the queue when no longer eligible', kind='flow', auto_plot=False),
+                ss.StockResult('waiting', dtype=float, scale=abm, label='Number waiting'),
+                ss.RatioResult('waited', dtype=float, scale=False, label='Mean time waited, of those served', auto_plot=False),
+                ss.FlowResult('left', dtype=float, scale=abm, label='Number who left the queue when no longer eligible', auto_plot=False),
             ]
         if len(self.edges) > 1:
             pairs = [(e.dis, e.tr.name) for e in self.edges if e.tr is not None]
             diseases = list(dict.fromkeys(e.dis for e in self.edges))
             for key in ['cured', 'failed', 'unneeded']:
                 keys = (pairs if len(pairs) > 1 else []) if key != 'unneeded' else [(dis, None) for dis in diseases] if len(diseases) > 1 else []
-                parts = {k:ss.Result(f'{key}_{"_".join(n for n in k if n)}', dtype=float, scale=abm, label=f'{labels[key]} ({".".join(n for n in k if n)})', kind='flow', auto_plot=False) for k in keys}
+                parts = {k:ss.FlowResult(f'{key}_{"_".join(n for n in k if n)}', dtype=float, scale=abm, label=f'{labels[key]} ({".".join(n for n in k if n)})', auto_plot=False) for k in keys}
                 results += list(parts.values())
                 self.by_edge[key] = parts
         return results
@@ -1661,10 +1693,16 @@ class Delivery(Event):
         return self._unheld(sel) if held else sel
 
     def _unheld(self, sel):
-        """ Not to people who already hold it (or every dose of it); a product that fades by a function is given again, restarting it """
+        """
+        Not to people who already hold it (or every dose of it); a product that fades by a function is given again, restarting it.
+        A product shared with another delivery is given to people who hold it too, by a delivery that reaches each person once (in
+        each round, or each spell of being eligible), so that its doses are counted as a real program's are; their protection is unchanged.
+        """
         if self._holds and not self.product.fades:
-            level = self._selector.dim(self.product.dim)
             doses = self.product.doses
+            if not doses and self._shared and (self._in_rounds or self._remembers):
+                return sel
+            level = self._selector.dim(self.product.dim)
             sel = sel*((level < len(doses)) if doses else (level == 0))
         return sel
 
@@ -1738,9 +1776,10 @@ class Delivery(Event):
         """ Whether the results of the test it delivers come after a delay """
         return isinstance(self.product, ss.Diagnostic) and self.product.result_delay is not None
 
-    def _boxed(self, sim):
-        """ Whether holding the product has the levels of a boxcar in this sim: in a compartmental run, for a product that wanes as an `ss.boxcar` (see `ss.products.Held.boxcar_form`) """
-        return self._holds and sim is not None and (sim.solver is not None and not isinstance(sim.solver, ss.solvers.abm)) and self.product.boxcar_form is not None
+    def _boxed(self, sim, solver=None):
+        """ Whether holding the product has the levels of a boxcar in this sim (under its solver, or `solver`): in a compartmental run, for a product that wanes as an `ss.boxcar` (see `ss.products.Held.boxcar_form`) """
+        solver = solver or getattr(sim, 'solver', None)
+        return self._holds and solver is not None and not solver.agents and self.product.boxcar_form is not None
 
     def _key_product(self, sim):
         """ For a delivery for several diseases (`disease=[...]`): their names, as the sim has them, and the product keyed by them """
@@ -1905,6 +1944,9 @@ class Delivery(Event):
             out = eng.selector.per_person(e.eff)
         if e.tr is not None and e.tr.undriven:
             out = out*eng.mult_raw('transition', e.tr.name, state=state)
+            adjust = eng.adjust[e.tr.name] # The values by level of a stratification, e.g. a strain's (ss.Strains(..., cure=[1, 0])), by group
+            if adjust is not None:
+                out = out*(adjust[self.sim.groups.group_raw()] if eng.selector.abm else adjust[None, :])
         return out
 
     def _cure(self, chosen):
@@ -1986,9 +2028,11 @@ class Delivery(Event):
         if names != ['negative', 'positive']: # Several results: positive is any but the least severe, and negative that one
             names = names + ['negative', 'positive']
             sels = list(sels) + [sels[0], np.logical_or.reduce(sels[1:]) if self._selector.abm else sum(sels[1:])]
+        before = None if self.sim.solver.agents else self._eng.state_counts() # Each result is of the people as they were before a transition it triggers moves some (see `ss.products.EventSource._fire()`)
         for name,sel in zip(names, sels):
             self._tally(name, sel)
-            self._fire(name, sel)
+        for name,sel in zip(names, sels):
+            self._fire(name, sel, before=before)
         return
 
     def outcome_names(self):

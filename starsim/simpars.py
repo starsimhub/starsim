@@ -243,10 +243,11 @@ class SimPars(ss.Pars):
         self.solver     = 'auto' # 'auto', 'ode', 'binomial', 'gillespie' (exact), 'tau' (tau-leaping), or 'abm' (agents); or with options, ss.solvers.ode(), ss.solvers.binomial(), or ss.solvers.abm() (e.g. ss.solvers.abm(rescale=True); see ss.Sim)
         self.branching  = False  # Whether to run as a branching process: infection takes no one from the uninfected, nor gives anyone back (see ss.Sim)
         self.stratify   = None   # Properties of people to stratify every module by, e.g. dict(age=[0, 15, 65])
+        self.cross_deliveries = False # Whether results by group keep the dimensions that deliveries add (e.g. has_vaccine) crossed with every group, rather than each on its own (see ss.Sim)
         self.group_results = None # The results to keep by group, by name, e.g. ['I', 'cases'] or ['sir.I']; the others keep only their totals (default: all, every few steps if every step would take more than about 100 MB: see ss.solvers.group_rows())
 
         # Demographic parameters
-        self.aging = None # Whether people age (by default, if there are births or deaths): True, False, 'cohort', or 'rate' (see ss.Sim)
+        self.aging = None # Whether people age (by default, if there are births or deaths): True, False, or 'cohort' (see ss.Sim)
 
         # Modules
         self.people = None
@@ -342,9 +343,12 @@ class SimPars(ss.Pars):
         return
 
     def validate_whole(self):
-        """ Take a whole number given as a float as an integer where one is needed, e.g. rand_seed=2.0 from R """
+        """ Check that the seed is a whole number, and take one given as a float as an integer, e.g. rand_seed=2.0 from R """
         val = self.rand_seed
-        if sc.isnumber(val) and not isinstance(val, (bool, np.bool_)) and val == int(val):
+        if sc.isnumber(val):
+            if val != int(val):
+                errormsg = f'rand_seed= is {val!r}; a seed is a whole number'
+                raise ValueError(errormsg)
             dict.__setitem__(self, 'rand_seed', int(val))
         return
 
@@ -438,6 +442,8 @@ class SimPars(ss.Pars):
                 raise ValueError(errormsg)
             else:
                 errormsg = f'Cannot add module "{name}" to {modkey}: a module with that name already exists in {names[name]}; please give one of them a different name'
+                if getattr(mod, 'func', None) is not None: # A function, named after itself (e.g. two lambdas)
+                    errormsg += f', e.g. ss.{type(mod).__name__}.from_func(func, name=...)'
                 raise ValueError(errormsg)
         names[mod.name] = modkey
         return
@@ -461,8 +467,8 @@ class SimPars(ss.Pars):
 
         if self.aging is None: # Agents age if anyone is born or dies
             self.aging = bool(self.demographics)
-        if self.aging not in (True, False, 'cohort', 'rate'):
-            raise ValueError(f'aging must be True, False, "cohort", or "rate", not {self.aging!r}')
+        if self.aging not in (True, False, 'cohort'):
+            raise ValueError(f'aging must be True, False, or "cohort", not {self.aging!r}')
         return
 
     def convert_modules(self):

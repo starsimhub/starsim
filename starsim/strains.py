@@ -76,6 +76,9 @@ class immunity:
         if not (callable(combine) or combine in rules):
             errormsg = f'combine= is {sc.strjoin(rules)}, or a function of the protections from each source; not {combine!r}'
             raise ValueError(errormsg)
+        if not all(isinstance(x, (ss.State, str)) for x in sc.tolist(due_to)):
+            errormsg = f'due_to= of ss.immunity() is a state, its name, or a list of them, e.g. due_to=[I, R] for the people in either; not {due_to!r}'
+            raise TypeError(errormsg)
         self.due_to = due_to
         self.combine = combine
         if protection is None:
@@ -131,8 +134,9 @@ class Strain:
 
     A strain is a condition, the people who carry it (`who=RIF`; `who=A & B` for both), and `>>` changes
     the strains people carry, on the transition that causes it: `move=DS >> RIF` (replacement) or
-    `move=DS >> (DS, RIF)` (emergence: DS acquires resistance). A tuple is a set of strains carried
-    together (`move=(A, B) >> A`: of someone carrying both, only A progresses); between two tuples,
+    `move=DS >> (DS, RIF)` (emergence: DS acquires resistance). Everyone takes the transition, and only the strains
+    of those who carry the ones it changes change (to limit it to them, add `who=DS`). A tuple is a set of strains carried
+    together (`move=(A, B) >> A`: of someone carrying both, only A goes on); between two tuples,
     which `>>` cannot write, use `strains.change((A, B), (A, C))`.
 
     Args:
@@ -174,7 +178,7 @@ class StrainMove:
     """
     A change of the strains people carry, written `src >> dst` with strains (`DS >> RIF`, `DS >> (DS, RIF)`, `(A, B) >> A`): see `ss.strains.Strain`
 
-    It applies to everyone who carries all of `src`, whose strains `src` are replaced by `dst`; it is
+    It changes the strains of everyone who takes the transition and carries all of `src`, whose strains `src` are replaced by `dst`; it is
     neither a transmission nor an infection, and leaves what people remember of their strains as it was.
     """
     def __init__(self, src, dst):
@@ -245,10 +249,10 @@ class Strains:
     Examples:
         ```python
         # TB: one course for the person, several strains in it
-        strains = ss.Strains(dict(DS=dict(rel_trans=1, cure=1), RIF=dict(rel_trans=0.575, cure=1/3)), max_strains=2, fractions=[0.9, 0.1],
+        strains = ss.Strains(dict(DS=dict(rel_trans=1, cure=1, failure=1), RIF=dict(rel_trans=0.575, cure=1/3, failure=3)), max_strains=2, fractions=[0.9, 0.1],
                              immunity=ss.immunity(due_to=L, protection=0.79)) # Latent infection protects in part against a new strain
         DS, RIF = strains
-        failure = ss.Transition(Tx, I, rate=ss.peryear(0.1), move=DS >> (DS, RIF)) # Treatment fails, and DS acquires resistance
+        failure = ss.Transition(Tx, I, rate=ss.peryear(0.1), move=DS >> (DS, RIF)) # Treatment fails (3 times as often with RIF), and in those carrying DS, DS acquires resistance
         tb = ss.Disease(..., failure, strains=strains)
         ```
     """
@@ -283,8 +287,8 @@ class Strains:
             vals = np.array(vals, dtype=float)
             if vals.shape != (n,):
                 raise ValueError(f'the values of "{key}" for the strains of "{name}" are {vals.tolist()}; give one for each strain ({sc.strjoin(names)})')
-            if np.any(vals < 0):
-                raise ValueError(f'the values of "{key}" for the strains of "{name}" are multipliers, so cannot be negative ({vals.tolist()})')
+            if not np.all(np.isfinite(vals) & (vals >= 0)):
+                raise ValueError(f'the values of "{key}" for the strains of "{name}" are multipliers, so each is a finite number of at least 0, not {vals.tolist()}')
             self.values[key] = vals
         if transmit not in transmit_rules:
             errormsg = f'transmit= is {sc.strjoin(transmit_rules)}, not {transmit!r}'
@@ -301,6 +305,9 @@ class Strains:
         self.fractions = None if fractions is None else np.array(fractions, dtype=float)
         if self.fractions is not None and self.fractions.shape != (n,):
             raise ValueError(f'fractions= of "{name}" has {len(self.fractions)} entries, but there are {n} strains ({sc.strjoin(names)}); for sets of strains carried together, give it by label, e.g. fractions={{"{names[0]}": 0.5, "{"+".join(names[:2])}": 0.5}}')
+        given = self.fractions if self.fractions is not None else np.array(list(self.fraction_sets.values())) if self.fraction_sets else None
+        if given is not None and not (np.all(np.isfinite(given) & (given >= 0)) and given.sum() > 0):
+            raise ValueError(f'fractions= of "{name}" are the shares of the people infected carrying each strain, so each is a finite number of at least 0, and not all 0; not {given.tolist()}')
         self.immunity = immunity
         self._init_sets()
         return
@@ -564,7 +571,7 @@ def prepare(strains, trs):
             tr.per_given = dict(p=given)
             tr.p = [ss.expressions.as_expr(ss.by(**{strains.name:none.tolist()})), None]
             named = isinstance(given, str) and name in strains.values # Values by the transition's name multiply its rate when the chances are named values; with a number, they multiply the chances instead
-            tr.level_mult = strains._level_values(name) if named else np.ones(L)
+            tr.level_mult = strains._level_values(name) if named else None # No multiplier of its rate, so one with no rate (when=) can still take it
         tr.move = sc.obj({strains.name:('matrix', tuple(map(tuple, Q.tolist())))})
     return
 

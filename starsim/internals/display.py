@@ -168,6 +168,35 @@ def unit_name(graph, sim=None):
     return units.pop() if len(units) == 1 else 'time unit'
 
 
+def r0_text(dis):
+    """ R0 of a disease in a sim, and R at the start if some start immune, as a line of `describe()` (see `ss.Disease.R0()`); None if it has none """
+    sim = dis.sim
+    n = len(dis.graph.infected)*int(np.prod([s.n for s in sim.groups.strats if s.owner is None])) # About the size of the next-generation matrix over the model's own groups (see ss.solvers.choose.model_ode()), which takes time with its cube
+    if n > 2000:
+        return f'R0: not worked out here, over {n:,} infected states and groups (it would take a while); see sim.diseases.{dis.name}.R0()'
+    try:
+        engine = ss.solvers.choose.model_ode(sim).diseases[dis.name].engine # A copy as it starts, even after a run, and laid out as an ODE, even as agents (which not every model of agents can be)
+        engine._own_rates = True # The declared rates of infection, which a transmit() of its own replaces in a run
+        ngm, ngm_start = engine.next_generation(), engine.next_generation(start=True) # In a population with no immunity, and as it starts
+    except Exception: # Not every model has one; the line is only a check, and R0() says why
+        return None
+    if ngm is None or not ngm.size:
+        return None
+    graph = dis.graph
+    R0, R = [float(np.max(np.abs(np.linalg.eigvals(m)))) for m in [ngm, ngm_start]]
+    at_start = ''
+    if abs(R - R0) > 0.01*R0: # Some start immune
+        sources = {id(s):s for tr in graph.acquisitions for s in tr.source or [] if s.people}.values() # Every state infected from, as susceptible as its rel_sus, up to fully
+        susceptible = sum(float(engine.count([s]))*(min(s.rel_sus, 1) if sc.isnumber(s.rel_sus) else 1) for s in sources)
+        infected = {id(s) for s in graph.infected}
+        frac = susceptible/float(engine.count([s for s in graph.people_states if id(s) not in infected]))
+        at_start = f' (R = {R:.3g} at the start, with {frac:.0%} susceptible)'
+    timed = [name for name,p in graph.pars.items() if isinstance(p.raw, ss.parameters.TimeValue)] # So R0 is at the start time
+    when = f' at the start ({sc.strjoin(timed)} {"varies" if len(timed) == 1 else "vary"} in time)' if timed else ''
+    own = ' (from the declared rates; its own transmit() is left out)' if dis.custom_transmit else ''
+    return f'R0 = {R0:.3g}{when}{at_start}{own}'
+
+
 def describe_graph(graph, sim=None, out=None):
     """ The resolved model, with every guessed default marked, as a section of a `Description` (`out`, or a new one); see `ss.Disease.describe()` """
     mod = graph.module
@@ -233,6 +262,10 @@ def describe_graph(graph, sim=None, out=None):
         add('', 'Init: ' + ', '.join(f'{k} = {v}' for k,v in inits.items()) + rest, f'{init_label(keys)}: {"; ".join(guesses)}' if guesses else None)
     elif graph.default_state is not None:
         add('', f'Init: {graph.default_state.name} = 1.0', f'{init_label(keys)}: {"; ".join(["nothing given"] + guesses)}')
+    if sim is not None and sim.initialized and (graph.transmissions or graph.infectious or graph.count_sources):
+        r0 = r0_text(mod)
+        if r0:
+            add('', r0, 'Worked out as an ODE' if isinstance(sim.solver, ss.solvers.abm) else None)
     add('', '')
 
     def flow_line(tr):
@@ -266,7 +299,8 @@ def describe_graph(graph, sim=None, out=None):
             dep = graph.dependence(tr)
             kind = f'{dep}-dependent' if dep else 'spontaneous' # A rate per person that grows with a number or fraction of people, e.g. beta*I.n
             if tr._inflow:
-                kind = f'inflow, in total per {unit or "step"}'
+                own = [] if tr.dest[0].people or engine is None or not hasattr(engine, 'applies') else [engine.sim.groups.strats[d].name for d in np.flatnonzero(engine.applies[tr.dest[0].name])] # A count's own dimensions, at each level of which it arrives
+                kind = f'inflow, per {unit or "step"} in each {" and ".join(own)}' if own else f'inflow, in total per {unit or "step"}'
             elif counted:
                 kind = f'transmission, from {" + ".join(s.name for s in counted)} ({dep}-dependent)'
             elif tr.acquisition:
@@ -901,9 +935,8 @@ def aging_text(sim, strat):
         years = f'{width:n} year' + ('' if width == 1 else 's')
         late = '' if np.isclose(steps, np.round(steps)) else f' (at the first step after each, since {years} is not a whole number of steps)'
         return f'; people age by cohort, all moving up a group at once every {years}{late}'
-    why = engines[0].rate_aging(strat)
-    hint = '' if sim.pars.aging == 'rate' else ' (age groups of one width, e.g. single years, would age by cohort, which keeps ages exact and runs faster)'
-    return f'; people age between the groups at a rate, which spreads ages within each group, since {why}{hint}'
+    wide = ' so results drift from agents over long runs where groups are wider than a year (groups of mixed widths, narrow where rates change with age, fix this);' if np.nanmax(np.diff(strat.edges), initial=0) > 1 else ''
+    return f'; people age between the groups at a rate (one over the width), which spreads ages within each group,{wide} aging="cohort" moves them up at once'
 
 
 def describe_sim(sim):
@@ -918,7 +951,7 @@ def describe_sim(sim):
     popguess = '' if ('total_pop' in sim.given or 'n_agents' in sim.given or getattr(sim, 'pop_from', None)) else ' [Default]'
     stopguess = '' if ('stop' in sim.given or 'dur' in sim.given) else ' [Default]' # The default length of a run
     t = sim.t
-    when = f'{unit}s {t.start} to {t.stop}' if sim.unit is None or not t.is_absolute else f'{t.start} to {t.stop}'
+    when = f'{unit}s {t.start:g} to {t.stop:g}' if sim.unit is None or not t.is_absolute else f'{t.start} to {t.stop}'
     pop = f'in proportions (total_pop={pars.total_pop:g})' if ss.solvers.in_proportions(sim) else f'{pars.total_pop:,.0f} people'
     desc.section('Sim', f'{len(mods)} module{"s" if len(mods) != 1 else ""}, {pop}{popguess}, {when}{stopguess}')
     if sim.declared:
@@ -1013,7 +1046,7 @@ def describe_sim(sim):
             text = f'{", ".join(names)}, and one flow per transition' + (f'; also {", ".join(extra)}' if extra else '')
             ti = getattr(mod.engine, 'group_ti', None)
             if ti is not None: # Kept by group every few steps
-                text += f'; by group every {ti[1]} {unit}s'
+                text += f'; by group about every {np.median(np.diff(ti)):g} steps'
             add('Results', text, 'Default: to keep them by group within 100 MB; group_results=[...] keeps fewer, more often' if ti is not None else None)
         # What runs where, which is about the solver and not the model: the declared modules in the kernels or as agents, and the rest in Python
         stepped = {func['module'] for func in sim.loop.funcs} - {'sim', 'people'}
@@ -1080,7 +1113,9 @@ def describe_steps(sim, desc):
                 desc.add(name, 'A rate of 0: nobody leaves this way')
                 continue
             mean = 1/val if dw.is_rate else val
-            if dw.fixed:
+            if tr._inflow and not tr.per_capita and dw.is_rate: # A number of people in total, not a chance per person
+                desc.add(name, f'{val:.4g} people per {unit} → {val*dt:.4g} per step')
+            elif dw.fixed:
                 desc.add(name, f'A fixed delay of {mean:n} {unit}s = {mean/dt:n} steps')
             else:
                 rate = dw.k/mean # The rate of leaving each stage

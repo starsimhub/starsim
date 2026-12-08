@@ -285,6 +285,8 @@ website:
               text: mnch
             - href: api/library.networks.qmd
               text: networks
+            - href: api/library.surveillance.qmd
+              text: surveillance
         - section: "**Solvers**"
           contents:
             - href: api/solvers.agents.qmd
@@ -429,6 +431,14 @@ quartodoc:
           contents:
             - kind: auto
               name: library.networks
+              include_imports: true
+              children: embedded
+        - kind: page
+          path: library.surveillance
+          package: starsim
+          contents:
+            - kind: auto
+              name: library.surveillance
               include_imports: true
               children: embedded
 

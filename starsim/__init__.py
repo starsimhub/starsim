@@ -75,7 +75,7 @@ from .networks import (
     MixingPool, contacts,
 )
 from . import geo
-from .results import Result, Results, SimData
+from .results import Result, FlowResult, StockResult, RatioResult, Results, SimData
 from .products import Product, Vaccine, Treatment, Diagnostic, boxcar
 from .interventions import Intervention, Event, Delivery, at_age, capacity, vaccinate, treat, screen
 from .analyzers import Analyzer, infection_log
@@ -90,7 +90,7 @@ from .internals.expressions import par, mother, attr
 from .internals import transitions
 from .internals.transitions import (
     State, states, pars, unborn, dead, outside, stay, on,
-    Transition, move, birth, death, lifetable, immigration, emigration, migration, outcome, lifelong,
+    Transition, move, birth, death, lifetable, immigration, emigration, migration, outcome, fixed_for_life,
 )
 from .internals import graph, display, progress, dimensions
 from .internals.dimensions import transfer, levels

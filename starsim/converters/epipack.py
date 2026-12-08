@@ -102,7 +102,7 @@ def load_epipack(source, stop=None, solver=None, pars=None, verbose=None, **kwar
     run = d.get('run') or {}
     stop = sc.ifelse(stop, run.get('tmax'), default_stop)
     size = float(d['population'])
-    pars = sc.mergedicts(d.get('parameters'), pars)
+    pars = sc.mergedicts(d.get('parameters'), src.given_pars(pars))
 
     # Initial numbers: the rest of the population is in the state that holds most of it, as Starsim fills the first state
     init = d.get('initial')

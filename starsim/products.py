@@ -182,6 +182,12 @@ class EventSource:
         self._pending = keep
         return
 
+    def shrink(self):
+        """ Shrink it for saving, leaving out the people of the last step's events, which as agents can be many (each person's memory of them is kept with the states) """
+        super().shrink()
+        self._live, self._pending = {}, []
+        return
+
 
 class Product(EventSource, ss.Module):
     """
@@ -298,8 +304,8 @@ class Effect(sc.prettyobj):
 
     @property
     def constant(self):
-        """ Whether the effect is the same at every step (so the tables need not be worked out step by step): a number for each group """
-        eff = self.efficacy
+        """ Whether the effect is the same at every step (so the tables need not be worked out step by step): a number for each group (also as a parameter, e.g. to fit or sweep) """
+        eff = self.efficacy.raw if isinstance(self.efficacy, ss.par) else self.efficacy
         return sc.isnumber(eff) or (isinstance(eff, ss.by) and not any(isinstance(v, ss.parameters.TimeValue) for v in eff.items))
 
     def apply(self, value, engine):
@@ -330,13 +336,13 @@ class StrainEffect(Effect):
 
     def for_strain(self, strain):
         """ The effect against one strain, as for any product """
-        return Effect(self.product, self.key, float(self.efficacy[strain]))
+        return Effect(self.product, self.key, self.efficacy[strain])
 
     def apply(self, value, engine):
         return value # It acts only through for_strain()
 
     def describe(self):
-        return f'{self.name:<16s} multiply=1 − efficacy of each strain {self.efficacy.tolist()}   who={self.product.dim} (acquisition, by strain)'
+        return f'{self.name:<16s} multiply=1 − efficacy of each strain {self.efficacy}   who={self.product.dim} (acquisition, by strain)'
 
 
 class held_cond:
@@ -638,7 +644,7 @@ class Held(Product):
         if len(vals) != len(names):
             errormsg = f'the acquisition efficacy of "{self.name}" is by the strains of "{dis.name}", against acquiring each strain, so it takes one value per strain ({sc.strjoin(names)}), not {len(vals)}'
             raise ValueError(errormsg)
-        return np.array(vals, dtype=float)
+        return [float(val) if sc.isnumber(val) else val for val in vals] # A number, or a value that varies in time (e.g. ss.timeseries)
 
     def check_dims(self, eff, key, dis, states):
         """ An efficacy by a dimension (`ss.by(genotype=...)`) that the people it acts on have no level of, such as a strain, which susceptibles do not carry, is an error """
@@ -728,8 +734,8 @@ class Vaccine(Held):
             `rel_sus`), 'transmission' (scales `rel_trans`), 'mortality' (scales the death transitions), or any named transition
         waning (dur/boxcar/func/dict): how protection is lost, as above
         doses (list): for a vaccine given in doses, the relative efficacy after each (e.g. `[0.85, 1.0]`); holding it then has a
-            level per dose, and each delivery to someone who holds it gives them the next dose
-        leaky (bool): if True (the default), everyone who receives it is partly protected (by `efficacy`); if False, a fraction `efficacy` of them are fully protected and the rest not at all ("all or nothing"). The two give the same protection on average, but differ once people are exposed again and again: all or nothing leaves some never infected
+            level per dose, and each delivery to someone who holds it gives them the next dose; not with `waning=` or `leaky=False` (yet)
+        leaky (bool): if True (the default), everyone who receives it is partly protected (by `efficacy`); if False, a fraction `efficacy` of them are fully protected and the rest not at all ("all or nothing"). The two give the same protection on average, but differ once people are exposed again and again: all or nothing leaves some never infected. With `leaky=False`, only those protected hold it (`vx.held`), so to reach everyone who received it, use the delivery's `ever` (e.g. `who=dose1.ever`)
         during (Cond): if given, it is held only while people are in these states (e.g. `during=sir.I`): they stop holding it when they leave them
         cost (float): the cost of each delivery
         name (str): the name; if not given, taken from the variable the vaccine is assigned to
@@ -751,8 +757,11 @@ class Vaccine(Held):
             raise ValueError(errormsg)
         take = None # With leaky=False: the fraction of those who receive it who are protected, fully
         if not leaky:
-            if not sc.isnumber(efficacy):
-                errormsg = f'With leaky=False, the efficacy= of ss.Vaccine() is the fraction of those who receive it who are fully protected, a number, not {efficacy}'
+            if not (sc.isnumber(efficacy) and 0 <= efficacy <= 1):
+                errormsg = f'With leaky=False, the efficacy= of ss.Vaccine() is the fraction of those who receive it who are fully protected, a number from 0 to 1, not {efficacy}'
+                raise ValueError(errormsg)
+            if kwargs.get('doses'): # Each dose would need its own take among those the last left unprotected, which a level of holding it does not keep
+                errormsg = 'An all-or-nothing vaccine (leaky=False) cannot be given in doses (doses=) yet. Give a leaky vaccine in doses, or a separate all-or-nothing vaccine for each dose (each with its own ss.vaccinate()), whose efficacy is the fraction that dose protects of those it reaches'
                 raise ValueError(errormsg)
             take, efficacy = efficacy, 1.0
         super().__init__(efficacy=efficacy, **kwargs)
@@ -978,7 +987,7 @@ class Treatment(Held):
         coded = ss.solvers.deliveries.coded_disease(sim, disease)
         if coded is not None: # Written as code: its infected, or the people in each state named, are cured by its clear_infection()
             cures = self.cure if isinstance(self.cure, dict) else {'infected':self.cure}
-            states = coded_states(coded)
+            states = list(coded_states(coded)) + list(coded._state_aliases) # Or an alias of them, e.g. infected = exposed | infectious
             unknown = [name for name in cures if name not in states]
             if unknown:
                 raise sc.KeyNotFoundError(f'the treatment "{self.name}" has a cure for {sc.strjoin(unknown)}, which {"is" if len(unknown) == 1 else "are"} not a state of "{disease}" (written as code, so its boolean states). Its states are {sc.strjoin(states)}.')
@@ -1012,7 +1021,8 @@ class Treatment(Held):
                 raise sc.KeyNotFoundError(f'the treatment "{self.name}" moves people along "{trname}", which "{dis.name}" does not have. Its transitions are {sc.strjoin(graph.transitions.keys())}.')
             tr = graph.transitions[trname]
             if len(tr.dest) != 1 or not tr.people:
-                raise sc.KeyNotFoundError(f'the treatment "{self.name}" moves people along "{trname}" ({tr._arrow}), which has to go from states of people to one state of people.')
+                hint = f' "{trname}" has per_strain=, so trigger it by the delivery instead, e.g. when="tx.given" for a delivery named "tx" (as agents).' if getattr(tr, 'per_strain', False) else ''
+                raise ValueError(f'the treatment "{self.name}" moves people along "{trname}" ({tr._arrow}), which has to go from states of people to one state of people.{hint}')
             out.append(sc.obj(dis=dis.name, tr=tr, dst=tr.dest[0], srcs=[s for s in tr.source if s.people], eff=eff))
         for i,a in enumerate(out): # Each person treated moves along at most one transition of each disease
             for b in out[i+1:]:

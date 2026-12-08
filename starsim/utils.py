@@ -872,6 +872,9 @@ def show(**kwargs):
     return plt.show(**kwargs)
 
 
+non_interactive = ['agg', 'cairo', 'pdf', 'pgf', 'ps', 'svg', 'template'] # Matplotlib's backends that cannot show a figure
+
+
 def return_fig(fig, given=False, do_show=None, is_jupyter=None, filename=None):
     """
     Do postprocessing on the figure: save it, show it, and return it; not for the user, but its arguments can be given to any plot of results
@@ -894,7 +897,7 @@ def return_fig(fig, given=False, do_show=None, is_jupyter=None, filename=None):
         if do_show != False:
             plt.show()
             return None
-    elif sc.ifelse(do_show, ss.options.show):
+    elif sc.ifelse(do_show, ss.options.show) and plt.get_backend().lower() not in non_interactive: # e.g. Agg in a server, which cannot show it
         plt.show()
     return fig
 

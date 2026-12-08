@@ -343,8 +343,10 @@ def times(sim):
 
 
 def at(tvec, ti):
-    """ The times of these step indices (NaN where an index is NaN) """
+    """ The times of these step indices (NaN where an index is NaN), including the one after the last step (a state entered in the last step) """
     ti = np.asarray(ti, dtype=float)
+    if len(tvec) > 1:
+        tvec = tvec.append(tvec[-1:] + (tvec[-1] - tvec[-2])) # As long as the last step: exact for days and weeks, a day or so off for months
     out = pd.Series(pd.NaT if isinstance(tvec, pd.DatetimeIndex) else np.nan, index=range(len(ti)), dtype=tvec.dtype)
     ok = ~np.isnan(ti)
     out[ok] = tvec[ti[ok].astype(int)]
@@ -520,7 +522,7 @@ def chains(sim, disease=None):
     Each seed (a person infected at the start, or by no one in the model) starts a chain, numbered from 1, in which
     it is generation 1, with an infector of NaN. Needs the infection log (`analyzers='infection_log'`), with
     transmission over networks, where each infection has a source; infections by a mixing pool or a contact matrix
-    have no particular source (unless run event by event, `solver=ss.solvers.abm(step='events')`), so each starts a chain.
+    have no particular source (unless run event by event, `solver=ss.solvers.abm(stepping='events')`), so each starts a chain.
 
     Args:
         sim (Sim): a sim that has run, with `analyzers='infection_log'`
@@ -557,7 +559,7 @@ def chains(sim, disease=None):
         current[tgt[i]] = i
     known = np.isfinite(src) & (src >= 0) & np.array([int(s) in current for s in np.nan_to_num(src, nan=-1)])
     if not np.any(known) and len(log) > 1:
-        ss.note('No infection in the log has a source, so every one is its own chain: transmission by a mixing pool or contact matrix has no particular source; use a network, or solver=ss.solvers.abm(step=\'events\')')
+        ss.note('No infection in the log has a source, so every one is its own chain: transmission by a mixing pool or contact matrix has no particular source; use a network, or solver=ss.solvers.abm(stepping=\'events\')')
     return pd.DataFrame(dict(chain=chain, infector=np.where(np.isfinite(src) & (src >= 0), src, np.nan), infectee=tgt, generation=gen, time=log.t.values))
 
 

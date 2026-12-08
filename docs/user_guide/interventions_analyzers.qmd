@@ -47,8 +47,8 @@ class AgeAtInfection(ss.Analyzer):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('mean_age', label='Mean age at infection', kind='ratio'), # An average (a ratio), so not scaled by the people each agent stands for
-            ss.Result('new_infections', columns=['children', 'adults'], label='New infections'),
+            ss.RatioResult('mean_age', label='Mean age at infection'), # An average (a ratio), so not scaled by the people each agent stands for
+            ss.FlowResult('new_infections', columns=['children', 'adults'], label='New infections'),
         )
 
     def step(self):
@@ -148,8 +148,8 @@ class Reinfections(ss.Analyzer):
     def init_results(self):
         super().init_results()
         self.define_results(
-            ss.Result('from_log', label='New infections (from the log)', kind='flow'),
-            ss.Result('from_states', label='Newly infected (from the states)', kind='flow'),
+            ss.FlowResult('from_log', label='New infections (from the log)'),
+            ss.FlowResult('from_states', label='Newly infected (from the states)'),
         )
 
     def init_post(self):
@@ -186,6 +186,32 @@ infections = sim.analyzers.reinfections.infections
 print(infections.mean(), infections.values.mean(), np.mean(infections.raw))
 ```
 
+## Genomes and surveillance
+
+The library's `ssl.Genomes` gives each infection a pathogen genome, which evolves along the chains of transmission: each infection has its source's genome, with the substitutions along the branch between them, at a rate per site (by the Jukes–Cantor model, unless overridden). Only each genome's differences from a reference are kept. It is a [connector](interventions_connectors.qmd) rather than an analyzer, since a genome's fitness can change how much it transmits. Two samplers take samples as a surveillance system does: `ssl.CaseSampler` draws cases at given times (by default, from those infectious), and `ssl.EnvironmentalSampler` adds up what is shed into each catchment, such as a sewershed, and what it holds. Without `ssl.Genomes`, the samples have the strains instead, if the disease has them.
+
+```{python}
+import starsim.library as ssl
+
+genomes = ssl.Genomes(length=1000, rate=ss.peryear(0.01))
+samplers = [ssl.CaseSampler(times=[30, 60], n=10), ssl.EnvironmentalSampler(times=[60])]
+sim = ss.Sim(n_agents=3000, diseases='sis', networks=ss.RandomNet(n_contacts=6), connectors=genomes, analyzers=samplers, dur=ss.days(70), verbose=0)
+sim.run()
+genomes = sim.connectors.genomes
+cases, wastewater = sim.analyzers.values()
+print(cases.samples.head())
+print(wastewater.samples.sort_values('fraction').tail()) # The commonest haplotypes in the wastewater
+```
+
+The sampled sequences, and the tree of the sampled infections (in years), are ready for phylogenetic tools:
+
+```{python}
+print(genomes.to_fasta(cases.samples)[:200])
+print(genomes.to_newick(cases.samples)[:200])
+```
+
+Seeds start from the reference, or with strains, from the founding genome of their strain (`founders=`, a sequence or a FASTA file). With `fitness=`, a table of the fitness of each base at each site, each genome has a fitness, which multiplies the transmissibility of the agents who carry it (`genomes.rel_fitness`), so selection acts on the mutations. An infection whose source is not known (by a mixing pool, or with no network) is taken to be a seed, so use networks for chains of transmission. For catchments by place, give the shapes of the catchments (`catchments=sheds`) with agents at points (see [Places](populations_places.qmd#agents-at-points)).
+
 ## Pitfalls
 
 - **An analyzer must not change the model.** To change something during a run, use an [intervention](interventions_interventions.qmd).
@@ -205,7 +231,7 @@ The API reference for this page: [Analyzers](../api/analyzers.qmd).
 
 ## Appendix: every analyzer
 
-The analyzers in Starsim and its library, with the first line of each one's documentation (see the API reference, [Analyzers](../api/analyzers.qmd), [Economics](../api/library.econ.qmd), and [Diseases in the library](../api/library.diseases.qmd)):
+The analyzers in Starsim and its library, with the first line of each one's documentation (see the API reference, [Analyzers](../api/analyzers.qmd), [Economics](../api/library.econ.qmd), [Surveillance](../api/library.surveillance.qmd), and [Diseases in the library](../api/library.diseases.qmd)):
 
 ```{python}
 #| code-fold: true
@@ -219,8 +245,9 @@ def subclasses(cls):
         yield sub
         yield from subclasses(sub)
 
+import sys
 for sub in subclasses(ss.Analyzer):
-    if sub.__module__.startswith('starsim'): # Not those defined on this page
+    if sub.__name__ in getattr(sys.modules[sub.__module__], '__all__', []): # Public, and not those defined on this page
         prefix = 'ssl' if sub.__module__.startswith('starsim.library') else 'ss'
         print(f'{prefix}.{sub.__name__}: {inspect.getdoc(sub).splitlines()[0]}')
 ```

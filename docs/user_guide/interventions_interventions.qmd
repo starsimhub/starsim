@@ -145,7 +145,7 @@ make_sim <- function(...) { # A sim with these settings, and any others given
 
 ### Rounds and routine delivery
 
-With times or how often (`ss.schedule(every=...)`) as `when=`, delivery is in **rounds**: in each round, every eligible person is offered the product once. With no `when=` (with or without `start=` and `stop=`), delivery is **routine**: each person is offered it once, at the first step on which they are eligible, such as children as they reach an age (`who=ss.at_age(ss.months(9))`). Routine delivery needs people to become eligible over time, so this example adds births and deaths:
+With times or how often (`ss.schedule(every=...)`) as `when=`, delivery is in **rounds**: in each round, every eligible person is offered the product once. With no `when=` (with or without `start=` and `stop=`), delivery is **routine**: each person is offered it once per spell of eligibility, at its first step, such as children as they reach an age (`who=ss.at_age(ss.months(9))`). Someone who stops being eligible and becomes eligible again (e.g. with `who=` a condition on incidence that holds, then not, then again) is offered it again. Routine delivery needs people to become eligible over time, so this example adds births and deaths:
 
 ::: {.panel-tabset group="language"}
 ## Python
@@ -189,7 +189,7 @@ msim$plot("sis.I")
 
 `ss.schedule()` makes a list of times; a plain list, `when=list(range(2005, 2021))`, works too.
 
-As compartments, `ss.at_age()` needs age groups with an edge at that age (e.g. `measles.stratify(age=[0, 0.75, 1, 5, 15])` for 9 months).
+As compartments, `ss.at_age()` needs age groups with an edge at that age (e.g. `measles.stratify(age=[0, 0.75, 1, 5, 15])` for 9 months). Who has been offered it is kept as a dimension of its own (`offered_<delivery>`), which doubles the groups.
 
 ### Coverage and capacity
 
@@ -317,7 +317,7 @@ msim.plot('flu.I')
 |---|---|
 | `multiply=` | Multiplies the quantity |
 | `efficacy=` | Removes a fraction of the risk: the same as `multiply=1 - efficacy`, for protection such as condoms |
-| `add=` | Adds to the quantity (parameters only), or to an inflow from outside the model (`ss.modify(typhoid.shedding, add=ss.perday(4e6))`) |
+| `add=` | Adds to the quantity (parameters only), or to an inflow from outside the model (`ss.modify(typhoid.shedding, add=ss.perday(4e6))`): one amount is shared out as the inflow is, and one by place (`add=ss.by(patch=[...])`) is added in each place |
 | `set=` | Replaces the quantity (parameters only) |
 
 and any of:
@@ -481,7 +481,7 @@ The ways to time an event or a delivery:
 
 | `when=` | Means |
 |---|---|
-| None | Routinely: each person once, at the first step they are eligible |
+| None | Routinely: each person once per spell of eligibility, at its first step |
 | `'2025-05-01'`, `2025`, `[5, 30]` | In rounds, at these times |
 | `ss.days(30)` | In a round 30 days after the start |
 | `ss.schedule(every=ss.years(1))` | In rounds, this far apart, from the start |

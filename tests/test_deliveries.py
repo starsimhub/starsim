@@ -224,6 +224,11 @@ def test_deliver():
     chosen = ss.vaccinate(ss.Vaccine(efficacy=0.9), who=lambda sim: sim.people.auids[:10_000], when=5, capacity=8000)
     sim = ss.Sim(make_sir(), interventions=chosen, solver='abm', stop=20, **kw).run()
     assert np.isclose(sim.results.chosen.delivered.sum(), 8000) # Capped by the capacity
+    def imports(seed): # n= of 0.05 agents a round: carried over from a random start, so the first agent comes at a different round in each run
+        S, I = ss.states('S I')
+        dis = ss.Disease(S >> I @ 0, name='dis')
+        return ss.Sim(dis, interventions=ss.Event(dis.S >> dis.I, n=5, when=ss.schedule(every=1)), total_pop=1e6, n_agents=10_000, stop=10, rand_seed=seed, verbose=0).run().results.dis.I[-1]
+    assert 10 < np.mean([imports(seed) for seed in range(20)]) < 90 # About half an agent of 100 people over the rounds, on average
 
     # A trigger: vaccinate while there are many infections
     def triggered(**kwargs):
@@ -267,6 +272,7 @@ def test_age_and_birth():
         assert np.isclose(ode, abm, rtol=0.1), f'{key}: {ode:n} as compartments, {abm:n} as agents'
     for sim in sims.values(): # At birth: the share of the newborns
         assert np.isclose(sim.results.bcg.delivered.sum(), 0.6*sim.results.sir.births.sum(), rtol=0.1)
+    assert make('ode').init().interventions.mcv1.tabulated # As people reach an age: taken by the kernels, so it does not make the run stepped
     with pytest.raises(ss.CapabilityError): # at_age= never switches to agents: it needs an age group that starts at the age
         make('auto', strata=[0, 1, 5]).init()
 
@@ -305,6 +311,70 @@ def test_timing():
     return
 
 
+def test_whole_and_stepped():
+    sc.heading('Testing deliveries in stochastic compartments: n= moves exactly that many, and a run taken a step at a time is the same as a whole one')
+    for solver in ['binomial', 'gillespie']:
+        moved = []
+        for seed in range(5):
+            S, I, R = ss.states('S I R')
+            d = ss.Disease(infection=S >> I @ 0.0*I, recovery=I >> R @ ss.days(1000), init=dict(I=0), name='d')
+            sim = ss.Sim(d, interventions=ss.Event(S >> I, when=[0], n=1, name='seed'), solver=solver, total_pop=700, dur=ss.days(3), verbose=0, rand_seed=seed).run()
+            moved.append((700 - sim.results.d.S[-1], sim.results.seed.delivered.sum()))
+        assert set(moved) == {(1, 1)}, f'{solver}: {moved}'
+        vx = ss.vaccinate(efficacy=0.9, when=[1], capacity=100, coverage=1.0, name='vx') # A product too: exactly the capacity comes to hold it
+        res = ss.Sim(ss.Disease(S >> I @ 0.2*I, init=dict(I=0.01), name='d'), interventions=vx, solver=solver, total_pop=1000, dur=ss.days(3), verbose=0).run().results
+        assert sum(res.d[k].select(has_vaccine=True)[-1] for k in 'SI') == res.vx.delivered.sum() == 100
+        if solver == 'binomial': # A delivery's dimension is kept on its own, not crossed with the model's groups, unless asked for
+            d = ss.Disease(S >> I @ 0.2*I, init=dict(I=0.01), name='d').stratify(age={0: 0.3, 15: 0.7}, inplace=False)
+            kw = dict(diseases=d, interventions=ss.vaccinate(efficacy=0.9, when=[1], coverage=0.5, name='vx'), solver=solver, total_pop=1000, dur=ss.days(3), verbose=0)
+            folded, crossed = ss.Sim(**kw).run().results.d.I, ss.Sim(**kw, cross_deliveries=True).run().results.d.I
+            assert folded.strata.shape[-1] == 2 and crossed.strata.shape[-1] == 4 and np.allclose(folded.select(age='0-14'), crossed.select(age='0-14'))
+            assert np.allclose(folded.select(has_vaccine=True), crossed.select(has_vaccine=True))
+            with pytest.raises(ValueError, match='cross_deliveries'):
+                folded.select(age='0-14', has_vaccine=True)
+
+        def make():
+            S, I, R = ss.states('S I R')
+            sir = ss.Disease(S >> I @ 0.5*I, I >> R @ ss.days(7), init=dict(I=0.01), name='sir')
+            return ss.Sim(sir, solver=solver, total_pop=20_000, dur=ss.days(60), rand_seed=3, verbose=0, interventions=ss.vaccinate(efficacy=0.9, coverage=0.3, when=ss.days(10), name='vx'))
+        whole = make().run()
+        split = make()
+        split.run(until=ss.days(40))
+        split.run()
+        for mod,key in [('sir', 'infection'), ('vx', 'delivered')]:
+            assert np.array_equal(whole.results[mod][key].values, split.results[mod][key].values), f'{solver}: {mod}.{key}'
+
+    vx = lambda: ss.vaccinate(efficacy=0.85, who=ss.at_age(ss.years(1)), coverage=0.8, name='vx')
+    def make(ivs=None): # With aging by cohort, which a stepped run takes before the interventions, as the kernels do
+        S, I, R = ss.states('S I R')
+        sir = ss.Disease(S, I, R, infection=S >> I @ ss.peryear(2)*I, recovery=I >> R @ ss.days(30), births=ss.birth(S, rate=ss.peryear(0.03)), init=dict(I=0.01), name='sir').stratify(age=[0, 1, 2, 3])
+        return ss.Sim(sir, interventions=ivs or vx(), start=2000, stop=2010, dt=ss.years(1), solver='ode', total_pop=1000, aging='cohort', verbose=0)
+    whole = make().run()
+    split = make()
+    split.run(until=2005)
+    split.run()
+    assert np.array_equal(whole.results.vx.delivered.values, split.results.vx.delivered.values)
+
+    def program(): # All or nothing, as people reach an age and in a round, with a condition on whether the first happened: all taken by the kernels
+        S, I, R = ss.states('S I R')
+        sir = ss.Disease(S, I, R, infection=S >> I @ ss.peryear(2)*I, recovery=I >> R @ ss.days(30), births=ss.birth(S, rate=ss.peryear(0.03)), init=dict(I=0.01), name='sir').stratify(age=[0, 1, 2, 5])
+        aon = lambda: ss.Vaccine(efficacy=0.9, leaky=False)
+        first = ss.vaccinate(aon(), who=ss.at_age(1), coverage=0.8, name='first')
+        second = ss.vaccinate(aon(), who=ss.at_age(2) & first.ever, coverage=0.7, name='second')
+        sia = ss.vaccinate(aon(), when=[2002], who=ss.person.age < 5, coverage=0.5, name='sia')
+        return ss.Sim(sir, interventions=[first, second, sia], start=2000, stop=2004, dt=ss.weeks(1), solver='binomial', total_pop=10_000, verbose=0)
+    whole = program().run()
+    split = program()
+    split.run(until=2002)
+    split.run()
+    dims = [s.name for s in whole.groups.strats if s.owner]
+    assert 'ever_first' in dims and all(iv.tabulated for iv in whole.interventions())
+    for mod,key in [('sir', 'infection'), ('first', 'delivered'), ('second', 'delivered'), ('sia', 'delivered')]:
+        vals = whole.results[mod][key].values
+        assert np.array_equal(vals, split.results[mod][key].values) and np.array_equal(vals, np.round(vals)) and vals.sum() > 0, f'{mod}.{key}' # The same, in whole people
+    return sim
+
+
 # %% Tests and treatment
 
 def test_care():
@@ -323,6 +393,21 @@ def test_care():
         assert np.isclose(res.seir.protect.sum(), 0.5*0.99*kw['total_pop'], rtol=0.05), solver
     with pytest.raises(KeyError): # Not a state of the disease
         ss.Sim(make_sis(), interventions=ss.screen(ss.Diagnostic(sensitivity=dict(X=0.5)), when=ss.schedule(every=10)), stop=20, **kw).run()
+
+    # Where people are whole, the results of a delivery are the people who moved: those tested positive are those treated (within a capacity served by age), and those who start
+    # treatment; a transition triggered by the test moves exactly those it missed; and each dose of a vaccine moves those it reaches up a level
+    S, I, T, R = ss.states('S I T R')
+    dx = ss.screen(sensitivity={I: 0.9}, specificity=1.0, who=I, rate=ss.peryear(1.0), name='dx')
+    tb = ss.Disease(infection=S >> I @ ss.peryear(0)*I, start_tx=I >> T @ 0, done=T >> R @ ss.years(100), missed=ss.Transition(I, S, when=dx.negative), init=dict(I=0.5), name='tb').stratify(age=[0, 15])
+    tx = ss.treat(moves=tb.start_tx, when=dx.positive, coverage=0.8, capacity=ss.capacity(ss.peryear(2400), priority=-ss.person.age), name='tx')
+    vx = ss.vaccinate(ss.Vaccine(efficacy=0.5, doses=[0.5, 1.0]), when=ss.schedule(every=ss.months(3)), coverage=0.3, name='vx')
+    sim = ss.Sim(tb, interventions=[dx, tx, vx], start=2000, stop=2001, dt=ss.months(1), solver='binomial', aging=False, total_pop=10_000, verbose=0).run()
+    res = sim.results
+    assert np.allclose(res.tb.start_tx.values, res.tx.delivered.values) and np.allclose(res.tb.missed.values, res.dx.negative.values)
+    assert np.allclose(res.dx.positive.values, np.round(res.dx.positive.values)) and np.allclose(res.tx.delivered.values, np.round(res.tx.delivered.values))
+    assert np.all(res.tx.delivered.values <= res.dx.positive.values) and 0 < res.tx.lost_capacity.sum() and np.allclose(res.tx.lost_capacity.values, np.round(res.tx.lost_capacity.values))
+    doses = sim.groups.group_coords[:, [s.name for s in sim.groups.strats].index('has_vaccine')]
+    assert res.vx.delivered.sum() == sum(level*sim.diseases.tb.engine.y[:, doses == level].sum() for level in [1, 2])
     return res
 
 
@@ -340,6 +425,8 @@ def test_coded_disease():
     assert t.delivered.sum() == res.screening.positive.sum() > 0 and t.unneeded.sum() > 0 # False positives are treated, and need not be
     assert np.isclose(t.cured.sum()/(t.cured.sum() + t.failed.sum()), 0.8, atol=0.05)
     assert res.vx.delivered.sum() > 0 and res.agentsir.infected.max() < 0.9*base.max()
+    seir = ss.Sim(n_agents=1000, diseases=ssl.AgentSEIR(beta=ss.peryear(2)), networks='random', interventions=ss.treat(cure=0.9, rate=ss.peryear(0.5)), start=2000, stop=2003, verbose=0).run() # Its infected is an alias, of exposed | infectious
+    assert seir.results.treat.cured.sum() > 0
     return res
 
 

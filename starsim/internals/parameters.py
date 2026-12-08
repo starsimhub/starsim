@@ -44,7 +44,7 @@ class Pars(sc.obj):
         """
         self = super().__new__(cls, *args, **kwargs)
         self.setattribute('_locked', False) # Whether new keys can be added; set by lock()
-        self.setattribute('_bare', None)    # The parameters set to a bare number, with the unit it is read in: see bare_units()
+        self.setattribute('_bare', None)    # The keys of the parameters set to a bare number, in their default's unit unless the sim is given unit=: see ss.solvers.build.bare_units()
         self.setattribute('_bounded', None) # For a module written as code, the parameters given as ss.par (e.g. with bounds, to be fitted), by name; see bounded()
         self.setattribute('_added', None)   # Keys added by setting them (pars.x = v) rather than defined (define_pars(), or update(create=True)); see check_added()
         self.setattribute('_module', None)  # The module whose parameters these are, once it is in a sim: see bind()
@@ -105,23 +105,13 @@ class Pars(sc.obj):
         """ Note that a parameter with a unit (or a distribution of values with one) was set to a bare number, which keeps that unit """
         typed = [old] if isinstance(old, ss.TimePar) else [v for v in old.pars.values() if isinstance(v, ss.TimePar)]
         if typed and typed[0].base is not None and np.any(np.asarray(sc.tolist(new), dtype=float) != 0): # Zero is the same in any unit
-            self.setattribute('_bare', (self._bare or {}) | {key:(typed[0].base, type(typed[0]).__name__)}) # The unit, and the kind of value (e.g. "years" or "peryear"), to say how to give it
+            self.setattribute('_bare', (self._bare or set()) | {key})
         return
 
     def forget_bare(self, keys):
         """ Forget the notes of `note_bare()` for these keys: given again, or a module's own defaults """
         if self._bare:
-            self.setattribute('_bare', {k:v for k,v in self._bare.items() if k not in keys})
-        return
-
-    def bare_units(self, unit, label):
-        """ Warn about each parameter set to a bare number whose unit (that of its default) is not the sim's, e.g. ss.SexualNet(dur=5) in a sim in days """
-        for key,(base,kind) in (self._bare or {}).items():
-            if base != unit:
-                runs = f'runs in {unit}' if unit else 'counts time in timesteps'
-                as_unit = lambda u: u if kind == base else kind.replace(base[:-1], u[:-1]) # A rate in the same form, e.g. ss.peryear() as ss.permonth()
-                ss.warn(f'{label}: {key} was given as a number with no unit, so it is read in {base} (the unit of its default), but the sim {runs}. '
-                        f'Give it a unit to say which is meant, e.g. ss.{kind}(...)' + (f' or ss.{as_unit(unit)}(...).' if unit else '.'))
+            self.setattribute('_bare', self._bare - set(keys))
         return
 
     def lock(self, locked=True):
@@ -548,6 +538,45 @@ def as_numbers(items):
     return np.array(items) if all(type(v) in (int, float, np.int64, np.float64) for v in items) else None
 
 
+def numbers_in(val, label):
+    """
+    The numbers in a value, as a flat array of floats, to check them before a run: the value itself, or those in a typed value,
+    a parameter, an `ss.by()`, an `ss.timeseries()`, or a dict or list of these. A distribution, a function, or an expression has
+    none until the run. A number written as text (e.g. from a form, '0.5') raises a `TypeError` naming `label`, e.g. 'coverage= of "vx"'.
+    """
+    if isinstance(val, str):
+        raise TypeError(f'{label} is {val!r}, which is text; give a number, e.g. float({val!r})')
+    if isinstance(val, (bool, np.bool_)) or sc.isnumber(val):
+        return np.array([float(val)])
+    if isinstance(val, np.ndarray) and val.dtype.kind in 'biuf':
+        return val.astype(float).ravel()
+    if isinstance(val, (list, tuple, np.ndarray)):
+        return np.concatenate([np.zeros(0)] + [numbers_in(v, label) for v in val])
+    inner = val.raw if isinstance(val, ss.par) else val.value if isinstance(val, ss.TimePar) else val.items if isinstance(val, by) else val.values if isinstance(val, timeseries) else list(val.values()) if isinstance(val, dict) else None
+    return np.zeros(0) if inner is None else numbers_in(inner, label)
+
+
+def fold_years(year, first, period):
+    """
+    Fold decimal years into one period of whole years from the first, by the date: 20 July is 20 July in every year, leap or not (and 29 February is 28 February in common years, as when adding years to a date)
+
+    Args:
+        year (float/array): the decimal years to fold
+        first (float): the start of the period, as a decimal year
+        period (int): the length of the period, in years
+    """
+    def leap(whole):
+        return (whole % 4 == 0) & ((whole % 100 != 0) | (whole % 400 == 0))
+    def split(y): # The year, and the day within it as in a leap year
+        whole = np.floor(y)
+        day = np.round((y - whole)*np.where(leap(whole), 366, 365), 6) # Rounded, else 1 March at midnight can be 58.999... and fold to 29 February
+        return whole, np.where(~leap(whole) & (day >= 59), day + 1, day) # From 1 March on, a day later than in a common year
+    whole, day = split(np.asarray(year, dtype=float))
+    whole0, day0 = split(first)
+    whole = whole - (whole - whole0 - (day < day0))//period*period
+    return whole + np.where(~leap(whole) & (day >= 59), day - 1, day)/np.where(leap(whole), 366, 365)
+
+
 class timeseries(TimeValue):
     """
     A value that varies in time, given at some times and interpolated between them
@@ -563,13 +592,13 @@ class timeseries(TimeValue):
     give each value one.
 
     Args:
-        data (dict/str/dataframe/list): the value at each time, as a dict, a dataframe (the first column is
-            the time, the second the value), or the name of a file holding one; or the times, with the values
+        data (dict/str/dataframe/series/list): the value at each time, as a dict, a dataframe (the first column is
+            the time, the second the value; or one column, with the times as its index), a series (whose index is the time), or the name of a file holding one; or the times, with the values
             as the second argument (`ss.timeseries(times, values)`). A time is a date, a bare number (a calendar year in a sim with a
             calendar, e.g. `2030`, and otherwise a time in the sim's unit from 0), or a duration, that long after the start of the sim
         values (list): the values, if `data` is the times
         interpolation (str): how to interpolate: 'step' (each value holds until the next, as for a policy that starts on a date), 'linear' (a steady change from each value to the next, as for coverage that is scaled up), or 'cosine' (a smooth S-shaped change between each value and the next, as MEmilio's dampings)
-        period (dur): if given, the series repeats with this period, measured from its first time (e.g. `ss.years(1)` for a yearly pattern given over one year); keyed by durations, they are the times within each cycle, from the start of the sim (e.g. `{ss.years(k/12): v[k] ...}`, one value per month)
+        period (dur): if given, the series repeats with this period, measured from its first time (e.g. `ss.years(1)` for a yearly pattern given over one year; with a calendar, whole years repeat on the same dates, leap year or not); keyed by durations, they are the times within each cycle, from the start of the sim (e.g. `{ss.years(k/12): v[k] ...}`, one value per month)
 
     Examples:
         ```python
@@ -598,7 +627,11 @@ class timeseries(TimeValue):
             data = dict(zip(data, values)) if times is None or vals is None else None
         if isinstance(data, str):
             data = sc.dataframe.read_csv(data) if data.endswith('.csv') else sc.dataframe.read_excel(data)
-        if data is not None and not isinstance(data, dict):
+        if isinstance(data, pd.DataFrame) and data.shape[1] == 1: # e.g. read with index_col=0: the index is the times
+            data = data.iloc[:, 0]
+        if isinstance(data, pd.Series): # The index is the times
+            data = data.to_dict()
+        elif data is not None and not isinstance(data, dict):
             data = dict(zip(data.iloc[:, 0].tolist(), data.iloc[:, 1].tolist()))
         if data is not None:
             times, vals = list(data.keys()), list(data.values())
@@ -676,7 +709,10 @@ class timeseries(TimeValue):
         years = self.years(sim)
         if self.period is not None: # Fold the time into one period from the first time
             period = self.period.years if isinstance(self.period, ss.Duration) else float(self.period)
-            year = years[0] + (year - years[0]) % period
+            if sim.t.calendar is not None and float(period).is_integer(): # Whole years of a calendar: by date, since leap years are longer
+                year = fold_years(year, years[0], int(period))
+            else:
+                year = years[0] + (year - years[0]) % period
         i = np.clip(np.searchsorted(years, year + 1e-9, side='right') - 1, 0, len(years) - 1)
         j = np.minimum(i + 1, len(years) - 1)
         w = np.where(j > i, np.clip((year - years[i])/np.where(j > i, years[j] - years[i], 1), 0, 1), 0) # 0 before the first time and after the last

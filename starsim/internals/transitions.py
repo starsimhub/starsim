@@ -28,7 +28,7 @@ from .expressions import as_expr, BinOp, dists_in, did_you_mean, dimension, Expr
 from .parameters import by, TimeValue
 
 __all__ = ['pars', 'State', 'states', 'unborn', 'dead', 'outside',
-           'Transition', 'move', 'birth', 'death', 'lifetable', 'immigration', 'emigration', 'migration', 'outcome', 'lifelong']
+           'Transition', 'move', 'birth', 'death', 'lifetable', 'immigration', 'emigration', 'migration', 'outcome', 'fixed_for_life']
 
 
 #%% States
@@ -57,7 +57,7 @@ class State(Nameable, Endpoint, Expr):
         label (str): a human-readable name, for plots (e.g. `S = ss.State('Susceptible')`)
         init (float): the fraction of people who start in the state (1.0 is everyone); for a state that is not people, its starting amount
         init_n (int): instead, the number of people who start in the state
-        people (bool): whether this state holds people (the default), or is a count of something else (`people=False`: bacteria in the water, mosquitoes); `people=True` says so explicitly, for a group of people that only an inflow fills
+        people (bool): whether this state holds people (the default), or is a count of something else (`people=False`: bacteria in the water, mosquitoes); `people=True` says so explicitly, for a group of people that only an inflow fills. A count changes as its expected value (an ODE) under every solver: only people are whole and random, so the chance that a small count (a few mosquitoes) dies out is not modeled
         rel_sus (float): susceptibility multiplier while in this state (one value; for a value by group, `ss.modify(dis.rel_sus, multiply=ss.by(risk=[...]))`)
         rel_trans (float): infectiousness multiplier while in this state (likewise)
         infected (bool): whether the people in it are infected, which the disease otherwise works out from its force of infection (the states people are infected into, and those that infect them: `E` and `I` in `S >> E @ beta*I`); once any state is said to be, the infected states are exactly those said to be. The disease's infected states give the results `infected`, the number in them, and `prevalence`, their fraction of everyone in its states (unless it defines its own); `infected = E + I`, given to the disease, says the same for several states
@@ -369,7 +369,7 @@ def level_pair(value, what):
     return sc.tolist(src), (dst[0] if isinstance(dst, list) and len(dst) == 1 else dst)
 
 
-def lifelong(func):
+def fixed_for_life(func):
     """
     Mark a function of the agents as giving each person a value that stays the same for life, so a run as agents works it out once for each person rather than at each step
 
@@ -385,17 +385,17 @@ def lifelong(func):
 
     Example:
         ```python
-        recover = ss.Transition(C3, C1, dur=ss.weeks(8), who=ss.lifelong(lambda sim: sim.diseases.bv.stable == 1))
+        recover = ss.Transition(C3, C1, dur=ss.weeks(8), who=ss.fixed_for_life(lambda sim: sim.diseases.bv.stable == 1))
         ```
     """
     out = functools.partial(func)
-    out.lifelong = True
+    out.fixed_for_life = True
     return out
 
 
-def is_lifelong(func):
-    """ Whether a function is marked with `ss.lifelong()` """
-    return bool(getattr(func, 'lifelong', False)) and callable(func)
+def is_fixed_for_life(func):
+    """ Whether a function is marked with `ss.fixed_for_life()` """
+    return bool(getattr(func, 'fixed_for_life', False)) and callable(func)
 
 
 def check_who(who, what):
@@ -517,7 +517,7 @@ class Transition(Nameable):
             (see `ss.on`); a path (`when='preg.delivery'`, as `ss.ref('preg.delivery')`) stands for whatever is there, found when the sim is initialized.
             With `rate=` or `dur=`, a condition on the population (`when=Q.n < 20`) is instead when the rate applies: it is 0 while the condition does not hold
         move (dict/StrainMove): a change of level in a dimension as well as of state: the dimension, and the level people move to, or a pair of
-            levels (e.g. `move=dict(risk=('low', 'high'))`, which applies only to people at the first); or a change of strains (`move=DS >> (DS, RIF)`, see `ss.strains.Strain`)
+            levels (e.g. `move=dict(risk=('low', 'high'))`, which applies only to people at the first); or a change of strains (`move=DS >> (DS, RIF)`, which applies to everyone who takes it, and changes the strains only of those carrying DS; see `ss.strains.Strain`)
         increment (str/dict): a counter that goes up as well: its name, which adds 1 (`increment='parity'`), or a dict of the amount for each
             (`increment=dict(parity=2)` for twins, `dict(doses=-1)`); a counter is a dimension with integer levels, whose last level is open-ended
         min_stay (dur): a minimum stay: nobody leaves by this transition until they have been in its source state this long (a rate applies from then on, and a dwell time starts then)
@@ -532,7 +532,8 @@ class Transition(Nameable):
     **Noise.** `noise=` is sigma of gamma white noise (Bretó et al. 2009; pomp's `rgammawn`): the chain binomial multiplies the rate, in each
     substep of length h, by a gamma draw with mean 1 and variance sigma²/h, for each group (and each particle of a filter). Sigma is in the
     square root of the sim's unit (0.0878 in He et al.'s model, in years). Tau-leaping draws it for each leap (h its length), and agents once
-    a step for each group (h the step); the ODE leaves it out (its mean), and the exact solver (`'gillespie'`) refuses it.
+    a step for each group (h the step); the ODE leaves it out (its mean), and the exact solver (`'gillespie'`) refuses it. A transition of
+    counts that are not people leaves it out under every solver, since a count changes as its expected value, with a note.
 
     **Strains.** With `per_strain=`:
 
@@ -550,7 +551,7 @@ class Transition(Nameable):
         recovery  = ss.Transition(I, R, dur=ss.days(10))
         maturing  = ss.Transition(J, A, rate=ss.perday(1), who=ss.person.age > 1) # Only adults
         admission = ss.Transition(I, H, rate=ss.perday(0.1), when=H.n < 20) # Only while there are beds
-        failure   = ss.Transition(Tx, I, rate=ss.peryear(0.1), move=DS >> (DS, RIF)) # Treatment fails, and the strain acquires resistance (DS, RIF = strains)
+        failure   = ss.Transition(Tx, I, rate=ss.peryear(0.1), move=DS >> (DS, RIF)) # Treatment fails, and in people carrying DS, it acquires resistance (DS, RIF = strains)
         twins     = ss.Transition(P, PP, dur=ss.months(9), p=0.02, increment=dict(parity=2)) # Parity goes up by 2
         weaning   = ss.Transition(NB, W, rate=ss.perday(0.5), min_stay=ss.days(21)) # At least 21 days old first, as EMULSION's duration
         infection = ss.Transition(S, E, rate=beta*I, noise=0.0878) # Infection whose rate varies at random from step to step (He et al. 2010)
@@ -693,7 +694,7 @@ class Transition(Nameable):
         return
 
     def _parse_move(self, move):
-        """ Set the change of level in some dimensions (move=), and who it applies to: only people at a level they move from, if given as a pair """
+        """ Set the change of level in some dimensions (move=), and who it applies to: only people at a level they move from, if given as a pair; a change of strains applies to everyone who takes it, and changes the strains only of those who carry the ones it changes """
         self.move = None # A change of level in some dimensions: {dim: level}
         if move is not None and not isinstance(move, dict) and isinstance(move, ss.strains.StrainMove): # A change of the strains people carry, e.g. move=DS >> (DS, RIF)
             move = {move.strains.name: move}
@@ -703,10 +704,9 @@ class Transition(Nameable):
             return
         self.move = sc.obj()
         for dim,level in move.items():
-            if isinstance(level, ss.strains.StrainMove): # Each level that carries the strains it changes, to the level that carries them changed
-                mapping = level.mapping()
-                srcs = [label for label,m in zip(level.strains.labels, mapping) if m >= 0]
-                level = ('map', tuple(mapping.tolist())) # Hashable, as a move is a key of the engines' maps
+            if isinstance(level, ss.strains.StrainMove): # Each level that carries the strains it changes, to the level that carries them changed; the others stay
+                srcs = None
+                level = ('map', tuple(level.mapping().tolist())) # Hashable, as a move is a key of the engines' maps
             else:
                 srcs, level = level_pair(level, f'move= of a transition ({dim}=...)')
             if srcs is not None:
@@ -1274,7 +1274,7 @@ class lifetable:
     as agents, `ss.death(lifetable=)` draws each person's age at death once from those rates (see `draw()`), which is the same model
 
     Args:
-        ages (list): the start of each age band, in years (the last band is as wide as the one before)
+        ages (list): the start of each age band, in years (the last band is open: from its start, people die at a constant rate, with on average half the width of the band before to live, as in a band as wide)
         deaths (list): the number, or fraction, of a cohort who die in each band (a life table's d(x))
 
     Examples:
@@ -1292,6 +1292,7 @@ class lifetable:
         self.edges = np.append(ages, ages[-1] + (ages[-1] - ages[-2]))
         self.survival = np.append(1.0, 1 - np.cumsum(deaths)/deaths.sum()) # The fraction of a cohort alive at each edge
         self.survival[-1] = 0.0
+        self.open_rate = 2/(self.edges[-1] - self.edges[-2]) # The death rate of the open last band: one over the mean time left, half its width as survival falls linearly to 0 across it
         lo = self.edges[:-1] # The death rate of each band (the last is open), and the deaths faced from the first age to the start of each, for draw()
         rates = self.hazards(lo)
         self._cumulative = (lo, rates, np.r_[0.0, np.cumsum(rates[:-1]*np.diff(lo))])
@@ -1301,12 +1302,14 @@ class lifetable:
         return f'lifetable(ages {self.edges[0]:n} to {self.edges[-1]:n})'
 
     def survive(self, age):
-        """ The fraction of a cohort alive at each age
+        """ The fraction of a cohort alive at each age: past the start of the last band, falling at its constant rate, as agents die (see `draw()`)
 
         Args:
             age (float/array): the age or ages
         """
-        return np.interp(age, self.edges, self.survival, left=1.0, right=0.0)
+        age = np.asarray(age, dtype=float)
+        last = self.edges[-2]
+        return np.where(age > last, self.survival[-2]*np.exp(-self.open_rate*np.maximum(age - last, 0)), np.interp(age, self.edges, self.survival, left=1.0))
 
     def draw(self, age, u):
         """ The age at death of people of some ages, from uniform random numbers, at the death rate of each age band (see `hazards()`): the age at
@@ -1324,13 +1327,30 @@ class lifetable:
         out = np.where(target > cum[-1], lo[-1] + (target - cum[-1])/rates[-1], np.interp(target, cum[keep], lo[keep]))
         return np.maximum(out, age)
 
-    def hazards(self, edges):
+    def hazards(self, edges, ages=None, counts=None):
         """ The death rate per year in each of some age groups (given by their lower edges; the last is open), as a compartmental run takes it
+
+        With no ages given, each group's rate is that of the people who survive through it by the table (a stationary population);
+        given the people's ages (as counts by age group, e.g. 5-year groups), it is the rate at which as many of the group die in a year
+        as of agents of those ages, each at the table's rate for their age (about the mean of those rates, weighted by the people at each
+        age, when they are small). A growing population is young within each group, so in a wide group this is lower.
 
         Args:
             edges (array): the lower edge of each age group
+            ages (array): the lower edge of each group of `counts`, with people uniform within each (the last taken to end 5 years on; see `ss.data.younger_than()`)
+            counts (array): the number of people in each
         """
         edges = np.asarray(edges, dtype=float)
+        if ages is not None:
+            cuts = np.unique(np.r_[edges, self.edges, np.asarray(ages, dtype=float)]) # Within each piece, the table's rate is constant
+            cuts = cuts[cuts >= edges[0]]
+            people = np.diff(ss.data.younger_than(ages, counts)(np.append(cuts, np.inf)))
+            lo, band_rates, _ = self._cumulative # The rate of each band of the table, the last open, as agents die at (see draw())
+            rates = band_rates[np.clip(np.searchsorted(lo, cuts, side='right') - 1, 0, None)]
+            group = np.searchsorted(edges, cuts, side='right') - 1
+            total = np.bincount(group, weights=people, minlength=len(edges))
+            alive = np.bincount(group, weights=people*np.exp(-rates), minlength=len(edges)) # Still alive after a year
+            return np.divide(-np.log(np.divide(alive, total, out=np.ones_like(total), where=total > 0)), 1, out=self.hazards(edges), where=total > 0) # A group with nobody in it, by the table alone
         out = []
         for k,lo in enumerate(edges):
             s_lo = self.survive(lo)
@@ -1339,9 +1359,9 @@ class lifetable:
             elif k + 1 < len(edges):
                 hi = edges[k+1]
                 out.append(-np.log(max(self.survive(hi), 1e-300)/s_lo)/(hi - lo))
-            else: # Open-ended: the rate whose mean is the life expectancy at its start
-                ages = np.unique(np.r_[lo, self.edges[self.edges > lo]])
-                remaining = np.trapezoid(self.survive(ages), ages)/s_lo
+            else: # Open-ended: the rate whose mean is the life expectancy at its start, to the start of the table's last band and then at its rate
+                ages = np.unique(np.r_[lo, self.edges[(self.edges > lo) & (self.edges <= self.edges[-2])]])
+                remaining = (np.trapezoid(self.survive(ages), ages) + self.survive(ages[-1])/self.open_rate)/s_lo
                 out.append(1/max(remaining, 1e-9))
         return np.array(out)
 
@@ -1497,7 +1517,7 @@ def migration(rate=None, rate_per=None, name=None):
     return out
 
 
-def emigration(state=None, rate=None, dur=None, name=None, label=None):
+def emigration(state=None, rate=None, dur=None, rate_per=None, name=None, label=None):
     """
     People leaving the population, e.g. `ss.emigration(rate=ss.peryear(0.01))`
 
@@ -1508,10 +1528,16 @@ def emigration(state=None, rate=None, dur=None, name=None, label=None):
         state (State/list): the state people leave from, or several; if not given, every state that is people
         rate (any): the rate of leaving per person per unit time
         dur (any): the mean time until leaving (instead of `rate`)
+        rate_per (float): with no state (everyone), how many people the rate is per, as for `ss.death()`; give `rate_per=1` for a rate above 1 per person per year, e.g. short stays: `ss.emigration(rate=ss.perday(0.25), rate_per=1)`
         name (str): the name of the transition
         label (str): a human-readable name
     """
-    out = death(state, rate=rate, dur=dur, name=name, label=label)
+    note = None
+    if state is None and rate is not None: # Checked here, so that its messages name ss.emigration()
+        rate, note = ss.demographics.bare_rate(rate, 'rate of ss.emigration()', rate_per)
+        rate_per = 1 # Per person now
+    out = death(state, rate=rate, dur=dur, rate_per=rate_per, name=name, label=label)
+    out.rate_note = note
     out.migration = True # Leaving (ss.outside), not dying
     return out
 
@@ -1522,7 +1548,7 @@ class outcome(Nameable):
 
     Args:
         source (Transition/outcome/list): a transition, one branch of one (`cin.to(CA)`), another outcome, or a weighted sum of them, e.g. `0.5 * infection`
-        delay (any): the time from the source event to this one: a duration or a distribution
+        delay (any): the time from the source event to this one: a duration (exponential, as any duration is) or a distribution (e.g. `ss.constant(ss.days(5))` for a fixed delay)
         dur (any): how long each event counted stays in the outcome (e.g. a hospital stay), as a duration or a distribution; if given, also produces `n_<name>`: the number currently in it
         likelihood (`ss.Dist`/func): optional likelihood, for calibration: a distribution, or a function `fn(observed, model)` returning the log-likelihood of each value (see `ss.fitting.logpdf()`)
         name (str): the name; if not given, taken from the keyword or the variable it is assigned to
@@ -1663,6 +1689,28 @@ def as_dur(value):
         return None
     value = as_expr(value)
     return value if isinstance(value, par) else par.inline(value)
+
+
+def check_values(sim):
+    """
+    Check the values of each declared model once its parameters are set (with `pars=`), before a run: a parameter that is not a number
+    (NaN), or a negative factor of a rate or a dwell time (`-0.3*I`, `ss.days(-10)`), would otherwise give a wrong answer, different for each solver.
+    Also called when a run fails on a value that is not finite, to name the likely cause (see `ss.Sim._check_finite()`)
+    """
+    for mod in sim.declared:
+        for name,p in mod.graph.pars.items():
+            if np.isnan(ss.parameters.numbers_in(p, f'the parameter "{name}" of "{mod.name}"')).any():
+                raise ValueError(f'the parameter "{name}" of "{mod.name}" is {value_str(p.raw)}, which is not a number; give it a value')
+        for tr in mod.graph.transitions.values():
+            for slot,word in [('rate', 'a rate'), ('dur', 'a dwell time')]:
+                num, den = ss.expressions.factors(getattr(tr, slot))
+                if not all(isinstance(f, (par, State, ss.expressions.Count)) for f in num + den): # A factor whose sign is unknown, e.g. -1*np.log(1 - p)
+                    continue
+                negative = [f for f in num + den if isinstance(f, par) and (ss.parameters.numbers_in(f, f'the parameter "{f.name}" of "{mod.name}"') < 0).any()]
+                if len(negative) % 2:
+                    f = negative[0]
+                    raise ValueError(f'the {slot} of the transition "{tr.name}" of "{mod.name}" has {f.name} = {value_str(f.raw)} as a factor, which is negative; {word} must be >= 0')
+    return
 
 
 def is_declaration(obj):

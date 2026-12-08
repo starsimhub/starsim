@@ -158,6 +158,8 @@ pub struct Shifts {
     pub cov: A3<f64>,
     pub to: A2<i64>,
     pub rest: A2<i64>,
+    pub take: A2<f64>,
+    pub miss: A2<i64>,
     pub land: A3<f64>,
 }
 
@@ -878,7 +880,7 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, p: &Program, w: &Work, dt:
     for c in 0..nc {
         for g in 0..ng {
             let v = y.at(c, g);
-            y.set(c, g, if v < 0.0 { 0.0 } else { v }); // Always written, so the loop is vectorized
+            y.set(c, g, if v < 1e-300 { 0.0 } else { v }); // Always written, so the loop is vectorized; a count that has died out to below 1e-300 is 0, since arithmetic on subnormal numbers is many times slower
         }
     }
 }

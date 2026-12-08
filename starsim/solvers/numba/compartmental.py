@@ -147,6 +147,8 @@ shift_fields = [
     'cov',  # The fraction of those who are reached
     'to',   # The group that each group's people go to if they are reached (deliveries by groups)
     'rest', # The group they go to if they are eligible but not reached (their own, unless the delivery records who has been offered it)
+    'take', # The fraction of those reached who go to `to`: 1, or for an all-or-nothing product, the chance it protects (deliveries by groups)
+    'miss', # The group the rest of those reached go to: received, but not protected (deliveries by groups)
     'land', # For a move between states (move=S >> I), the fraction of the people reached who land in each compartment, by the group they go to; all zero for a delivery that leaves people in their state (deliveries by compartments by groups)
 ]
 
@@ -2188,7 +2190,7 @@ def step(rng, y, p, w, dt, n_sub, solver, flows, varying):
     for c in range(nc):
         for g in range(ng):
             v = y[c, g]
-            y[c, g] = 0.0 if v < 0 else v # Always written, so the loop is vectorized
+            y[c, g] = 0.0 if v < 1e-300 else v # Always written, so the loop is vectorized; a count that has died out to below 1e-300 is 0, since arithmetic on subnormal numbers is many times slower
     return
 
 
@@ -2295,20 +2297,28 @@ def apply_shifts(rng, y, sh, ti, whole, tally):
                 if e <= 0 or n <= 0:
                     continue
                 p = sh.cov[k, c, g]
-                tally[k, 0, sh.rest[k, g]] += n*e*p # The expected number, as a compartmental run counts them, in the group of those offered it (see ss.Event._mark_offered())
                 tally[k, 1, g] += n*e
                 if whole:
                     a = binomial(rng, n, e*p)
                     b = binomial(rng, n - a, e*(1 - p)/(1 - e*p)) if e*p < 1 else 0.0
                 else:
                     a, b = n*e*p, n*e*(1 - p)
-                to, rest = sh.to[k, g], sh.rest[k, g]
+                to, rest, miss = sh.to[k, g], sh.rest[k, g], sh.miss[k, g]
+                tally[k, 0, rest] += a # The number reached (drawn, where people are whole), in the group of those offered it (see ss.Event._mark_offered())
+                q = sh.take[k, g]
+                m = 0.0 # Of those reached, those not protected by an all-or-nothing product
+                if q < 1 and a > 0:
+                    m = a - binomial(rng, a, q) if whole else a*(1 - q)
+                    a -= m
                 if moves and a > 0:
                     y[c, g] -= a
                     arrived[to] += a
                 elif a > 0 and to != g:
                     y[c, g] -= a
                     y[c, to] += a
+                if m > 0 and miss != g:
+                    y[c, g] -= m
+                    y[c, miss] += m
                 if b > 0 and rest != g:
                     y[c, g] -= b
                     y[c, rest] += b

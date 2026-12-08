@@ -5,6 +5,7 @@ It exists so that a model with nothing per person can run faster than as agents,
 
 Used with: compartments; declared modules
 """
+import copy
 import numpy as np
 import numba as nb
 import scipy.optimize
@@ -12,6 +13,7 @@ import scipy.sparse as sps
 import sciris as sc
 import starsim as ss
 from .engine import Bunch, CountState, Engine, StockCtx, add_rows, at_starts, by_level, no_tables, is_step_function
+from .deliveries import frac_of
 
 __all__ = ['Compartmental', 'synced_event']
 
@@ -51,7 +53,7 @@ def fingerprint(raw):
     elif isinstance(raw, ss.Dist):
         return [fingerprint(v) for v in raw.pars.values()]
     elif isinstance(raw, ss.parameters.TimeValue):
-        shape = [fingerprint(v) if isinstance(v, np.ndarray) else repr(v) for v in [getattr(raw, name) for name in ['times', 'interpolation', 'period'] if hasattr(raw, name)]] # How an ss.timeseries goes between its values, which can be changed in place
+        shape = [fingerprint(v) if isinstance(v, np.ndarray) else tuple(v) if isinstance(v, list) else repr(v) for v in [getattr(raw, name) for name in ['times', 'interpolation', 'period'] if hasattr(raw, name)]] # How an ss.timeseries goes between its values, which can be changed in place; its times (e.g. dates) as they are, since printing thousands of them each step is slow
         return [fingerprint(getattr(raw, name)) for name in raw.fields] + [fingerprint(p.raw) for p in raw.pars] + shape
     elif isinstance(raw, dict):
         return [fingerprint(v) for v in raw.values()]
@@ -123,6 +125,25 @@ def timed(leaf):
     return isinstance(raw, ss.parameters.TimeValue) or (isinstance(raw, ss.by) and raw.varies)
 
 
+def counts_graph(graph):
+    """
+    The part of a graph that is not people, which an agent run steps as compartments (see `Compartmental._for_counts()`): every
+    state, so that its rates can read the people, but only the transitions of counts, and transfers of their states
+    """
+    out = copy.copy(graph)
+    out.transitions = ss.graph.TransitionTable({name:tr for name,tr in graph.transitions.items() if not tr.people})
+    out.inflows = [tr for tr in graph.inflows if not tr.people]
+    out.exits = sc.obj({name:ss.graph.new_exits() if graph.states[name].people else exits for name,exits in graph.exits.items()})
+    out.outcomes = sc.obj()
+    out.transfers = sc.obj()
+    for name,tf in graph.transfers.items():
+        states = [s for s in tf.states or [] if not graph.states[s].people] # With no states=, a transfer moves only people
+        if states:
+            out.transfers[name] = copy.copy(tf)
+            out.transfers[name].states = states
+    return out
+
+
 def exact_dwells(sim):
     """ Whether each dwell time is run as it is, rather than as Erlang stages: `solver=ss.solvers.ode(dwells='exact')` """
     return getattr(sim.solver if sim.solver is not None else sim.pars.solver, 'dwells', None) == 'exact'
@@ -148,8 +169,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         """ None: compartments draw from their own generator (see `make_rng()`), and read the model's distributions only for their numbers """
         return {}
 
-    def __init__(self, module, sim, solver=None):
-        super().__init__(module, sim, solver)
+    def __init__(self, module, sim, solver=None, graph=None):
+        super().__init__(module, sim, solver, graph)
         self.held_stages = {} # Dwell times that may run as they are, whose note on stages waits for the layout (see note_stages())
         self.n_groups = sim.groups.n_groups
         self.laid_out = None # The groups it was laid out for, once it is: see build()
@@ -174,11 +195,29 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         self._smooth = None # Whether any value varies smoothly in time, once worked out: see smooth
         self.syncs = [] # Flows synchronized with another module's transitions: see init_syncs()
         self.cohort = None # Aging by cohort: see init_cohort()
+        self.step_parts = self.shifted = None # In a run taken a step at a time, the shifts before the deliveries and the deliveries (None if they are to be packed again), and the time point step_shifts() last took the deliveries at: see pre_shifts()
         self.branch_par = self.branch_vals = self.branch_key = None # The row of consts of each target and credit whose fraction varies in time, and their values at each step: see init_branches()
         self.foreign_pars = dict() # Counts of other diseases' states, as values worked out each step: see flatten_rates()
         self.stepped = None # The last time point it took its step at: see take_flows()
         self.contacts_by_group = False # Whether the program's contacts are by exposure and group: see make_program()
         return
+
+    @classmethod
+    def _for_counts(cls, agents):
+        """
+        The states that are not people of an agent run (a reservoir, mosquitoes), as an ODE of compartments, so that they behave as they do in a
+        compartmental run (fixed delays, transfers, modifiers by level); its compartments of people hold the agents, given at each step (see `Agents.step_counts()`)
+        """
+        self = cls(agents.mod, agents.sim, solver=ss.solvers.ode(), graph=counts_graph(agents.graph))
+        self.init_dims()
+        self.build()
+        for attr in ['adjust', 'branch_adjust', 'adjust_dims', 'strain_adjust', 'rel_adjust', 'strain_weights']: # As the agents have them
+            setattr(self, attr, getattr(agents, attr))
+        self.init_movers(transfers_only=True) # The people age and move as agents
+        self.steady = False # The people change between its steps, so the program is set again at each
+        self._selector = ss.conditions.Selector(self.sim, self.mod)
+        self._selector.abm = False # Values by level (ss.by), as for its groups, not its agents
+        return self
 
     def define(self):
         """ Replace the declared states on the module with their run-time form """
@@ -217,32 +256,26 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
 
     def cohort_width(self, strat):
         """
-        The width of the age groups in years, if people age by cohort (`ss.Sim(aging=)`), or None if they age at a rate
+        The width of the age groups in years, if people age by cohort (`ss.Sim(aging='cohort')`), or None if they age at a rate
 
-        By cohort, everyone moves up one group at once, at the start and then once every width, so ages stay exact (as agents' do)
-        and single years are as accurate as finer groups aged at a rate. This needs groups of one width (the last is open-ended).
+        By cohort, everyone moves up one group at once, at the start and then once every width (Schenzle's realistic age structure,
+        with single years), so a cohort stays together; between moves, a group's people are spread over its ages and the next, so
+        groups wider than the moves (a year, or the step if longer) lag by up to a group width, with a warning.
         """
-        why = self.rate_aging(strat)
-        if why is None:
-            return float(np.diff(strat.edges)[0])
-        if self.sim.pars.aging == 'cohort':
-            raise ss.CapabilityError(f'aging="cohort" moves everyone up one age group at once, which a compartmental run cannot do here, since {why}; give groups of one width (e.g. single years), or aging="rate"')
-        return None
-
-    def rate_aging(self, strat):
-        """ Why people age at a rate rather than by cohort (see `cohort_width()`), or None if they age by cohort; `describe()` says it """
+        if self.sim.pars.aging != 'cohort':
+            return None
         widths = np.diff(strat.edges)
-        if self.sim.pars.aging == 'rate':
-            return 'aging="rate" was given'
-        if not len(widths):
-            return 'there is one age group'
-        if self.joint is not None:
-            return 'the diseases are tracked jointly'
-        if not np.allclose(widths, widths[0]):
-            return f'the age groups are of different widths ({", ".join(f"{label}: {w:n} years" for label,w in zip(strat.labels, widths))})'
-        return None
+        why = 'there is one age group' if not len(widths) else 'the diseases are tracked jointly' if self.joint is not None else None
+        if why is None and not np.allclose(widths, widths[0]):
+            why = f'the age groups are of different widths ({", ".join(f"{label}: {w:n} years" for label,w in zip(strat.labels, widths))})'
+        if why:
+            raise ss.CapabilityError(f'aging="cohort" moves everyone up one age group at once, which a compartmental run cannot do here, since {why}; give groups of one width (e.g. single years), or leave out aging= to age at a rate')
+        width = float(widths[0])
+        if width > max(1.0, self.sim.t.dt_year) + 1e-9:
+            ss.warn(f'aging="cohort" moves everyone up one "{strat.name}" group at once only every {width:n} years, so between moves people are up to {width:n} years older than their group (the youngest group is empty right after each move); use single-year groups, or leave out aging= to age at a rate (with narrow groups where precision matters)')
+        return width
 
-    def init_cohort(self, d, strat, comps):
+    def init_cohort(self, d, strat, comps, width):
         """ Aging by cohort along dimension d (see `cohort_width()`): where each group's people go, the group a step's values are averaged with (see `cohort_mean()`), and how many groups people move up at the start of each step """
         sim = self.sim
         coords, mult = sim.groups.group_coords, int(sim.groups.group_mults[d])
@@ -252,15 +285,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         if sim.groups.group_fold is not None: # Moving into a group with no level of the dimension is moving to its first level (see mover_matrix())
             to = np.where(to == groups, to, sim.groups.group_fold[to])
         years = np.asarray(self.mod.t.yearvec, dtype=float)
-        period = np.floor((years - years[0])/self.cohort_width(strat) + 1e-9).astype(int) # The period of one width that each time point is in
-        self.cohort = sc.obj(comps=comps, to=to, below=np.where((level >= 1) & (level < strat.n - 1), groups - mult, groups), due=np.diff(period, prepend=-1),
-                             matrix=sps.csr_array((np.ones(self.n_groups), (groups, to)), shape=(self.n_groups, self.n_groups)))
-        return
-
-    def age_cohorts(self, y, n):
-        """ Move everyone up `n` age groups at once (see `cohort_width()`), in place, as the kernels do in a whole run (see `init_shifts()`) """
-        for _ in range(n):
-            y[self.cohort.comps] = y[self.cohort.comps] @ self.cohort.matrix
+        period = np.floor((years - years[0])/width + 1e-9).astype(int) # The period of one width that each time point is in
+        self.cohort = sc.obj(comps=comps, to=to, below=np.where((level >= 1) & (level < strat.n - 1), groups - mult, groups), due=np.diff(period, prepend=-1))
         return
 
     def cohort_mean(self, val):
@@ -272,23 +298,33 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
             return val
         return 0.5*(val + val[..., self.cohort.below])
 
-    def init_movers(self):
-        """ Movement between groups: aging, and the declared transfers """
+    def branch_probs(self, tr, ps=None):
+        """ As `ss.solvers.Engine.branch_probs()`, as the people of each group meet them with aging by cohort (see `cohort_mean()`) """
+        return [self.cohort_mean(p) for p in super().branch_probs(tr, ps)]
+
+    def die_frac(self, tr, fracs, ev=None, uids=None):
+        """ As `ss.solvers.Engine.die_frac()`; with ss.stay, averaged over the cohort here, since `fracs` (averaged already) do not determine it """
+        out = super().die_frac(tr, fracs, ev=ev, uids=uids)
+        return self.cohort_mean(out) if tr.stays else out
+
+    def init_movers(self, transfers_only=False):
+        """ Movement between groups: aging, and the declared transfers; or only these, for the counts of an agent run (see `_for_counts()`) """
         sim = self.sim
         graph = self.graph
         coords = sim.groups.group_coords
         mults = sim.groups.group_mults # How far apart adjacent levels of each dimension are
         self.movers = []
         self.cohort = None # Aging by cohort, which is not a mover: see init_cohort()
-        shared = self.shared
+        shared = self.shared and not transfers_only
         for d,strat in enumerate(sim.groups.strats):
             comps = [ind for state in graph.people_states if self.applies[state.name][d] for ind in self.state_comps[state.name]]
             if strat.kind == 'age' and strat.edges is not None and comps and sim.pars.aging is not False and shared:
                 if sim.unit is None:
                     ss.note('nobody ages, since time is in timesteps and age is in years; give the sim a unit to turn aging on', sim=sim)
                     continue
-                if self.cohort_width(strat) is not None:
-                    self.init_cohort(d, strat, comps)
+                width = self.cohort_width(strat)
+                if width is not None:
+                    self.init_cohort(d, strat, comps, width)
                     continue
                 rates = self.aging_rates(strat)/ss.years(1).to(sim.unit_base).value
                 src = np.flatnonzero(coords[:, d] < strat.n - 1)
@@ -593,6 +629,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         for flow in self.flows: # The expression each flow's rate is worked out from, if it is not a dwell time, and whether that can change within a step
             tr = flow.tr
             flow.expr = None if (flow.kind in ['stage', 'conveyor', 'slot'] or (flow.kind != 'contact' and tr.dur is not None)) else tr.rate
+            if flow.kind == 'inflow' and flow.expr is not None and self.own_dims(tr.dest[0]): # Into a count with dimensions of its own (water by village): it reads the people at its own level of them
+                flow.expr = self.counts_at(flow.expr, self.own_dims(tr.dest[0]))
             if flow.strain and tr.const is not None: # A part of the rate with no source of infection has no strain, so is counted once, with the first
                 flow.expr = flow.expr - tr.const
             flow.dynamic = flow.expr is not None and any(isinstance(leaf, (ss.State, ss.expressions.Count, ss.expressions.HeldFrac)) for leaf in flow.expr.leaves)
@@ -695,7 +733,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
     def check_noise(self):
         """ Refuse noise on a rate (`ss.Transition(noise=)`) where it isn't drawn: it is drawn by the chain binomial, once a substep for each flow, and by tau-leaping once a leap, so a transition must be one flow; the ODE leaves it out (see `init_program()`), or with ss.options.approximations="error" refuses it """
         for tr in self.graph.transitions.values():
-            if tr.noise is None:
+            if tr.noise is None or not tr.people: # A count changes as its expected value under every solver, so its noise is left out (see init_program())
                 continue
             why = None
             if isinstance(self.solver, ss.solvers.gillespie):
@@ -783,8 +821,11 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         burnin = self.mod.burnin_plan(self) # People part way through at the start (ss.Pregnancy's burnin=)
         if burnin is not None:
             self.backfill_burnin(burnin)
-        if self.integer: # People are whole; a count that is not people (a reservoir) need not be
-            self.y[self.people_comps] = self.round_preserving(self.y[self.people_comps])
+        if self.integer: # People are whole; a count that is not people (a reservoir) need not be. Each state keeps its total, so that one index case spread over many groups is not rounded away
+            states = [state.name for state in self.graph.people_states]
+            totals = self.round_preserving(np.array([self.y[self.state_comps[name]].sum() for name in states]))
+            for name,total in zip(states, totals):
+                self.y[self.state_comps[name]] = self.round_preserving(self.y[self.state_comps[name]], total)
         if any(not tr.static for tr in self.triggers) and self.joint is None: # Those a trigger on time or counts holds for move on before the start, not counted as flows
             self.sweep_triggers()
             for name in self.flowcounts:
@@ -816,6 +857,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         self.steady = self.last_values = self.step_rows = self.res_found = None
         self.rng = self.make_rng()
         self.kernel_rng = self.make_rng(stream=1)
+        self.step_parts = self.shifted = None
         self.cache.clear()
         key = self.start_key()
         if key is not None and key == self.start_held: # As the last start: see start_key()
@@ -825,9 +867,10 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
             self.y = np.zeros((self.n_comps, self.n_groups))
             self.init_post()
             self.start_held, self.start_y = key, None if key is None else self.y.copy()
-        for info in self.outcomes.values():
+        for name,info in self.outcomes.items():
             info.update(now=0.0, n=0.0, total=0.0)
-            info.pending[:] = 0
+            info.kernel = self.delay_kernel(self.graph.outcomes[name].delay) # With the delay's value now (e.g. as fitted)
+            info.pending = np.zeros((len(info.kernel) + 1, self.n_groups))
             if info.stay is not None:
                 info.leaving[:] = 0
         return
@@ -916,10 +959,10 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         return bool(np.all(np.abs(coo.data[~diag]) <= 1e-8) and np.all(np.abs(home - 1) <= 1e-8 + 1e-5))
 
     @staticmethod
-    def round_preserving(y):
-        """ Round to whole numbers, keeping the total """
+    def round_preserving(y, total=None):
+        """ Round to whole numbers, keeping the total (or making it the whole number `total`) """
         out = np.floor(y)
-        extra = int(round(y.sum() - out.sum()))
+        extra = int(round((y.sum() if total is None else total) - out.sum()))
         if extra > 0:
             order = np.argsort((out - y).ravel(), kind='stable')[:extra] # Largest remainders first
             out.ravel()[order] += 1
@@ -967,10 +1010,61 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         return out.sum() if total else out
 
     def local_count(self, states):
+        """ The number in some states as a rate reads it: of people, in the same place; of a count that is not people, at each group's own level of the count's dimensions (mosquitoes in the same village), where the count is kept """
         mixing = self.sim.contact_rates
-        if mixing.space is None:
-            return self.count(states)
-        return np.bincount(mixing.places, weights=self.count(states, total=False))[mixing.places]
+        kept = [state for state in states if not state.people and self.applies[state.name].any()] # A count with no dimensions is the same everywhere
+        rest = [state for state in states if all(state is not s for s in kept)]
+        out = sum((self.count([state], total=False)[self.collapse[state.name]] for state in kept), 0.0)
+        if rest:
+            out = out + (self.count(rest) if mixing.space is None else np.bincount(mixing.places, weights=self.count(rest, total=False))[mixing.places])
+        return out
+
+    def level_counts(self, expr):
+        """
+        For the kernels, which read a count in each place: a count of states that are not people that have dimensions of their own besides the places
+        (mosquitoes by village), read at each group's own level of them (see `local_count()`); made once (see `at_levels()`)
+        """
+        key = ('levels', id(expr))
+        if key not in self.foreign_pars:
+            rest = [state for state in expr.states if not self.own_dims(state)]
+            terms = [ss.expressions.Count(rest)] if rest else []
+            terms += [self.at_levels(state, self.own_dims(state)) for state in expr.states if self.own_dims(state)]
+            out = sum(terms[1:], terms[0])
+            self.foreign_pars[key] = out if expr.kind == 'n' else out/ss.expressions.Count(self.graph.people_states)
+        return self.foreign_pars[key]
+
+    def at_levels(self, states, dims):
+        """
+        The number in some states read at each group's own level of some dimensions: if they are all the sim's besides the places, in the group itself;
+        else as the sum over their levels of an indicator of the level times the count weighted by it, `Σ_l [at l]·([at l]*W).n`, added in pairs,
+        so the expression is about log2(levels) deep (but its cost grows as the square of the levels)
+        """
+        groups = self.sim.groups
+        if all(d in dims for d,strat in enumerate(groups.strats) if strat.kind != 'space'): # Each group is a level of its own
+            return ss.expressions.Count(sc.tolist(states), kind='group')
+        names = [groups.strats[d].name for d in dims]
+        shape = [groups.strats[d].n for d in dims]
+        terms = []
+        for level in np.ndindex(*shape):
+            onehot = np.zeros(shape)
+            onehot[level] = 1
+            at = ss.par.inline(ss.by(onehot, dims=names), name=f'level {sc.strjoin(level)} of {sc.strjoin(names)}')
+            terms.append(at*ss.expressions.Count(sc.tolist(states), weights={state:at for state in sc.tolist(states)}))
+        while len(terms) > 1:
+            terms = [terms[i] + terms[i+1] if i + 1 < len(terms) else terms[i] for i in range(0, len(terms), 2)]
+        return terms[0]
+
+    def counts_at(self, expr, dims):
+        """ A rate of an inflow into a count with dimensions of its own, with each count of people in it read at the inflow's level of those dimensions (shedding by the infected in each village), not over everyone """
+        def fn(e):
+            if not isinstance(e, ss.expressions.Count) or e.weighted or e.kind == 'total' or not all(state.people for state in e.states):
+                return e
+            along = [d for d in dims if any(self.applies[state.name][d] for state in e.states)]
+            if not along:
+                return e
+            n = self.at_levels(e.states, along)
+            return n if e.kind == 'n' else n/self.at_levels(self.graph.people_states, along)
+        return ss.expressions.transform(expr, fn)
 
     def eval(self, expr):
         """ An expression's value: from the tape, if it is on it (see `init_tape()`), else worked out here """
@@ -1025,7 +1119,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
                     pk = ('number', repr(float(raw))) if fixed else ('par', id(e)) # The same number, wherever it is written
                     pars.setdefault(pk, (len(pars), e, fixed))
                     k = entry(pk, kn.CONST, pars[pk][0])
-            elif isinstance(e, E.Count) and not e.weighted and not e.trans and not self.split_states(e.states)[1] and id(e) not in met:
+            elif isinstance(e, E.Count) and e.kind != 'group' and not e.weighted and not e.trans and not self.split_states(e.states)[1] and id(e) not in met and not any(self.own_dims(state) for state in e.states): # Read in each place (see level_counts())
                 names = tuple(state.name for state in e.states)
                 sets.setdefault(names, len(sets))
                 k = entry(('count', e.kind, names), dict(n=kn.COUNT, total=kn.TOTAL, frac=kn.FRAC)[e.kind], sets[names])
@@ -1125,6 +1219,47 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         frac = np.clip(frac, 0, 1)
         return self.rng.binomial(y.astype(int), frac).astype(float) if self.integer else y*frac
 
+    def whole_people(self, sel, N=None):
+        """ The number of people selected (a fraction of each state and group, of `N`, the people in each), as whole people where the solver keeps whole numbers (rounded at random where they are not whole already) """
+        c = sel*(self.state_counts() if N is None else N)
+        if not self.integer:
+            return c
+        c = np.where(np.isclose(c, np.round(c)), np.round(c), c)
+        return np.floor(c + self.rng.random(c.shape))
+
+    def split(self, sel, probs):
+        """ Those selected, split between some outcomes with the chance of each (summing to 1): those fractions of them, or, where the solver keeps whole numbers, whole people drawn """
+        if not self.integer:
+            return [sel*p for p in probs]
+        N = self.state_counts()
+        left, rest, out = self.whole_people(sel, N), 1.0, []
+        for p in probs[:-1]:
+            k = self.rng.binomial(left.astype(np.int64), np.clip(np.divide(p, rest, out=np.zeros(np.broadcast_shapes(np.shape(p), np.shape(rest))), where=np.asarray(rest)>0), 0, 1))
+            out.append(frac_of(k, N))
+            left, rest = left - k, rest - p
+        return out + [frac_of(left, N)]
+
+    def whole_moves(self, chosen, names, N=None):
+        """ The number to move from each compartment of some states (`given=` of `move_states()` and `shift()`): where the solver keeps whole numbers, the whole people chosen in each state and group (of `N`, the people in each), drawn at random from its compartments; else None """
+        if not self.integer:
+            return None
+        N = self.state_counts() if N is None else N
+        given = {}
+        for name in names:
+            s = self.selector.states.index(name)
+            comps = self.state_comps[name]
+            have = np.round(self.y[comps]).astype(np.int64)
+            left = have.sum(axis=0)
+            k = np.minimum(np.round(chosen[s]*N[s]).astype(np.int64), left)
+            out = np.zeros(have.shape)
+            for i in range(len(comps) - 1): # A multivariate hypergeometric draw in every group at once, one compartment at a time
+                left -= have[i]
+                out[i] = self.rng.hypergeometric(have[i], left, k)
+                k = k - out[i].astype(np.int64)
+            out[-1] = k
+            given.update(zip(comps, out))
+        return given
+
     def targets(self, changes):
         """ The group that each group's people move to when their level in some dimensions is changed (`{dimension index: level}`) """
         sim = self.sim
@@ -1135,13 +1270,14 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
             out = out + (level - coords)*int(sim.groups.group_mults[d])
         return sim.groups.folded(out)
 
-    def shift(self, frac, changes):
+    def shift(self, frac, changes, given=None):
         """
         Move a fraction of the people in each state and group to another group, without changing their state
 
         Args:
             frac (arr): the fraction to move, states by groups
             changes (dict): the level to move them to, for each dimension that changes
+            given (dict): the number to move from each compartment instead, by group (see `ss.solvers.CompartmentalDelivery.whole_moves()`)
         """
         target = self.targets(changes)
         moving = target != np.arange(self.n_groups)
@@ -1149,17 +1285,17 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         for s,name in enumerate(self.selector.states):
             for comp in self.state_comps[name]:
                 y = self.y[comp] # A copy, for an engine whose compartments are a view (see ss.solvers.Joint)
-                n = self.take(y, frac[s])*moving
+                n = (self.take(y, frac[s]) if given is None else given[comp])*moving
                 y -= n
                 np.add.at(y, target, n)
                 self.y[comp] = y
                 moved += n
         return moved
 
-    def force(self, frac, tr, dst, srcs=None, y=None):
-        """ Move a fraction of the people in each state a transition leaves from (or in `srcs`), and each group, to a state, counted in the transition's flow if there is one (as when a treatment cures); a synchronized flow moves other modules' coordinates too; with `y`, of those people (by compartment and group) rather than the engine's """
+    def force(self, frac, tr, dst, srcs=None, y=None, given=None):
+        """ Move a fraction of the people in each state a transition leaves from (or in `srcs`), and each group, to a state, counted in the transition's flow if there is one (as when a treatment cures); a synchronized flow moves other modules' coordinates too; with `y`, of those people (by compartment and group) rather than the engine's; with `given`, the number from each compartment (see `move_states()`) """
         syn = self.syncs_of(tr, dst.name) if tr is not None else []
-        total, recorded = self.move_states(frac, tr.source if srcs is None else srcs, dst, syn=syn, y=y, move=self.moves(tr) if tr is not None else None) # With its change of level
+        total, recorded = self.move_states(frac, tr.source if srcs is None else srcs, dst, syn=syn, y=y, move=self.moves(tr) if tr is not None else None, given=given) # With its change of level
         if tr is None:
             return total
         self.flowcounts[tr.name] += recorded.sum()
@@ -1285,6 +1421,12 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         """ Move a fraction of each state and group (within the sources `srcs`) along a triggered transition: with p=, that fraction of them; with several destinations, split between them """
         ps = self.branch_probs(tr) if tr._split else [self.selector.per_person(tr.p[0]) if tr.p else 1.0]
         N = self.state_counts()
+        if self.integer: # Whole people, split between the destinations (and, with p=, staying), and exactly those moved
+            for dst,part in zip(tr.dest, self.split(frac, ps + [1 - sum(ps)])):
+                cur = self.state_counts()
+                now = frac_of(part*N, cur)
+                self.force(now, tr, dst, srcs=srcs, given=self.whole_moves(now, [s.name for s in srcs], cur))
+            return
         for dst,p in zip(tr.dest, ps): # Each as a fraction of those still in the source
             cur = self.state_counts()
             self.force(np.clip(np.divide(frac*p*N, cur, out=np.zeros_like(cur), where=cur>0), 0, 1), tr, dst, srcs=srcs)
@@ -1633,7 +1775,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
             apart = [track for track in plain if getattr(track, 'apart', False)]
             ps = self.apart_fracs(name, apart) if apart else [None if tr.p is None else self.eval(tr.p) for tr in plain]
             mults = self.where_mults([tr.tr for tr in plain], name, [self.branch_mult(tr.tr) for tr in plain]) # With each branch's who=: closed in the groups it does not hold in
-            probs[name] = self.branch_fracs([tr.tr for tr in plain], ps, mults)
+            probs[name] = [self.cohort_mean(p) for p in self.branch_fracs([tr.tr for tr in plain], ps, mults)] # As the people of each group meet them, with aging by cohort
             if len(plain) < len(tracks): # Triggers on states and strata: in the groups where one holds, arrivals pass straight through (the compartments vanish)
                 left = np.ones(self.n_groups)
                 masks = []
@@ -1830,10 +1972,19 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         return self.maps[key]
 
     def arrive(self, name, amount, y, before=False):
-        """ Add an amount to a state, split between its tracks; with before=True, as if they arrived a step before (people infectious at the start, who have been so for the first step, as agents date them), so one slot along a conveyor """
+        """
+        Add an amount to a state, split between its tracks; with before=True, as if they arrived a step before (people infectious at the start, who
+        have been so for the first step, as agents date them), so one slot along a conveyor; under the ODE, which releases a conveyor's last slot over
+        the step rather than after it, half one slot along and half in the first, so they leave when agents do on average
+        """
         along = {conv.slots[0]:conv.slots[1] for conv in self.conveyors if len(conv.slots) > 1} if before else {}
+        half = 0.5 if isinstance(self.solver, ss.solvers.ode) else 0.0
         for ind,w in self.entry[name][0]:
-            y[along.get(ind, ind)] += amount*w
+            if ind in along:
+                y[ind] += half*amount*w
+                y[along[ind]] += (1 - half)*amount*w
+            else:
+                y[ind] += amount*w
         return
 
     def flow_base(self, flow):
@@ -1996,9 +2147,10 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
     def step_transmit(self):
         """ Move those a declared disease's own `transmit()` gives for each of its transmissions, at the start of the step (see `ss.Disease.transmit()`): from its source states in proportion, in each group, counted in its flow """
         mod = self.mod
-        if isinstance(self.sim.solver, ss.solvers.ode) and not self._noted_transmit:
+        if not self._noted_transmit: # Under every compartmental solver: even one that only returns super().transmit() changes the run
             self._noted_transmit = True
-            ss.note(f'"{mod.name}" has a transmit() of its own, which is taken once a step, at its start, so the ODE does not integrate its transmissions within the step (first order in dt); give a rate instead, e.g. S >> I @ (lambda self, sim: ...), to keep it exact', sim=self.sim)
+            how = 'the ODE does not integrate its transmissions within the step (first order in dt)' if isinstance(self.sim.solver, ss.solvers.ode) else f'solver="{self.sim.solver}" moves the cases it gives once a step, not within it, so the results depend on the step'
+            ss.note(f'"{mod.name}" has a transmit() of its own, which is taken once a step, at its start, so {how}; to keep transmission within the step, write it as a rate of the states instead (e.g. S >> I @ beta*I), not a function, which is also held through the step', sim=self.sim)
         for tr in self.graph.transmissions:
             out = mod.call_transmit(tr)
             if isinstance(out, (ss.uids, ss.BoolArr)):
@@ -2040,10 +2192,13 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         self.set_contacts()
         self.pack_targets()
         self.certain() # Which refuses an infinite rate of arrivals
-        self.kernel_rng = self.make_rng(stream=1) # As a whole run starts with, so stepping gives the same run
-        noisy = [tr.name for tr in self.graph.transitions.values() if tr.noise is not None]
-        if noisy and isinstance(self.solver, ss.solvers.ode):
-            ss.note(f'"{self.mod.name}" runs as an ODE, which leaves out the noise on the rate of {sc.strjoin(noisy)} (its mean, 1); solver="binomial" draws it', sim=self.sim, approx=True) # With ss.options.approximations="error", refused already by check_noise()
+        if self.kernel_rng is None: # As a whole run starts with, so stepping gives the same run (kept when the program is made again in the run)
+            self.kernel_rng = self.make_rng(stream=1)
+        ode = isinstance(self.solver, ss.solvers.ode)
+        noisy = [tr.name for tr in self.graph.transitions.values() if tr.noise is not None and (ode or not tr.people)]
+        if noisy:
+            who = f'"{self.mod.name}" runs as an ODE' if ode and not self.sim.solver.agents else f'the counts of "{self.mod.name}" (its states that are not people) change as their expected value under every solver'
+            ss.note(f'{who}, which leaves out the noise on the rate of {sc.strjoin(noisy)} (its mean, 1)', sim=self.sim, approx=True) # With ss.options.approximations="error", noise on people under the ODE is refused already by check_noise()
         return
 
     def inline_modifiers(self):
@@ -2256,6 +2411,11 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
                 if id(expr) not in self.foreign_pars:
                     self.foreign_pars[id(expr)] = ss.par.inline((lambda e: lambda sim: self.count_expr(e))(expr), name=f'{ss.expressions.format_expr(expr)} (counted by its disease)')
                 return flatten(self.foreign_pars[id(expr)], strain, routes, rtr)
+            elif isinstance(expr, ss.expressions.Count) and expr.kind == 'group': # In the group itself (see at_levels())
+                ops.append(kn.GROUP)
+                args.append(add(sets, count_set(expr)))
+            elif isinstance(expr, ss.expressions.Count) and not expr.weighted and expr.kind != 'total' and any(self.own_dims(state) for state in expr.states): # A count that is not people with dimensions of its own (see level_counts())
+                return flatten(self.level_counts(expr), strain, routes, rtr)
             elif isinstance(expr, ss.expressions.HeldFrac): # The fraction holding a product, worked out once a step
                 if id(expr) not in self.foreign_pars:
                     self.foreign_pars[id(expr)] = ss.par.inline((lambda e: lambda sim: self.held_frac(e))(expr), name=f'{expr} (worked out each step)')
@@ -2312,7 +2472,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
                     ops += [kn.GROUP, kn.MUL]
                     args += [add(sets, (flow.src,)), 0]
                     depth = max(depth, 2)
-                sigma = flow.tr.noise
+                sigma = flow.tr.noise if flow.tr.people else None # A count changes as its expected value
                 if sigma is not None: # Times gamma noise, drawn in each substep (see ss.solvers.numba.compartmental.NOISE)
                     check(sigma)
                     ops.append(kn.NOISE)
@@ -2676,9 +2836,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
     def refresh_program(self):
         """ Set the numbers in the program that hold for this step: the rates that do not depend on the compartments, and the values the others use """
         if self.func_exprs and any(self.expr_key(self.call(par.raw, par)) != key for par,out,key in self.func_exprs.values()): # A function now gives another expression
-            rng = self.kernel_rng
             self.init_program()
-            self.kernel_rng = rng
         p = self.program
         mean = self.cohort_mean
         for i,flow in enumerate(self.flows):
@@ -2766,31 +2924,19 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         self.year = None
         return no_tables, 0 if self.smooth else -1 # Not the same as in the last step
 
-    def changes(self, y, new):
-        """ The rate of change of each compartment from new infections (`new=True`: arrivals only), or from every other flow; see `next_generation()` """
-        self.y = y
-        self.cache.clear()
-        dy = np.zeros_like(y)
-        for flow,rate in zip(self.flows, self.rates()):
-            if flow.new != new:
-                continue
+    def changes(self, y, flows, rates):
+        """ The rate of change of each compartment at `y` from some flows at the given rates: from new infections (arrivals only), and from the others; see `next_generation()` """
+        new, other = np.zeros_like(y), np.zeros_like(y)
+        for flow,rate in zip(flows, rates):
+            dy = new if flow.new else other
             if flow.kind == 'conveyor': # A conveyor, as stages whose stays add up to its length: half a step in its first slot and in its last, as in the ODE
                 rate = 2/self.dt
             amount = rate*y[flow.src] if flow.src is not None else rate*self.inflow_split(flow.tr)
-            if flow.src is not None and not new:
+            if flow.src is not None and not flow.new:
                 dy[flow.src] -= amount
             for ind,w,dim_map in flow.targets:
                 dy[ind] += amount*w if dim_map is None else (amount*w) @ dim_map
-        if not new:
-            for mover,matrix in zip(self.movers, self.mover_rates()):
-                ym = y[mover.comps]
-                dy[mover.comps] += ym @ matrix - ym*matrix.sum(axis=1)
-            for cv in self.conveyors:
-                for i,(a,b) in enumerate(zip(cv.slots[:-1], cv.slots[1:])):
-                    moved = y[a]*(2 if i == 0 else 1)/self.dt
-                    dy[a] -= moved
-                    dy[b] += moved
-        return dy
+        return new, other
 
     def chain_start(self, group):
         """
@@ -2894,17 +3040,55 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
                 if c not in varies:
                     settles = (gain[c] > 0) & (loss[c] > 0)
                     y0[c] = np.where(settles, np.divide(gain[c], loss[c], out=np.zeros_like(gain[c]), where=settles), y0[c])
-        cells = [(i, g) for i in infected for g in range(self.n_groups)]
-        eps = 1e-6*max(1.0, y0.sum())
-        F = np.zeros((len(cells), len(cells)))
-        V = np.zeros((len(cells), len(cells)))
-        for b,(i,g) in enumerate(cells): # Central differences, which are exact for rates that are linear or frequency-dependent in the infected
-            up, down = y0.copy(), y0.copy()
-            up[i, g] += eps
-            down[i, g] -= eps
-            new, other = [(self.changes(up, new) - self.changes(down, new))/(2*eps) for new in [True, False]]
-            F[:, b] = [new[c] for c in cells]
-            V[:, b] = [-other[c] for c in cells]
+        G = self.n_groups
+        pos = np.full((self.n_comps, G), -1) # The row (and column) of each infected compartment of each group in F and V
+        pos[infected] = np.arange(len(infected)*G).reshape(len(infected), G)
+        n = pos.max() + 1
+        F, V = np.zeros((n, n)), np.zeros((n, n))
+        def add(J, dst, src, block): # The change in dst (by group, rows) per person in src (by group, columns), where both are infected compartments
+            if pos[dst, 0] >= 0 and pos[src, 0] >= 0:
+                J[np.ix_(pos[dst], pos[src])] += block
+
+        self.y = y0
+        self.cache.clear()
+        rates, movers = self.rates(), self.mover_rates()
+        for flow,rate in zip(self.flows, rates): # With each rate as it is, the flows out of a compartment are its people times the rate, so their part of the matrices is the rates
+            if flow.src is None:
+                continue
+            J, sign = (F, 1) if flow.new else (V, -1) # V is minus the change from flows other than new infections
+            rate = np.broadcast_to(np.asarray(2/self.dt if flow.kind == 'conveyor' else rate, dtype=float), (G,))
+            if not flow.new:
+                add(V, flow.src, flow.src, np.diag(rate))
+            for ind,w,dim_map in flow.targets:
+                rw = np.broadcast_to(rate*w, (G,))
+                add(J, ind, flow.src, sign*(np.diag(rw) if dim_map is None else (rw[:, None]*dim_map).T))
+        for mover,matrix in zip(self.movers, movers):
+            block = matrix.toarray().T - np.diag(matrix.sum(axis=1))
+            for c in mover.comps:
+                add(V, c, c, -block)
+        for cv in self.conveyors:
+            for i,(a,b) in enumerate(zip(cv.slots[:-1], cv.slots[1:])):
+                k = (2 if i == 0 else 1)/self.dt*np.eye(G)
+                add(V, a, a, k)
+                add(V, b, a, -k)
+
+        dynamic = [k for k,flow in enumerate(self.flows) if flow.dynamic] # The rates that change with the compartments (infection), by central differences, which are exact for rates that are linear or frequency-dependent in the infected
+        if dynamic:
+            eps = 1e-6*max(1.0, y0.sum())
+            flows = [self.flows[k] for k in dynamic]
+            def dynamic_rates(y):
+                self.y = y
+                self.cache.clear()
+                return [self.flow_base(flow)*self.flow_mult(flow) for flow in flows]
+            for i in infected:
+                for g in range(G):
+                    up, down = y0.copy(), y0.copy()
+                    up[i, g] += eps
+                    down[i, g] -= eps
+                    diff = [(u - d)/(2*eps) for u,d in zip(dynamic_rates(up), dynamic_rates(down))]
+                    new, other = self.changes(y0, flows, diff)
+                    F[:, pos[i, g]] += new[infected].ravel()
+                    V[:, pos[i, g]] -= other[infected].ravel()
         return F, V
 
     #%% A whole run in the kernels
@@ -3131,38 +3315,78 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
 
     def init_shifts(self):
         """ The deliveries that the kernels take in a whole run (see `ss.Event.tabulated`), as arrays: see `ss.solvers.numba.compartmental.Shifts` """
-        sim = self.sim
+        self.deliveries = [mod for mod in self.sim.interventions() if isinstance(mod, ss.Event) and mod._dis is self.mod and mod.tabulated]
         nc, ng, npts = len(self.comps), self.n_groups, self.mod.t.npts
-        self.deliveries = [mod for mod in sim.interventions() if isinstance(mod, ss.Event) and mod._dis is self.mod and mod.tabulated]
         rows = [] # Each delivery, and for routine delivery that records who has been offered it, the new spells of being eligible before it (and after a transfer), each as a delivery that reaches nobody: see CompartmentalDelivery.respell()
-        self.shift_of = [] # The row of each delivery, whose tally is its results
+        skips = [] # For who=ss.at_age(), as ss.Event._skip_past(): on the first step it is due, those eligible (already past the age) are recorded as offered it, reaching nobody, before anyone moves up an age group (so those who reach the age in the first move get it)
+        shift_of = []
         for mod in self.deliveries:
-            due, sel_k, cov_k, to, rest, land = mod.in_compartments.shifts()
+            due, sel_k, cov_k, to, rest, take, miss, land = mod.in_compartments.shifts()
+            none = (np.arange(ng), np.ones(ng), np.arange(ng)) # Reaching nobody, nobody goes to `to` or `miss`
             respell = mod.in_compartments.respell()
+            if mod._at_age is not None and respell is not None:
+                first = np.zeros_like(due)
+                first[np.argmax(due)] = due.any()
+                skips.append((first, sel_k, np.zeros_like(cov_k), none[0], rest, *none[1:], np.zeros_like(land)))
             if respell is not None:
-                rows.append((due, respell[0], np.zeros_like(respell[0]), np.arange(ng), respell[1], np.zeros_like(land)))
-            self.shift_of.append(len(rows))
-            rows.append((due, sel_k, cov_k, to, rest, land))
+                rows.append((due, respell[0], np.zeros_like(respell[0]), none[0], respell[1], *none[1:], np.zeros_like(land)))
+            shift_of.append(len(rows))
+            rows.append((due, sel_k, cov_k, to, rest, take, miss, land))
             if respell is not None and mod.product is None and mod.changes: # A transfer ends the spell of those it moves
                 rows.append(rows[-2])
         A = int(self.cohort.due.max()) if self.cohort is not None else 0 # Aging by cohort first, as agents age at the end of the step before: a row for each group people move up at once
-        self.shift_of = [k + A for k in self.shift_of]
-        K = A + len(rows)
+        S = len(skips)
+        shift_of = [k + S + A for k in shift_of]
+        K = S + A + len(rows)
         due = np.zeros((K, npts), dtype=np.bool_)
         sel, cov = np.zeros((K, nc, ng)), np.zeros((K, nc, ng))
-        to, rest = np.zeros((K, ng), dtype=np.int64), np.zeros((K, ng), dtype=np.int64)
+        to, rest, miss = [np.zeros((K, ng), dtype=np.int64) for _ in range(3)]
+        take = np.ones((K, ng))
         land = np.zeros((K, nc, ng))
-        for k in range(A):
-            due[k] = self.cohort.due > k
+        for k in range(S, S + A):
+            due[k] = self.cohort.due > k - S
             sel[k, self.cohort.comps] = cov[k, self.cohort.comps] = 1.0
-            to[k], rest[k] = self.cohort.to, np.arange(ng)
-        for k,(due_k, sel_k, cov_k, to_k, rest_k, land_k) in enumerate(rows, A):
-            due[k], to[k], rest[k], land[k] = due_k, to_k, rest_k, land_k
+            to[k], rest[k], miss[k] = self.cohort.to, np.arange(ng), self.cohort.to
+        for k,(due_k, sel_k, cov_k, to_k, rest_k, take_k, miss_k, land_k) in [*enumerate(skips), *enumerate(rows, S + A)]:
+            due[k], to[k], rest[k], take[k], miss[k], land[k] = due_k, to_k, rest_k, take_k, miss_k, land_k
             for s,name in enumerate(self.selector.states):
                 for comp in self.state_comps[name]:
                     sel[k, comp], cov[k, comp] = sel_k[s], cov_k[s]
-        self.shifts = ss.solvers.numba.compartmental.Shifts(due=due, sel=sel, cov=cov, to=to, rest=rest, land=land)
+        self.shifts, self.shift_of = ss.solvers.numba.compartmental.Shifts(due=due, sel=sel, cov=cov, to=to, rest=rest, take=take, miss=miss, land=land), shift_of
+        self.n_pre = S + A
         return self.shifts
+
+    def pre_shifts(self):
+        """
+        In a run taken a step at a time (e.g. `sim.run(until=)`), at the start of the step, before the interventions: the shifts that come before
+        the deliveries in a whole run (see `init_shifts()`), those already past an age a delivery is given at, and the cohort move; so every
+        intervention sees the people aged, whatever its order. The deliveries the kernels take are packed apart, for `step_shifts()`
+        """
+        if self.step_parts is None: # As a whole run packs them at its start (see run_args())
+            sh = self.init_shifts()
+            self.step_parts = [ss.solvers.numba.compartmental.Shifts(**{k:getattr(sh, k)[part] for k in sh._fields}) for part in [slice(None, self.n_pre), slice(self.n_pre, None)]]
+        self.take_shifts(self.step_parts[0])
+        return
+
+    def step_shifts(self):
+        """ In a run taken a step at a time, take this step's deliveries that the kernels take in a whole run, as they do, from the same generator, so that stepping gives the same run (see `pre_shifts()`) """
+        ti = self.mod.ti
+        if self.shifted == ti: # Taken already, by the first of these deliveries to step
+            return
+        tally = self.take_shifts(self.step_parts[1])
+        for k,mod in enumerate(self.deliveries):
+            mod.in_compartments.store_shifts(tally[self.shift_of[k] - self.n_pre][None], start=ti)
+        self.shifted = ti
+        return
+
+    def take_shifts(self, sh):
+        """ Take the shifts due at this step, as the kernels do; returns their tally """
+        tally = np.zeros((len(sh.to), 2, self.n_groups))
+        if sh.due[:, self.mod.ti].any():
+            if self.kernel_rng is None: # Before the engine's first step, which makes it (see init_program())
+                self.kernel_rng = self.make_rng(stream=1)
+            self.kernels().apply_shifts(self.kernel_rng, self.y, sh, self.mod.ti, self.integer, tally)
+        return tally
 
     def run_all(self, use_jax=False):
         """ Take every step of the run in one call to the kernels (or to JAX: see `ss.gradients`), and fill in the results from what comes back """
@@ -3227,9 +3451,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         args, _ = self.run_args(tables=False)
         y, program, dt, npts, solver, n_sub = args
         rng = self.make_rng(stream=1)
-        every = int(self.group_ti[1]) if self.rows is not None else 1 # The steps in each row of the results by group
         per_point = (self.n_comps + program.n_trans + program.n_movers + len(program.consts))*self.n_groups*8 # The compartments and flows, and the tables of values that vary in time
-        length = max(int(part_bytes//per_point)//every, 1)*every # Steps per part: whole rows, so each part ends at the end of one
+        length = max(int(part_bytes//per_point), 1) # Steps per part, which can end within a row of the results by group: store_parts() adds each part's flows into its rows
         short = 0.0
         start = 0
         kn = self.kernels()
@@ -3323,7 +3546,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
             ctx = StockCtx(self, sc.obj({name:stock_g(i) for i,name in enumerate(states)}), sc.obj({name:flow_g(ind) for name,ind in self.tr_index.items()}), ti=np.arange(npts) if self.rows is None else self.group_ti)
             for name in stratified:
                 if name in self.ratios:
-                    res[name].strata[:], res[name].denom[:] = [ss.expressions.evaluate(part, ctx) for part in self.ratios[name]]
+                    res[name].strata[:], res[name]._den_strata[:] = [ss.expressions.evaluate(part, ctx) for part in self.ratios[name]]
                 else:
                     res[name].strata[:] = ss.expressions.evaluate(graph.exprs[name], ctx)
         for key,vals in outcomes.items():
@@ -3391,6 +3614,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
             if np.any(self.shifts.due[:, :ti]): # Its tallies, and its effect if it was not in the run the start came from, would be missing
                 raise ss.CapabilityError(f'the runs of {self.mod.name} cannot be taken from time point {ti}, since a delivery ({sc.strjoin(mod.name for mod in self.deliveries)}) is due before it, which a continued run would leave out')
         run_many_parts(self, rngs, ys, args, ng, (stocks, flows, stocks_g, flows_g, tally, tally_g), state_of, rows, grp_state, grp_flow, start=ti)
+        flows, flows_g = self.count_deaths(flows), self.count_deaths(flows_g, kept_f) # As a single run counts them
         if start is not None:
             stocks[:, :ti, :, 0], flows[:, :ti, :, 0] = start['stocks'][self.mod.name], start['flows'][self.mod.name]
         out = self.collect(stocks, flows, grouped=None if rows is None else (stocks_g, flows_g, kept_s, kept_f, group_ti), seeds=seeds)
@@ -3454,11 +3678,13 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
         out = sc.obj({name:vals for name,vals in n.items()})
         out.update(new)
         out.update({name:flows[:, :, ind] for name,ind in self.transfer_index.items()})
-        out.update(self.derived_values(n, new, outcomes=outcomes is None, expected=expected, seeds=seeds))
+        derived, parts = self.derived_values(n, new, outcomes=outcomes is None, expected=expected, seeds=seeds)
+        out.update(derived)
         if outcomes is not None:
             out.update(outcomes)
         out.groups = groups
         out.denoms = denoms
+        out.parts = parts
         out.group_ti = group_ti
         self.cache.clear()
         return out
@@ -3623,8 +3849,6 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
 
     def step(self):
         """ Advance the compartments by one timestep """
-        if self.cohort is not None and self.cohort.due[self.mod.ti]: # Everyone up an age group at once, at the start of the step (see init_shifts())
-            self.age_cohorts(self.y, self.cohort.due[self.mod.ti])
         if self.triggers: # Those who came to meet a trigger since the last step
             self.cache.clear()
             self.update_targets()
@@ -3664,15 +3888,26 @@ class Compartmental(Engine): # Never searched for distributions (see ss.dists.no
             self.init_program()
         return
 
-    def count_deaths(self, flows):
-        """ For a split between states and ss.dead (with no ss.stay): those who died are its flow less those who went to a state, so the two agree in each run; flows are by flow along the axis before the last (the groups) """
+    def count_deaths(self, flows, kept=None):
+        """
+        For a split between states and ss.dead (with no ss.stay): those who died are its flow less those who went to a state, so the two agree in each run; flows
+        are by flow along the axis before the last (the groups), every flow, or only those `kept` (their indices), as `run_many()` keeps them by group
+        """
         if self.splits is None:
             self.splits = [tr for tr in self.graph.transitions.values() if tr.may_die and tr._ends and not tr.stays]
-        splits = self.splits
-        if splits:
-            flows = np.array(flows) # A copy, which can be written to
-            for tr in splits:
-                flows[..., self.tr_index[f'{tr.name}.dead'], :] = flows[..., self.tr_index[tr.name], :] - sum(flows[..., self.tr_index[f'{tr.name}.{dst.name}'], :] for dst in tr.dest)
+        pos = None if kept is None else {ind:j for j,ind in enumerate(kept)}
+        copied = False
+        for tr in self.splits:
+            inds = [self.tr_index[name] for name in [tr.name, f'{tr.name}.dead'] + [f'{tr.name}.{dst.name}' for dst in tr.dest]]
+            if pos is not None:
+                if not all(ind in pos for ind in inds): # Not kept by group
+                    continue
+                inds = [pos[ind] for ind in inds]
+            if not copied:
+                flows = np.array(flows) # A copy, which can be written to
+                copied = True
+            whole, dead, *dests = inds
+            flows[..., dead, :] = flows[..., whole, :] - sum(flows[..., j, :] for j in dests)
         return flows
 
     def count_stocks(self):

@@ -17,7 +17,7 @@ small = 100
 medium = 1000
 
 
-def test_export():
+def test_export(monkeypatch):
     """ Results exported and resampled: a flow summed over each period, a stock at its start; across modules with steps of their own """
     d1 = ssl.AgentSIS(dt=ss.years(1/12), name='sis1') # Written as code, since a declared disease cannot yet have a timestep of its own
     d2 = ssl.AgentSIS(dt=ss.years(0.5), name='sis2')
@@ -39,6 +39,20 @@ def test_export():
     weekly = ss.Sim(ss.SIR(), solver='ode', start='2000-01-01', stop='2004-06-01', dt=ss.weeks(1), verbose=0).run().results.sir.infection # Calendar periods are labeled by their start
     assert [str(d) for d in weekly.resample('year').timevec] == ['2000-01-01', '2001-01-01', '2002-01-01', '2003-01-01'] # Not 2004, of which the run has five months
     assert str(weekly.resample('month').timevec[1]) == '2000-02-01'
+
+    make = lambda: ss.Sim(ss.SIR(beta=ss.perday(0.2)), solver='ode', stratify=dict(sex=['female', 'male']), start='2000-03-15', stop='2003-01-01', verbose=0).run().results.sir
+    full = make()
+    run_parts = ss.solvers.Compartmental.run_parts
+    monkeypatch.setattr(ss.solvers.Compartmental, 'run_parts', lambda self: run_parts(self, part_bytes=2000)) # Parts that end within rows
+    monkeypatch.setattr(ss.solvers.Engine, 'group_bytes', 3e4) # Kept by group every calendar month, so a group's years are whole rows
+    thin = make()
+    monkeypatch.undo()
+    for key in ['infection', 'I']:
+        yearly = [res[key].select(sex='female').resample('year') for res in [full, thin]]
+        assert len(yearly[0]) == len(yearly[1]) == 2 and np.allclose(yearly[0].values, yearly[1].values)
+    assert np.allclose(thin.infection.by('sex').resample('year').values, full.infection.by('sex').resample('year').values)
+    with pytest.raises(ValueError, match='not whole periods'): # A week is not whole months
+        thin.infection.select(sex='female').resample('week')
     return sim
 
 
@@ -81,13 +95,17 @@ def test_declared_results():
                 weekly = res.infection.resample('week') # Resampled from the start, by group too
                 assert np.allclose(weekly.select(age='0-49') + weekly.select(age='50+'), weekly) and np.isclose(weekly[1], res.infection[7:14].sum())
                 assert res.S.resample('week')[1] == res.S[7] # A stock at the start of each week
-                assert np.isclose(res.incidence.resample('week')[1], res.incidence[7:14].mean()) # A ratio: its mean over the period, as summarize() takes it
+                assert np.isclose(res.incidence.resample('week')[1], res.infection[7:14].sum()/res.S[7:14].mean()) # A ratio: its flow summed over the period, over its stock averaged, as summarize() takes it over the run
+                assert np.isclose(res.incidence.select(age='0-49').resample('week')[1], res.infection.select(age='0-49')[7:14].sum()/res.S.select(age='0-49')[7:14].mean()) # By group too
 
     for solver in ['ode', 'abm']: # A ratio with nobody in its denominator is 0, not an error
         S, I, R = ss.states(3)
         sir = ss.Disease(S >> I @ 0.3*I, I >> R @ ss.days(10), frac=R/R, init=dict(I=0.01), name='sir')
         res = ss.Sim(sir, unit='day', stop=10, total_pop=10_000, n_agents=medium, solver=solver, verbose=0).run().results.sir
         assert res.frac[0] == 0 and res.frac[-1] == 1
+    foi = lambda unit: ss.Sim(ss.Disease(S >> I @ 0.3*I, I >> R @ ss.days(10), foi=ss.perday(0.3)*I.n/(S.n+I.n+R.n), init=dict(I=0.01), name='sir'), unit=unit, stop=10, verbose=0).run()
+    day, week = foi('day'), foi('week') # A rate is in its own unit, whatever the sim's, and says which
+    assert day.results.sir.foi.unit == 'day' and np.isclose(day.results.sir.foi[0], week.results.sir.foi[0]) and day.to_df().attrs['units']['sir_foi'] == 'day'
 
     for solver in ['ode', 'binomial', 'abm']: # The standard prevalence by group, as a ratio
         sis = ss.SIS(beta=ss.peryear(0.3), dur_inf=ss.years(10), init_prev=0.05)
@@ -105,10 +123,13 @@ def test_summarize_by():
     res = ss.Result('new_infections', values=np.arange(5.0))
     assert res.kind == 'flow' and res.summarize_by == 'sum' and res.summarize() == 10 and ss.Result('n_infected').kind == 'stock' and ss.Result('prevalence').summarize_by == 'mean'
     assert ss.Result('x', values=np.arange(5.0), kind='stock').summarize() == 4
-    for kw,kind in [(dict(), 'ratio'), (dict(dtype=int), 'flow'), (dict(scale=True), 'ratio')]: # With no name to go on, guessed from the dtype, with a warning
-        with pytest.warns(RuntimeWarning, match='kind='):
-            assert ss.Result('doses', **kw).kind == kind
-    assert ss.Result('doses', summarize_by='last').kind == 'stock' # From how it is summarized, with no warning
+    for cls,kind in [(ss.FlowResult, 'flow'), (ss.StockResult, 'stock'), (ss.RatioResult, 'ratio')]: # A class for each kind; kind= is the same
+        assert cls('doses').kind == ss.Result('doses', kind=kind).kind == kind
+    with pytest.raises(ValueError, match='FlowResult, ss.StockResult, or ss.RatioResult'): # With no name to go on, no kind: summarized only when asked how
+        ss.Result('doses', dtype=int, values=np.ones(3)).summarize()
+    assert ss.Result('doses', values=np.ones(3), summarize_by='sum').summarize() == 3
+    ratio = 100*ss.RatioResult('r', values=[0.1, 2/3], numerator=ss.FlowResult('k', values=[1, 2.0]), denominator=ss.StockResult('n', values=[10, 30.0])) # Each step's numerator over its denominator, per 100
+    assert ratio.summarize() == 100*3/20 and ratio.unit is None
     assert ss.Result('new_x').scale and ss.Result('n_x').scale and not ss.Result('prevalence').scale and ss.Result('prevalence', scale=True).scale # Scaled by kind, unless told
     mean = ss.Result('x', values=np.arange(5.0), kind='flow', summarize_by='mean')
     assert mean.summarize() == 2 and mean.cum[-1] == 10 # A flow summarized another way is still a flow
@@ -242,6 +263,18 @@ def test_compare_data():
     with warnings.catch_warnings():
         warnings.simplefilter('error', RuntimeWarning)
         ss.results.check_data(sim, pd.DataFrame({'cases': 1.0}, index=pd.Index(np.arange(0, 78, 7), name='time')))
+
+    # Rows out of order are sorted, and dates read as one column; rows at one time, closer than a step, or with a period left out are said
+    df = ss.results.validate_sim_data(dict(date=['15/01/2024', '08/01/2024', '22/01/2024'], cases=[2, 1, 3]))
+    assert [str(d) for d in df.index] == ['2024-01-08', '2024-01-15', '2024-01-22'] and list(df.cases) == [1, 2, 3]
+    with pytest.raises(ValueError, match='day-first or month-first'):
+        ss.results.validate_sim_data(dict(date=['01/02/2024', '01/03/2024'], cases=[1, 2]))
+    with pytest.raises(ValueError, match='more than one row'):
+        ss.results.compare(sim, pd.DataFrame({'cases': 1.0}, index=pd.Index([0, 7, 7, 14], name='time')))
+    with pytest.raises(ValueError, match='closer together than a step'):
+        ss.results.check_data(sim, pd.DataFrame({'cases': 1.0}, index=pd.Index(np.arange(0, 20, 0.5), name='time')), die=True)
+    with pytest.warns(RuntimeWarning, match='NaN'):
+        ss.results.check_data(sim, pd.DataFrame({'cases': 1.0}, index=pd.Index([0, 7, 14, 28, 35, 42, 49], name='time')))
     return compared
 
 
@@ -326,7 +359,7 @@ def test_axes():
 
 
 def test_resample_ratios():
-    """ resample() takes a ratio as summarize() does: its mean over each period, with or without groups; a ratio of two flows, the total of one over the total of the other """
+    """ resample() takes a ratio as summarize() does: each part aggregated by its kind (a flow summed, a stock averaged), then divided, with or without groups, and from arithmetic on results """
     S, I = ss.states(2)
     sis = ss.Disease(S >> I @ ss.perday(0.2)*I, I >> S @ ss.days(10), init_prev=0.05, name='sis')
     vx = ss.vaccinate(ss.Vaccine(efficacy=0.5), when=ss.schedule(every=ss.days(10)), coverage=0.3, name='vx')
@@ -334,15 +367,19 @@ def test_resample_ratios():
         sim = ss.Sim(sis, interventions=vx, unit='day', stop=28, total_pop=2000, solver='binomial', stratify=stratify, verbose=0).run()
         prev = sim.results.sis.prevalence
         weekly = prev.resample('week')
-        assert np.allclose(weekly, [prev[7*w:7*w+7].mean() for w in range(4)]) and np.isclose(prev[:28].mean(), weekly.mean())
+        I, N = [part.values for part in prev.parts]
+        assert np.allclose(weekly, [I[7*w:7*w+7].mean()/N[7*w:7*w+7].mean() for w in range(4)]) and np.isclose(prev.summarize(), I.mean()/N.mean())
         cov = sim.results.vx.coverage
         num, den = [part.resample('week') for part in cov.parts]
         assert np.allclose(cov.resample('week'), np.divide(num, den, out=np.zeros(len(num)), where=den.values!=0)) # A ratio of flows: total over total
         if stratify:
-            young = prev.select(age='0-14') # Groups are added up, then divided, at each time point; then averaged over each period
-            assert np.allclose(young.resample('week'), [young[7*w:7*w+7].mean() for w in range(4)])
-            with pytest.raises(ValueError, match='select the groups first'):
-                weekly.select(age='0-14')
+            young = prev.select(age='0-14') # Groups are added up, then each part averaged over each period, then divided, before or after resampling
+            res = sim.results.sis
+            assert np.allclose(young.resample('week'), weekly.select(age='0-14')) and np.allclose(young.resample('week'), res.I.select(age='0-14').resample('week', summarize_by='mean')/(res.S + res.I).select(age='0-14').resample('week', summarize_by='mean'))
+            assert np.allclose(prev.by('age').resample('week').values[:, 0], young.resample('week'))
+        res = sim.results.sis
+        derived = 1e5*res.infection/(res.S + res.I) # Kinds from arithmetic: a flow times a number is a flow, over a stock is a ratio of the two
+        assert derived.kind == 'ratio' and (res.S + res.I).kind == 'stock' and np.isclose(derived.summarize(), 1e5*res.infection.sum()/(res.S + res.I).mean())
     return sim
 
 
@@ -355,6 +392,10 @@ def test_infection_log():
     assert df.t.dtype == float # Times as numbers, which can be subtracted (they were durations)
     mixed = ss.Sim(ss.SIR(beta=0.3), n_agents=300, unit='day', stop=10, analyzers=ss.infection_log(), verbose=0).run().analyzers[0].to_df()
     assert 'network' not in mixed.columns # With no networks no route is known, so no column of blanks
+    S, E, I, R = ss.states('S E I R')
+    seir = ss.Disease(S >> E @ 0.1*I, E >> I @ ss.days(2), I >> R @ ss.days(5), init=dict(I=0.01), name='seir')
+    df = ss.Sim(seir, n_agents=1000, unit='day', stop=5, analyzers='infection_log', verbose=0).run().analyzers[0].to_df()
+    assert df.source.lt(0).sum() == 10 # Those started in I are seeds too, not only those started where an infection goes
 
     class steps(ss.Analyzer):
         def init_pre(self, sim):

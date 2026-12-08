@@ -7,6 +7,7 @@ Used with: agents and compartments; declared and coded modules
 """
 import os
 import functools
+import warnings
 import datetime as dt
 import numpy as np
 import pandas as pd
@@ -14,7 +15,7 @@ import sciris as sc
 import starsim as ss
 import matplotlib as mpl
 
-__all__ = ['Result', 'Results', 'SimData'] # The public names, shown in the API reference; the rest are helpers
+__all__ = ['Result', 'FlowResult', 'StockResult', 'RatioResult', 'Results', 'SimData'] # The public names, shown in the API reference; the rest are helpers
 plt = sc.lazyimport('matplotlib.pyplot') # Imported when first used, since most runs never plot
 
 
@@ -75,15 +76,16 @@ class Result(ss.arrays.BaseArr):
         module (str): the name or label of the parent module, e.g. 'SIR'
         name (str): the name of this result, e.g. 'infection'
         shape (int/tuple): the shape of the result array (usually `module.npts`)
-        scale (bool): whether the result scales with the population (by `pop_scale`, the people each agent stands for): by default ('auto'), by its kind, so a flow or stock (a count, e.g. infections) does, and a ratio (e.g. prevalence) does not
+        scale (bool): whether the result scales with the population (by `pop_scale`, the people each agent stands for): by default ('auto'), a ratio (e.g. prevalence) does not, and any other number (e.g. infections) does
         auto_plot (bool): whether `sim.plot()` shows it by default; False keeps a result that is rarely wanted (e.g. a cumulative total) out of the default plots
         label (str): a human-readable label for the result
         values (array): prepopulate the Result with these values
         timevec (array): an array of time points
         low (array): values for the lower bound
         high (array): values for the upper bound
-        kind (str): what the result is, which decides how it behaves: 'flow' (a number of events in each step, e.g. new infections; it has a cumulative total, and is summed over each period of data it is compared with), 'stock' (a quantity at each time point, e.g. the number infected), 'ratio' (one quantity divided by another, e.g. prevalence or a mean; one that keeps its numerator and denominator sums each over a period, then divides), or None for a result with no meaning over time. The kind also sets the default `scale` and `summarize_by`. By default ('auto') it is guessed from `summarize_by` if only that is given, or else from the name (`new_...` is a flow; `n_...`, `cum_...`, and `cumulative` are stocks; and `...prevalence` is a ratio), or else from the dtype: an integer is a count, guessed to be a flow, a dtype that is not numbers (e.g. `list`) has none, and anything else is a ratio; a guess from the dtype is warned about, so give `kind=` for any other name (e.g. `ss.Result('vaccinated', dtype=int, kind='stock')`). The results of a declared module are made with their kind
-        summarize_by (str): how the result is summarized over time (and resampled), if not as its kind is: by default ('auto'), 'sum' for a flow, 'last' for a stock, 'mean' for a ratio, and None for none; or another way, e.g. 'mean' to average a flow over time, or any other key of `ss.Result.summarizers`
+        kind (str): what the result is, which decides how it behaves over time; usually given by its class instead: `ss.FlowResult` (a number of events in each step, e.g. new infections: summed over a period, with a cumulative total, `res.cum`), `ss.StockResult` (a quantity at each time point, e.g. the number infected: its value at the start of a period), or `ss.RatioResult` (one quantity over another, e.g. prevalence: over a period, the numerator aggregated by its kind over the denominator aggregated by its kind). A plain `ss.Result` takes its kind from `kind=` ('flow', 'stock', 'ratio', or None), or else ('auto') from its name (`new_...` is a flow; `n_...`, `cum_...`, and `cumulative` are stocks; `...prevalence` is a ratio), or else has none: it works as any other, except that it can't be summarized or resampled. The kind also sets the default `scale`. The results of a declared module are made with their kind
+        summarize_by (str): an override of how the result is summarized over time (and resampled), which doesn't change its kind: by default ('auto'), by its kind; or another way, e.g. 'mean' to average a flow over time, or any other key of `ss.Result.summarizers`
+        unit (str): for a rate (e.g. a crude birth rate per year, or an entomological inoculation rate per day), the unit of time it is per, whatever the sim's unit
         columns (list): if provided, make a 2D result of shape `(npts, len(columns))`, with these names for the columns, e.g. `['wild', 'alpha']`
         runs (dataframe): for a result across the runs of a MultiSim: one row per run, with its `scenario` (and the values of any parameters swept); the values then have a run axis first, of shape `(n_runs, npts)`
         groups (bool): for a module written as code in a stratified sim: keep the values by group too, so they can be selected (`res.select(sex='female')`, `res.by('age')`) as a declared module's are; set them with `set_groups()`
@@ -97,7 +99,7 @@ class Result(ss.arrays.BaseArr):
 
     Examples:
         ```python
-        res = ss.Result('infection', kind='flow', columns=['wild', 'alpha'], shape=10)
+        res = ss.FlowResult('infection', columns=['wild', 'alpha'], shape=10)
         res[3] = [20, 5] # Set the values for timestep 3
         res['alpha'][4] = 8 # Set one value for timestep 4
         res['alpha'].label # Returns 'infection (alpha)'
@@ -118,9 +120,15 @@ class Result(ss.arrays.BaseArr):
     """
     runs = None # For a result across the runs of a MultiSim: one row per run (see above)
     _part_dims = ['disease', 'edge'] # The dimensions of the keys of by_edge
-    by_edge = dests = None # What selects from it besides runs and groups, kept as results: see axes() and _parts_after()
-    strats = dims = strata = denom = denom_dims = group_ti = _no_groups = None # The values by group: see _init_groups()
-    split = parts = None # The result it was split from (see by()), and for a ratio not by group, the results it is made of
+    by_edge = dests = _by_delivery = None # What selects from it besides runs and groups, kept as results: see axes() and _parts_after()
+    strats = dims = strata = _den_strata = denom_dims = group_ti = _no_groups = None # The values by group: see _init_groups()
+    _no_parts = None # Why a ratio has lost its parts, so cannot be summarized or resampled by them (see _has_parts())
+    _rows = None # For one selected from a result kept by group every few steps, whose time points are the starts of its rows: the time points and group_ti of that result (see resample())
+    split = parts = None # The result it was split from (see by()), and for a ratio, its numerator and denominator (see ss.RatioResult)
+    _per = 1 # What a ratio's numerator over its denominator is multiplied by, e.g. 100,000 for 1e5*res
+    unit = None # For a rate, the unit of time it is per (see above)
+    _kind = 'auto' # The kind of every result of a subclass (see ss.FlowResult, ss.StockResult, ss.RatioResult)
+    _unfold = None # Before fold_deliveries(): what to make the values by group crossed with every dimension again from
     in_people, use_years = False, False # Written in people already (see people_scale()), and labeled by years (see resample())
     _write_scale = 1.0 # What the values by group are multiplied by when written: see people_scale()
     def __getattr__(self, attr):
@@ -131,7 +139,7 @@ class Result(ss.arrays.BaseArr):
         return super().__getattr__(attr)
 
     def __init__(self, name=None, label=None, dtype=float, shape=None, scale='auto', auto_plot=True,
-                 module=None, values=None, timevec=None, low=None, high=None, kind='auto', summarize_by='auto', columns=None, runs=None, groups=False, **kwargs):
+                 module=None, values=None, timevec=None, low=None, high=None, kind='auto', summarize_by='auto', unit=None, columns=None, runs=None, groups=False, **kwargs):
         # Copy inputs
         self.name = name
         self.label = label
@@ -146,9 +154,9 @@ class Result(ss.arrays.BaseArr):
         if kwargs:
             errormsg = f'ss.Result() got unexpected arguments: {sc.strjoin(kwargs.keys())}'
             raise TypeError(errormsg)
-        self.kind = self._get_kind(name, kind, summarize_by, dtype)
-        self.summarize_by = self._get_summarize_by(name, summarize_by, self.kind)
-        self.scale = self.kind in ['flow', 'stock'] if scale == 'auto' else scale # A count scales with the population, a ratio does not
+        self._set_kind(self._get_kind(name, kind), summarize_by)
+        self.unit = unit
+        self.scale = self.kind != 'ratio' and dtype is not None and np.issubdtype(dtype, np.number) if scale == 'auto' else scale # A count scales with the population (as does a number with no kind, as in Starsim 3), a ratio does not
         if self.scale and dtype is not None and np.issubdtype(dtype, np.integer): # A count that scales holds floats, since scaled, or summed over agents of different weights, it need not be whole
             self.dtype = float
         self.columns = columns
@@ -254,7 +262,8 @@ class Result(ss.arrays.BaseArr):
 
         The values by group are kept at every time point, or, if that would take too much memory, every few steps
         (see `ss.solvers.group_rows()` and the sim parameter `group_results`); then the result has a value at the start of each
-        of these periods, which for a flow is its total over the period.
+        of these periods, which for a flow is its total over the period. With dates, the periods are calendar months, quarters, or years,
+        so it can be resampled to them (`resample('year')`); resampling to a period that is not whole rows raises an error.
 
         For a result across the runs of a MultiSim, also select runs: by position (`run=3`, a result of one
         run), by scenario (`scenario='vaccine'`), or by the value of a parameter swept (`beta=0.3`).
@@ -288,6 +297,10 @@ class Result(ss.arrays.BaseArr):
         for dim in dims:
             if dim not in axes:
                 self._axis(dim) # Raises, saying what there is
+        crossed = [dim for dim in dims if dim in (self._by_delivery or {})]
+        if crossed and len(dims) > 1:
+            errormsg = f'"{self.name}" is kept by {sc.strjoin(crossed)} (a dimension a delivery adds) on its own, not crossed with the other groups; select it alone, or run with ss.Sim(cross_deliveries=True) to keep every combination'
+            raise ValueError(errormsg)
         out = self
         for dim in axes: # In this order, since e.g. the flow to a destination is stratified, but a group of a result has no destinations
             if dim in dims:
@@ -320,6 +333,8 @@ class Result(ss.arrays.BaseArr):
             for strat in self.strats:
                 if strat.name in (self.dims or [strat.name]): # A state has only the dimensions it was stratified by
                     out[strat.name] = (strat.labels, functools.partial(self._pick_groups, strat))
+        for name,res in (self._by_delivery or {}).items(): # A dimension a delivery adds, on its own (see fold_deliveries())
+            out[name] = (list(res.columns), lambda levels, res=res: res._pick_columns([str(level) for level in levels]))
         if self.columns is not None:
             out[self.column_dim] = (list(self.columns), self._pick_columns)
         return out
@@ -379,8 +394,10 @@ class Result(ss.arrays.BaseArr):
     def _pick_groups(self, strat, levels):
         """ The groups with some levels of a dimension, as a result that can be selected from or split again: the groups left out are zero """
         keep, keep_den = self._keep(strat, levels)
-        denom = None if self.denom is None else self.denom*keep_den
-        return self._like(self._total(keep, keep_den), runs=self.runs, timevec=self.group_timevec, strata=self.strata*keep, denom=denom, denom_dims=self.denom_dims, strats=self.strats, dims=self.dims)
+        denom = None if self._den_strata is None else self._den_strata*keep_den
+        out = self._like(self._total(keep, keep_den), runs=self.runs, timevec=self.group_timevec, strata=self.strata*keep, _den_strata=denom, denom_dims=self.denom_dims, strats=self.strats, dims=self.dims, _rows=self._row_times())
+        out.parts = self._group_parts(out, keep, keep_den)
+        return out
 
     def _keep(self, strat, levels):
         """ Which groups have these levels of a dimension, and which of the denominator of a ratio, where a dimension it does not have is added up over """
@@ -392,15 +409,23 @@ class Result(ss.arrays.BaseArr):
     def _total(self, keep, keep_den):
         """ The value of some of the groups: for a ratio, the numerator and denominator are each added up over the groups, then divided """
         values = self.strata[..., keep].sum(axis=-1)
-        if self.denom is None:
+        if self._den_strata is None:
             return values
-        denom = self.denom[..., keep_den].sum(axis=-1)
+        denom = self._den_strata[..., keep_den].sum(axis=-1)
         return np.divide(values, denom, out=np.zeros(values.shape), where=denom!=0)
+
+    def _group_parts(self, out, keep, keep_den, columns=None):
+        """ For a ratio with its parts, those of some of its groups (`keep` and `keep_den`, or a list of these for each column of `columns`), of the same kinds as its own, so it is aggregated over time as the whole is """
+        if self.parts is None or self._den_strata is None:
+            return None
+        pairs = [(keep, keep_den)] if columns is None else list(zip(keep, keep_den))
+        sums = [np.stack([arr[..., k].sum(axis=-1) for k in ks], axis=-1) for arr,ks in [(self.strata, [p[0] for p in pairs]), (self._den_strata, [p[1] for p in pairs])]]
+        return tuple(part._like(vals if columns is not None else vals[..., 0], columns=columns, runs=self.runs, timevec=out.timevec) for part,vals in zip(self.parts, sums))
 
     def _parts_after(self, func):
         """ The results kept beside the values (the destinations and parts of `axes()`), each with the operation `func` done to it, for a result that had the same one done to its values """
-        dests, by_edge = self.dests, self.by_edge
-        return dict(dests=dests and sc.obj({k:func(res) for k,res in dests.items()}), by_edge=by_edge and {k:func(res) for k,res in by_edge.items()})
+        each = lambda d: d and {k:func(res) for k,res in d.items()}
+        return dict(dests=self.dests and sc.obj(each(self.dests)), by_edge=each(self.by_edge), _by_delivery=each(self._by_delivery))
 
     def _like(self, values, columns=None, runs=None, **kwargs):
         """ A new result of this name and kind, with other values, in people already
@@ -411,7 +436,7 @@ class Result(ss.arrays.BaseArr):
             runs (dataframe): its runs
             kwargs (dict): other attributes to set, e.g. `timevec`
         """
-        out = Result(name=self.name, label=self.label, module=self.module, scale=False, timevec=self.timevec, values=values, kind=self.kind, summarize_by=self.summarize_by, columns=columns, runs=runs)
+        out = Result(name=self.name, label=self.label, module=self.module, scale=False, timevec=self.timevec, values=values, kind=self.kind, summarize_by=self.summarize_by, unit=self.unit, columns=columns, runs=runs)
         out.__dict__.update(kwargs)
         return out
 
@@ -456,14 +481,14 @@ class Result(ss.arrays.BaseArr):
         one = np.ndim(inds) == 0
         pick = lambda arr: None if arr is None else np.asarray(arr)[inds]
         values = pick(self.values)
-        return self.asnew(values=values, _shape=values.shape, runs=None if one else self.runs.iloc[sc.toarray(inds)].reset_index(drop=True), strata=pick(self.strata), denom=pick(self.denom), **self._parts_after(lambda res: res.take(inds)))
+        return self.asnew(values=values, _shape=values.shape, runs=None if one else self.runs.iloc[sc.toarray(inds)].reset_index(drop=True), strata=pick(self.strata), _den_strata=pick(self._den_strata), parts=self.parts and tuple(part.take(inds) for part in self.parts), **self._parts_after(lambda res: res.take(inds)))
 
     def _match_runs(self, coords):
         """ The positions of the runs with the given scenario or values of the parameters swept, e.g. `dict(beta=0.3)` """
         keep = np.ones(self.n_runs, dtype=bool)
         for key,levels in coords.items():
             col = self.runs[key]
-            levels = sc.tolist(levels)
+            levels = [level.value if isinstance(level, ss.TimePar) else level for level in sc.tolist(levels)] # A rate or a duration by its number, as runs has it
             if pd.api.types.is_numeric_dtype(col) and all(sc.isnumber(level) for level in levels): # Values from e.g. np.linspace
                 keep &= np.any([np.isclose(col.to_numpy(dtype=float), level) for level in levels], axis=0)
             else:
@@ -474,15 +499,18 @@ class Result(ss.arrays.BaseArr):
             raise KeyError(errormsg)
         return np.flatnonzero(keep)
 
-    def _over_runs(self, func, linear=False):
-        """ Each scenario's runs reduced to one, by a function of an array whose first axis is the runs: a result of one run if there is one scenario """
+    def _over_runs(self, func, linear=False, _whole=True):
+        """ Each scenario's runs reduced to one, by a function of an array whose first axis is the runs: a result of one run if there is one scenario (unless not `_whole`, for its parts, which the whole takes) """
         groups = self.scenarios()
         part = lambda arr: None if arr is None else np.stack([func(np.asarray(arr)[inds]) for inds in groups.values()])
         values = part(self.values)
-        out = self.asnew(values=values, _shape=values.shape, runs=pd.DataFrame(dict(scenario=list(groups))), strata=part(self.strata) if linear else None, denom=part(self.denom) if linear else None, **self._parts_after(lambda res: res._over_runs(func, linear))) # A mean keeps the values by group (and a ratio its parts); other summaries do not
+        out = self.asnew(values=values, _shape=values.shape, runs=pd.DataFrame(dict(scenario=list(groups))), strata=part(self.strata) if linear else None, _den_strata=part(self._den_strata) if linear else None,
+                         parts=self.parts and linear and tuple(p._over_runs(func, linear, False) for p in self.parts) or None, **self._parts_after(lambda res: res._over_runs(func, linear, False))) # A mean keeps the values by group (and a ratio its parts); other summaries do not
         if self.strata is not None and not linear:
             out._no_groups = 'a summary over runs is not kept by group; select the groups first, e.g. res.select(age=0).median()'
-        return out.take(0) if len(groups) == 1 else out
+        if self.parts is not None and not linear:
+            out._no_parts = 'a summary over runs of a ratio has no numerator and denominator to aggregate over a period; summarize or resample first, then take the summary over runs, e.g. res.resample("year").median()'
+        return out.take(0) if len(groups) == 1 and _whole else out
 
     def quantiles(self, q=(0.025, 0.5, 0.975)):
         """
@@ -501,7 +529,9 @@ class Result(ss.arrays.BaseArr):
         values = np.stack([np.quantile(self.values[inds], q, axis=0) for inds in groups.values()], axis=1) # Quantile, scenario, time
         values = values.reshape((-1,) + values.shape[2:])
         rows = [dict(scenario=scenario, quantile=x) for x in q for scenario in groups]
-        out = self.asnew(values=values, _shape=values.shape, runs=pd.DataFrame(rows), strata=None, denom=None, **self._parts_after(lambda res: res.quantiles(q)))
+        out = self.asnew(values=values, _shape=values.shape, runs=pd.DataFrame(rows), strata=None, _den_strata=None, parts=None, **self._parts_after(lambda res: res.quantiles(q)))
+        if self.parts is not None:
+            out._no_parts = 'quantiles of a ratio have no numerator and denominator to aggregate over a period; summarize or resample first, then take the quantiles, e.g. res.resample("year").quantiles()'
         if self.strata is not None:
             out._no_groups = 'quantiles are not kept by group; select the groups first, e.g. res.select(age=0).quantiles()'
         return out
@@ -559,9 +589,9 @@ class Result(ss.arrays.BaseArr):
                     errormsg = f'Cannot compare "{label}" with "{baseline}": they have {len(inds)} and {len(base.values)} runs'
                     raise ValueError(errormsg)
                 other = self.take(inds)
-                diff = other.asnew(values=other.values - base.values, label=f'{self.label}: difference from {baseline}', dests=None, by_edge=None)
+                diff = other.asnew(values=other.values - base.values, label=f'{self.label}: difference from {baseline}', dests=None, by_edge=None, parts=None)
                 if other.strata is not None: # A difference of ratios has no parts
-                    diff.strata, diff.denom = (None, None) if other.denom is not None else (other.strata - base.strata, None)
+                    diff.strata, diff._den_strata = (None, None) if other._den_strata is not None else (other.strata - base.strata, None)
                 out[label] = diff
         return out
 
@@ -576,6 +606,8 @@ class Result(ss.arrays.BaseArr):
         For strains carried together (`ss.Strains(max_strains=2)`), the columns are the strains, and a person who carries several is in each,
         so the columns add up to more than the total; `select()` takes the sets of strains carried (e.g. `select(strain='A+B')`), each person once.
         """
+        if dim in (self._by_delivery or {}): # Kept on its own (see fold_deliveries())
+            return self._by_delivery[dim]
         levels, pick = self._axis(dim)
         if dim in self._run_cols().values():
             errormsg = f'Runs are not split by "{dim}": select them instead, e.g. res.select({dim}=...)'
@@ -584,18 +616,21 @@ class Result(ss.arrays.BaseArr):
         if strat is None:
             values = np.stack([pick([level]).values for level in levels], axis=-1)
         else: # Adding up each level on its own, since picking it would keep every group, and there can be many levels
-            values = np.stack([self._total(*self._keep(strat, [level])) for level in levels], axis=-1)
+            keeps = [self._keep(strat, [level]) for level in levels]
+            values = np.stack([self._total(*keep) for keep in keeps], axis=-1)
         columns = [str(level) for level in levels]
         carries = getattr(strat, 'carries', None)
-        if carries is not None and self.denom is None: # Strains carried together: each strain's own, counting a person who carries several in each (a set is select(strain='A+B'))
+        if carries is not None and self._den_strata is None: # Strains carried together: each strain's own, counting a person who carries several in each (a set is select(strain='A+B'))
             values = values @ carries[:, strat.base].astype(float)
             columns = [columns[j] for j in strat.base]
         if any(col in self.__dict__ or hasattr(type(self), col) or hasattr(np.ndarray, col) for col in columns): # A level named like an attribute of a result (e.g. "low") is qualified by its dimension
             columns = [f'{dim}_{col}' for col in columns]
         if strat is None:
             return self._like(values, columns=columns, runs=self.runs)
-        out = self._like(values, columns=columns, runs=self.runs, timevec=self.group_timevec)
+        out = self._like(values, columns=columns, runs=self.runs, timevec=self.group_timevec, _rows=self._row_times())
         out.split = (self, dim, out.values) # So it can still select groups of the other dimensions (see select()), while its values are these
+        if carries is None:
+            out.parts = self._group_parts(out, *zip(*keeps), columns=columns)
         return out
 
     def _init_groups(self, strats, dims, shape, group_ti=None, ratio=False):
@@ -614,7 +649,7 @@ class Result(ss.arrays.BaseArr):
         self.strata = np.zeros(shape)
         self.group_ti = group_ti
         if ratio:
-            self.denom = np.zeros(shape)
+            self._den_strata = np.zeros(shape)
         return
 
     def _store_group(self, ti, vals, rows=None, flow=False):
@@ -631,7 +666,7 @@ class Result(ss.arrays.BaseArr):
             strata[rows[ti]] = vals
         return
 
-    def set_groups(self, ti, vals, denom=None):
+    def set_groups(self, ti, vals, denominator=None):
         """
         Set the value at time point ti from values by group (one for each of `sim.groups`, e.g. from `sim.groups.count()`), and keep them, for a result made with `groups=True`
 
@@ -641,7 +676,7 @@ class Result(ss.arrays.BaseArr):
         Args:
             ti (int): the time point
             vals (array): the value of each group (for a ratio, its numerator)
-            denom (array): for a ratio, the denominator of each group
+            denominator (array): for a ratio, the denominator of each group
 
         Examples:
             ```python
@@ -664,16 +699,20 @@ class Result(ss.arrays.BaseArr):
             raise ValueError(errormsg)
         vals = np.asarray(vals, dtype=float)
         self.strata[ti] = vals
-        if denom is None:
+        if denominator is None:
             self[ti] = vals.sum()
         else:
-            if self.denom is None:
-                self.denom = np.zeros(self.strata.shape)
-            denom = np.asarray(denom, dtype=float)
-            self.denom[ti] = denom
-            total = denom.sum()
+            if self._den_strata is None:
+                self._den_strata = np.zeros(self.strata.shape)
+            denominator = np.asarray(denominator, dtype=float)
+            self._den_strata[ti] = denominator
+            total = denominator.sum()
             self[ti] = vals.sum()/total if total else 0.0
         return
+
+    def _row_times(self):
+        """ The time points and the start of each row of a result kept by group every few steps, for the results selected from it (see resample()) """
+        return self._rows if self.group_ti is None else (self.timevec, self.group_ti)
 
     @property
     def group_timevec(self):
@@ -689,12 +728,45 @@ class Result(ss.arrays.BaseArr):
             same = all(x.strata.shape == stratified[0].strata.shape for x in stratified)
             scaled = len(stratified) == 1 and len(numbers) == len(inputs) - 1 and (ufunc in [np.multiply, np.negative] or (ufunc in [np.divide, np.true_divide] and inputs[0] is stratified[0]))
             linear = scaled or (ufunc in [np.add, np.subtract] and len(stratified) == len(inputs))
-            denoms = [x.denom for x in stratified if x.denom is not None]
+            denoms = [x._den_strata for x in stratified if x._den_strata is not None]
             keep = method == '__call__' and not kwargs and same and linear and (scaled or not denoms) # Otherwise (e.g. a ratio of two results) the value of the whole is not the sum of the values by group, and a ratio keeps its denominator only when scaled by a number
             out.strata = getattr(ufunc, method)(*[x.strata if isinstance(x, Result) else x for x in inputs]) if keep else None
             if denoms:
-                out.denom = denoms[0] if keep else None
+                out._den_strata = denoms[0] if keep else None
+        if isinstance(out, Result):
+            self._derive_kind(out, ufunc, method, inputs, kwargs)
         return out
+
+    @staticmethod
+    def _derive_kind(out, ufunc, method, inputs, kwargs):
+        """
+        The kind of a result of arithmetic on results: one result over another is a ratio of the two (its parts: see `ss.RatioResult`), a result
+        times or over a number keeps its kind and parts, and anything else keeps the kind of the first result, without parts (e.g. `1 - prevalence`,
+        a ratio averaged over a period). A unit (of a rate) is kept only by adding or subtracting results of the same unit, or multiplying or dividing by 1
+        """
+        results = [x for x in inputs if isinstance(x, Result)]
+        number = lambda x: not isinstance(x, Result) and np.ndim(x) == 0
+        others = [x for x in inputs if not isinstance(x, Result)]
+        call = method == '__call__' and not kwargs
+        divide = ufunc in [np.divide, np.true_divide]
+        src = results[0]
+        kind, parts, per = src.kind, None, 1
+        if call and divide and len(results) == 2:
+            kind, parts = 'ratio', tuple(inputs)
+            out._no_parts = None
+        elif call and len(results) == 1 and all(number(x) for x in others) and (ufunc in [np.multiply, np.negative, np.positive] or (divide and inputs[0] is src)):
+            parts = src.parts
+            if parts is not None: # A ratio's factor, e.g. 1e5 for 1e5*res
+                per = src._per*(-1 if ufunc is np.negative else 1/others[0] if divide else others[0] if others else 1)
+        out._set_kind(kind)
+        out.parts, out._per = parts, per
+        same = ufunc in [np.add, np.subtract, np.negative, np.positive] or (len(results) == 1 and others and all(number(x) and x == 1 for x in others))
+        out.unit = results[0].unit if same and len({x.unit for x in results}) == 1 else None
+        return
+
+    def convert(self, obj):
+        """ As for any array, but always a plain result, whose kind is set by the arithmetic that made it (see `_derive_kind()`) """
+        return self.asnew(self._arr(obj), cls=Result) if isinstance(obj, (np.ndarray, ss.arrays.BaseArr)) else obj
 
     def _column(self, col):
         """ A 1D result for one column of a 2D result (`res.select(column='alpha')`, or `res['alpha']`); its values are a view, so modifying them modifies the 2D result
@@ -706,11 +778,13 @@ class Result(ss.arrays.BaseArr):
         col = self.columns[i]
         label = sc.ifelse(self.label, self.name)
         res = Result(name=f'{self.name}_{col}', label=f'{label} ({col})', dtype=self.dtype, scale=self.scale,
-                     auto_plot=self.auto_plot, module=self.module, timevec=self.timevec, kind=self.kind, summarize_by=self.summarize_by)
+                     auto_plot=self.auto_plot, module=self.module, timevec=self.timevec, kind=self.kind, summarize_by=self.summarize_by, unit=self.unit)
         res.values = self.values[..., i] # Set after creation, since _init_values() would copy
         res.low = self.low[..., i] if self.low is not None else None
         res.high = self.high[..., i] if self.high is not None else None
         res.runs = self.runs
+        if self.parts is not None and all(part.columns == self.columns for part in self.parts): # A ratio split by group (see by()), whose parts are too
+            res.parts = tuple(part._column(col) for part in self.parts)
         return res
 
     def _columns(self):
@@ -788,17 +862,14 @@ class Result(ss.arrays.BaseArr):
     kinds = dict(flow='sum', stock='last', ratio='mean') # Each kind of result, and how it is summarized over time unless told otherwise
 
     @classmethod
-    def _get_kind(cls, name, kind='auto', summarize_by='auto', dtype=None):
-        """
-        The kind of a result: as given (None for one with no meaning over time), or else ('auto') from how it is summarized, if that is given,
-        or else its name (`new_...` is a flow; `n_...`, `cum_...`, and `cumulative` are stocks; `prevalence` is a ratio), or else its dtype: an integer
-        is a count, so a flow (a count over each step, e.g. doses), a dtype that is not numbers (e.g. `list`) has none, and anything else is a ratio.
-        A kind guessed from the dtype alone is warned about, since a wrong guess (e.g. a count taken for a ratio) is not scaled by the people each agent stands for
-        """
+    def _get_kind(cls, name, kind='auto'):
+        """ The kind of a result: its class's (e.g. `ss.FlowResult`), else as given (None for none), else ('auto') from its name (`new_...` is a flow; `n_...`, `cum_...`, and `cumulative` are stocks; `prevalence` is a ratio), else None """
+        if cls._kind != 'auto':
+            if kind not in ['auto', cls._kind]:
+                errormsg = f'{cls.__name__} "{name}" is a {cls._kind}, so it cannot be given kind={kind!r}; use ss.{str(kind).capitalize() if kind in cls.kinds else ""}Result() instead'
+                raise ValueError(errormsg)
+            return cls._kind
         if kind == 'auto':
-            by_summary = {v:k for k,v in cls.kinds.items()}
-            if summarize_by != 'auto' and (summarize_by is None or summarize_by in by_summary):
-                return by_summary.get(summarize_by)
             name = str(name)
             if 'new_' in name: # Not using startswith because msim results are prefixed with the module name
                 kind = 'flow'
@@ -806,18 +877,18 @@ class Result(ss.arrays.BaseArr):
                 kind = 'stock'
             elif name.endswith('prevalence'):
                 kind = 'ratio'
-            elif dtype is not None and not np.issubdtype(dtype, np.number) and not np.issubdtype(dtype, np.bool_): # Not numbers (e.g. dtype=list or object), so nothing to summarize
-                kind = None
             else:
-                integer = dtype is not None and np.issubdtype(dtype, np.integer) # A count with no name to go on is likelier a count of events than of people (which is written kind='stock')
-                kind = 'flow' if integer else 'ratio'
-                what = 'a flow (a number of events in each step), since its dtype is an integer' if integer else 'a ratio (averaged over time, and not scaled by the people each agent stands for)'
-                ss.warn(f'ss.Result("{name}") has no kind=, and its name does not say it, so it is taken as {what}; give kind="flow", "stock" (a quantity at each time point, e.g. the number infected), "ratio", or None. '
-                        'A name that starts with new_ (a flow), n_ or cum_ (a stock), or ends in prevalence (a ratio) says its kind')
+                kind = None
         if kind is not None and kind not in cls.kinds:
             errormsg = f'The kind of the result "{name}" must be "flow", "stock", "ratio", or None, not "{kind}"'
             raise ValueError(errormsg)
         return kind
+
+    def _set_kind(self, kind, summarize_by='auto'):
+        """ Set the kind, and with it how it is summarized """
+        self.kind = kind
+        self.summarize_by = self._get_summarize_by(self.name, summarize_by, kind)
+        return self
 
     @classmethod
     def _get_summarize_by(cls, name, summarize_by='auto', kind=None):
@@ -832,10 +903,10 @@ class Result(ss.arrays.BaseArr):
     def summarize(self):
         """
         The result over the whole run, by its `summarize_by`: the total of a flow ('sum'), the final value of a stock ('last'),
-        and the mean of a ratio over time ('mean'; with or without groups, the mean of its value at each time point, which is
-        worked out across the groups; but for a ratio of flows, such as a delivery's coverage, the total of one over the total of
-        the other); one for each run, for a result across runs (and with several scenarios, a dict of these by scenario, as `diff()`
-        gives); and for a result by group (`res.by('age')`), a pandas Series labeled by group
+        and for a ratio, its numerator aggregated by its kind over its denominator aggregated by its kind (a flow summed, anything
+        else averaged over the run: so `infection/N` is the infections per person over the run); one for each run, for a result
+        across runs (and with several scenarios, a dict of these by scenario, as `diff()` gives); and for a result by group
+        (`res.by('age')`), a pandas Series labeled by group. A ratio without its parts (see `ss.RatioResult`) is the mean of its value at each step.
         """
         out = self._summarize()
         if self.columns is not None and self.runs is None and np.ndim(out) == 1 and len(out) == len(self.columns):
@@ -844,22 +915,31 @@ class Result(ss.arrays.BaseArr):
             out = sc.obj({scenario:out[inds] for scenario,inds in self.scenarios().items()})
         return out
 
-    def _flow_ratio(self):
-        """ Whether it is a ratio of two flows (its `parts`, e.g. a delivery's coverage, delivered over eligible), which `summarize()` and `resample()` take as the total of one over the total of the other """
-        return self.summarize_by == 'mean' and self.parts is not None and self.values.ndim == self.t_axis + 1 and all(np.ndim(part.values) == self.values.ndim for part in self.parts)
+    def _has_parts(self):
+        """ Whether it is a ratio with its parts (see `ss.RatioResult`), which `summarize()` and `resample()` aggregate each by its kind, then divide; raises for a ratio that lost them, rather than averaging it """
+        if self.summarize_by != 'mean' or self.kind != 'ratio':
+            return False
+        if self._no_parts or (self.parts is not None and any(np.shape(part.values) != np.shape(self.values) for part in self.parts)):
+            errormsg = f'"{self.name}" cannot be summarized or resampled over time: {self._no_parts or "its numerator and denominator do not match its values"}; or give summarize_by= to say how'
+            raise ValueError(errormsg)
+        return self.parts is not None
+
+    def _ratio(self, agg):
+        """ A ratio from its parts, each aggregated over each period by its kind (as `agg(values, how)` gives): a flow summed, anything else (e.g. a stock as a denominator) averaged """
+        num, den = [agg(np.asarray(part.values, dtype=float), 'sum' if part.kind == 'flow' else 'mean') for part in self.parts]
+        return self._per*np.divide(num, den, out=np.zeros(np.shape(num)), where=den!=0)
 
     def _summarize(self):
         """ The summary of `summarize()`, unlabeled """
         if self.summarize_by is None:
-            errormsg = f'"{self.name}" is not summarized over time (summarize_by=None)'
+            errormsg = f'"{self.name}" is not summarized over time: it has no kind (make it with ss.FlowResult, ss.StockResult, or ss.RatioResult), or summarize_by=None'
             raise ValueError(errormsg)
         t = self.t_axis
-        if self._flow_ratio(): # A ratio of flows, e.g. a delivery's coverage, which is 0 between its rounds: the total of one over the total of the other
-            num, den = [np.asarray(part.values, dtype=float).sum(axis=t) for part in self.parts]
-            return np.divide(num, den, out=np.zeros(np.shape(num)), where=den!=0) if t else (num/den if den else 0.0)
-        values = np.moveaxis(np.asarray(self.values), t, 0) # Time first
-        n = len(values)
-        return self.summarizers[self.summarize_by](values, np.array([0]), np.array([n-1]))[0]
+        n = np.shape(self.values)[t]
+        whole = lambda arr, how: self.summarizers[how](np.moveaxis(arr, t, 0), np.array([0]), np.array([n-1]))[0] # Over the whole run
+        if self._has_parts():
+            return self._ratio(whole)[()]
+        return whole(np.asarray(self.values), self.summarize_by)
 
     @property
     def cum(self):
@@ -870,12 +950,12 @@ class Result(ss.arrays.BaseArr):
         t = self.t_axis
         values = np.cumsum(self.values, axis=t)
         label = sc.ifelse(self.label, self.name)
-        out = self.asnew(values=values, _shape=values.shape, name=f'{self.name}.cum', label=f'Cumulative {label}', kind='stock', summarize_by='last', low=None, high=None, auto_plot=False, **self._parts_after(lambda res: res.cum))
+        out = self.asnew(values=values, _shape=values.shape, name=f'{self.name}.cum', label=f'Cumulative {label}', low=None, high=None, auto_plot=False, cls=Result, **self._parts_after(lambda res: res.cum))._set_kind('stock')
         if self.strata is not None: # Over the rows of the values by group, which for a flow are totals over each row
             out.strata = np.cumsum(self.strata, axis=t)
         return out
 
-    def periods(self, new_unit):
+    def periods(self, new_unit, _timevec=None):
         """
         Which period of a longer time unit each time point is in; see `resample()`
 
@@ -885,11 +965,12 @@ class Result(ss.arrays.BaseArr):
 
         Args:
             new_unit (str/dur): the new unit; see `resample()`
+            _timevec (array): the time points, if not the result's own
         """
-        tv = self.timevec
+        tv = sc.ifelse(_timevec, self.timevec)
         if tv is None:
             raise ValueError(f'Cannot resample "{self.name}": it has no time vector')
-        dated = self.has_dates
+        dated = len(tv) > 0 and not sc.isnumber(tv[0])
         if isinstance(new_unit, str) and new_unit in ['month', 'year'] and dated: # Calendar months and years
             idx = pd.DatetimeIndex(tv) # A time point is in the period that its step starts in, so 1 January is in its own year, as for data
             key = np.asarray(idx.year*12 + idx.month - 1 if new_unit == 'month' else idx.year)
@@ -922,21 +1003,22 @@ class Result(ss.arrays.BaseArr):
         Resample the result to a longer time unit, by its `summarize_by` (which by default follows its kind)
 
         A flow is summed over each period, a stock takes its value at the start of each
-        period (a cumulative total, e.g. `res.infection.cum`, its value at the end), and a ratio is averaged
-        over each period, with or without groups, as `summarize()` takes it over the run; but a ratio of two flows,
-        such as a delivery's coverage, is the total of one over the total of the other in each period. Periods start at the sim's start and include their
+        period (a cumulative total, e.g. `res.infection.cum`, its value at the end), and a ratio is its numerator
+        aggregated by its kind over its denominator aggregated by its kind, as over the groups (a flow summed, anything else
+        averaged over the period: so `1e5*infection/N` resampled to years is infections per 100,000 people per year, whatever the step).
+        A ratio without its parts (see `ss.RatioResult`) is averaged over each period. Periods start at the sim's start and include their
         start, as for data, as each time point holds the step that starts there; calendar months and years
         are used instead for a sim with dates. Each period is labeled by its start: for calendar months and years,
         the first day of the month or year (so a year of weekly steps is labeled 1 January, not the first week
         of the year), or the start of the run if later; otherwise its first time point.
         Only whole periods are kept: a monthly run from 2000 to 2020 has 20 years, as its last step (from 2020)
         is one month of 2020, while a yearly one has 21 (unless no period is whole, when all are kept).
-        The values by group (`select()` and `by()`) are resampled too, except a ratio's (other than a ratio of flows),
-        since its mean over a period is not a ratio of its groups' means: select its groups first (`res.select(age=0).resample('year')`).
+        The values by group (`select()` and `by()`) are resampled too, except those of a ratio without its parts,
+        whose mean over a period is not a ratio of its groups' means: select its groups first (`res.select(age=0).resample('year')`).
 
         Args:
             new_unit (str/dur): the new unit: 'day', 'week', 'month', 'year', or a duration, e.g. `ss.weeks(2)`
-            summarize_by (str): resample this way instead of by the result's own, e.g. 'mean' to average a stock over each period
+            summarize_by (str): resample this way instead of by the result's kind, e.g. 'mean' to average a stock over each period
             use_years (bool): label the periods by their year (as integers)
 
         Returns:
@@ -954,12 +1036,13 @@ class Result(ss.arrays.BaseArr):
 
         how = self._get_summarize_by(self.name, sc.ifelse(summarize_by, self.summarize_by), self.kind)
         if how is None:
-            errormsg = f'Cannot resample "{self.name}": it is not summarized over time (summarize_by=None); give summarize_by=, e.g. "mean"'
+            errormsg = f'Cannot resample "{self.name}": it has no kind (make it with ss.FlowResult, ss.StockResult, or ss.RatioResult), or summarize_by=None; or give summarize_by=, e.g. "mean"'
             raise ValueError(errormsg)
         if how == 'last' and self.kind == 'stock' and not cumulative(self.name): # The state at the start of each period, as at each time point
             how = 'first'
         t = self.t_axis
-        bins, period_starts, whole = self.periods(new_unit)
+        rows = self._rows
+        bins, period_starts, whole = self.periods(new_unit, _timevec=None if rows is None else rows[0])
         starts = np.flatnonzero(np.diff(bins, prepend=-1)) # The first time point of each period
         ends = np.append(starts[1:], len(bins)) - 1 # And the last
         keep = slice(None)
@@ -969,12 +1052,20 @@ class Result(ss.arrays.BaseArr):
             starts, ends = starts[keep], ends[keep]
             if period_starts is not None:
                 period_starts = period_starts[keep]
+        group_ti = self.group_ti if rows is None else rows[1]
+        whole_rows = group_ti is None or np.isin(np.append(starts, ends[-1] + 1), np.append(group_ti, len(bins))).all() # Whether each period kept is whole rows of the values by group
+        if rows is not None: # Its time points are the starts of the rows
+            if not whole_rows:
+                errormsg = (f'Cannot resample "{self.name}" to {new_unit!r}: it was selected from values by group kept every few steps (see sim.notes), whose rows are not whole periods; '
+                            f'resample the total instead, or keep the result by group more often, e.g. with group_results=[{self.name!r}]')
+                raise ValueError(errormsg)
+            starts, ends = np.searchsorted(group_ti, starts), np.searchsorted(group_ti, ends + 1) - 1
 
         def agg(arr, how, starts=starts, ends=ends):
             """ An array with time on axis t, over each period; a run axis or columns come along """
             return None if arr is None else np.moveaxis(self.summarizers[how](np.moveaxis(np.asarray(arr), t, 0)[:ends[-1]+1], starts, ends), 0, t)
 
-        strata, denom, group_ti = self.strata, self.denom, self.group_ti
+        strata, denom, group_ti = self.strata, self._den_strata, self.group_ti
         agg_g = agg # For the values by group
         _no_groups = None
         if strata is not None and group_ti is not None: # The values by group are kept every few steps: each row goes into the period its first time point is in
@@ -984,19 +1075,21 @@ class Result(ss.arrays.BaseArr):
             g_keep = np.isin(g_bins[g_starts], np.arange(len(whole))[keep])
             g_starts, g_ends = g_starts[g_keep], g_ends[g_keep]
             agg_g = lambda arr, how: agg(arr, how, g_starts, g_ends)
-            if len(g_starts) < len(starts):
-                _no_groups = f'it is kept by group every {group_ti[1]} steps, so its groups cannot be resampled to a shorter period'
+            if not whole_rows:
+                _no_groups = f'it is kept by group every few steps (see sim.notes), whose rows are not whole periods of {new_unit!r}'
                 strata = denom = None
-        if self._flow_ratio(): # A ratio of two flows, e.g. a delivery's coverage, which is 0 between its rounds: the total of one over the total of the other in each period, as summarize() takes it over the run
-            num, den = [agg(part.values, 'sum') for part in self.parts]
-            values = np.divide(num, den, out=np.zeros(np.shape(num)), where=den!=0)
+        parts = None
+        if summarize_by is None and self._has_parts(): # A ratio, from its parts aggregated each by its kind
+            values = self._ratio(agg)
             low = high = None
-            new_strata, new_denom = agg_g(strata, 'sum'), agg_g(denom, 'sum')
-        else: # Anything else by its own way, a ratio by the mean of its value over each period, as summarize() takes it over the run
+            hows = ['sum' if part.kind == 'flow' else 'mean' for part in self.parts]
+            new_strata, new_denom = agg_g(strata, hows[0]), agg_g(denom, hows[1])
+            parts = [(part, agg(part.values, h)) for part,h in zip(self.parts, hows)]
+        else: # Anything else by its own way
             values, low, high = agg(self.values, how), agg(self.low, how), agg(self.high, how)
             new_strata, new_denom = agg_g(strata, how), None
             if how == 'mean' and denom is not None: # The mean of a ratio is not a ratio of the groups' means, so its groups are selected before resampling
-                _no_groups = 'it is a ratio, whose mean over each period is not a ratio of the means of its groups; select the groups first, e.g. res.select(age=0).resample("year")'
+                _no_groups = 'it is a ratio without its numerator and denominator, whose mean over each period is not a ratio of the means of its groups; select the groups first, e.g. res.select(age=0).resample("year")'
                 strata = None
         timevec = self.timevec[starts]
         if period_starts is not None: # The calendar start of each period, or the start of the run
@@ -1006,12 +1099,13 @@ class Result(ss.arrays.BaseArr):
             years = np.asarray(timevec.years if hasattr(timevec, 'years') else timevec, dtype=float)
             timevec = np.floor(years + 1e-9).astype(int)
         out = self.asnew(values=values, low=low, high=high, timevec=timevec, summarize_by=self.summarize_by, _shape=values.shape, **self._parts_after(lambda res: res.resample(new_unit, summarize_by, use_years)))
-        out.group_ti = None # Its values by group, if any, are at its own time points
+        out.group_ti = out._rows = None # Its values by group, if any, are at its own time points
+        out.parts = parts and tuple(part._like(vals, timevec=timevec) for part,vals in parts)
         out.use_years = use_years # Its times are years, which to_df() keeps (see _convert_timevec())
         if strata is not None:
-            out.strata, out.denom = new_strata, new_denom
+            out.strata, out._den_strata = new_strata, new_denom
         elif _no_groups:
-            out.strata = out.denom = None
+            out.strata = out._den_strata = None
             out._no_groups = _no_groups
         return out
 
@@ -1100,7 +1194,10 @@ class Result(ss.arrays.BaseArr):
             data[valcol] = part.values
             if bounds:
                 data |= {f'{prefix}{key}':part[key] for key in ['low', 'high'] if part[key] is not None}
-        return sc.dataframe(data, index=timevec) if set_date_index else sc.dataframe(data)
+        df = sc.dataframe(data, index=timevec) if set_date_index else sc.dataframe(data)
+        if res.unit is not None: # The unit of time a rate is per (see ss.Result)
+            df.attrs['unit'] = res.unit
+        return df
 
     def plot(self, fig=None, ax=None, label=None, lines=False, log=False, **kwargs):
         """
@@ -1228,6 +1325,120 @@ class Result(ss.arrays.BaseArr):
         return
 
 
+class FlowResult(Result):
+    """
+    A flow: a number of events in each step, e.g. new infections or doses given
+
+    Over a period (`resample()`, `summarize()`) it is summed; it has a cumulative total, `res.cum`. It is scaled by the
+    people each agent stands for. Takes the arguments of `ss.Result`.
+
+    Example:
+        ```python
+        self.define_results(ss.FlowResult('doses', label='Doses given'))
+        ```
+    """
+    _kind = 'flow'
+
+
+class StockResult(Result):
+    """
+    A stock: a quantity at each time point, e.g. the number infected or on treatment
+
+    Over a period, it is its value at the start of the period (`resample()`), and over the run, its last value (`summarize()`). It is
+    scaled by the people each agent stands for. Takes the arguments of `ss.Result`.
+
+    Example:
+        ```python
+        self.define_results(ss.StockResult('on_art', label='Number on ART'))
+        ```
+    """
+    _kind = 'stock'
+
+
+class RatioResult(Result):
+    """
+    A ratio: one quantity over another, e.g. prevalence, incidence per 100,000, or a delivery's coverage
+
+    With its parts, the numerator and denominator, it is the same over a period as at each step: over a period (`resample()`,
+    `summarize()`), and over groups (`select()`, `by()`), each part is aggregated by its kind (a flow summed, anything else, e.g. a
+    stock, averaged over the period), then one is divided by the other, so infections over the number alive resampled to years is
+    infections per person per year, whatever the step. Without them it is averaged over each period, which is right for a rate (give
+    `unit=`) or a mean (e.g. the mean number of partners). It is not scaled by the people each agent stands for. `1e5*res` is per 100,000.
+    `ss.Result(kind='ratio')` is the same, without parts.
+
+    Args:
+        numerator (Result): a result, e.g. a flow of infections
+        denominator (Result): likewise, e.g. a stock of people
+        args (list): passed to `ss.Result`
+        kwargs (dict): passed to `ss.Result`
+
+    Example:
+        ```python
+        res = self.results
+        self.define_results(ss.RatioResult('preterm_rate', numerator=res.preterm, denominator=res.birth, label='Preterm birth rate'))
+        ```
+    """
+    _kind = 'ratio'
+
+    def __init__(self, *args, numerator=None, denominator=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if (numerator is None) != (denominator is None):
+            errormsg = f'ss.RatioResult "{self.name}" needs both numerator= and denominator=, or neither'
+            raise ValueError(errormsg)
+        if numerator is not None and not (isinstance(numerator, Result) and isinstance(denominator, Result)):
+            errormsg = f'numerator= and denominator= of ss.RatioResult "{self.name}" are results, each with its kind (e.g. a flow of infections over a stock of people), so that over a period each is aggregated by its kind; not {type(numerator).__name__} and {type(denominator).__name__}'
+            raise TypeError(errormsg)
+        self.parts = None if numerator is None else (numerator, denominator)
+        return
+
+
+def fold_deliveries(sim):
+    """
+    Once the run is done, the results by group over the model's own groups, plus each dimension a delivery adds (`has_`, `offered_`, `ever_`)
+    on its own (e.g. infections by `has_vaccine`), rather than crossed with every group, unless `ss.Sim(cross_deliveries=True)`; undone by `unfold_deliveries()`
+    """
+    folding = delivery_fold(sim)
+    if folding is None:
+        return
+    fold, new, names = folding
+    strats = sim.groups.strats
+    for res in [r for r in sim.results.flatten().values() if isinstance(r, Result) and r.strata is not None and r.strats is strats]:
+        res._unfold = (res.strats, res.dims, res.strata.shape, res._den_strata is not None)
+        res._by_delivery = {name:res.by(name) for name in names if name in (res.dims or names)} or None
+        for col in (res._by_delivery or {}).values():
+            col.split = None # Not kept with every group
+        res.strata, res._den_strata = fold(res.strata), fold(res._den_strata)
+        res.strats, res.dims = new, res.dims and [n for n in res.dims if n not in names]
+    return
+
+
+def delivery_fold(sim):
+    """ For `fold_deliveries()`: a function that adds up values by group (along the last axis) over the dimensions deliveries add, the model's own stratifications, and the names of those added; None if there are none, or they are kept crossed """
+    strats = sim.groups.strats
+    deliv = [d for d,s in enumerate(strats) if s.owner is not None and getattr(s, 'stages_of', None) is None]
+    if not deliv or sim.pars.cross_deliveries:
+        return None
+    own = [d for d in range(len(strats)) if d not in deliv]
+    coords, index = np.unique(np.asarray(strats[0].sim_coords)[:, own], axis=0, return_inverse=True) # The model's own groups, in the order of the grid
+    order = np.argsort(index, kind='stable')
+    starts = np.searchsorted(index[order], np.arange(len(coords)))
+    new = [sc.cp(strats[d]) for d in own]
+    for s in new:
+        s.sim_coords = coords
+    fold = lambda arr: arr if arr is None or np.shape(arr)[-1] != len(index) else np.add.reduceat(np.asarray(arr)[..., order], starts, axis=-1) # Not those by a derived stratification, which has groups of its own
+    return fold, new, [strats[d].name for d in deliv]
+
+
+def unfold_deliveries(sim):
+    """ For a restart: the results by group crossed with every dimension again, empty, for the run to fill (see `fold_deliveries()`) """
+    for res in sim.results.flatten().values():
+        if isinstance(res, Result) and res._unfold is not None:
+            res.strats, res.dims, shape, ratio = res._unfold
+            res.strata, res._den_strata = np.zeros(shape), np.zeros(shape) if ratio else None
+            res._unfold = res._by_delivery = None
+    return
+
+
 def cumulative(name):
     """ Whether a stock is a cumulative total (`res.infection.cum`, or named `cum_...` or `cumulative`), which counts the steps up to and including its own, so is resampled by its value at the end of each period """
     name = str(name)
@@ -1348,11 +1559,11 @@ class Results(ss.ndict):
         return found[0] if len(found) == 1 else None
 
     def _aliased(self, name):
-        """ A name that starts with a module's default name (`sir.I`), with the module's own name in its place (`measles.I`), if exactly one module has that default name and none is called it """
+        """ A name that starts with a module's default name (`sir.I`), with the module's own name in its place (`measles.I`), if exactly one module has that default name and none is called it; not the default name alone, which is the module (see `by_default()`), not a result (`sim.results.measles` of a module called `m` is not its state `M`) """
         mods = self._modules()
         for default in {res._default for res in mods.values()} - set(mods):
             keys = [key for key,res in mods.items() if res._default == default]
-            if len(keys) == 1 and (name == default or name.startswith((default + '.', default + '_'))):
+            if len(keys) == 1 and name.startswith((default + '.', default + '_')):
                 return keys[0] + name[len(default):]
         return None
 
@@ -1557,7 +1768,10 @@ class Results(ss.ndict):
             parts = sc.obj(sim=own.to_df(sep=sep, set_date_index=set_date_index, resample=resample, **kwargs))
             parts.update({key:val.to_df(sep=sep, set_date_index=set_date_index, resample=resample, **kwargs) for key,val in self.items() if isinstance(val, Results)})
             return sc.obj({key:df for key,df in parts.items() if df is not None})
-        return time_frame({key:res.values for key,res in flat.items()}, flat[0]._convert_timevec(), set_date_index)
+        df = time_frame({key:res.values for key,res in flat.items()}, flat[0]._convert_timevec(), set_date_index)
+        if units := {key:res.unit for key,res in flat.items() if res.unit is not None}: # The unit of time each rate is per (see ss.Result)
+            df.attrs['units'] = units
+        return df
 
     def walk(self):
         """ Each result, as (module name, key, result), with the module None for the sim's own results """
@@ -1929,13 +2143,43 @@ def validate_sim_data(data=None):
             raise ValueError(errormsg)
         if timecols:
             data.set_index(timecols[0], inplace=True)
-        dates = isinstance(data.index, pd.DatetimeIndex) or all(isinstance(v, (str, dt.date, np.datetime64)) for v in data.index) # Dates written as text (e.g. '2020-01-08'), or as dates in pandas (as from sim.to_synthetic_data())
-        if len(data.index) and dates:
-            data.index = pd.Index([ss.date(v) for v in data.index], dtype=object, name=data.index.name)
     except Exception as E: # Whatever went wrong, said as what was expected
         errormsg = f'Failed to add data "{data}": expecting a dataframe-compatible object. Error:\n{E}'
         raise ValueError(errormsg) from E
+    dates = isinstance(data.index, pd.DatetimeIndex) or all(isinstance(v, (str, dt.date, np.datetime64)) for v in data.index) # Dates written as text (e.g. '2020-01-08'), or as dates in pandas (as from sim.to_synthetic_data())
+    if len(data.index) and dates:
+        data.index = pd.Index([ss.date(v) for v in read_dates(data.index)], dtype=object, name=data.index.name)
+    if len(data.index) > 1 and not data.index.is_monotonic_increasing: # Each row of a flow is compared with the model up to the next row's time, so rows out of order would be compared over the wrong periods
+        data = data.sort_index(kind='stable') # Stable, so data in long form (a row per group) keeps its order within each time
+        once('the rows of the data were not in time order, so they have been sorted by time', fn=ss.note)
     return data
+
+
+def read_dates(values):
+    """
+    Dates written as text, read as one column, so that every row is read the same way: those that start with the year
+    (e.g. "2020-01-08") as they are; others (e.g. "08/01/2020") as day-first or month-first, whichever reads every row, and an
+    error if both do but differ (e.g. "01/02/2020" alone), or if neither does (formats mixed)
+    """
+    texts = [v for v in values if isinstance(v, str)]
+    if not texts or all(text.strip()[:4].isdigit() for text in texts): # Not text, or year first, which is never day-first
+        return values
+    readings = []
+    for dayfirst in [False, True]:
+        try:
+            with warnings.catch_warnings(): # pandas warns when a reading does not fit the order asked for, which is how the other is found
+                warnings.simplefilter('ignore', UserWarning)
+                readings.append(pd.to_datetime(pd.Series(list(values)), dayfirst=dayfirst))
+        except (ValueError, TypeError):
+            pass
+    if not readings:
+        errormsg = f'the dates in the data are not all in one format (e.g. "{texts[0]}"); write them all the same way, as yyyy-mm-dd (e.g. "2020-01-08")'
+        raise ValueError(errormsg)
+    if len(readings) == 2 and not readings[0].equals(readings[1]):
+        errormsg = (f'the dates in the data (e.g. "{texts[0]}") could be read day-first or month-first, giving different dates; write them as yyyy-mm-dd, '
+                    f'e.g. with df["date"] = pd.to_datetime(df["date"], dayfirst=True) for day-first dates')
+        raise ValueError(errormsg)
+    return readings[0]
 
 
 def widen_data(sim, df):
@@ -2000,16 +2244,16 @@ def check_data(sim, df, die=False):
     Check that every data column matches a result, and that the data overlaps the simulated period
 
     A column that matches no result is noted (data on a sim can be just for plotting, or read by a fit's own `loss=`); with
-    `die=True`, as when a fit compares every column with its result, it is an error.
+    `die=True`, as when a fit compares every column with its result, it is an error, as is data on a flow spaced more closely than the sim's step.
 
     Args:
         sim (Sim): the sim
         df (dataframe): the data
-        die (bool): whether a column that matches no result is an error
+        die (bool): whether a column that matches no result, or data closer than a step, is an error
     """
     matched = {col:match_column(sim, col) for col in df.columns} # Each column's result, or None
     check_columns(sim, df, matched, die)
-    check_times(sim, df, matched)
+    check_times(sim, df, matched, die)
     return
 
 
@@ -2054,8 +2298,8 @@ def unmatched_msg(sim, col, name):
             f"     Rename it with ss.SimData(..., aliases={alias}), or drop it with ss.SimData(..., ignore_extra=True).")
 
 
-def check_times(sim, df, matched):
-    """ Note data partly outside the run, and warn about data on a flow that looks labeled by the end of each period (see `check_data()`) """
+def check_times(sim, df, matched, die=False):
+    """ Note data partly outside the run, and warn about data on a flow that looks labeled by the end of each period, or spaced oddly (see `check_data()`) """
     sim_t, data_t = data_times(sim, df)
     if len(sim_t) < 2 or not len(data_t): # Data entirely outside is an error when it is compared; partly outside, the rest is left out of the comparison
         return
@@ -2065,16 +2309,58 @@ def check_times(sim, df, matched):
         ss.note(f'{outside.sum()} of the {len(data_t)} times in the data are outside the simulated period ({sim.t.start} to {sim.t.stop}), so are not compared with the results', sim=sim)
 
     # Data on a flow by period whose last period starts inside the run but ends after it, so is not compared: a sign of data labeled by the end of each period (e.g. weeks ending on a date)
-    flows = [col for col in df.columns if matched[col] is not None and matched[col].kind == 'flow' and np.isfinite(np.asarray(df[col], dtype=float)[-1])]
+    flows = [col for col in df.columns if matched[col] is not None and matched[col].kind == 'flow']
+    ended = [col for col in flows if np.isfinite(np.asarray(df[col], dtype=float)[-1])] # With a value in the last row
     spacing = np.median(np.diff(data_t)) if len(data_t) > 1 else 0
     last = data_t[-1]
-    if flows and not by_year(df) and spacing > 3*eps and sim_t.min() - eps <= last <= sim_t.max() + eps and last + spacing > sim_t.max() + 3*eps:
-        msg = (f'the last row of the data on {sc.strjoin(flows)} ({df.index[-1]}) starts a period that ends after the run, so it is not compared with the results. '
+    if ended and not by_year(df) and spacing > 3*eps and sim_t.min() - eps <= last <= sim_t.max() + eps and last + spacing > sim_t.max() + 3*eps:
+        msg = (f'the last row of the data on {sc.strjoin(ended)} ({df.index[-1]}) starts a period that ends after the run, so it is not compared with the results. '
                f'Starsim labels each row of data on a flow by the start of the period it covers; if these data are labeled by its end (e.g. weeks ending on a date), '
                f'subtract one period from their times; if not, run the sim to the end of that period.')
-        if msg not in warned_data: # Once, not again for each sim of a fit
-            warned_data.add(msg)
-            ss.warn(msg)
+        once(msg)
+    if flows and not by_year(df):
+        check_spacing(df, flows, sim_t, data_t, die=die)
+    return
+
+
+def once(msg, fn=None):
+    """ Warn about the data (or note something about it, with `fn=ss.note`) once, not again for each sim of a fit """
+    if msg not in warned_data:
+        warned_data.add(msg)
+        (fn or ss.warn)(msg)
+    return
+
+
+def check_spacing(df, flows, sim_t, data_t, die=False):
+    """
+    Check the spacing of data on a flow, each row of which is compared with the model summed up to the next row: rows closer
+    together than the sim's step, most of which would be compared with no step (an error in a fit, `die=True`); and on a regular
+    grid, a gap of a whole number of its spacing, which is likely a period left out, so the row before it is compared with both (see `check_data()`)
+    """
+    step, eps = step_eps(sim_t)
+    gaps = np.diff(data_t)
+    hi = np.append(data_t[1:], data_t[-1] + (np.median(gaps) if len(gaps) else step)) # Each row's period, as in time_weights()
+    inside = (data_t >= sim_t.min() - eps) & (hi <= sim_t.max() + step + eps)
+    n_steps = np.searchsorted(sim_t, hi - eps) - np.searchsorted(sim_t, data_t - eps) # The steps that start in each row's period
+    given = np.isfinite(df[flows].to_numpy(dtype=float)).any(axis=1) # A row with no value is not compared, so its having no step does not matter
+    later = np.append(gaps > 0, True) # A row at the same time as the next is an error when compared (see lineup())
+    empty = np.flatnonzero(inside & given & later & (n_steps == 0))
+    if len(empty):
+        msg = (f'{len(empty)} of the {inside.sum()} rows of the data on {sc.strjoin(flows)} (e.g. {df.index[empty[0]]}) start no step of the sim, since they are closer together than a step, so are compared with zero. '
+               f'Use a step no longer than the data\'s spacing (e.g. dt=ss.days(1)), or sum the data over periods of at least a step (e.g. weeks).')
+        if die:
+            raise ValueError(msg)
+        once(msg)
+    if len(gaps) > 2:
+        spacing = np.median(gaps)
+        tol = max(eps, 0.1*spacing)
+        regular = np.mean(np.abs(gaps - spacing) <= tol) >= 0.75 # E.g. weeks or months, most of them present
+        long = np.flatnonzero((gaps > 1.5*spacing) & (np.abs(gaps - spacing*np.round(gaps/spacing)) <= tol)) # Whole periods missing; another length (e.g. weekly, then monthly) is on purpose
+        if regular and len(long):
+            msg = (f'the rows of the data on {sc.strjoin(flows)} are mostly evenly spaced, but {len(long)} {"are" if len(long) > 1 else "is"} followed by a longer gap (e.g. {df.index[long[0]]}, '
+                   f'{gaps[long[0]]/spacing:.0f} times the usual spacing); each row is compared with the model up to the next row, so such a row is compared with the whole gap. '
+                   f'If periods are missing from the data, keep them as rows with no value (NaN).')
+            once(msg)
     return
 
 
@@ -2285,6 +2571,10 @@ def lineup(sim, data=None):
         if res is None:
             continue
         sim_t, data_t = data_times(sim, df, res)
+        same = np.flatnonzero(np.diff(data_t) == 0)
+        if res.kind == 'flow' and not annual and len(same): # A row of a flow is compared up to the next row's time, so a second row at the same time would be compared with nothing
+            errormsg = f'the data on {col} has more than one row at {df.index[same[0]]}; give one row a time (e.g. the sum of the rows), or one column per group'
+            raise ValueError(errormsg)
         key = (len(sim_t), res.kind == 'flow')
         if key not in weights:
             weights[key] = time_weights(sim_t, data_t, res.kind == 'flow', annual)

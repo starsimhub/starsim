@@ -79,6 +79,11 @@ def test_geo():
     with pytest.warns(RuntimeWarning, match='capped'):
         assert np.allclose(home(ss.geo.gravity(scale=0.5)), 0) # Everyone away all the time
 
+    # A labelled matrix is matched to the places by name, in whatever order it is given
+    movement = lambda mob: ss.Sim(make_sir().stratify(patch=ss.levels(kenya, mobility=mob)), unit='day', stop=60, **kw).init().contact_rates.time_frac.toarray()
+    adj = pd.DataFrame(kenya.adjacency*np.arange(47), index=kenya.names, columns=kenya.names)
+    assert np.allclose(movement(ss.geo.Mobility(adj.iloc[::-1, ::-1])), movement(ss.geo.Mobility(adj.values)))
+
     # Maps: of the places, colored by a value by name; of a result at several times, at one, and as an animation
     import matplotlib.pyplot as plt
     from matplotlib.animation import FuncAnimation

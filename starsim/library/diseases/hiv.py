@@ -110,7 +110,7 @@ class HIV(ss.AgentDisease):
         """ Initialize results """
         super().init_results()
         self.define_results(
-            ss.Result('death', dtype=int, label='Deaths', kind='flow')
+            ss.FlowResult('death', dtype=int, label='Deaths')
         )
         return
 
@@ -163,7 +163,7 @@ class ART(ss.Delivery):
 
     def init_results(self):
         super().init_results()
-        self.define_results(ss.Result('n_art', dtype=int, label='Number on ART', kind='stock'))
+        self.define_results(ss.StockResult('n_art', dtype=int, label='Number on ART'))
         return
 
     def record_states(self):

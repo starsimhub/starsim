@@ -441,7 +441,7 @@ class Network(Route):
         """ Store network length by default """
         super().init_results()
         self.define_results(
-            ss.Result('n_edges', dtype=int, scale=True, label='Number of edges', auto_plot=False)
+            ss.StockResult('n_edges', dtype=int, scale=True, label='Number of edges', auto_plot=False)
         )
         return
 
@@ -486,6 +486,8 @@ class Network(Route):
         return None, ''
 
     edges = None # The edges, a dict of arrays by column (made in __init__(); a placeholder once shrunk)
+    _check_edges = True # Whether validate_uids() checks that new edges join agents and have weights of at least 0: not for networks that make their edges from the agents, whose edges change every step
+    _checked = None # The edges last checked by validate_uids(), by the ids of their arrays
 
     def __len__(self):
         """ The number of edges """
@@ -552,10 +554,34 @@ class Network(Route):
         return
 
     def validate_uids(self):
-        """ Make p1 and p2 UID arrays, if they are not """
+        """
+        Make p1 and p2 UID arrays, if they are not; and check, once for each new set of edges, that they join agents that exist and that their weights are numbers of at least 0
+
+        A network that makes its edges from the agents on every step (e.g. `ss.RandomNet`) sets `_check_edges = False` to skip the check; edges a subclass of one adds are then not checked either.
+        """
         for key in ['p1', 'p2']:
             if key in self.edges and not isinstance(self.edges[key], ss.uids):
                 self.edges[key] = ss.uids(self.edges[key])
+        if not len(self) or not self._check_edges:
+            return
+        edges = self.edges
+        people = getattr(self.sim, 'people', None)
+        n = people.n_uids if people is not None else 0 # Not before the agents are made
+        key = (id(edges.p1), id(edges.p2), id(edges.get('weight')), len(self), n) # Edges are changed by assigning them again, as every method that changes them does (see edge_index())
+        if key == self._checked:
+            return
+        if n and max(edges.p1.view(np.uint64).max(), edges.p2.view(np.uint64).max()) >= n: # A UID below 0 is above n as unsigned
+            ids = np.concatenate([edges.p1, edges.p2])
+            bad = np.unique(ids[(ids < 0) | (ids >= n)])
+            errormsg = (f'Network "{self.name}" has edges with UIDs that are not agents ({sc.strjoin(bad[:5])}{", ..." if len(bad) > 5 else ""}); the agents\' UIDs are 0 to {n-1}. '
+                        f'p1 and p2 are UIDs, not ids of your own: map those to UIDs first (e.g. ids counted from 1, minus 1; or uid = {{id:i for i,id in enumerate(ids)}})')
+            raise ValueError(errormsg)
+        weight = edges.get('weight')
+        if weight is not None and not weight.min() >= 0: # Also false for NaN
+            bad = sc.strjoin(f'{k:n} {what}' for k,what in [(np.isnan(weight).sum(), 'NaN'), ((weight < 0).sum(), 'below 0')] if k)
+            errormsg = f'Network "{self.name}" has edges whose weight is not a number of at least 0 ({bad}); give each edge a weight of 0 or more (0 for an edge that does not transmit)'
+            raise ValueError(errormsg)
+        self._checked = key
         return
 
     def eligible(self, who=None):
@@ -995,6 +1021,7 @@ class RandomNet(DynamicNetwork):
         ```
     """
     methods = ['fast', 'exact', 'uniform', 'safe']
+    _check_edges = False # Its edges are made from the agents, so need no check (see validate_uids())
 
     def __init__(self, pars=None, n_contacts=_, dur=_, who=_, dynamic=_, method=_, remove_self_loops=_, memory=_, **kwargs):
         super().__init__()
@@ -1245,7 +1272,7 @@ class DegreeNet(DynamicNetwork):
         acts (rate/`ss.Dist`): if given, the number of acts per unit time in each partnership: a frequency such as `ss.freqperweek(2)` (or a rate, `ss.perweek(2)`), or a distribution of them drawn once for each partnership; a disease's beta is then per act (see `ss.peract`)
         who (Cond/str/func): if given, who takes part: a condition over people (e.g. `ss.person.pwid`), as for `ss.Event()`; nobody else is in the network
         between (str/tuple): if given, who partnerships are between: `'mf'`, a man and a woman, so its directions are `m2f` and `f2m` and a disease's beta on it is `ss.peract(m2f=..., f2m=...)`, or one value for both; `'mm'`, two men, with one beta; or a pair of groups, each the name of a boolean property of people or of a level of a stratification, e.g. `('fsw', 'client')`, whose directions are `fsw2client` and `client2fsw` (nobody can be in both)
-        concurrency (float): if given, the fraction of people with two or more partners at once; the distribution of `n_contacts` is adjusted to give it, keeping its mean
+        concurrency (float): if given, the fraction of people with two or more partners at once; the distribution of `n_contacts` is adjusted to give it, keeping its mean. With `n_contacts` for each level or group, it is the fraction over everyone, met by giving every level or group the same extra weight on two or more partners (each keeping its mean), so those with more partners have more concurrency
         max_contacts (int): if given, nobody has more partners than this at once
         match (dict): if given, the fraction of partnerships between people at the same level of a property of people (a stratification, or an attribute such as `'female'`), e.g. `dict(risk=0.8)`, as EpiModel's nodematch; or of each of several, e.g. `dict(risk=0.8, region=0.6)`
         memory (dur): how long it remembers partnerships that have ended, for contact tracing (see `ss.DynamicNetwork`)
@@ -1272,6 +1299,8 @@ class DegreeNet(DynamicNetwork):
         sw = ss.DegreeNet(name='sw', between=('fsw', 'client'), n_contacts=dict(fsw=5, client=0.5), dur=ss.months(1), acts=ss.freqperweek(1))
         ```
     """
+    _check_edges = False # Its edges are made from the agents, so need no check (see validate_uids())
+
     def __init__(self, pars=None, n_contacts=_, dur=_, concurrency=_, max_contacts=_, match=_, acts=_, who=_, between=_, memory=_, **kwargs):
         super().__init__()
         self.define_pars(
@@ -1422,15 +1451,12 @@ class DegreeNet(DynamicNetwork):
                 errormsg = f'n_contacts= of "{self.name}" takes a number for each level of one property of people, e.g. ss.by(risk=[0.4, 1.6]), not {p.n_contacts}'
                 raise ValueError(errormsg)
             self.by_level = p.n_contacts.dim
-            values = sc.tolist(p.n_contacts.values)
-        elif isinstance(p.n_contacts, dict):
-            if self.sides is None or set(p.n_contacts) != set(self.groups):
-                errormsg = f'n_contacts= of "{self.name}" as a dict gives a value for each group of between= ({sc.strjoin(list(dict.fromkeys(self.groups or [])))}), not for {sc.strjoin(list(p.n_contacts))}'
-                raise ValueError(errormsg)
-            values = [p.n_contacts[g] for g in self.groups]
-        else:
-            values = [p.n_contacts]
-        dists = [self.degree_dist(v, p.concurrency, p.max_contacts) for v in values]
+        elif isinstance(p.n_contacts, dict) and (self.sides is None or set(p.n_contacts) != set(self.groups)):
+            errormsg = f'n_contacts= of "{self.name}" as a dict gives a value for each group of between= ({sc.strjoin(list(dict.fromkeys(self.groups or [])))}), not for {sc.strjoin(list(p.n_contacts))}'
+            raise ValueError(errormsg)
+        values = self._row_values()
+        concs = [p.concurrency if len(values) == 1 else None]*len(values) # With several rows, one target for everyone: met once the mix of rows is known (see start_pairs())
+        dists = [self.degree_dist(v, c, p.max_contacts) for v,c in zip(values, concs)]
         size = max(len(d) for d in dists)
         self.dists_degree = np.array([np.pad(d, (0, size - len(d))) for d in dists]) # One row for each level or group, with n_contacts by level or group
         self.dist_degree = self.dists_degree.mean(axis=0) # For everyone, for the results and check(): the mix of the rows, from init_post()
@@ -1441,9 +1467,14 @@ class DegreeNet(DynamicNetwork):
             ss.note(f'"{self.name}" matches partners by {key}, but everyone has the same number of partners whatever their {key}; for more at some levels, give n_contacts=ss.by({key}=[...])', sim=self.sim)
         return
 
+    def _row_values(self):
+        """ The number of partners of each row of the targets: for each level (`n_contacts=ss.by(...)`), for each group of `between` (a dict), or one for everyone """
+        n = self.pars.n_contacts
+        return sc.tolist(n.values) if isinstance(n, ss.by) else [n[g] for g in self.groups] if isinstance(n, dict) else [n]
+
     @staticmethod
-    def degree_dist(n_contacts, concurrency=None, max_contacts=None):
-        """ The target fraction of people with 0, 1, 2, ... partners at a time """
+    def degree_dist(n_contacts, concurrency=None, max_contacts=None, _tilt2=None):
+        """ The target fraction of people with 0, 1, 2, ... partners at a time; `_tilt2`, the weight on two or more partners (as a log), instead of `concurrency` (see `_overall_concurrency()`) """
         if sc.isnumber(n_contacts):
             n_contacts = ss.poisson(n_contacts)
         pars = {k:v for k,v in n_contacts.pars.items()}
@@ -1462,15 +1493,17 @@ class DegreeNet(DynamicNetwork):
             mean = draws.mean()
             k = np.arange(sc.ifelse(top, draws.max()) + 1)
             base = np.bincount(np.clip(draws, 0, k[-1]), minlength=len(k)).astype(float)
-        if concurrency is None and max_contacts is None:
+        if concurrency is None and max_contacts is None and _tilt2 is None:
             return base/base.sum()
 
         import scipy.optimize as spo # Imported here, since only this needs it
-        def tilt(x): # Reweight the distribution exponentially in the number of partners and in having two or more
-            w = base*np.exp(x[0]*k + (x[1] if len(x) > 1 else 0)*(k >= 2))
+        def tilt(x): # Reweight the distribution exponentially in the number of partners and in having two or more (as logs, so a large weight does not overflow)
+            with np.errstate(divide='ignore'):
+                logw = np.log(base) + x[0]*k + (x[1] if len(x) > 1 else 0)*(k >= 2)
+            w = np.exp(logw - logw.max())
             return w/w.sum()
         if concurrency is None:
-            x = [spo.brentq(lambda a: tilt([a]) @ k - mean, -50, 50)]
+            x = [spo.brentq(lambda a: tilt([a, sc.ifelse(_tilt2, 0)]) @ k - mean, -50, 50), sc.ifelse(_tilt2, 0)]
         else:
             x = spo.fsolve(lambda x: [tilt(x) @ k - mean, tilt(x)[2:].sum() - concurrency], [0, 0])
         out = tilt(x)
@@ -1479,6 +1512,23 @@ class DegreeNet(DynamicNetwork):
             errormsg = f'No distribution of the number of partners has a mean of {mean:n}{f", {concurrency:n} with two or more," if concurrency is not None else ""} and a maximum of {max_contacts}{hint}'
             raise ValueError(errormsg)
         return out
+
+    def _overall_concurrency(self, mix):
+        """ With a number of partners for each level or group, and one `concurrency`: the same weight on two or more partners in every row, so that the fraction with two or more is `concurrency` over everyone (by the mix of rows), and each row keeps its mean """
+        import scipy.optimize as spo
+        p = self.pars
+        values = self._row_values()
+        dists = lambda b: [self.degree_dist(v, max_contacts=p.max_contacts, _tilt2=b) for v in values]
+        gap = lambda b: sum(m*d[2:].sum() for m,d in zip(mix, dists(b))) - p.concurrency
+        if gap(-30) > 0 or gap(30) < 0:
+            hint = '; ss.constant() has no spread for concurrency= to reshape: give a number (the mean of a Poisson) or another distribution' if any(isinstance(v, ss.constant) for v in values) else '; the levels or groups with a higher mean have more'
+            errormsg = f'No distributions of the number of partners of "{self.name}" keep the mean of each level or group ({sc.strjoin(values)}) and have {p.concurrency:n} of everyone with two or more{hint}'
+            raise ValueError(errormsg)
+        dists = dists(spo.brentq(gap, -30, 30))
+        size = max(len(d) for d in dists)
+        self.dists_degree = np.array([np.pad(d, (0, size - len(d))) for d in dists])
+        self.init_seek(self.mean_steps)
+        return
 
     @staticmethod
     def seek_probs(dist, mean_dur):
@@ -1522,12 +1572,12 @@ class DegreeNet(DynamicNetwork):
         super().init_results()
         if self.targeted:
             self.define_results(
-                ss.Result('formed', label='Partnerships formed', kind='flow', auto_plot=False),
-                ss.Result('mean_degree', label='Mean number of partners', kind='ratio', scale=False, auto_plot=False), # Per person, so not scaled by the population
-                ss.Result('concurrency', label='Fraction with two or more partners', kind='ratio', scale=False, auto_plot=False),
+                ss.FlowResult('formed', label='Partnerships formed', auto_plot=False),
+                ss.RatioResult('mean_degree', label='Mean number of partners', scale=False, auto_plot=False), # Per person, so not scaled by the population
+                ss.RatioResult('concurrency', label='Fraction with two or more partners', scale=False, auto_plot=False),
             )
         for key,name in self.match_names().items():
-            self.define_results(ss.Result(name, label=f'Fraction of partnerships at the same level{"" if name == "match" else f" of {key}"}', kind='ratio', scale=False, auto_plot=False))
+            self.define_results(ss.RatioResult(name, label=f'Fraction of partnerships at the same level{"" if name == "match" else f" of {key}"}', scale=False, auto_plot=False))
         return
 
     def match_pairs(self, people, rvs=None):
@@ -1653,7 +1703,10 @@ class DegreeNet(DynamicNetwork):
             return
         uids = self.active(self.sim.people).uids
         rows = self.rows(uids)
-        self.dist_degree = np.bincount(rows, minlength=len(self.dists_degree))/max(len(uids), 1) @ self.dists_degree # The population's target, from the mix of rows, for the results and check()
+        mix = np.bincount(rows, minlength=len(self.dists_degree))/max(len(uids), 1)
+        if self.pars.concurrency is not None and len(self.dists_degree) > 1: # One concurrency for everyone, with a mean for each row
+            self._overall_concurrency(mix)
+        self.dist_degree = mix @ self.dists_degree # The population's target, from the mix of rows, for the results and check()
         cdfs = np.cumsum(self.dists_degree, axis=1)
         degrees = np.minimum((cdfs[rows] < self.rng_degree.rvs(uids)[:, None]).sum(axis=1), cdfs.shape[1] - 1)
         stubs = np.repeat(uids, degrees)
@@ -1847,7 +1900,7 @@ class SexualNet(DegreeNet):
         acts (`ss.freq`/`ss.Dist`): the number of acts per unit time in each partnership: a frequency (e.g. `ss.freqperweek(2)`, or `ss.freqperyear(80)`; a rate, `ss.peryear(80)`, is the same), or a distribution of them drawn once for each partnership (default: lognormal, mean 80 a year, standard deviation 30)
         participation (`ss.Dist`): whether each person takes part, drawn at their debut (default: 90% do); its parameters can be functions, e.g. to vary it by age or sex
         n_contacts (float/`ss.Dist`/dict): if given, a target for the number of partners people have at a time: a number, which is the mean of a Poisson, or a distribution over whole numbers; or one for each group of `between`, e.g. `dict(fsw=3, client=0.5)` (each partnership has one of each, so these should give the two groups about as many partners in all)
-        concurrency (float): with `n_contacts`, the fraction of people with two or more partners at once
+        concurrency (float): with `n_contacts`, the fraction of people with two or more partners at once, over everyone, as `ss.DegreeNet`
         max_contacts (int): with `n_contacts`, the most partners anyone has at once
         match (dict): if given, the fraction of partnerships between people at the same level of a property of people (a stratification, or an attribute), e.g. `dict(risk=0.8)`
         kwargs (dict): the other parameters of `ss.DegreeNet` (e.g. `who`, `memory`)

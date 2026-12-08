@@ -137,17 +137,22 @@ class Counter(ss.Module):
 '''
     new, changes, todo = migrate_text(old)
     assert new == old and any('record_states()' in msg and 'record_events()' in msg for line,msg in todo) # update_results() is split in two, which needs a person
-    assert any(line == 7 and 'should give kind=' in msg for line,msg in todo) # ss.Result('seen') says nothing of its kind, which is guessed from the dtype, with a warning
+    assert any(line == 7 and 'should say its kind' in msg for line,msg in todo) # ss.Result('seen') says nothing of its kind, so has none
 
     # Renames, verbose, and Starsim 3's diseases written as code
     text, changes, todo = migrate_text("p = ss.time_prob(0.1); pars = dict(verbose=-1)\nclass MySIS(ss.SIS): pass\nclass MyNCD(ss.Disease): pass\nclass MyHIV(ss.Infection): pass")
     assert text == "p = ss.probperyear(0.1); pars = dict(verbose=0)\nclass MySIS(ssl.AgentSIS): pass\nclass MyNCD(ss.Disease): pass\nclass MyHIV(ss.AgentDisease): pass" # ss.Disease keeps its meaning, and ss.Infection is ss.AgentDisease
     text, changes, todo = migrate_text("sim = ss.Sim(pars=dict(n_agents=100, pop_scale=10)); print(sim.pars.pop_scale)")
     assert text == "sim = ss.Sim(dict(n_agents=100, pop_scale=10)); print(sim.pop_scale)" and any('total_pop' in note for _,note in todo) # Settings are not pars=, and pop_scale= is total_pop=
-    todo = migrate_text('sir = ss.SIR(beta=0.1)')[2]
-    assert any('ssl.AgentSIR' in note for _,note in todo) and any('probability per step' in note for _,note in todo) # A use of ss.SIR is flagged, not rewritten, and so is its bare beta, now per day
+    text, _, todo = migrate_text('sir = ss.SIR(beta=0.1)')
+    assert text == 'sir = ss.SIR(beta=ss.peryear(0.1))' and any('ssl.AgentSIR' in note for _,note in todo) # A use of ss.SIR is flagged, not rewritten, and its bare beta, a rate per year in Starsim 3, is given its unit
+    todo = migrate_text('sir = ss.SIR()\nsim = ss.Sim(diseases=sir)\nn = sim.diseases.sir.infected.sum()\nsir.recovered[uids] = True\nx = sim.results.sir.infected')[2]
+    assert sorted(line for line,note in todo if 'agent state' in note) == [3, 4] # Custom code that uses the agent states of Starsim 3's ss.SIR is flagged, but not its results
 
     assert 'sim.fit()' in migrate_text('calib = ss.Calibration(sim, calib_pars)')[2][0][1] # Removed names are flagged with what to use instead
+    for old_name, new_name in [(lambda: ss.BoolState('x', skip_init=True).count(), 'count_agents'), (lambda: ssl.NullNet(n_people=10), 'n_agents=')]: # Starsim 3's names give the new one
+        with pytest.raises((AttributeError, TypeError), match=new_name):
+            old_name()
     assert migrate_text("sim = ss.Sim(n_agents=10, rescale=True)")[0] == "sim = ss.Sim(n_agents=10, solver=ss.solvers.abm(rescale=True))" # An option of the agents
     text, changes, todo = migrate_text("hiv = ssl.HIV(beta={'mf': [0.08, 0.04], 'prenatal': [0.2, 0], 'msm': [0.1, 0.1]})") # A beta pair has direction names
     assert text == "hiv = ssl.HIV(beta={'mf': ss.peract(m2f=0.08, f2m=0.04), 'prenatal': 0.2, 'msm': [0.1, 0.1]})" and any('"msm"' in msg for line,msg in todo)
@@ -164,7 +169,7 @@ class Counter(ss.Module):
 
     # What ss.SIR and ss.Pregnancy read themselves in Starsim 3
     new, _, todo = migrate_text("a = ss.SIR(init_prev=ss.bernoulli(p=0.1), p_death=ss.bernoulli(0.2), dur_inf=10, beta=0.1)\nb = ss.SEIR(init_prev=ss.choose_n(20), beta=0.1)\nc = ss.Pregnancy(p_loss=ss.bernoulli(0.01))\nd = ss.Pregnancy(p_loss=ss.bernoulli(ss.probpermonth(0.02)))")
-    assert 'ss.SIR(init_prev=0.1, p_death=0.2, dur_inf=ss.years(10), beta=0.1)' in new and 'ss.SEIR(init_n=20, beta=0.1)' in new
+    assert 'ss.SIR(init_prev=0.1, p_death=0.2, dur_inf=ss.years(10), beta=ss.peryear(0.1))' in new and 'ss.SEIR(init_n=20, beta=ss.peryear(0.1))' in new
     assert 'ss.Pregnancy(loss_rate=ss.probperweek(0.01))' in new and 'ss.Pregnancy(loss_rate=ss.probpermonth(0.02))' in new
 
     assert migrate_text('births = ss.Births(birth_rate=ss.peryear(20))')[0] == 'births = ss.Births(birth_rate=ss.peryear(20), rate_per=1000)' # Starsim 3's rates were per 1,000 by default; Starsim 4's are per person

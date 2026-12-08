@@ -106,7 +106,7 @@ measles.equations()
 
 ## Running the model
 
-The code above gave the disease to a sim ([`ss.Sim`](../api/sim.qmd)), with the population size and how long to run (50 days), then ran and plotted it. The run printed what it ran (100,000 people, as an ODE, days 0 to 50), R0 (15.2, as worked out above), and what happened: the number infected, and the size and day of the peak.
+The code above gave the disease to a sim ([`ss.Sim`](../api/sim.qmd)), with the population size and how long to run (50 days), then ran and plotted it. The run printed what it ran (100,000 people, as an ODE, days 0 to 50), a note that the unit of time is a day (from `ss.days(8)`, so the bare β is per day), and what happened: the number infected, and the size and day of the peak. `sim.diseases.measles.R0()` gives R0 (15.2, as worked out above), as does `sim.describe()`.
 
 Starsim ran the model as an ODE (deterministic equations), since nothing in it needs individual people. `sim.plot()` shows each state, and each transition as the number of people who made it each day. `sim.measles.plot()` shows the three states together: the classic picture of an SIR epidemic.
 
@@ -178,7 +178,7 @@ Starsim also has ready-made diseases: the textbook `ss.SIR`, `ss.SIS`, and `ss.S
 
 ## Exercises
 
-1. Suppose people with measles were infectious for only 5 days, with the same β. What would R0 be? Change the model, run it, and check the R0 the run prints. How does the epidemic change?
+1. Suppose people with measles were infectious for only 5 days, with the same β. What would R0 be? Change the model, run it, and check R0 with `sim.diseases.measles.R0()`. How does the epidemic change?
 2. Run the agent version of the model with 1,000 agents instead of 10,000 (each standing for 100 people). What changes in the plot, and why?
 3. Using the output of `describe()`, find out how Starsim assumes that people mix, and how long people stay infectious (the distribution as well as the average).
 
