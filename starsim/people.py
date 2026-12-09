@@ -32,7 +32,7 @@ class LazyPeople:
     def __getattr__(self, name):
         if name.startswith('_'):
             raise AttributeError(name)
-        return ss.conditions.Cond('people', name)
+        return ss.internals.conditions.Cond('people', name)
 
     def get(self, name, default):
         """
@@ -48,7 +48,7 @@ class LazyPeople:
             onset = S >> D @ ss.peryear(0.01)*(1 + 0.5*ss.person.get('unstable_housing', 0))
             ```
         """
-        return ss.conditions.Cond('people', name, default)
+        return ss.internals.conditions.Cond('people', name, default)
 
     def __repr__(self):
         return 'ss.person'
@@ -118,6 +118,7 @@ class People:
     _auids_view = None # The active agents, as the view of _auids_room last made (if auids is still it, the room can be used)
     _resolved_ti = None # The step whose deaths step_die() has resolved: see request_death()
     _dying = None # The agents who died or left in this step: see dying()
+    _counted = () # The names of the states that make results: see init_results()
     _death_mods = None # The modules told of deaths, once the sim is initialized: see death_modules()
     auids  = MadeOnUse() # The four fundamental arrays, made on first use: see make_uids()
     uid    = MadeOnUse()
@@ -172,7 +173,7 @@ class People:
 
 
     def own_dists(self):
-        """ The people's distributions, by their paths, for the sim to seed (see `ss.dists.sim_dists()`): each state's default, and those kept on the people (e.g. the cause of a death) """
+        """ The people's distributions, by their paths, for the sim to seed (see `ss.internals.dists.sim_dists()`): each state's default, and those kept on the people (e.g. the cause of a death) """
         out = {('states', name, 'default'):state.default for name,state in self.states.items() if isinstance(getattr(state, 'default', None), ss.Dist)}
         out.update({(key,):val for key,val in vars(self).items() if isinstance(val, ss.Dist)})
         return out
@@ -189,9 +190,9 @@ class People:
         """
         uids = ss.uids(np.arange(int(self.n_agents_init)))
         self.auids = uids.astype(ss.dtypes.uid).view(ss.uids) # This tracks all active UIDs (in practice, agents who are alive), as ss.dtypes.uid (64-bit, which index arrays fastest)
-        self.uid    = ss.arrays.UIDArr('uid')  # This variable tracks all UIDs; it takes no memory, since a UID is the agent's index
-        self.slot   = ss.arrays.IndexArr('slot', shared=self.uid) # A slot is a special state managed internally to generate random numbers
-        self.parent = ss.arrays.IndexArr('parent', label='UID of parent', shared=True)  # UID of parent, if any (used with pregnancy)
+        self.uid    = ss.internals.arrays.UIDArr('uid')  # This variable tracks all UIDs; it takes no memory, since a UID is the agent's index
+        self.slot   = ss.internals.arrays.IndexArr('slot', shared=self.uid) # A slot is a special state managed internally to generate random numbers
+        self.parent = ss.internals.arrays.IndexArr('parent', label='UID of parent', shared=True)  # UID of parent, if any (used with pregnancy)
         for state in [self.uid, self.slot, self.parent]:
             state.people = self # Manually link to people since we need to set these up before using state.link_people()
             state.grow(new_uids=uids, new_vals=uids if state is self.uid else None)
@@ -199,7 +200,7 @@ class People:
 
     def slot_raw(self):
         """ The slot of every agent, by UID, for a kernel; or None while the slots are the UIDs (see `make_uids()`), which have no array of their own """
-        return None if isinstance(self.slot.shared, ss.arrays.UIDArr) else self.slot.raw
+        return None if isinstance(self.slot.shared, ss.internals.arrays.UIDArr) else self.slot.raw
 
     def phase(self, uids=None):
         """
@@ -251,7 +252,7 @@ class People:
 
     def __getattr__(self, attr):
         """ Called only if the attribute isn't found: in a compartmental run, per-agent attributes that are not stratifications do not exist """
-        ss.v3_deprecations.check_attr(ss.People, attr)
+        ss.internals.v3_deprecations.check_attr(ss.People, attr)
         missing = self.__dict__.get('_no_groups', [])
         if attr == 'auids' and '_no_groups' in self.__dict__:
             raise ss.errors.NoAgentAttribute('people.auids was asked for, but this run has no agents: it has one row for each group of people.\n'
@@ -382,13 +383,13 @@ class People:
         that age and a value of 0. Counts and fractions give the same distribution.
 
         Args:
-            age_data (array/series/dataframe/str/`ss.Dist`): the data, as above, or a distribution of ages, used as it is (default: the world's ages, `ss.data.age('world')`, as for a sim with no named population)
+            age_data (array/series/dataframe/str/`ss.Dist`): the data, as above, or a distribution of ages, used as it is (default: the world's ages, `ss.internals.data.age('world')`, as for a sim with no named population)
 
         Returns:
             An `ss.Dist` of ages
         """
         if age_data is None:
-            age_data = ss.data.age('world')
+            age_data = ss.internals.data.age('world')
         if isinstance(age_data, ss.Dist):
             return age_data
         if isinstance(age_data, (str, Path)):
@@ -445,6 +446,7 @@ class People:
             return
         kw = dict(module='People', shape=self.sim.t.npts, timevec=self.sim.t.timevec, dtype=float, scale=True)
         results = [ss.StockResult(state.name, label=state.label, **kw) for state in self.auto_state_list]
+        self._counted = [res.name for res in results] # The states counted at each step (see record_states())
         results += [
             ss.FlowResult('birth', label='Births', **kw),
             ss.FlowResult('death', label='Deaths', **kw),
@@ -515,7 +517,7 @@ class People:
         state.link_people(self)
         sim = self.__dict__.get('sim')
         if sim is not None:
-            dists = ss.dists.link_dists(obj=state, sim=sim, module=self, skip=[ss.Sim, ss.Module, People]) # Its own (not those of the people it links to)
+            dists = ss.internals.dists.link_dists(obj=state, sim=sim, module=self, skip=[ss.Sim, ss.Module, People]) # Its own (not those of the people it links to)
             if self.initialized: # Initialized with the others otherwise (see ss.Sim.init())
                 for trace,dist in dists.items():
                     dist.init(trace=f'people_{name}_{trace}', seed=sim.dists.base_seed, sim=sim)
@@ -533,7 +535,7 @@ class People:
 
     def init_mock(self):
         """ Link the people to a mock sim and give them their values, so they can be used without a sim (for testing and debugging) """
-        sim = ss.debugtools.mock_sim(n_agents=len(self))
+        sim = ss.internals.debugtools.mock_sim(n_agents=len(self))
         self.link_sim(sim, init=True)
         self.init_vals()
         return
@@ -912,10 +914,10 @@ class People:
         return self._dying if self._dying is not None else ss.uids()
 
     def record_states(self):
-        """ Record the population counts at the start of the step (each `ss.BoolState`, e.g. alive, female), at its index (see `ss.loop.Loop`), in people """
+        """ Record the population counts at the start of the step (each `ss.BoolState`, e.g. alive, female), at its index (see `ss.internals.loop.Loop`), in people """
         ti = self.sim.ti
         res = self.sim.results
-        states = [getattr(self, state.name) for state in self.auto_state_list] # Each automatic result, e.g. alive, female
+        states = [getattr(self, name) for name in self._counted] # Each automatic result, e.g. alive, female
         counts = None
         if self.scale.weighted: # Each agent counted by its weight (see AgentScale)
             w = self.scale.raw[self.auids]
@@ -945,7 +947,9 @@ class People:
         ti = self.sim.ti
         res = self.sim.results
         dying = self.dying() # Those who died or left in the step, who are all the active agents not alive
-        if self.scale.weighted:
+        if not len(dying): # Usually, in a closed population
+            gone = [0, 0]
+        elif self.scale.weighted:
             gone = [float(self.scale.raw[dying[arr.raw[dying] <= ti]].sum()) for arr in [self.ti_dead, self.ti_removed]]
         else:
             gone = [np.count_nonzero(arr.raw[dying] <= ti) for arr in [self.ti_dead, self.ti_removed]]
@@ -1123,7 +1127,7 @@ def population(place, year=None, n_agents=None, revision=None):
     """
     A named population: the size, age structure, and sex ratio of a country or a US state, as on 1 July of the year (the UN's mid-year population)
 
-    The data are the UN World Population Prospects, bundled with `starsim_data` (for a US state, the US Census for 2023, downloaded on first use: see `ss.data.population()`). The
+    The data are the UN World Population Prospects, bundled with `starsim_data` (for a US state, the US Census for 2023, downloaded on first use: see `ss.internals.data.population()`). The
     sim takes its population size (`total_pop`) from them, unless it is given one, and
     the split of an age stratification that is not given one, so a compartmental model
     can use a named population as well as agents can. Where the population came from is
@@ -1148,11 +1152,11 @@ def population(place, year=None, n_agents=None, revision=None):
         ss.population('NG').named.total # The population of Nigeria in 2024
         ```
     """
-    pop = ss.data.population(place, year=year, revision=revision)
-    ages = np.array(ss.data.age_edges(pop.index))
+    pop = ss.internals.data.population(place, year=year, revision=revision)
+    ages = np.array(ss.internals.data.age_edges(pop.index))
     total = (pop.female + pop.male).values
     p_female = np.column_stack([ages, np.divide(pop.female.values, total, out=np.full(len(total), 0.5), where=total > 0)]) # By age (the lower edge of each group, and the fraction female in it), so agents and age groups split by sex take the population's split at each age
-    ppl = People(n_agents=sc.ifelse(n_agents, ss.SimPars().n_agents), age_data=ss.data.to_age_data(ages, total), p_female=p_female)
+    ppl = People(n_agents=sc.ifelse(n_agents, ss.SimPars().n_agents), age_data=ss.internals.data.to_age_data(ages, total), p_female=p_female)
     ppl.named = sc.obj(place=place, year=year, n_agents=n_agents, revision=revision, total=float(total.sum()), ages=ages, counts=total, female=pop.female.values, ref=pop.attrs['ref'])
     return ppl
 

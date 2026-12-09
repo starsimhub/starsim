@@ -154,7 +154,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         rescalable = rescalable or bool(adjusted & self.changing_dims) # Or a multiplier by level, for people who can change level
         read = None if self.sim.solver.keep_times else set() # The times of entering a state kept for code to read (None for all); the engine keeps those of the states it schedules exits from, that a clock reads, or whose exits have min_stay=
         clocks = [tuple(clock.names) for m in list(self.sim.declared) + list(self.sim.connectors()) + list(self.sim.interventions()) for clock in ss.solvers.choose.clocks_of(m)] # The clocks the sim's modules read (of this module's states or another's)
-        clocks += ss.expressions.Clock.sets_of(mod) # And those made of this module's states for code to read, but no one else's: the names of states alone would match another module's, or one of an earlier sim
+        clocks += ss.internals.expressions.Clock.sets_of(mod) # And those made of this module's states for code to read, but no one else's: the names of states alone would match another module's, or one of an earlier sim
         clocked = {name for names in clocks for name in names} # The states a clock reads, whose times of entering are kept
         infected = {d.name for tr in graph.transmissions for d in tr.dest if getattr(d, 'people', False)} # The states people can enter at a step's end, by an infection or the moves at once after it
         todo = list(infected)
@@ -166,6 +166,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                 todo.append(d)
         hazards = {state.name:[tr for tr in graph.exits[state.name].hazards if not tr.undriven and not self.never(tr)] for state in graph.people_states} # The rates out of each state; a transition with no driver (or a rate of 0 for the run) is only by intervention, so nothing to draw
         self.halved = set() if self.wholestep else infected & {s.name for s in graph.infectious if hazards[s.name]}
+        self.midway = infected - {s.name for s in graph.infectious} # The states people can enter by an infection that are not sources of it (a latent state), whose stays start halfway through the step: see enter()
         self.late = set() # The states with a late_ array: see enter()
         unkept = [state.name for state in graph.people_states if read is not None and not state.keep_time and state.name not in read and state.name not in self.scheduled and state.name not in clocked and not any(getattr(tr, 'min_stay', None) is not None for tr in graph.exits[state.name].hazards)]
         exited = {s.name for tr in graph.transitions.values() if any(getattr(d, 'people', False) for d in (tr.dest or [])) for s in (tr.source or []) if getattr(s, 'people', False)}
@@ -175,7 +176,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
             arrs += [ss.BoolState(name, label=state.label or name)]
             if name not in unkept: # Only if something reads it, to save memory
                 arrs.append(ss.TimeArr(f'ti_{name}', label=f'Time of entering {name}'))
-                arrs.append(internal(ss.Arr(f'shift_{name}', dtype=np.int8, nan=0, default=0, label=f'Steps from the engine\'s time of entering {name} to the step\'s index'))) # See stamp()
+                arrs.append(internal(ss.Arr(f'shift_{name}', dtype=np.float32, nan=0, default=0, label=f'Steps from the engine\'s time of entering {name} to the step\'s index'))) # Whole steps, or half a step for a latent state entered by an infection (see enter()) # See stamp()
                 if self.state_index[name] in self.lefts:
                     arrs.append(internal(ss.FloatArr(f'ti_left_{name}', label=f'The engine\'s time of last leaving {name}'))) # See enter()
             if name in self.scheduled: # Only for a state with scheduled exits, to save memory
@@ -197,7 +198,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
             arrs.append(ss.FloatArr(a.name, default=None if a.kind == 'derived' else a.default, label=a.label or a.name))
             if a.combine == 'first':
                 arrs.append(ss.BoolArr(f'had_{a.name}', label=f'Whether {a.name} has been set'))
-        self.sets = sc.obj() # The sets of states with a clock, and the name of the array of the time each person entered the set: see ss.expressions.Clock
+        self.sets = sc.obj() # The sets of states with a clock, and the name of the array of the time each person entered the set: see ss.internals.expressions.Clock
         people = [state.name for state in graph.people_states]
         for names in dict.fromkeys(clocks): # Each set of more than one state once, in the order found
             if len(set(names)) > 1 and all(name in people for name in names):
@@ -209,7 +210,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         self.spread = dict() # A parameter that is a distribution across people: each agent's own value, drawn when they are made
         for p in graph.spread_pars():
             self.spread[id(p)] = f'par_{p.name}'
-            arrs.append(ss.FloatArr(f'par_{p.name}', default=ss.transitions.numeric_dist(p.raw, self.convert), label=f'Value of {p.name}'))
+            arrs.append(ss.FloatArr(f'par_{p.name}', default=ss.internals.transitions.numeric_dist(p.raw, self.convert), label=f'Value of {p.name}'))
         self.delays = {tr.name:tr._trigger.delay for tr in self.triggers if tr._trigger.delay is not None} # when=ss.on(event, delay=): each person's time after it (see triggered())
         for name in self.delays:
             arrs.append(ss.TimeArr(f'ti_after_{name}', label=f'Scheduled time of {name}, after its event'))
@@ -221,9 +222,9 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
             if state.name not in unkept:
                 mod[f'ti_{state.name}'].shift = mod[f'shift_{state.name}']
         for name in unkept: # Setting it does nothing, and reading it says how to keep it
-            mod.setattribute(f'ti_{name}', ss.arrays.Unkept(f'ti_{name}', mod))
+            mod.setattribute(f'ti_{name}', ss.internals.arrays.Unkept(f'ti_{name}', mod))
         for state in graph.people_states: # Each change to who is in a state is counted: see wrote()
-            mod[state.name].watch = ss.arrays.Watch(self)
+            mod[state.name].watch = ss.internals.arrays.Watch(self)
         self.counter = None # The states that are not people, as compartments: see init_pre()
         for state in graph.count_states:
             mod.setattribute(state.name, CountState(self, state))
@@ -256,7 +257,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
             add('burnin', ss.random()) # Who starts part way through, and since when: see backfill_burnin()
         for state in graph.people_states:
             init = state.init.raw if isinstance(state.init, ss.par) else state.init
-            if isinstance(init, ss.by) or (isinstance(init, ss.expressions.Expr) and ss.expressions.per_person_in(init)): # For a fraction given for each person's own properties: see init_post()
+            if isinstance(init, ss.by) or (isinstance(init, ss.internals.expressions.Expr) and ss.internals.expressions.per_person_in(init)): # For a fraction given for each person's own properties: see init_post()
                 add(f'init_{state.name}', ss.random())
         for state in graph.people_states:
             add(f'branch_{state.name}', ss.random())
@@ -272,6 +273,8 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         self.listed = [state.name for state in graph.people_states if self.competing[state.name] or self.exits_of[state.name]] # The states whose agents step_state() goes through
         for name,tr in graph.transitions.items():
             add(f'dst_{name}', ss.random())
+            if tr.capacity is not None:
+                add(f'capacity_{name}', ss.random()) # Who it takes, when not everyone fits (see admit())
             if tr._trigger is not None and tr._trigger.outcome:
                 add(f'trig_{name}', ss.random()) # Who of the people of the outcome move: see ss.solvers.deliveries.trigger_moves()
             add(f'mix_{name}', ss.random())
@@ -283,8 +286,8 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                 add(f'pick_{name}', ss.random()) # Which of several contacts who reach someone in a step infects them (see transmit())
                 add(f'protect_{name}', ss.random()) # Whether someone protected in part against the strain that reaches them over a network is infected
         for name,delay in self.delays.items():
-            raw = ss.transitions.by_dist(getattr(delay, 'raw', None))
-            add(f'after_{name}', ss.transitions.numeric_dist(raw, self.convert, per_agent=self.agent_values) if isinstance(raw, ss.Dist) else ss.random()) # A scalar is the mean of an exponential, as for any dur=
+            raw = ss.internals.transitions.by_dist(getattr(delay, 'raw', None))
+            add(f'after_{name}', ss.internals.transitions.numeric_dist(raw, self.convert, per_agent=self.agent_values) if isinstance(raw, ss.Dist) else ss.random()) # A scalar is the mean of an exponential, as for any dur=
         for name,tf in graph.transfers.items():
             add(f'transfer_{name}', self.tf_dists.get(name, ss.random()))
             if tf.p is not None:
@@ -320,9 +323,9 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
             values = [('', a.value)] if a.kind in ['drawn', 'trait'] else [(f'event{j}_', v) for j,(_,v) in enumerate(a.by_event or [])] # Each event's own
             values += [('init_', a.init_value)] if a.init_value is not None else [] # And the value before any event, if drawn
             for prefix,value in values:
-                for i,p in enumerate(ss.expressions.dists_in(value)):
+                for i,p in enumerate(ss.internals.expressions.dists_in(value)):
                     key = f'attr_{a.name}_{prefix}{i}'
-                    add(key, ss.transitions.numeric_dist(p.value, self.convert, per_agent=self.agent_values)) # In the sim's unit, as a dwell time is (a distribution of typed values would draw them in steps)
+                    add(key, ss.internals.transitions.numeric_dist(p.value, self.convert, per_agent=self.agent_values)) # In the sim's unit, as a dwell time is (a distribution of typed values would draw them in steps)
                     self.attr_dists[id(p.value)] = key
         mod.setattribute('trans_rng', ss.multi_random('source', 'target'))
         for name,dw in self.dwells.items():
@@ -343,6 +346,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         self.start_weighted = None # The same, with each agent counted by its weight, if agents' weights differ (people.scale)
         self._members = None # The agents in each state at the start of the step (those that step_state() needs), while its rates are worked out
         self.forced = dict() # The agents moved along a transition by an intervention (see force()), who are events from the next step
+        self._admitted = dict() # For a transition with a capacity: the step, and the agents it has taken in it (see admit())
         self._kept_exits = {} # For each split with ss.stay triggered by when=, the exits of those it moved, for those who stay (see stay())
         self._step_pairs = [] # Who infected whom over the networks in this step's transmissions: see sources()
         self.held = None # As a branching process: the number in each state of the uninfected, by group, which are counts rather than agents (see init_branching())
@@ -354,7 +358,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         self.moved_early = None # Moved by code (ss.move()) before the start, so they have no history to fill in: see fire_placed()
         self.state_index = {state.name:i for i,state in enumerate(graph.people_states)}
         self.triggers = [tr for tr in graph.transitions.values() if tr._trigger is not None and not tr._trigger.outcome] # Moved by ss.on(): see triggered(); those on the outcome of a delivery move as it happens (see ss.solvers.deliveries.trigger_moves())
-        self.trigger_mods = set().union(*[ss.conditions.module_refs(tr._trigger.x) for tr in self.triggers]) # The modules whose changes they react to
+        self.trigger_mods = set().union(*[ss.internals.conditions.module_refs(tr._trigger.x) for tr in self.triggers]) # The modules whose changes they react to
         self._seen = dict() # The events each trigger on an event has seen already
         self._absent = set() # The triggers on an event of a module not in the sim, which never fire (noted once: see new_events())
         self.lifelong = dict() # Values by sex for everyone, by UID, and the parameters of the distributions that use them, kept for the run: see by_people() and agent_pars()
@@ -516,14 +520,16 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         return
 
     def force(self, uids, tr, dst, srcs=None, ti=None):
-        """ Move agents who are in a state a transition leaves from (or in `srcs`) to a state, counted in the transition's flow if there is one (as when a treatment cures), with its change of level; dated at the step's start, or at `ti` """
+        """ Move agents who are in a state a transition leaves from (or in `srcs`) to a state, counted in the transition's flow if there is one (as when a treatment cures), with its change of level; dated at the step's start, or at `ti`. Returns the uids moved (fewer than given if its capacity is full) """
         self.new_round()
+        if getattr(tr, 'capacity', None) is not None and len(uids): # Those that fit, of those in its sources (see admit())
+            uids = self.admit(tr, uids[self.in_states_for([s.name for s in (tr.source if srcs is None else srcs) if s.people], uids)])
         if tr is not None and self.moves(tr): # Their new levels, before they enter (as for a move by the transition itself)
             inside = np.logical_or.reduce([self.mod[s.name].raw[uids] for s in (tr.source if srcs is None else srcs) if s.people]) if len(uids) else np.zeros(0, dtype=bool)
             self.move_levels_of(tr, dst, uids[inside])
         moved = self.move_states(uids, tr.source if srcs is None else srcs, dst, tr=tr, ti=ti)
         if tr is None:
-            return len(moved)
+            return moved
         self.flowcounts[tr.name] += self.n_of(moved)
         if self.sim.groups.n_groups > 1 and len(moved):
             self.add_flow_groups(tr.name, self.groups(moved, dst), moved)
@@ -536,7 +542,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         if self._started and (self.triggers or self.subscribers) and len(moved): # Onward at once, if a trigger holds for them now
             self._moved = []
             self.finish_moves(self.ti)
-        return len(moved)
+        return moved
 
     def trigger(self, tr, cond, sel):
         """
@@ -651,9 +657,9 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         mod = self.mod
         self.new_round()
         people = self.sim.people
-        for name in sorted({name for leaf in self.graph.leaves() if isinstance(leaf, ss.expressions.Prop) for name in leaf.names}): # The properties of people that its rates read (ss.person.<name>)
+        for name in sorted({name for leaf in self.graph.leaves() if isinstance(leaf, ss.internals.expressions.Prop) for name in leaf.names}): # The properties of people that its rates read (ss.person.<name>)
             if not hasattr(people, name):
-                raise sc.KeyNotFoundError(f'"{mod.name}" reads people.{name}, which is not a property of the people{ss.expressions.did_you_mean(name, list(people.states.keys()))}')
+                raise sc.KeyNotFoundError(f'"{mod.name}" reads people.{name}, which is not a property of the people{ss.internals.expressions.did_you_mean(name, list(people.states.keys()))}')
         fracs, counts = self.init_fractions()
         if self.counter is not None:
             self.counter.update_targets()
@@ -703,7 +709,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                     self.stamp(name, chosen, self.seed_ti(name))
             for state in self.graph.people_states: # A fraction given for each person's own properties (e.g. init=dict(I=ss.by(dict(age=[0, 15], value=[0, 0.1])))): drawn for each agent of the first state
                 init = state.init.raw if isinstance(state.init, ss.par) else state.init
-                per_person = isinstance(init, ss.expressions.Expr) and ss.expressions.per_person_in(init) # e.g. init=dict(S=1 - (A - age)/(k*age + A))
+                per_person = isinstance(init, ss.internals.expressions.Expr) and ss.internals.expressions.per_person_in(init) # e.g. init=dict(S=1 - (A - age)/(k*age + A))
                 if per_person or (isinstance(init, ss.by) and init.on_people(self.sim)):
                     first = self.members(self.graph.default_state)
                     frac = self.values_for(init, first) if per_person else init.lookup(self.sim, self.convert)[first]
@@ -750,7 +756,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         As agents, an init_prev that chooses who starts infected one by one: a function of the sim (and the agents), or `ss.by` over a property of people that is not a dimension
         """
         init_prev = self.graph.init_prev
-        if isinstance(init_prev, ss.expressions.par):
+        if isinstance(init_prev, ss.internals.expressions.par):
             init_prev = init_prev.raw
         trs = self.seed_transmissions() # With no transmission, the acquisition (e.g. the onset of a condition that is not transmitted)
         if not len(trs):
@@ -793,12 +799,12 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         dw.family = type(raw).__name__
         dw.staged = True
         dw.mean = dw.std = None # Each agent's: see agent_dwell_mean()
-        dw.dist = ss.transitions.numeric_dist(raw, to_unit, per_agent=self.agent_values)
+        dw.dist = ss.internals.transitions.numeric_dist(raw, to_unit, per_agent=self.agent_values)
         return
 
     def agent_dwell_mean(self, name, uids):
         """ The mean of a dwell time whose distribution has parameters by group (see `varying_dwell()`), for each of some agents: worked out once for each set of values, e.g. each age group """
-        trans = ss.transitions
+        trans = ss.internals.transitions
         raw = self.dwells[name].raw
         varying = trans.varying_pars(raw)
         plain = {k:v for k,v in trans.numeric_pars(raw, self.convert, per_agent=lambda val: None).items() if k not in varying}
@@ -857,7 +863,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         """
         state = self.graph.states[name]
         counted = any(s is state for tr in self.graph.transitions.values() if tr.rate is not None
-                      for leaf in tr.rate.leaves if isinstance(leaf, ss.expressions.Count) for s in leaf.states) # This module's own state, not another's of the same name (syph.I.n)
+                      for leaf in tr.rate.leaves if isinstance(leaf, ss.internals.expressions.Count) for s in leaf.states) # This module's own state, not another's of the same name (syph.I.n)
         if state.infectious and not counted:
             return 0
         acquired = any(dst.name == name for tr in self.graph.acquisitions for dst in tr.dest)
@@ -1028,7 +1034,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         return
 
     def moved_groups(self, uids, before, after):
-        """ Some agents' groups have changed by themselves (e.g. they reached the next age group: see `ss.dimensions.Groups.regrouped()`): move them between the counts kept by group """
+        """ Some agents' groups have changed by themselves (e.g. they reached the next age group: see `ss.internals.dimensions.Groups.regrouped()`): move them between the counts kept by group """
         if self.live is None:
             return
         ng = self.sim.groups.n_groups
@@ -1309,7 +1315,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         out = super().call(func, p)
         if isinstance(out, ss.Arr):
             out = out.raw
-        if np.ndim(out) != 1 or isinstance(out, ss.uids) or isinstance(func, ss.parameters.TimeValue) or self.takes_uids(func):
+        if np.ndim(out) != 1 or isinstance(out, ss.uids) or isinstance(func, ss.internals.parameters.TimeValue) or self.takes_uids(func):
             return out
         people = self.sim.people
         n, alive = people.uid.len_tot, people.auids
@@ -1339,7 +1345,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         strat = self.derived_strat(by)
         if strat is not None: # By the level of an attribute
             raw = by.values
-            vals = self.convert(raw) if isinstance(raw, ss.TimePar) else [self.convert(v(sim) if isinstance(v, ss.parameters.TimeValue) else v) for v in sc.tolist(raw)]
+            vals = self.convert(raw) if isinstance(raw, ss.TimePar) else [self.convert(v(sim) if isinstance(v, ss.internals.parameters.TimeValue) else v) for v in sc.tolist(raw)]
             vals = np.asarray(vals, dtype=float).ravel()
             if len(vals) != strat.n:
                 raise ValueError(f'ss.by({strat.name}=...) has {len(vals)} values, but "{strat.name}" has {strat.n} levels ({sc.strjoin(strat.labels)}).')
@@ -1347,7 +1353,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         if by.on_people(sim): # Read from each person's own properties, e.g. ss.by(sex=dict(female=..., male=...))
             return self.by_people(by, uids)
         if by.dim in ['sex', 'female'] and by.dim not in [strat.name for strat in sim.groups.strats]:
-            vals = [self.convert(v(sim) if isinstance(v, ss.parameters.TimeValue) else v) for v in sc.tolist(by.values)]
+            vals = [self.convert(v(sim) if isinstance(v, ss.internals.parameters.TimeValue) else v) for v in sc.tolist(by.values)]
             if len(vals) != 2:
                 raise ValueError(f'ss.by({by.dim}=...) has {len(vals)} values; sex has two levels, women and then men.')
             return np.where(sim.people.female.raw[uids], vals[0], vals[1])
@@ -1378,7 +1384,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         if by.table is not None or not all(dim in ['sex', 'female'] for dim in by.dims):
             return False
         vals = [v for given in by.given.values() for v in (given.values() if isinstance(given, dict) else sc.tolist(given))]
-        return not any(isinstance(v, ss.parameters.TimeValue) or (callable(v) and not isinstance(v, ss.TimePar)) for v in vals)
+        return not any(isinstance(v, ss.internals.parameters.TimeValue) or (callable(v) and not isinstance(v, ss.TimePar)) for v in vals)
 
     def never(self, tr):
         """
@@ -1387,7 +1393,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         """
         if tr.contact or tr.rate is None or self.sim.modifiers.get((self.mod.name, 'transition', tr.name)):
             return False
-        E = ss.expressions
+        E = ss.internals.expressions
         for f in E.factors(tr.rate)[0]:
             if isinstance(f, E.par) and not self.par_mods(f):
                 v = f.value
@@ -1400,9 +1406,9 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         """
         Whether a value (an expression of parameters, or a condition) is the same for each person for the whole run, so it can be worked out for
         everyone once (see fixed_edges()): numbers, parameters with no modifiers whose values are numbers or values by sex (see fixed_for_life()),
-        conditions on sex, and functions marked with `ss.fixed_for_life()`
+        and conditions on sex
         """
-        E = ss.expressions
+        E = ss.internals.expressions
         for part in E.nodes(x):
             if part is None or isinstance(part, (int, float, np.number, E.BinOp, E.Prop)):
                 continue
@@ -1413,12 +1419,12 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                 if isinstance(v, ss.by):
                     if not self.fixed_for_life(v):
                         return False
-                elif not isinstance(v, (int, float, np.number, E.Expr, ss.conditions.Cond)) and not ss.transitions.is_fixed_for_life(v):
+                elif not isinstance(v, (int, float, np.number, E.Expr, ss.internals.conditions.Cond)):
                     return False
-            elif isinstance(part, ss.conditions.Cond):
-                if part.op in ss.conditions.leaves and not (part.op == 'people' and tuple(part.args) in [('female',), ('male',)]):
+            elif isinstance(part, ss.internals.conditions.Cond):
+                if part.op in ss.internals.conditions.leaves and not (part.op == 'people' and tuple(part.args) in [('female',), ('male',)]):
                     return False
-            elif not (isinstance(part, ss.by) and self.fixed_for_life(part)) and not ss.transitions.is_fixed_for_life(part): # A function marked with ss.fixed_for_life()
+            elif not (isinstance(part, ss.by) and self.fixed_for_life(part)):
                 return False
         return True
 
@@ -1442,7 +1448,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         Whether a coefficient of a transmission has the same value on each route for the whole run, so `route_beta()` keeps it: as `is_fixed()`,
         with a value by route (a dict by network name) or by direction (`ss.peract`) of such values, and rates and durations of numbers
         """
-        E = ss.expressions
+        E = ss.internals.expressions
         def plain(v):
             if isinstance(v, (int, float, np.number)) or v is None:
                 return True
@@ -1517,7 +1523,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
             return self.by_agent(p.raw, self._uids)
         if isinstance(p.raw, ss.by) and self._route is None: # Depends on which agents are being evaluated, so is not cached (on a route, a beta is worked out by group: see Engine.route_value())
             return self.by_people(p.raw) if p.raw.on_people(self.sim) else self.by_group(p.raw)
-        if isinstance(p.raw, ss.parameters.by_func) and self._route is None: # From a function of the sim, one value per level: as a value by level
+        if isinstance(p.raw, ss.internals.parameters.by_func) and self._route is None: # From a function of the sim, one value per level: as a value by level
             out = self.by_levels(p.raw)
             return self.by_group(out) if isinstance(out, ss.by) else out
         key = id(p)
@@ -1528,7 +1534,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         return self.for_uids(super().value(p))
 
     def prop(self, cond):
-        """ A property of people or a condition, in a rate (see `ss.expressions.Prop`): its value for each agent being evaluated, as it was when first asked for in the step """
+        """ A property of people or a condition, in a rate (see `ss.internals.expressions.Prop`): its value for each agent being evaluated, as it was when first asked for in the step """
         if self._by_group:
             errormsg = f'{cond} is a property of each person, so cannot be used where a value is worked out for groups rather than agents (a count that is not people, an inflow, or init_prev)'
             raise ValueError(errormsg)

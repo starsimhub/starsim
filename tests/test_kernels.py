@@ -7,6 +7,7 @@ ss.jit; and the exact draws in starsim/solvers/numba/draws.py
 import os
 import sys
 import subprocess
+from unittest import mock
 import pytest
 import numpy as np
 import sciris as sc
@@ -143,7 +144,7 @@ def test_module_beside_kernels():
 
 @sc.timer()
 def test_threads():
-    sc.heading('Testing the BLAS threads, even with Starsim imported last, and that a limit on threads in the environment is kept for JAX (see ss.gradients.jax())')
+    sc.heading('Testing the BLAS threads, even with Starsim imported last, and that a limit on threads in the environment is kept for JAX (see ss.internals.gradients.jax())')
     env = {k:v for k,v in os.environ.items() if k not in ['SCIRIS_NUM_THREADS', 'STARSIM_BLAS_THREADS', 'OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS']}
     code = 'import numpy, scipy.linalg, sciris as sc, starsim as ss; print(ss.settings.thread_limit, ss.options.blas_threads, *(getter() for setter,getter in sc.limit_threads.find_libs()))'
     def threads(**extra):
@@ -154,6 +155,19 @@ def test_threads():
             assert set(map(int, out[1:])) == {n}, f'Expected {n} BLAS threads with {extra}, not {out}' # Off Linux, Sciris finds no libraries, so only the option is checked
         if limit is not None:
             assert out[0] == limit
+    return
+
+
+def test_auto_plain():
+    sc.heading('Testing that with "auto" and no Rust, compartmental runs take plain Python until compiling Numba pays')
+    C, K = ss.solvers.backends.compiling, ss.solvers.numba.compartmental
+    with ss.options.context(backend='auto'), mock.patch.object(ss.solvers.backends.rust, 'on', False), mock.patch.object(C, 'on_disk', None), mock.patch.object(C, 'cached', lambda *args, **kwargs: False), mock.patch.object(K, 'step', sc.objdict(signatures=[])): # As if nothing were compiled
+        assert C.choose() is C.uncompiled()
+        assert 'take plain Python' in C.compile_status().summary
+        with mock.patch.object(C, 'plain_seconds', 1e3):
+            assert C.choose() is K
+        with ss.options.context(require_compiled=True):
+            assert C.choose() is K
     return
 
 
@@ -205,7 +219,7 @@ def test_compiled_step():
             seed, ind = self.rand.seed, self.rand.ind
             key = self.rand.key()
             uids = self.sim.people.auids[:50]
-            assert np.array_equal([ss.draws.uniform(key, u) for u in uids], ss.dists.hash_uniforms(seed, ind, uids, dtype=np.float64)) # As the distribution draws them
+            assert np.array_equal([ss.draws.uniform(key, u) for u in uids], ss.internals.dists.hash_uniforms(seed, ind, uids, dtype=np.float64)) # As the distribution draws them
             flip(self.state.raw, key, 0.3)
             place = self.sim.groups.level('patch')
             counts = ss.utils.count_by(self.state.raw, 2, place, 2)
@@ -215,7 +229,7 @@ def test_compiled_step():
 
     def run(threads):
         with ss.options.context(threads=threads):
-            sim = ss.Sim(modules=Flipper(name='flip'), n_agents=5000, stop=10, verbose=0)
+            sim = ss.Sim(Flipper(name='flip'), n_agents=5000, stop=10, verbose=0)
             sim.stratify(patch=['a', 'b'])
             return sim.run().results.flip.on.values
     assert np.array_equal(run(1), run(4)) # The same whatever the number of threads
@@ -238,7 +252,7 @@ def test_exact_draws():
 
     # The same hash as ss.Dist's common random numbers
     slots = rng.integers(0, 10**9, 1000)
-    assert np.array_equal([D.uniform(D.key(11, 4), s) for s in slots], ss.dists.hash_uniforms(11, 4, slots, dtype=np.float64))
+    assert np.array_equal([D.uniform(D.key(11, 4), s) for s in slots], ss.internals.dists.hash_uniforms(11, 4, slots, dtype=np.float64))
     assert np.array_equal(D.uniforms(D.key(11, 4), 5, np.empty(3)), [D.uniform(D.key(11, 4), i) for i in [5, 6, 7]])
 
     # The compiled inverse CDFs give what SciPy gives (up to rounding at a step of a discrete CDF, about as likely as a uniform landing on it)
@@ -246,11 +260,11 @@ def test_exact_draws():
     n = rng.integers(1, 200, 20_000)
     lam = 10**rng.uniform(-3, 2, 20_000) # Some above a mean of 30, which SciPy takes
     cases = [
-        (ss.dists.inverse('expon', u, 3.0), sps.expon.ppf(u, scale=3)),
-        (ss.dists.inverse('weibull', u, 1.7, 2.0), sps.weibull_min.ppf(u, 1.7, scale=2)),
-        (ss.dists.inverse('binomial', u, n, 0.3, big=n*0.3 > 30, fallback=lambda v, i: sps.binom.ppf(v, n[i], 0.3)), sps.binom.ppf(u, n, 0.3)),
-        (ss.dists.inverse('nbinom', u, 2.0, 0.3), sps.nbinom.ppf(u, 2, 0.3)),
-        (ss.dists.inverse('poisson', u, lam, big=lam > 30, fallback=lambda v, i: sps.poisson.ppf(v, lam[i])), sps.poisson.ppf(u, lam)),
+        (ss.internals.dists.inverse('expon', u, 3.0), sps.expon.ppf(u, scale=3)),
+        (ss.internals.dists.inverse('weibull', u, 1.7, 2.0), sps.weibull_min.ppf(u, 1.7, scale=2)),
+        (ss.internals.dists.inverse('binomial', u, n, 0.3, big=n*0.3 > 30, fallback=lambda v, i: sps.binom.ppf(v, n[i], 0.3)), sps.binom.ppf(u, n, 0.3)),
+        (ss.internals.dists.inverse('nbinom', u, 2.0, 0.3), sps.nbinom.ppf(u, 2, 0.3)),
+        (ss.internals.dists.inverse('poisson', u, lam, big=lam > 30, fallback=lambda v, i: sps.poisson.ppf(v, lam[i])), sps.poisson.ppf(u, lam)),
     ]
     for ours, scipy in cases:
         assert np.allclose(ours, scipy, rtol=1e-12)

@@ -107,11 +107,17 @@ class Progress:
         return
 
 
+def time_span(sim):
+    """ The times a run covers, from its first to its last time point, on the timeline's own axis (though stop may be given in another unit, e.g. ss.weeks(8)): e.g. "2000-01-01 to 2003-01-01", or "days 0 to 100" """
+    t = sim.t
+    return f'{ss.utils.time_str(t.tvec[0], None)} to {ss.utils.time_str(t.tvec[-1], None)}' if t.is_absolute else f'{ss.utils.time_str(t.tvec[0], sim, plural=True)} to {ss.utils.num_str(t.tvec[-1])}'
+
+
 def start_lines(sim, notes=()):
     """ What a run says as it starts: what is run and how, and the notes (R0 is in `sim.describe()`, which works it out only when asked) """
     t = sim.t
     mods = list(sim.diseases.keys()) or [mod.name for mod in sim.modules]
-    when = f'{ss.utils.time_str(t.tvec[0], None)} to {ss.utils.time_str(t.tvec[-1], None)}' if t.is_absolute else f'{ss.utils.time_str(t.tvec[0], sim, plural=True)} to {ss.utils.num_str(t.tvec[-1])}' # On the timeline's own axis, though stop may be given in another unit (e.g. ss.weeks(8))
+    when = time_span(sim)
     stop = t.stop.to_year() if isinstance(t.stop, ss.date) else t.stop.years if isinstance(t.stop, ss.Duration) else None
     if stop is not None and stop - t.yearvec[-1] > 1e-6: # The stop is not a whole number of steps from the start, so the run ends at the last step before it
         given = ss.utils.time_str(t.stop, None) if t.is_absolute else ss.utils.num_str(type(t.tvec[-1])(t.stop) if isinstance(t.tvec[-1], ss.Duration) else t.stop)
@@ -126,7 +132,8 @@ def start_lines(sim, notes=()):
         solver = 'ide' if ss.solvers.compartmental.exact_dwells(sim) else str(sim.solver) # Run as the ODE, with its dwell times as they are
         people = sim.declared or 'total_pop' in sim.given or sim.pop_from # Modules written as code with nothing per person (e.g. an ODE of their own) have no population, unless one was given
         pop = sim.pars.total_pop
-        how = ((f'in proportions (total_pop={pop:g}), ' if ss.solvers.in_proportions(sim) else f'{pop:,.0f} people, ') if people else '') + 'as ' + (f'a branching process ({short.get(solver, solver)})' if sim.pars.branching else kind.get(solver, solver))
+        how = f'a branching process ({short.get(solver, solver)})' if sim.pars.branching else kind.get(solver, solver) if sim.declared else 'code' # Nothing declared: the modules' own code is what runs, whatever the solver
+        how = ((f'in proportions (total_pop={pop:g}), ' if ss.solvers.in_proportions(sim) else f'{pop:,.0f} people, ') if people else '') + 'as ' + how
     label = f' "{sim.label}"' if sim.label else ''
     what = f'{sc.strjoin(mods)}, ' if mods else ''
     lines = [style(f'Sim{label}: {what}{how}, {when}', 'bold', color=in_color())]

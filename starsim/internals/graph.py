@@ -33,8 +33,8 @@ def inner_pars(val):
 
 def bad_end(end, side):
     """ The message for a source or destination of a transition that is not a state: what to write instead """
-    stay = ss.transitions.stay
-    outside = isinstance(end, ss.transitions.Outside)
+    stay = ss.internals.transitions.stay
+    outside = isinstance(end, ss.internals.transitions.Outside)
     if outside and side == 'source':
         return f'{end} cannot be one of several sources of a transition: for an inflow, give it alone, e.g. ss.Transition({end}, S, rate=0.1)'
     elif end is stay and side == 'source':
@@ -43,8 +43,8 @@ def bad_end(end, side):
         return f'{end} is one destination of a split, with at least one other, e.g. ss.Transition(I, {{R: 0.9, {end}: 0.1}}, dur=10)'
     if isinstance(end, str):
         return f'the {side} of a transition is a state, not its name "{end}": declare the states and give them, e.g. S, I, R = ss.states(3) and ss.Transition(S, I, rate=beta * I)'
-    if isinstance(end, ss.conditions.Cond):
-        names = [name for _,name in ss.conditions.leaf_states(end)]
+    if isinstance(end, ss.internals.conditions.Cond):
+        names = [name for _,name in ss.internals.conditions.leaf_states(end)]
     else:
         names = [leaf.name for leaf in getattr(end, 'leaves', []) if isinstance(leaf, State)]
     names = list(dict.fromkeys(name for name in names if name is not None))
@@ -84,7 +84,7 @@ class TransitionTable(sc.obj):
 
 def is_zero(rate):
     """ Whether a transition's rate is a 0 written as a number (`I >> R @ 0`), not a parameter, which marks it as moved only by products, deliveries, or code """
-    return isinstance(rate, ss.expressions.par) and rate.literal and sc.isnumber(rate.value) and rate.value == 0
+    return isinstance(rate, ss.internals.expressions.par) and rate.literal and sc.isnumber(rate.value) and rate.value == 0
 
 
 def new_exits():
@@ -219,10 +219,10 @@ class Graph:
             return
         cls = type(self.module)
         if not self.taken('infected') and not hasattr(cls, 'infected'):
-            self.add(self.exprs, 'infected', ss.expressions.as_stocks(total(marked)))
+            self.add(self.exprs, 'infected', ss.internals.expressions.as_stocks(total(marked)))
             self.marked_results.add('infected')
         if not self.taken('prevalence') and not hasattr(cls, 'prevalence'):
-            self.add(self.exprs, 'prevalence', ss.expressions.as_stocks(total(marked)/total(self.people_states)))
+            self.add(self.exprs, 'prevalence', ss.internals.expressions.as_stocks(total(marked)/total(self.people_states)))
             self.marked_results.add('prevalence')
         return
 
@@ -251,7 +251,7 @@ class Graph:
                 continue
             if isinstance(obj, ss.Intervention): # e.g. ss.Event(S >> I, ...), which is a module of its own
                 raise TypeError(f'{type(obj).__name__}() is an intervention, a module of its own, not part of the disease; give it to the sim, e.g. ss.Sim(disease, interventions=ss.{type(obj).__name__}(...))')
-            if isinstance(obj, ss.expressions.attr):
+            if isinstance(obj, ss.internals.expressions.attr):
                 if name is not None:
                     obj.name = name
                 elif obj.name is None or obj.name == '<lambda>':
@@ -261,13 +261,13 @@ class Graph:
                     raise ValueError(errormsg)
                 self.add(self.attrs, obj.name, obj)
                 continue
-            if isinstance(obj, ss.conditions.Cond) and obj.op == '|' and (name or self.names.get(id(obj))) is not None and ss.conditions.state_objects(obj) is not None: # A named set of states, e.g. infected = E | I, is a result: the number in them, as for E + I
+            if isinstance(obj, ss.internals.conditions.Cond) and obj.op == '|' and (name or self.names.get(id(obj))) is not None and ss.internals.conditions.state_objects(obj) is not None: # A named set of states, e.g. infected = E | I, is a result: the number in them, as for E + I
                 name = name or self.names.get(id(obj))
-                states = ss.conditions.state_objects(obj)
-                self.add(self.exprs, name, ss.expressions.as_stocks(total(states)))
+                states = ss.internals.conditions.state_objects(obj)
+                self.add(self.exprs, name, ss.internals.expressions.as_stocks(total(states)))
                 continue
             if isinstance(obj, State) and None not in (name, obj.name) and name != obj.name: # A named state under another name, e.g. n_infected = I, is a result: the number in the state
-                self.add(self.exprs, name, ss.expressions.as_stocks(obj))
+                self.add(self.exprs, name, ss.internals.expressions.as_stocks(obj))
                 continue
             if isinstance(obj, par) and name is not None and obj.name not in (None, name) and (any(p is obj for p in self.pars.values()) or obj.name in given): # Another name for a parameter declared under its own name (which a keyword may give a value), e.g. A = saturation_age in a class body: the same parameter, not a second one
                 continue
@@ -276,7 +276,7 @@ class Graph:
                     obj.name = name
                 elif obj.name is None:
                     obj.name = self.names.get(id(obj))
-            if isinstance(obj, ss.dimensions.Transfer):
+            if isinstance(obj, ss.internals.dimensions.Transfer):
                 obj.name = name or obj.name or self.names.get(id(obj))
                 self.add(self.transfers, obj.name, obj)
             elif isinstance(obj, State):
@@ -290,14 +290,18 @@ class Graph:
                 self.add(self.outcomes, obj.name, obj)
             elif isinstance(obj, par):
                 self._add_par(obj, name=obj.name)
-            elif isinstance(obj, Expr) and ss.expressions.per_person_in(obj): # A helper with a value for each person, e.g. gain = cd4_potential - cd4_preart, age = ss.person.age/A, or duration = affected.time_in, used through the objects; not a result
+            elif isinstance(obj, Expr) and ss.internals.expressions.per_person_in(obj): # A helper with a value for each person, e.g. gain = cd4_potential - cd4_preart, age = ss.person.age/A, or duration = affected.time_in, used through the objects; not a result
                 continue
             elif isinstance(obj, Expr): # A sum or ratio of states is a result
                 name = name or self.names.get(id(obj))
                 if name is None:
                     errormsg = f'Could not find a name for the result "{obj}"; pass it as a keyword, e.g. ss.Disease(..., prevalence=I/N)'
                     raise ValueError(errormsg)
-                self.add(self.exprs, name, ss.expressions.as_stocks(obj))
+                self.add(self.exprs, name, ss.internals.expressions.as_stocks(obj))
+            elif isinstance(obj, ss.Module): # e.g. ss.death(rate='Kenya'), which is the module ss.Deaths, since rates by year, sex, and age need each person's
+                kind = ss.internals.simpars.module_kind(obj)
+                errormsg = f'"{obj.name}" ({type(obj).__name__}) is a module of its own, not part of a disease: give it to the sim beside the disease, e.g. ss.Sim(disease, {kind}={obj.name})'
+                raise TypeError(errormsg)
             elif callable(obj) and not isinstance(obj, (ss.Dist, type, TimeValue)): # A value that varies in time is a value, e.g. beta=ss.seasonal(...)
                 self.add(self.funcs, name or obj.__name__, obj)
             elif name is not None: # A number, typed quantity, or distribution sets the value of a parameter, once they are known
@@ -481,7 +485,7 @@ class Graph:
         return [leaf for leaf in tr.rate.leaves if isinstance(leaf, Count) and id(leaf) not in total]
 
     def dependence(self, tr):
-        """ How the rate of a transition grows with the people in other states it counts: 'density' (`beta*I.n`), 'frequency' (`beta*I.frac`, or `beta*I.n/N.n`), or None (see `ss.expressions.dependence()`) """
+        """ How the rate of a transition grows with the people in other states it counts: 'density' (`beta*I.n`), 'frequency' (`beta*I.frac`, or `beta*I.n/N.n`), or None (see `ss.internals.expressions.dependence()`) """
         return dependence(tr.rate, self.people_states)
 
     def resolve_init_prev(self):
@@ -495,10 +499,10 @@ class Graph:
         return
 
     def resolve_starting(self):
-        """ Let the starting values (init_prev, and each state's init= and init_n=) leave levels out of an `ss.by` by label, which start at 0 (see `ss.parameters.starting()`); done when the sim is built, after values by name are set and before anything checks or reads them """
+        """ Let the starting values (init_prev, and each state's init= and init_n=) leave levels out of an `ss.by` by label, which start at 0 (see `ss.internals.parameters.starting()`); done when the sim is built, after values by name are set and before anything checks or reads them """
         for state in self.states.values():
-            state.init, state.init_n = [ss.parameters.starting(v) for v in [state.init, state.init_n]]
-        self.init_prev = ss.parameters.starting(self.init_prev)
+            state.init, state.init_n = [ss.internals.parameters.starting(v) for v in [state.init, state.init_n]]
+        self.init_prev = ss.internals.parameters.starting(self.init_prev)
         raw = self.init_prev.raw if isinstance(self.init_prev, par) else self.init_prev
         if isinstance(raw, ss.bernoulli): # The same as its p, e.g. from a coded disease: each person starts infected with that chance anyway
             if isinstance(self.init_prev, par):
@@ -683,11 +687,14 @@ class Graph:
                 raise TypeError(f'{name}= of "{self.module.name}" is a distribution that each person\'s {name} is drawn from, e.g. {name}=ss.gamma(shape=0.2, scale=5) (a mean of 1); not {value!r}. '
                                 f'For a value by group, use ss.levels(..., {name}=[...]) in stratify(); to scale it for everyone, scale the rate (e.g. beta) instead')
             elif name not in self.pars:
-                raise sc.KeyNotFoundError(f'"{name}={value}" was given to "{self.module.name}", but it has no parameter called "{name}"; its parameters are {sc.strjoin(self.pars.keys())}.{ss.v3_deprecations.hint(keys=name, call=f"ss.{type(self.module).__name__}")}\n'
+                usual = dict(gamma=('dur_inf', 'a rate of recovery is one over the mean time infectious'), sigma=('dur_exp', 'a rate of onset is one over the mean time exposed'), R0=('beta', 'R0 is worked out from the rates and durations, as R0()')).get(name)
+                if usual is not None and usual[0] in self.pars:
+                    raise sc.KeyNotFoundError(f'"{name}={value}" was given to "{self.module.name}", but it has no parameter called "{name}": give {usual[0]}= instead ({usual[1]}); its parameters are {sc.strjoin(self.pars.keys())}')
+                raise sc.KeyNotFoundError(f'"{name}={value}" was given to "{self.module.name}", but it has no parameter called "{name}"; its parameters are {sc.strjoin(self.pars.keys())}.{ss.internals.v3_deprecations.hint(keys=name, call=f"ss.{type(self.module).__name__}")}\n'
                                           f'     To add a parameter, use it in a transition, e.g. infection = S >> I @ {name} * I with {name} = ss.par({value}).\n'
                                           f'     If another module reads it from this disease, add it after making the disease: {self.module.name}.define_pars({name}={value!r}).' +
                                           (f'\n     Condoms (or other protection used in some acts) are an intervention on the transmission instead, e.g. ss.modify({self.module.name}.infection, efficacy={value!r}, frac=0.3, network="sexualnet").' if 'condom' in name else ''))
-            ss.parameters.replaced_dist(name, self.pars[name].value, value)
+            ss.internals.parameters.replaced_dist(name, self.pars[name].value, value)
             self.pars[name].value = value
         return
 
@@ -712,7 +719,7 @@ class Graph:
             elif (tr.contact and tr.const is None) or density: # The coefficient of the source of infection is beta, by contact (beta*I), density-dependent (beta*I.n), or frequency-dependent (beta*I.frac)
                 coefs = list(tr.terms.values())
                 rate = tr.rate
-                beta = lambda leaf: isinstance(leaf, par) and (not leaf.literal or isinstance(leaf.raw, (dict, ss.peract)) or ss.expressions.value_dimension(leaf.raw) is not None) # A parameter, a beta for each route, or a typed value
+                beta = lambda leaf: isinstance(leaf, par) and (not leaf.literal or isinstance(leaf.raw, (dict, ss.peract)) or ss.internals.expressions.value_dimension(leaf.raw) is not None) # A parameter, a beta for each route, or a typed value
                 alone = isinstance(rate, BinOp) and not any(beta(leaf) for leaf in rate.b.leaves) # Only the rate as a whole has a unit, so a factor of a product of parameters (or of a typed beta) is a number: R0 in R0 * (gamma * I), or 0.275 in 0.275*(dict(sexualnet=ss.peract(0.05))*I)
                 if isinstance(rate, BinOp) and rate.op == '*' and isinstance(rate.a, par) and alone:
                     rate.a.slot = 'rate'
@@ -731,6 +738,8 @@ class Graph:
                 slots.append(('p', p))
         if isinstance(tr.noise, par): # Sigma of the noise on the rate, named noise_<transition> if not named
             slots.append(('noise', tr.noise))
+        if isinstance(tr.capacity, par): # The most its destination can hold, named capacity_<transition> if not named
+            slots.append(('capacity', tr.capacity))
         return slots
 
     def resolve_pars(self):
@@ -750,7 +759,7 @@ class Graph:
         timed = lambda state: sum(tr.dur is not None and any(s is state for s in tr.source or []) for tr in self.transitions.values()) # The number of timed exits from a state
         for tr,slot,p in anon:
             qual = tr.source[0].name if slot == 'dur' and len(tr.source or []) == 1 and timed(tr.source[0]) == 1 else tr.name # A dwell time is the mean time in its state (dur_E), unless the state has several timed exits
-            name = f'{slot}_{qual}' if slot in ['dur', 'rate', 'noise', 'p'] or counts[slot] > 1 or taken(slot) else slot
+            name = f'{slot}_{qual}' if slot in ['dur', 'rate', 'noise', 'capacity', 'p'] or counts[slot] > 1 or taken(slot) else slot
             if qual != tr.name and taken(name):
                 name = f'{slot}_{tr.name}'
             if taken(name): # e.g. a parameter of the user's called dur_rec, inside the dwell time of a transition called rec
@@ -791,10 +800,10 @@ class Graph:
 
     def exprs_with_pars(self):
         """ Each expression of the module that a parameter can be written in, as (where, expression): for `resolve_pars()` """
-        attr_dists = lambda value: [val for p in ss.expressions.dists_in(value) for val in p.value.pars.values() if isinstance(val, par)] # The parameters of a distribution, e.g. ss.bernoulli(ss.par(0.6, name='sero'))
+        attr_dists = lambda value: [val for p in ss.internals.expressions.dists_in(value) for val in p.value.pars.values() if isinstance(val, par)] # The parameters of a distribution, e.g. ss.bernoulli(ss.par(0.6, name='sero'))
         used = []
         for tr in self.transitions.values(): # Including the fractions of ss.dead and ss.stay among the destinations
-            used += [(tr.name, expr) for expr in [tr.rate, tr.dur, tr.noise] + sc.tolist(tr.p) + [tr.p_die, tr.p_stay]]
+            used += [(tr.name, expr) for expr in tr.exprs() + [tr.p_die, tr.p_stay]]
         for oc in self.outcomes.values(): # The weights and likelihoods of the outcomes
             used += [(oc.name, weight) for weight in oc.weights]
         for oc in self.outcomes.values():
@@ -805,7 +814,7 @@ class Graph:
             used += [(name, expr) for expr in [tf.rate, tf.dur] + sc.tolist(tf.p)]
         for name,a in self.attrs.items(): # The value of an attribute, in each case or after each event
             exprs = [e for names,e in a.cases] if a.cases is not None else [e for _,e in a.by_event] if a.by_event is not None else [a.value]
-            used += [(name, expr) for expr in exprs if isinstance(expr, Expr) and not isinstance(expr, ss.expressions.attr)]
+            used += [(name, expr) for expr in exprs if isinstance(expr, Expr) and not isinstance(expr, ss.internals.expressions.attr)]
         for name,a in self.attrs.items(): # The distribution drawn after each event
             used += [(name, val) for _,v in (a.by_event or []) for val in attr_dists(v)]
         for name,a in self.attrs.items(): # The distribution an attribute is drawn from
@@ -909,15 +918,15 @@ class Graph:
             if tr._trigger is not None and (tr.contact or tr._inflow or (tr.p is not None and not tr._split and not tr._trigger.outcome)): # On an outcome, p= is the fraction of its people who move; a split with ss.stay or ss.dead is a split, though neither is a state
                 raise ValueError(f'"{name}" is triggered by {tr._trigger}, so it cannot be {"a transmission" if tr.contact else "an inflow" if tr._inflow else "one branch of several with p="}; '
                                         f'give the destinations of a triggered split together, e.g. "{tr._arrow} | B" with p=[...].')
-            for inc in [c for c in ss.expressions.nodes([tr.rate, tr.dur] + sc.tolist(tr.p)) if isinstance(c, ss.conditions.Cond) and c.op == 'incidence']: # A flow over a window, in a rate, would be a delay equation
+            for inc in [c for c in ss.internals.expressions.nodes([tr.rate, tr.dur] + sc.tolist(tr.p)) if isinstance(c, ss.internals.conditions.Cond) and c.op == 'incidence']: # A flow over a window, in a rate, would be a delay equation
                 flow = inc.args[0]
-                mod = ss.conditions.modname(getattr(flow, 'module', None)) or getattr(self.module, 'name', None)
+                mod = ss.internals.conditions.modname(getattr(flow, 'module', None)) or getattr(self.module, 'name', None)
                 path = f'{mod}.{flow.name}' if mod else flow.name
                 dst = (flow.dest or [None])[0]
                 raise ss.CapabilityError(f'"{name}" reads the incidence of "{flow.name}" in its rate, which is not supported yet: a flow over a window, in a rate, needs the history of the flow in every solver.\n'
                                          f'     Use a count of a state instead, e.g. {getattr(dst, "name", "X")}.n, which is about the flow into it times the time people spend there. '
                                          f'The incidence can be used in when= of ss.modify(), e.g. ss.modify(..., multiply=0.6, when={path}.incidence(over=ss.days(7)) > 0.001)')
-            for clock in ss.expressions.clocks_in([tr.rate, tr.dur] + sc.tolist(tr.p)): # A clock has a value only inside its states, and progress needs a scheduled dwell
+            for clock in ss.internals.expressions.clocks_in([tr.rate, tr.dur] + sc.tolist(tr.p)): # A clock has a value only inside its states, and progress needs a scheduled dwell
                 if clock.module not in [None, self.module] or not all(n in self.states for n in clock.names):
                     continue # Another module's clock: checked when it runs
                 outside = [src.name for src in tr.source or [] if src.name not in clock.names]
@@ -927,7 +936,7 @@ class Graph:
                     ex = self.exits[clock.names[0]]
                     if not (ex.branches or ex.remainder or ex.timed):
                         raise ValueError(f'"{name}" reads {clock}, but {clock.names[0]} has only rates out of it, so no dwell time is scheduled when people enter it.')
-                if len(tr.dest or []) <= 1 and any(c is clock for c in ss.expressions.clocks_in(sc.tolist(tr.p))):
+                if len(tr.dest or []) <= 1 and any(c is clock for c in ss.internals.expressions.clocks_in(sc.tolist(tr.p))):
                     raise ss.CapabilityError(f'"{name}" has p= with {clock}, but a branch with p= is decided when people enter {sc.strjoin(clock.names)}, when no time has passed. '
                                              f'Write one transition with several destinations, decided when they leave, e.g. ss.Transition({tr.source[0].name}, {{{tr.dest[0].name}: f({clock}), ...: None}}, dur=...)')
             if tr.stays and not tr.dest and not tr.may_die:
@@ -955,7 +964,7 @@ class Graph:
                     raise ValueError(f'the flow of "{name}" to {sc.strjoin(clash)} is a result read as res.{name}.{clash[0]}, which is already an attribute of every result; rename the state {sc.strjoin(clash)}')
         for name,a in self.attrs.items(): # Each case of a derived attribute reads clocks only of states it is for
             for names,expr in (a.cases or []):
-                for clock in ss.expressions.clocks_in(expr):
+                for clock in ss.internals.expressions.clocks_in(expr):
                     if not all(any(c is s for s in self.states.values()) for c in clock.states):
                         continue
                     outside = [n for n in names if n not in [c.name for c in clock.states]]
@@ -966,7 +975,7 @@ class Graph:
     @property
     def dwell_trs(self):
         """ The names of the transitions split as people leave, by their time in the state (a p= that reads a clock) """
-        return {name for name,tr in self.transitions.items() if len(tr.dest or []) > 1 and ss.expressions.clocks_in(sc.tolist(tr.p))}
+        return {name for name,tr in self.transitions.items() if len(tr.dest or []) > 1 and ss.internals.expressions.clocks_in(sc.tolist(tr.p))}
 
     def resolve_attrs(self):
         """ Resolve each attribute: another attribute given by name, the cases of a derived one by state (a state, a sum of states, or a | of them), and its events """
@@ -975,8 +984,8 @@ class Graph:
                 states = [key]
             elif isinstance(key, Expr): # A sum of states, e.g. latent + falling
                 states = [leaf for leaf in key.leaves if isinstance(leaf, State)]
-            elif isinstance(key, ss.conditions.Cond): # A | B
-                states = [s[1] for s in (ss.conditions.set_states(key) or [])]
+            elif isinstance(key, ss.internals.conditions.Cond): # A | B
+                states = [s[1] for s in (ss.internals.conditions.set_states(key) or [])]
             else:
                 states = sc.tolist(key)
             out = [s if isinstance(s, str) else s.name for s in states]
@@ -987,7 +996,7 @@ class Graph:
         for tr in self.transitions.values(): # One written in a transition rather than passed to the module, e.g. rate=b*ss.attr(ss.uniform(0.5, 1.5), name='frailty')*I, is the module's
             for expr in [tr.rate, tr.dur] + list(tr.p or []):
                 for leaf in (expr.leaves if isinstance(expr, Expr) else []):
-                    if isinstance(leaf, ss.expressions.attr) and leaf.module is None and not any(a is leaf for a in self.attrs.values()):
+                    if isinstance(leaf, ss.internals.expressions.attr) and leaf.module is None and not any(a is leaf for a in self.attrs.values()):
                         if leaf.name is None:
                             raise ValueError(f'Could not find a name for {leaf} in "{tr.name}"; give it one, e.g. ss.attr(..., name="frailty"), or pass it as a keyword, e.g. ss.Disease(..., frailty=ss.attr(...))')
                         self.add(self.attrs, leaf.name, leaf)
@@ -1001,8 +1010,8 @@ class Graph:
                     errormsg = f'The attribute "{name}" of "{self.module.name}" records "{a.value}", which is not one of its attributes ({sc.strjoin(self.attrs.keys())})'
                     raise ValueError(errormsg)
                 a.value = self.attrs[a.value]
-            if isinstance(a.value, dict) and all(ss.expressions.is_event(key) for key in a.value): # A value for each event
-                a.by_event = [(ss.expressions.events_in(key), val if isinstance(val, ss.Dist) else as_expr(val)) for key,val in a.value.items()]
+            if isinstance(a.value, dict) and all(ss.internals.expressions.is_event(key) for key in a.value): # A value for each event
+                a.by_event = [(ss.internals.expressions.events_in(key), val if isinstance(val, ss.Dist) else as_expr(val)) for key,val in a.value.items()]
             elif isinstance(a.value, dict):
                 if a.when is not None:
                     errormsg = f'The attribute "{name}" is a dict by state, which is derived (worked out when it is read), so it takes no when='
@@ -1014,7 +1023,7 @@ class Graph:
                     raise ValueError(errormsg)
             elif a.kind in ['recorded', 'derived'] and not isinstance(a.value, ss.Dist):
                 a.value = as_expr(a.value)
-            a.events = [] if a.when is None else ss.expressions.events_in(a.when)
+            a.events = [] if a.when is None else ss.internals.expressions.events_in(a.when)
         for obj in self.attrs.values():
             for e in obj.events:
                 kind, target, dst = e.args
@@ -1035,7 +1044,7 @@ class Graph:
             for name in by_attr:
                 self.stratify_derived(name, kwargs[name])
             return self.module
-        strats, transfers = ss.dimensions.parse_stratify(kwargs, graphs=[self])
+        strats, transfers = ss.internals.dimensions.parse_stratify(kwargs, graphs=[self])
         old = {s.name:s for s in self.strats}
         if strats and all(strat.name in old and strat.same_as(old[strat.name]) for strat in strats) and all(name in self.transfers for name in transfers):
             ss.note(f'"{self.module.name}" is already stratified by {sc.strjoin(strat.name for strat in strats)} in the same way, so this stratify() does nothing (stratify() works in place)')
@@ -1045,6 +1054,10 @@ class Graph:
                 hint = ' To split its age groups by a population\'s ages, give the sim the people instead, e.g. ss.Sim(..., people=ss.population("Kenya")) or people=ss.People(1000, age_data=...), under every solver (total_pop= still sets the size).' if strat.kind == 'age' and old[strat.name].kind == 'age' else ''
                 raise ValueError(f'"{self.module.name}" is already stratified by "{strat.name}", in another way. stratify() works in place, so the stratification can be given once; to change it, build the model again.{hint}')
             self.strats.append(strat)
+            moves = strat.mobility
+            obj, key = (None, None) if moves is None else (moves.model, 'scale') if moves.kind == 'migrate' else (moves, 'away') # The amount of movement, as a parameter of the disease, so it can vary in time (ss.modify('sir.pars.away', ...)): see ss.solvers.ContactRates.varying_amount()
+            if getattr(obj, key or '', None) is not None and not isinstance(getattr(obj, key), ss.par):
+                setattr(obj, key, ss.par(getattr(obj, key)))
             for key,leaf in ({} if strat.mobility is None else strat.mobility.fitted()).items(): # A parameter of the movement between places, e.g. ss.geo.Mobility(..., away=ss.par(0.1, bounds=[0.01, 0.5])), so it can be fitted
                 if not any(p is leaf for p in self.pars.values()):
                     self._add_par(leaf, name=leaf.name or key, define=True)
@@ -1060,7 +1073,7 @@ class Graph:
         """ Stratify by a derived attribute, whose level is worked out from the attribute, so adds no groups: see `stratify()` """
         a = self.attrs[name]
         states = None
-        if isinstance(levels, ss.dimensions.levels):
+        if isinstance(levels, ss.internals.dimensions.levels):
             extra = [key for key,val in levels.options.items() if val is not None and key != 'states']
             if extra:
                 errormsg = f'A stratification by the attribute "{name}" is worked out from it, so takes only states=; give a value by level in a rate with ss.by({name}=[...]), not {sc.strjoin(extra)}'
@@ -1073,7 +1086,7 @@ class Graph:
             raise ValueError(errormsg)
         if any(s.name == name for s in self.strats + self.derived):
             raise ValueError(f'"{self.module.name}" is already stratified by "{name}". stratify() works in place, so this is what running the same line (or notebook cell) twice gives.')
-        strat = ss.dimensions.Strat(name, levels, kind='derived', states=states or [s.name for s in self.people_states])
+        strat = ss.internals.dimensions.Strat(name, levels, kind='derived', states=states or [s.name for s in self.people_states])
         strat.attr_of = a
         self.derived.append(strat)
         return
@@ -1268,7 +1281,7 @@ class Graph:
 
     def own_dists(self):
         """
-        The distributions the graph holds of its own, not as parameters, by their paths in it, for the sim to seed (see `ss.dists.sim_dists()`):
+        The distributions the graph holds of its own, not as parameters, by their paths in it, for the sim to seed (see `ss.internals.dists.sim_dists()`):
         each outcome's likelihood, the distributions in each attribute's value, and the delay of each transition's trigger (a distribution,
         or a parameter, `ss.par`, whose value is one)
         """
@@ -1293,7 +1306,7 @@ class Graph:
     def all_pars(self):
         """ Every parameter in the graph, named or inline """
         out = {id(p):p for p in self.pars.values()}
-        exprs = [expr for tr in self.transitions.values() for expr in [tr.rate, tr.dur, tr.noise] + sc.tolist(tr.p)]
+        exprs = [expr for tr in self.transitions.values() for expr in tr.exprs()]
         exprs += [w for expr in exprs if expr is not None for w in count_weights(expr)]
         for expr in exprs:
             if expr is not None:
@@ -1303,13 +1316,13 @@ class Graph:
     def spread_pars(self):
         """ The parameters whose value is a distribution across people (e.g. `beta=ss.lognormal(0.3, 0.1)`), other than dwell times, which are stages or are sampled on entry """
         dwells = [tr.dur for tr in self.transitions.values()]
-        dwells += [scaled[0] for tr in self.transitions.values() if tr.dur is not None and isinstance(tr.dur.raw, Expr) and (scaled := ss.transitions.scaled_dist(tr.dur.raw)) is not None] # A distribution times a factor, e.g. dur=d*ss.weeks(1), is drawn on entry too
+        dwells += [scaled[0] for tr in self.transitions.values() if tr.dur is not None and isinstance(tr.dur.raw, Expr) and (scaled := ss.internals.transitions.scaled_dist(tr.dur.raw)) is not None] # A distribution times a factor, e.g. dur=d*ss.weeks(1), is drawn on entry too
         return [p for p in self.all_pars() if isinstance(p.raw, ss.Dist) and not any(p is dur for dur in dwells)]
 
 
 def summed_states(expr):
     """ The states a result is the number in (`E + I`, or `E | I`, as a result), or None if it is anything else """
-    if isinstance(expr, ss.expressions.Stock):
+    if isinstance(expr, ss.internals.expressions.Stock):
         return [expr.state]
     if isinstance(expr, BinOp) and expr.op == '+':
         a, b = summed_states(expr.a), summed_states(expr.b)
@@ -1319,14 +1332,14 @@ def summed_states(expr):
 
 def count_weights(expr):
     """ The weights of the weighted counts in an expression (`w` in `(w*I).n`), whose parameters are the module's too """
-    return [w for leaf in expr.leaves if isinstance(leaf, ss.expressions.Count) and leaf.weights for w in leaf.weights.values()]
+    return [w for leaf in expr.leaves if isinstance(leaf, ss.internals.expressions.Count) and leaf.weights for w in leaf.weights.values()]
 
 
 def unit_values(vals):
     """ The units of the typed values (durations and rates) among some values, including those inside distributions and values by level or in time """
     out = []
     def check(val):
-        if isinstance(val, ss.Duration) and not isinstance(val, ss.dates.datedur):
+        if isinstance(val, ss.Duration) and not isinstance(val, ss.internals.dates.datedur):
             out.append(type(val).base)
         elif isinstance(val, ss.Rate) and val.unit is not None:
             out.append(type(val.unit).base)

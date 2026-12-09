@@ -93,7 +93,7 @@ def with_deps(cls):
 
 def say(text):
     """ Print a line about compiling: to stdout in a terminal or a notebook, otherwise to stderr, so that it does not mix with what a program writes (e.g. a service whose output is read) """
-    print(text, file=sys.stdout if ss.progress.mode() != 'lines' else sys.stderr, flush=True)
+    print(text, file=sys.stdout if ss.internals.progress.mode() != 'lines' else sys.stderr, flush=True)
     return
 
 
@@ -133,6 +133,8 @@ def timed_first(func, what, engine, low, high):
 
 compile_all_seconds = 360 # About how long `compile()` takes (360 s measured on a busy machine, 2026-10-31; 153 s on another, 2026-11-07); the time of each part is in `slow`
 plain_copy = None # The copy of the kernels that runs as plain Python, once made: see uncompiled()
+plain_seconds = 0 # How long the kernels have run as plain Python this session (see choose())
+on_disk = None # Whether Numba's compartmental kernels were in its cache on disk when first asked this session (see choose())
 
 
 def uncompiled():
@@ -156,10 +158,14 @@ def uncompiled():
 
 
 def quiet(func):
-    """ A kernel run as plain Python, with NumPy's warnings about integer overflow off (see `uncompiled()`) """
+    """ A kernel run as plain Python, with NumPy's warnings about integer overflow off (see `uncompiled()`), adding the time it takes to `plain_seconds` """
     def wrapper(*args, **kwargs):
+        global plain_seconds
+        start = time.perf_counter()
         with np.errstate(over='ignore'):
-            return func(*args, **kwargs)
+            out = func(*args, **kwargs)
+        plain_seconds += time.perf_counter() - start
+        return out
     return wrapper
 
 
@@ -182,14 +188,23 @@ def cached(func, in_session=True):
 def choose():
     """
     The compartmental kernels to take a run with: the Rust ones (see `ss.solvers.backends.rust`) if they are in use; else Numba's
-    (`ss.solvers.numba.compartmental`), compiled by Numba on their first run (once per install, or ahead of time with `ss.compile()`),
-    or with `ss.options.backend = 'python'`, the same code as plain Python (see `uncompiled()`)
+    (`ss.solvers.numba.compartmental`), compiled by Numba; or the same code as plain Python (see `uncompiled()`), with
+    `ss.options.backend = 'python'`, or with 'auto' while Numba's are not compiled, until compiling pays: compiling takes a minute
+    or two, and a small model runs in well under a second as plain Python, so runs take plain Python until they have spent about
+    as long as compiling takes (each run is the same, bit for bit). The import says which (see `note_uncompiled()`), and Numba
+    says when it compiles.
     """
+    global on_disk
     if ss.solvers.backends.rust.on: # Compiled ahead of time
         return ss.solvers.backends.rust.compartmental()
-    if ss.options.backend == 'python':
+    K = ss.solvers.numba.compartmental
+    auto = ss.options.backend in ['auto', 'jax'] # With 'jax', what JAX does not run is run as under 'auto'
+    if auto and on_disk is None:
+        on_disk = cached(K.step, in_session=False) # Once, since reading the cache's index takes 0.1 ms
+    pays = ss.options.require_compiled or on_disk or K.step.signatures or plain_seconds > slow[f'{K.__name__}.run'].low # Compiled already, or about to pay
+    if ss.options.backend == 'python' or (auto and not pays):
         return uncompiled()
-    return ss.solvers.numba.compartmental
+    return K
 
 
 def compile(check=False, verbose=True):
@@ -254,7 +269,7 @@ def compile(check=False, verbose=True):
                     ss.solvers.Particles(engine, n, np.random.default_rng()).advance(2)
             y, p = engine.y.copy(), engine.program # And those called on their own
             K.apply_events(engine.make_rng(), y, engine.register, 0, True)
-            K.apply_shifts(engine.make_rng(), y, engine.shifts, 0, True, np.zeros((0, 2, y.shape[1])))
+            K.apply_shifts(engine.make_rng(), y, engine.shifts, 0, True, np.zeros((0, K.N_TALLY, y.shape[1])))
             K.settle_places(y, p, K.workspace(y, p), engine.dt, np.zeros((p.n_trans + p.n_movers, y.shape[1])))
     finally:
         if batch is not None:
@@ -298,7 +313,9 @@ def compile_status():
     else:
         backend = 'numba'
         missing = cold
-        summary = f'Starsim backend: Numba, NOT COMPILED ({sc.strjoin(cold)}), so the first runs are slow: run "starsim init compile" or ss.compile()' if cold else 'Starsim backend: Numba, compiled'
+        plain = ss.options.backend in ['auto', 'jax'] and 'the compartmental solvers' in cold # See choose()
+        until = ', so compartmental runs take plain Python (the same numbers; slow for a large model) until compiling pays, and first runs compile' if plain else ', so the first runs are slow'
+        summary = f'Starsim backend: Numba, NOT COMPILED ({sc.strjoin(cold)}){until}: run "starsim init compile" or ss.compile() (about 5 minutes, once)' if cold else 'Starsim backend: Numba, compiled'
     return sc.obj(backend=backend, compiled=not missing, missing=missing, summary=summary)
 
 
@@ -336,12 +353,12 @@ def typical_sims():
 class Ticker:
     """
     While Numba compiles something that takes long (see `Compiling`), a bar of the time taken so far against the most it is
-    estimated to take, redrawn twice a second from a thread of its own, in a terminal or a notebook (see `ss.progress.Progress`);
+    estimated to take, redrawn twice a second from a thread of its own, in a terminal or a notebook (see `ss.internals.progress.Progress`);
     to a file, nothing until it is done. Then a line saying how long it took.
     """
     def __init__(self, what, engine, low, high):
         self.what, self.engine, self.low, self.high = what, engine, low, high
-        self.progress = ss.progress.Progress()
+        self.progress = ss.internals.progress.Progress()
         self.start = time.time()
         self.stop = threading.Event()
         self.thread = None

@@ -2,7 +2,7 @@
 Values by level: `ss.by`, a value for each level of one or more stratifications or of people's own properties, and how each solver reads it (for each group, or for each agent)
 
 They exist so that a parameter can differ between groups (e.g. by age or place) in the same way however a model is written or run.
-Also importable from `ss.parameters` (`ss.parameters.by`, `ss.parameters.by_func`, ...).
+Also importable from `ss.internals.parameters` (`ss.internals.parameters.by`, `ss.internals.parameters.by_func`, ...).
 
 Used with: agents and compartments; declared and coded modules
 """
@@ -111,7 +111,7 @@ class by:
     def __new__(cls, table=None, dims=None, **kwargs):
         if table is None and dims is None and len(kwargs) == 1: # A function of the sim giving one value per level, e.g. ss.by(patch=fn)
             (dim, val), = kwargs.items()
-            if callable(val) and not isinstance(val, (ss.parameters.TimeValue, ss.Dist, ss.TimePar, by, Expr, type)):
+            if callable(val) and not isinstance(val, (ss.internals.parameters.TimeValue, ss.Dist, ss.TimePar, by, Expr, type)):
                 return by_func(dim, val)
         return super().__new__(cls)
 
@@ -182,8 +182,8 @@ class by:
         if self.array is not None:
             return dict(by=self.dims, array=self.array.tolist())
         elif self.table is not None:
-            return dict(by=self.dims, table={col:ss.display.quantity_json(list(vals), None, None) for col,vals in self.table.items()})
-        values = {dim:dict(keyed={str(k):ss.display.quantity_json(v, None, None) for k,v in vals.items()}) if isinstance(vals, dict) else ss.display.quantity_json(list(vals), None, None) for dim,vals in self.given.items()}
+            return dict(by=self.dims, table={col:ss.internals.display.quantity_json(list(vals), None, None) for col,vals in self.table.items()})
+        values = {dim:dict(keyed={str(k):ss.internals.display.quantity_json(v, None, None) for k,v in vals.items()}) if isinstance(vals, dict) else ss.internals.display.quantity_json(list(vals), None, None) for dim,vals in self.given.items()}
         return dict(by=self.dims, values=values[self.dims[0]]) if len(self.dims) == 1 else dict(by=self.dims, product=values)
 
     def map(self, func):
@@ -211,7 +211,7 @@ class by:
         over different dimensions (each group's value the product); otherwise an expression (e.g. tables by different bins, or a table times a count)
         """
         func = arith[op] if not reflected else (lambda a,b: arith[op](b, a))
-        val = ss.parameters.now(self)
+        val = ss.internals.parameters.now(self)
         if val is not None: # In a module's parameters, once the model is built: its value now (see Pars.bind())
             return func(val, other)
         elif sc.isnumber(other) and not self.varies and (self.table is not None or self.array is not None or len(self.dims) == 1): # A value that varies in time times a number is an expression, so the whole is (below)
@@ -237,18 +237,18 @@ class by:
                 errormsg = f'Cannot combine an ss.by() of {len(a)} levels of "{self.dim}" with one of {len(b)}'
                 raise ValueError(errormsg)
             return by(**{self.dim:[func(x, y) for x,y in zip(a, b)]})
-        elif not isinstance(other, (by, Expr, ss.TimePar, ss.parameters.TimeValue)) and not sc.isnumber(other): # E.g. a flow, whose fraction it is (an outcome), or a condition
+        elif not isinstance(other, (by, Expr, ss.TimePar, ss.internals.parameters.TimeValue)) and not sc.isnumber(other): # E.g. a flow, whose fraction it is (an outcome), or a condition
             return NotImplemented
-        return ss.expressions.BinOp(op, other, self) if reflected else ss.expressions.BinOp(op, self, other)
+        return ss.internals.expressions.BinOp(op, other, self) if reflected else ss.internals.expressions.BinOp(op, self, other)
 
     def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
         """ NumPy arithmetic as above, and a NumPy function of it an expression, e.g. np.minimum(by, 1); or of its value now (see Pars.bind()) """
-        val = ss.parameters.now(self)
+        val = ss.internals.parameters.now(self)
         if val is not None:
             return getattr(ufunc, method)(*[val if x is self else x for x in inputs], **kwargs)
         name = ufunc.__name__
-        if method == '__call__' and not kwargs and name in ss.expressions.binops and len(inputs) == 2:
-            return self._op(inputs[1], ss.expressions.binops[name]) if inputs[0] is self else self._op(inputs[0], ss.expressions.binops[name], reflected=True)
+        if method == '__call__' and not kwargs and name in ss.internals.expressions.binops and len(inputs) == 2:
+            return self._op(inputs[1], ss.internals.expressions.binops[name]) if inputs[0] is self else self._op(inputs[0], ss.internals.expressions.binops[name], reflected=True)
         return as_expr(self).__array_ufunc__(ufunc, method, *[as_expr(x) if x is self else x for x in inputs], **kwargs)
 
     def __mul__(self, other):      return self._op(other, '*')
@@ -262,7 +262,7 @@ class by:
     def __pow__(self, other):      return self._op(other, '**')
     def __rpow__(self, other):     return self._op(other, '**', reflected=True)
     def __neg__(self):             return self._op(-1, '*')
-    def __getattr__(self, attr):   return ss.parameters.typed_attr(self, attr) # E.g. .to_prob() of rates by level, on their values now
+    def __getattr__(self, attr):   return ss.internals.parameters.typed_attr(self, attr) # E.g. .to_prob() of rates by level, on their values now
 
     @property
     def items(self):
@@ -276,7 +276,7 @@ class by:
     @property
     def varies(self):
         """ Whether any of its values varies in time """
-        return any(isinstance(v, ss.parameters.TimeValue) for v in self.items)
+        return any(isinstance(v, ss.internals.parameters.TimeValue) for v in self.items)
 
     @property
     def dim(self):
@@ -395,7 +395,7 @@ class by:
         def out(v):
             if isinstance(v, ss.par): # A parameter among the values (e.g. ss.by(sex=dict(female=p_f, male=p_m))): its current value
                 v = v.raw
-            if not isinstance(v, ss.parameters.TimeValue):
+            if not isinstance(v, ss.internals.parameters.TimeValue):
                 return v if convert is None else convert(v)
             when = sim.t.now('year') if year is None else year
             if convert is None:
@@ -507,7 +507,7 @@ class by:
         one = self.converter(sim, convert)
         def series(v):
             v = v.raw if isinstance(v, ss.par) else v
-            return v.series(years, sim, convert) if isinstance(v, ss.parameters.TimeValue) else np.full(len(years), float(one(v)))
+            return v.series(years, sim, convert) if isinstance(v, ss.internals.parameters.TimeValue) else np.full(len(years), float(one(v)))
         if self.table is not None: # Each row for every year at once, placed as tabulate() places them (rows for the same place add up)
             sizes, codes = self.cached('groups', lambda: tuple(zip(*[self.group_positions(sim, strat) for strat in strats])), sim)
             shape = tuple(n + 1 for n in sizes)
@@ -574,13 +574,13 @@ class by:
         if dim == 'sex' and strat is None: # people.female: a key is for women if it says so (as for a dimension called sex), and otherwise for men
             lookup = np.full(2, n) # The position of men (False) and women (True)
             for i,key in enumerate(keys):
-                lookup[int(key.lower() in ss.dimensions.female_labels)] = i
+                lookup[int(key.lower() in ss.internals.dimensions.female_labels)] = i
             return lambda uids: (n, lookup[some(people.female.raw, uids).astype(int)])
         attr = strat.attr if strat is not None else dim
         try:
             people[attr]
         except AttributeError:
-            raise sc.KeyNotFoundError(f'ss.by() is by "{dim}", which is neither a dimension of the sim nor a property of people{ss.expressions.did_you_mean(dim, list(people.states.keys()))}') from None
+            raise sc.KeyNotFoundError(f'ss.by() is by "{dim}", which is neither a dimension of the sim nor a property of people{ss.internals.expressions.did_you_mean(dim, list(people.states.keys()))}') from None
         if kind == 'edges':
             edges = np.asarray(keys, dtype=float)
             def plan(uids):

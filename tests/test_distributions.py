@@ -46,7 +46,7 @@ def test_dists():
         obj = sc.prettyobj()
         obj.a = sc.obj(mylist=[ss.random(), ss.Dist(distname='uniform', low=2, high=3)])
         obj.b = dict(d3=ss.weibull(shape=2), d4=ss.constant(value=0.3))
-        return ss.dists.Dists(obj).init(sim=make_sim())
+        return ss.internals.dists.Dists(obj).init(sim=make_sim())
     sample = lambda dists: np.concatenate([dist(m) for dist in dists.dists.values()])
     dists = make()
     seeds = [d.seed for d in dists.dists.values()]
@@ -63,7 +63,7 @@ def test_dists():
 @sc.timer()
 def test_callable():
     sc.heading('Testing callable and array parameters, and repeated slots')
-    sim = ss.debugtools.mock_sim(n_agents=10)
+    sim = ss.internals.debugtools.mock_sim(n_agents=10)
     def custom_loc(module, sim, uids):
         return sim.people.age[uids]
     uids = np.array([1, 3, 7, 9])
@@ -137,7 +137,7 @@ def test_timepar_dists():
     sc.heading('Testing distributions with durations and rates as their parameters')
     n = 100_000
     rtol = 0.1
-    mods = [ss.debugtools.mock_module(dt=dt) for dt in [ss.years(1), ss.months(1), ss.weeks(1)]]
+    mods = [ss.internals.debugtools.mock_module(dt=dt) for dt in [ss.years(1), ss.months(1), ss.weeks(1)]]
     year = mods[0]
 
     # Distributions that scale linearly with time, by the parameter given
@@ -156,7 +156,7 @@ def test_timepar_dists():
             assert np.isclose(mean, lam.to_events(module.t.dt), rtol=rtol), f'Poisson values do not match for {lam}' # The number in a step
     # The unit on the parameters, or as unit=
     for d in [ss.normal(ss.years(10), ss.years(0.1)), ss.normal(10, 0.1, unit=ss.years)]:
-        assert np.isclose(d.mock(dt=ss.days(1)).rvs(n).mean(), ss.time.factors.years.days*10, rtol=1e-3)
+        assert np.isclose(d.mock(dt=ss.days(1)).rvs(n).mean(), ss.internals.time.factors.years.days*10, rtol=1e-3)
 
     return
 
@@ -169,7 +169,9 @@ def test_round():
     assert d.rvs(10, round=False).dtype != ss.dtypes.int # Not rounded if overridden
     d = ss.constant(2.3, round='random', strict=False).init(slots=np.arange(10_000))
     assert np.isclose(d.rvs(ss.uids(np.arange(10_000))).mean(), 2.3, atol=0.03) # Stochastic rounding is unbiased
-    assert np.all(d.rvs(ss.uids(np.arange(10)), round=True) == 2) # True is to the nearest integer
+    assert np.all(d.rvs(ss.uids(np.arange(10)), round='nearest') == 2)
+    with pytest.raises(ValueError, match="round='random'"): # True does not say which rounding
+        ss.constant(2.3, round=True)
     steps = ss.lognormal(ss.days(4.5), ss.days(1.5), round='nearest').mock(dt=ss.days(0.5)).rvs(ss.uids(np.arange(10)))
     assert steps.dtype == ss.dtypes.int and steps.mean() > 6 # Durations are rounded to whole timesteps of half a day
     return
@@ -214,13 +216,13 @@ def test_own_unit():
 
 def test_engine_copy():
     sc.heading('Testing that the copy of a distribution a declared model draws from (in the sim\'s unit) draws what the distribution does')
-    year = ss.debugtools.mock_module(dt=ss.years(1)) # Typed values are drawn in steps of a year, the unit the copy is in
+    year = ss.internals.debugtools.mock_module(dt=ss.years(1)) # Typed values are drawn in steps of a year, the unit the copy is in
     dists = [ss.random(), ss.uniform(1, 3), ss.normal(5, 1), ss.truncnorm(5, 2, low=0, high=10), ss.lognormal(log_mean=1, log_std=0.5), ss.lognormal(5, 2),
              ss.expon(4), ss.poisson(3), ss.beta_dist(2, 3), ss.nbinom(3, 0.5), ss.binom(10, 0.3), ss.randint(0, 10), ss.weibull(2, 3), ss.gamma(2, 3),
              ss.constant(7), ss.bernoulli(0.3), ss.choice([1, 5, 9], p=[0.2, 0.3, 0.5]), ss.histogram(values=[0.6, 0.3, 0.1], bins=[0, 6, 12, 18]),
              ss.lognormal(ss.days(50), ss.days(20)), ss.normal(5, 1, unit='month'), ss.histogram(values=[0.6, 0.4], bins=[0, 6, 12], unit='month')]
     for dist in dists:
-        copy = ss.transitions.numeric_dist(dist, lambda v: ss.solvers.convert(v, 'year'))
+        copy = ss.internals.transitions.numeric_dist(dist, lambda v: ss.solvers.convert(v, 'year'))
         dist.init(seed=1, module=year, force=True)
         copy.init(seed=1, module=year, force=True)
         a, b = np.asarray(dist.rvs(m), dtype=float), np.asarray(copy.rvs(m), dtype=float)
@@ -280,8 +282,8 @@ def test_worlds():
         diseases = ssl.AgentSIR(name='sir', init_prev=0.1, beta=1.0, dur_inf=20, p_death=0), # Written as code, since OneMore sets its prognoses directly
         networks = ss.RandomNet(), # Edges reform each step (< dur_inf), allowing SIR transmission
     )
-    s1 = ss.Sim(pars, interventions=CountInf()).run()
-    s2 = ss.Sim(pars, interventions=[CountInf(), OneMore()]).run()
+    s1 = ss.Sim(**pars, interventions=CountInf()).run()
+    s2 = ss.Sim(**pars, interventions=[CountInf(), OneMore()]).run()
     assert len(s2.people) == len(s1.people) + 1
     assert s2.summarize().value.sir.infection == s1.summarize().value.sir.infection + 1
     assert np.array_equal(s1.interventions.countinf.arr, s2.interventions.countinf.arr)
@@ -476,7 +478,7 @@ def test_names_keep_crn():
     for solver in ['abm', 'binomial']:
         assert infections('sir', solver) == infections('measles', solver), f'Naming the variables should not change a {solver} run'
     sim = ss.Sim(diseases=[ss.SIR(name='a'), ss.SIR(), ss.SIR(), ss.SIS()], networks='random', n_agents=100, **kw).init()
-    assert ss.dists.seed_names(sim) == dict(randomnet='randomnet', a='a', sir='sir', sir_1='sir2', sis='sis') # A given name, else numbered within each kind in the order given
+    assert ss.internals.dists.seed_names(sim) == dict(randomnet='randomnet', a='a', sir='sir', sir_1='sir2', sis='sis') # A given name, else numbered within each kind in the order given
     return
 
 

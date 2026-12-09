@@ -74,11 +74,12 @@ pub fn apply_events(rng: Rng, y: A2<f64>, r: &Register, ti: usize, whole: bool) 
     short
 }
 
-/// The deliveries that happen at time point ti, at the start of the step from it, in order (`apply_shifts()`); tally is added to
+/// The deliveries that happen at time point ti, at the start of the step from it, in order (`apply_shifts()`); tally is deliveries by N_TALLY by groups
 pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, tally: A3<f64>) {
     let (nc, ng) = (y.n0(), y.n1());
     let (_o1, arrived) = own1(ng, 0.0);
     let (_o2, before) = own1(ng, 0.0);
+    let (_o3, drawn) = own3(2, nc, ng, 0.0); // With a capacity: those reached, and those eligible but not, drawn before anyone moves (see serve())
     for k in 0..sh.to.n0() {
         if !sh.due.b(k, ti) {
             continue;
@@ -91,30 +92,39 @@ pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, t
             }
         }
         let moves = sum > 0.0;
+        let capped = sh.cap.at(k, ti) < f64::INFINITY;
+        if capped {
+            serve(rng, y, sh, k, sh.cap.at(k, ti), whole, tally.plane(k), drawn);
+        }
         arrived.fill(0.0);
         for c in 0..nc {
             before.copy_from(y.row(c)); // Each group's people as they were, so nobody moved into a group is moved on again
             for g in 0..ng {
-                let e = sh.sel.at(k, c, g);
-                let n = before.at(g);
-                if e <= 0.0 || n <= 0.0 {
-                    continue;
-                }
-                let p = sh.cov.at(k, c, g);
-                tally.add(k, 1, g, n*e);
                 let (a, b);
-                if whole {
-                    a = binomial(rng, n, e*p);
-                    b = if e*p < 1.0 { binomial(rng, n - a, e*(1.0 - p)/(1.0 - e*p)) } else { 0.0 };
+                if capped {
+                    a = drawn.at(0, c, g);
+                    b = drawn.at(1, c, g);
                 } else {
-                    a = n*e*p;
-                    b = n*e*(1.0 - p);
+                    let e = sh.sel.at(k, c, g);
+                    let n = before.at(g);
+                    if e <= 0.0 || n <= 0.0 {
+                        continue;
+                    }
+                    let p = sh.cov.at(k, c, g);
+                    tally.add(k, 1, g, n*e);
+                    if whole {
+                        a = binomial(rng, n, e*p);
+                        b = if e*p < 1.0 { binomial(rng, n - a, e*(1.0 - p)/(1.0 - e*p)) } else { 0.0 };
+                    } else {
+                        a = n*e*p;
+                        b = n*e*(1.0 - p);
+                    }
                 }
                 let (to, rest, miss) = (sh.to.u(k, g), sh.rest.u(k, g), sh.miss.u(k, g));
                 tally.add(k, 0, rest, a); // The number reached (drawn, where people are whole), in the group of those offered it
                 let q = sh.take.at(k, g);
                 let mut a = a;
-                let mut m = 0.0; // Of those reached, those not protected by an all-or-nothing product
+                let mut m = 0.0; // Of those reached, those not protected by an all-or-nothing product, or not cured
                 if q < 1.0 && a > 0.0 {
                     m = if whole { a - binomial(rng, a, q) } else { a*(1.0 - q) };
                     a -= m;
@@ -122,6 +132,7 @@ pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, t
                 if moves && a > 0.0 {
                     y.set(c, g, y.at(c, g) - a);
                     arrived.add(to, a);
+                    tally.add(k, 2, to, a);
                 } else if a > 0.0 && to != g {
                     y.set(c, g, y.at(c, g) - a);
                     y.add(c, to, a);
@@ -138,6 +149,71 @@ pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, t
         }
         if moves {
             enter_state(rng, y, land, arrived, whole);
+        }
+    }
+}
+
+/// A delivery with a capacity: those it reaches and those eligible but not reached, the first held to the capacity (`serve()`)
+#[allow(clippy::too_many_arguments)]
+pub fn serve(rng: Rng, y: A2<f64>, sh: &Shifts, k: usize, cap: f64, whole: bool, tally: A2<f64>, drawn: A3<f64>) {
+    let (nc, ng) = (y.n0(), y.n1());
+    let mut total = 0.0;
+    for c in 0..nc {
+        for g in 0..ng {
+            let e = sh.sel.at(k, c, g);
+            let n = y.at(c, g);
+            drawn.set(0, c, g, 0.0);
+            drawn.set(1, c, g, 0.0);
+            if e <= 0.0 || n <= 0.0 {
+                continue;
+            }
+            let p = sh.cov.at(k, c, g);
+            tally.add(1, g, n*e);
+            if whole {
+                let a = binomial(rng, n, e*p);
+                drawn.set(0, c, g, a);
+                drawn.set(1, c, g, if e*p < 1.0 { binomial(rng, n - a, e*(1.0 - p)/(1.0 - e*p)) } else { 0.0 });
+            } else {
+                drawn.set(0, c, g, n*e*p);
+                drawn.set(1, c, g, n*e*(1.0 - p));
+            }
+            total += drawn.at(0, c, g);
+        }
+    }
+    if total <= cap {
+        return;
+    }
+    let mut left = cap;
+    if whole {
+        left = cap.floor();
+        if rng.random() < cap - left {
+            left += 1.0;
+        }
+    }
+    let mut rest = total;
+    for c in 0..nc {
+        for g in 0..ng {
+            let have = drawn.at(0, c, g);
+            if have <= 0.0 {
+                continue;
+            }
+            let took = if whole { hypergeometric(rng, have, rest - have, left) } else { have*cap/total };
+            rest -= have;
+            left -= took;
+            drawn.set(0, c, g, took);
+            tally.add(3, g, have - took);
+        }
+    }
+}
+
+/// After a step: those a treatment cured at its start, counted in the flow of its transition (`credit_shifts()`)
+#[inline(always)]
+pub fn credit_shifts(sh: &Shifts, ti: usize, tally: A3<f64>, flows: A2<f64>) {
+    for k in 0..sh.credit.len() {
+        if sh.credit.at(k) >= 0 && sh.due.b(k, ti) {
+            for g in 0..flows.n1() {
+                flows.add(sh.credit.u(k), g, tally.at(k, 2, g));
+            }
         }
     }
 }

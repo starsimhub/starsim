@@ -102,11 +102,12 @@ women = ppl.female.uids # The UIDs for which a boolean state is true
 print('Ages of women:', ppl.age[women])
 
 m = sim.diseases.measles # The sim's copy of the disease, which ran
-print('Recovered:', m.R.true()) # The UIDs of active agents in R
-print('Not recovered:', m.R.false())
+recovered, others = m.R.split() # The UIDs of active agents in R, and of those not in it
+print('Recovered:', recovered)
+print('Not recovered:', others)
 ```
 
-A boolean state, such as `female` or a disease's `I`, has `.uids` (the UIDs for which it is true), and `.true()` and `.false()` (the active agents for which it is true or false). `.uids` is the same as `.true()`, so it leaves out the dead, and `& ppl.alive` isn't needed; only `ppl.dead` looks beyond the active agents. Comparisons give boolean arrays with the same methods, e.g. `(ppl.age < 15).uids`. The sim's own copy of a module is the one that ran: use `sim.diseases.measles`, not the `measles` given to the sim, whose arrays are empty.
+A boolean state, such as `female` or a disease's `I`, has `.uids` (the UIDs of the active agents for which it is true), and `.split()` (those for which it is true, and those for which it is false). `.uids` leaves out the dead, and `& ppl.alive` isn't needed; only `ppl.dead` looks beyond the active agents. Comparisons give boolean arrays with the same methods, e.g. `(ppl.age < 15).uids`. The sim's own copy of a module is the one that ran: use `sim.diseases.measles`, not the `measles` given to the sim, whose arrays are empty.
 
 ### Indexing that doesn't
 
@@ -207,7 +208,7 @@ A column can be read by name as an attribute (`imm.mutant`), as a key (`imm['mut
 
 The rules above, in short:
 
-- **Index by UIDs** (`ss.uids([...])`, a state's `.uids`, or `.true()`), never by a plain list of numbers or by `np.where(mask)[0]`, which gives positions among the active agents, not UIDs, once anyone has died.
+- **Index by UIDs** (`ss.uids([...])`, or a state's `.uids`), never by a plain list of numbers or by `np.where(mask)[0]`, which gives positions among the active agents, not UIDs, once anyone has died.
 - **A boolean state is not a list of agents**: `measles.I[:]` is true and false values; `measles.I.uids` is the agents.
 - **Check for no agents**: a selection can be empty, e.g. when nobody is infectious.
 - **Find who just changed state from the transition** (`measles.infection.uids`, `measles.infection.since`), rather than keeping the previous set by hand.
@@ -230,7 +231,7 @@ The kinds of array that hold what agents are and have (see [Arrays](../api/inter
 | `ss.FloatArr` | A number, such as an age or a relative risk | NaN |
 | `ss.IntArr` | A whole number, such as a count | -999999 (for none, since whole numbers have no NaN) |
 | `ss.TimeArr` | The step on which something happened (such as `ti_dead`) | NaN |
-| `ss.arrays.IndexArr` | The UID of another agent (such as `parent`), made by Starsim rather than by models | -1 |
+| `ss.internals.arrays.IndexArr` | The UID of another agent (such as `parent`), made by Starsim rather than by models | -1 |
 | `ss.uids` | A set of UIDs, as from `(people.age < 5).uids`, for indexing any array | |
 
 Each takes `default=`, a value or a distribution to draw each agent's value from, and `label=`, the name used in plots; and `columns=` (above).

@@ -8,7 +8,7 @@ and projects them into three artifacts, all generated from the same data and all
 published with the docs (e.g. <https://starsim.org/v4/llms.txt>):
 
 - `api.json`: the canonical index, as structured data
-- `llms.txt`: a compact Markdown index (name, signature, summary, default parameters, aliases, and each class's own public methods)
+- `llms.txt`: a compact Markdown index (name, signature, summary, default parameters, aliases, and each class's own public methods; for the entries for extending Starsim, only the name, signature, and summary)
 - `llms-full.txt`: as above, plus the canonical example for each entry
 
 This is a docs build tool: nothing here is part of the Starsim package itself.
@@ -47,15 +47,26 @@ notes = [
     'Example and reference modules (e.g. `ssl.Cholera`) are in the library: `import starsim.library as ssl`. They are illustrative rather than validated.',
     'Signatures are as introspected from the current version; summaries are the first paragraph of each docstring.',
     'Module arguments default to `None` in the signature; the actual defaults are listed as "Default pars", and can be overridden by keyword or via `pars=dict(...)`.',
-    'Entries marked "for extending Starsim" are for writing modules as code or extending Starsim itself (base classes, arrays, and helpers); a model declared from states and transitions does not need them.',
+    'Entries marked "for extending Starsim" are for writing modules as code or extending Starsim itself (base classes, arrays, and helpers); a model declared from states and transitions does not need them. Their default pars and methods are in llms-full.txt.',
     'Aliases are alternative names for the same object; the canonical name is the one listed, and is the one to prefer when writing new code.',
     'Methods are listed under the class that defines them (e.g. `ss.Result.select()` under `ss.Result`), not under each subclass that inherits them, and only those that the documentation uses; the others are internal.',
-    'Any model that is not in the library (an SIRS, an SEIRS, a model with more states) is written as a declared disease: `S, I, R = ss.states(3)`, then `ss.Disease(S >> I @ beta * I, I >> R @ ss.days(7), R >> S @ ss.days(90))`. There a duration alone (`ss.days(7)`) is the mean of an exponential.',
+    'Any model that is not in the library (an SIRS, an SEIRS, a model with more states) is written as a declared disease: `S, I, R = ss.states(3)`, then `ss.Disease(S >> I @ beta * I, I >> R @ ss.days(7), R >> S @ ss.days(90))`. There a duration alone (`ss.days(7)`) is the mean of an exponential. The names for declaring a model are in "Declaring a model", below.',
+    'A branch is one transition with several destinations, `I >> {R: None, ss.dead: 0.01} @ ss.days(10)` (1% die and the rest, `None`, recover; results `<name>.R` and `<name>.dead`), or, for branches with durations of their own, separate transitions with `p=`: `ss.Transition(I, H, dur=ss.days(4), p=0.1)` and `ss.Transition(I, R, dur=ss.days(8), p=None)`. `ss.dead` is where deaths go, `ss.unborn` where births come from, and `ss.outside` where people arrive from and leave to alive.',
+    'β is a rate per contact. With no network, everyone mixes with one contact per unit of time (a day, in a model in days), so R0 = β × the infectious period; a network or contact matrix multiplies R0 by its mean contacts (`ss.RandomNet()` has 10 at a time). `sim.describe()` gives the resulting R0.',
+    'To match a model written in discrete daily steps (a chain binomial, or a discrete-time odin model), use `solver=ss.solvers.binomial(substeps=1)`, or `ss.solvers.ode(integrator="map")` for its expected value; the default substeps give the continuous-time answer, which differs.',
     'The library `ss.SIR`, `ss.SIS`, and `ss.SEIR` are the textbook models: a duration is the mean of an exponential, and nobody dies of the infection unless `p_death` is given. Starsim 3\'s versions (lognormal `dur_inf`, `p_death=0.01`) are `ssl.AgentSIR`, `ssl.AgentSIS`, and `ssl.AgentSEIR`.',
-    '`init_prev=` seeds the state a new infection enters (`E` in an SEIR, so nobody starts infectious); `init_n=dict(I=10)` starts people in a named state.',
+    '`init_prev=` seeds the state a new infection enters (`E` in an SEIR, so nobody starts infectious); `init=dict(I=0.001)` starts a fraction of people in a named state, and `init_n=dict(I=10)` a number. A disease is named after its variable (`measles = ss.Disease(...)` gives `sim.results.measles`), unless given `name=`.',
     'The population of a sim is `total_pop=`, under every solver. `n_agents=` is the number of agents: giving it makes `solver="auto"` run as agents, and a compartmental run uses it as `total_pop` if that is not given.',
     'Many runs (`ss.parallel(sim, n_runs=10)`) give an `ss.MultiSim`, whose results have a run axis first: `msim.results.sir.infection.values` has one row per run, and `.median()` and `.quantiles()` summarize over the runs. `msim.sims` has the sim of each run.',
 ]
+
+def _converters():
+    """ A note listing the formats that can be read and written, from their registries, so that it can't go stale """
+    importers, exporters = sorted(ss.converters.importers), sorted(ss.converters.exporters)
+    return (f'Models from other frameworks are read into a sim with `ss.import_from(filename)` ({", ".join(importers)}; the code it wrote is `sim.imported.code`), '
+            f'and a sim is written out with `ss.export_to(sim, format)` ({", ".join(exporters)}; `"python"` is a NumPy script with no Starsim). '
+            'In a terminal, `starsim help <term>` looks a name or term up in the docs, and `starsim ai install` installs the skills for AI coding agents.')
+
 links = [ # Extra pointers, following the llms.txt convention
     ('Documentation', 'https://starsim.org/v4', 'tutorials, user guide, and API reference'), # V4-PREVIEW: restore to https://docs.starsim.org (and in the docstring above) for normal publishing
     ('Source', 'https://github.com/starsimhub/starsim', 'the Starsim repository'),
@@ -69,6 +80,7 @@ guide_sections = ['tutorials', 'user_guide'] # The parts of the site to list, by
 # The order the modules are listed in, from most to least commonly used; anything else is appended alphabetically
 module_titles = sc.obj(
     sim           = 'Simulations',
+    declaring     = 'Declaring a model',
     solvers       = 'Solvers',
     people        = 'People',
     modules       = 'Modules',
@@ -106,7 +118,7 @@ module_order = list(module_titles.keys())
 modeling = '''
     Sim MultiSim parallel demo
     People population
-    Disease SIR SIS SEIR State states pars par Transition move birth death lifetable immigration emigration migration outcome fixed_for_life
+    Disease SIR SIS SEIR State states pars par Transition move birth death lifetable immigration emigration migration outcome
     on attr mother ref transfer levels by timeseries seasonal Strains immunity
     RandomNet DegreeNet SexualNet PrenatalNet PostnatalNet BreastfeedingNet MixingPool contacts
     Births Deaths Pregnancy preterm
@@ -118,6 +130,11 @@ modeling = '''
     bernoulli choose_n choice histogram random
     options style show save load import_from export_to
 '''.split()
+objects = 'person dead outside unborn'.split() # Names that are not callable, but are what a declaration is written with
+declaring = '''
+    State states Transition par pars birth death immigration emigration migration lifetable outcome on attr mother ref
+    transfer levels by move person dead outside unborn
+'''.split() # Listed together, as "Declaring a model", whatever file each is in
 extension = '''
     Module Network DynamicNetwork AgentDisease Demographics Intervention Product Connector Analyzer
     Arr FloatArr IntArr BoolArr BoolState CatArr TimeArr uids DateArray Timeline Dist multi_random
@@ -179,10 +196,13 @@ def _getpars(obj):
     for key,val in pars.items():
         if isinstance(val, ss.par): # A declared parameter: its value
             val = val.value
-        valstr = ' '.join(repr(val).split()) # Collapse e.g. multiline array reprs
+        if inspect.ismethod(val): # A default worked out by a method of the module, e.g. ss.Pregnancy's fertility_rate
+            valstr = f'self.{val.__name__}()'
+        else:
+            valstr = ' '.join(repr(val).split()) # Collapse e.g. multiline array reprs
         valstr = re.sub(r' at 0x[0-9a-f]+', '', valstr) # Remove memory addresses, e.g. from functions, so the output is reproducible
-        if type(val).__module__.startswith('starsim') and not valstr.startswith(('ss.', 'ssl.')):
-            valstr = 'ss.' + valstr # e.g. peryear(0.1) -> ss.peryear(0.1)
+        if type(val).__module__.startswith('starsim') and re.match(r'\w+\(', valstr): # A call, e.g. peryear(0.1) -> ss.peryear(0.1), but not a reference to another parameter (dur_imm)
+            valstr = 'ss.' + valstr
         if len(valstr) > max_par:
             valstr = valstr[:max_par] + ' […]'
         out[key] = valstr
@@ -207,6 +227,8 @@ def _getmethods(obj, public):
             attr = attr.__func__
         if isinstance(attr, property):
             func, sig = attr.fget, ''
+            if inspect.isfunction(getattr(func, '__self__', None)): # A method that Sciris makes a property (sc.objdict), e.g. ss.Results.append
+                func, sig = func.__self__, '()'
         elif inspect.isfunction(attr):
             func, sig = attr, '()' # The signature is left out, to keep the file short
         else:
@@ -282,7 +304,7 @@ def _getnames(prefix):
             errormsg += f'\n  exported but in neither list (add it to modeling or extension, or move it to its submodule): {unlisted}' if unlisted else ''
             errormsg += f'\n  listed but not exported (remove it): {missing}' if missing else ''
             raise ValueError(errormsg)
-        return modeling + extension
+        return modeling + extension + objects
     elif prefix == 'ssl':
         return [name for name in ssl.__all__ if name not in libraries]
     elif prefix == 'ss.solvers': # Only the solvers to choose from; the engines are internal
@@ -310,14 +332,15 @@ def make_index():
     entries = []
     aliasmap = {}
     public = _docnames()
-    for prefix, namespace in [('ss', ss), ('ss.solvers', ss.solvers), ('ss.fitting', ss.fitting), ('ss.geo', ss.geo), ('ss.data', ss.data), ('ssl', ssl)]:
+    for prefix, namespace in [('ss', ss), ('ss.solvers', ss.solvers), ('ss.fitting', ss.fitting), ('ss.geo', ss.geo), ('ssl', ssl)]:
 
         # Group names by object, so aliases collapse into one entry
         groups = {} # Map id(obj) to the list of names pointing at it
         objs = {}
         for name in _getnames(prefix):
             obj = getattr(namespace, name)
-            if inspect.ismodule(obj) or not callable(obj): # Skip submodules and data (e.g. ss.options)
+            isobject = prefix == 'ss' and name in objects
+            if inspect.ismodule(obj) or not (callable(obj) or isobject): # Skip submodules and data (e.g. ss.options)
                 continue
             key = id(obj)
             groups.setdefault(key, []).append(name)
@@ -332,11 +355,12 @@ def make_index():
             for alias in aliases:
                 aliasmap[alias] = canonical
             doc = _getdoc(obj)
+            isobject = prefix == 'ss' and canonical.removeprefix('ss.') in objects
             entries.append(dict(
                 name       = canonical,
-                kind       = 'class' if inspect.isclass(obj) else 'function',
-                module     = _modulekey(getattr(obj, '__module__', ''), prefix),
-                signature  = _getsignature(obj),
+                kind       = 'object' if isobject else 'class' if inspect.isclass(obj) else 'function',
+                module     = 'declaring' if prefix == 'ss' and canonical.removeprefix('ss.') in declaring else _modulekey(getattr(obj, '__module__', ''), prefix),
+                signature  = '' if isobject else _getsignature(obj),
                 summary    = _getsummary(obj, doc),
                 pars       = _getpars(obj),
                 methods    = _getmethods(obj, public),
@@ -350,7 +374,7 @@ def make_index():
     index = dict(
         version     = ss.__version__,
         description = description,
-        notes       = notes,
+        notes       = notes + [_converters()],
         links       = [dict(title=title, url=url, description=desc) for title,url,desc in links],
         guide       = make_guide(),
         n_entries   = len(entries),
@@ -374,10 +398,11 @@ def _moduletitle(module):
     if module.startswith('library.'):
         lib = module.split('.', 1)[1]
         return f'{libraries.get(lib, module)} (ssl.{lib})'
-    elif module in module_titles and module != 'other':
-        return f'{module_titles[module]} (ss.{module})'
+    elif module in module_titles and module not in ['declaring', 'other']:
+        where = 'ss' if module in dir(ss) else 'ss.internals' # The machinery's modules are reached as ss.internals.X
+        return f'{module_titles[module]} ({where}.{module})'
     else:
-        return module_titles.get(module, module)
+        return module_titles.get(module, module) # e.g. 'Declaring a model', whose names are in several files
 
 
 def _pagetext(path):
@@ -458,17 +483,23 @@ def make_llms_txt(index=None, examples=False):
 
     for module in _sortmodules(index):
         lines += [f'## {_moduletitle(module)}', '']
-        for entry in bymodule[module]:
+        entries = bymodule[module]
+        if module == 'declaring': # In the order of the list, the most used first, rather than alphabetically
+            entries = sorted(entries, key=lambda entry: declaring.index(entry['name'].removeprefix('ss.')))
+        for entry in entries:
             extras = []
             if entry['aliases']:
                 extras.append('aliases: ' + ', '.join(f'{alias}()' for alias in entry['aliases']))
             if entry['deprecated']:
                 extras.append('DEPRECATED')
+            brief = entry.get('extension') and not examples # Entries for extending Starsim are listed briefly here, and in full in llms-full.txt, to keep this file short
             if entry.get('extension'):
-                extras.append('for extending Starsim')
+                extras.append('for extending Starsim' + ('; methods in llms-full.txt' if brief and entry.get('methods') else ''))
             suffix = f' [{"; ".join(extras)}]' if extras else ''
             summary = entry['summary'] or '(no description available)'
             lines += [f'- `{entry["name"]}{entry["signature"]}`: {summary}{suffix}']
+            if brief:
+                continue
             if entry['pars']:
                 pars = ', '.join(f'`{key}={val}`' for key,val in entry['pars'].items())
                 lines += [f'  - Default pars: {pars}']

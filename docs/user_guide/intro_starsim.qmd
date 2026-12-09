@@ -27,6 +27,30 @@ Starsim's distinctive feature is that one model runs in more than one of these w
 
 Starsim's design follows two principles: common tasks (defining parameters, running a sim, plotting results) should be simple, and custom tasks (a new vaccine, a new disease, a calibration function of your own) can't always be simple, but should still be possible. If you're modeling a complicated disease, some of that complexity is irreducible: Starsim's job is to help where it can, then get out of the way and let you write your code. See [Architecture](architecture_index.qmd#the-idea-and-the-principles) for the full set.
 
+## Three ways to use it
+
+Starsim can be used a little or a lot:
+
+- **One part, for a model you keep elsewhere.** Read a model from another framework to check it (`ss.import_from()`, then `describe()` and `equations()`), run it in ways the original can't (stochastically, as agents, or fitted to data), and write it back out, in another framework's format or as a plain Python script that doesn't need Starsim (`ss.export_to(sim, 'python')`). See [Import/export](library_import.qmd).
+- **Your own model, as it is.** A NumPy loop, an ODE's right-hand side, or an object from another package runs as a module, with Starsim's results, scenarios, parallel runs, and fitting around it. See [Using a model you already have](building_modules.qmd#using-a-model-you-already-have).
+- **A declared model.** States and transitions, as in the rest of these docs, which Starsim can read, check, and run under every solver. See the [tutorials](../tutorials.qmd) and [Writing models](building_writing.qmd).
+
+These mix: declared diseases and modules written as code run in the same sim, so a model can move to Starsim a part at a time.
+
+### Coming from another tool
+
+Where to start, by the tool a model is in now. Each framework's page on the lingua_franca site shows a model from it written both ways, and how their results compare:
+
+| Coming from | Start with | Compared on |
+|---|---|---|
+| Your own NumPy or SciPy code | Run it as a module as it is ([Using a model you already have](building_modules.qmd#using-a-model-you-already-have)), or declare it ([T1](../tutorials/t1_intro.qmd)) | [NumPy](https://starsim.org/lingua_franca/models/numpy/) |
+| odin or deSolve | `ss.import_from('model.R')` reads odin; `ss.solvers.binomial(substeps=1)` runs a chain binomial in whole steps, as odin's discrete-time models do | [odin](https://starsim.org/lingua_franca/models/odin/) |
+| EpiModel | `ss.import_from()`, after `dump_epimodel.R`; partnerships with `ss.DegreeNet` and `ss.SexualNet`, checked with `net.check()` ([Mixing](populations_mixing.qmd)) | [EpiModel](https://starsim.org/lingua_franca/models/epimodel/) |
+| summer2, epydemix, or MEmilio | `ss.import_from()`; age groups with `stratify()` and `ss.contacts()` ([Stratification](building_stratification.qmd)) | [summer2](https://starsim.org/lingua_franca/models/summer2/), [epydemix](https://starsim.org/lingua_franca/models/epydemix/), [MEmilio](https://starsim.org/lingua_franca/models/memilio/) |
+| LASER or Mesa | A model object run as a module, built in `init_post()` ([Using a model you already have](building_modules.qmd#using-a-model-you-already-have)); agents with `n_agents=` | [LASER](https://starsim.org/lingua_franca/models/laser/) |
+| Atomica or flepiMoP | `ss.import_from()` on the workbook or the configuration file | [Atomica](https://starsim.org/lingua_franca/models/atomica/), [flepiMoP](https://starsim.org/lingua_franca/models/flepimop/) |
+| Starsim 3 | `python -m starsim.converters.migrate` ([migration guide](../migration/v3_v4.md)) | |
+
 ## Why use a framework?
 
 A disease model is a few equations, so why not write them in Python or R yourself? For many models that is the right answer.
@@ -158,7 +182,7 @@ Starsim suits modelers who write code (or are willing to), and is a good fit:
 It may not be the best choice:
 
 - For one run of a simple SIR or SEIR model, where plain Python or R is enough ([above](#when-your-own-code-is-enough)).
-- If your team has a working model, highly specialized to its context, in another tool: the cost of switching may not be worth it. Starsim can import models from several frameworks ([Import and export](library_import.qmd)), so get in touch if this interests you.
+- If your team has a working model, highly specialized to its context, in another tool: the cost of switching may not be worth it. Starsim can import models from several frameworks ([Import and export](library_import.qmd)), or run your own code as a module ([above](#three-ways-to-use-it)), so get in touch if this interests you.
 - For networks estimated from survey data with exponential random graph models (`nodemix`, `gwesp`): EpiModel. Starsim's networks target degrees and matching.
 - For the fastest agent-based runs at national scale (tens of millions of agents): LASER, which is about 4 times faster on the England and Wales model.
 - For many small stochastic runs: odin and its companions, whose compiled models start slower but run faster.

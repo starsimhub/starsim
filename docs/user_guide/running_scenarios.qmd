@@ -323,7 +323,7 @@ import inspect
 import pandas as pd
 pd.set_option('display.max_colwidth', None) # Show each entry in full
 
-names = ['plot', 'plot_each', 'summarize', 'diff', 'to_df', 'combine', 'merge', 'split', 'shrink', 'copy', 'branching', 'run_pars']
+names = ['plot', 'plot_each', 'summarize', 'diff', 'to_df', 'combine', 'merge', 'split', 'shrink', 'copy', 'branching']
 docs = {name: inspect.getdoc(getattr(ss.MultiSim, name)).split('\n')[0] for name in names}
 pd.DataFrame.from_dict(docs, orient='index', columns=['What it gives'])
 ```

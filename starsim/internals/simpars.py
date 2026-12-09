@@ -11,13 +11,13 @@ import starsim as ss
 
 
 def module_kind(mod, default='custom'):
-    """ The kind of a module, e.g. 'diseases' (see `ss.modules.module_map()`), or `default` for one of no standard kind """
-    return next((key for key,cls in ss.modules.module_map().items() if isinstance(mod, cls)), default)
+    """ The kind of a module, e.g. 'diseases' (see `ss.internals.modules.module_map()`), or `default` for one of no standard kind """
+    return next((key for key,cls in ss.internals.modules.module_map().items() if isinstance(mod, cls)), default)
 
 
 def module_kinds():
-    """ The kinds of module a sim keeps, e.g. 'diseases' (see `ss.modules.module_types()`), and 'custom', for those of no standard kind (`sim.custom`) """
-    return ss.modules.module_types() + ['custom']
+    """ The kinds of module a sim keeps, e.g. 'diseases' (see `ss.internals.modules.module_types()`), and 'custom', for those of no standard kind (`sim.custom`) """
+    return ss.internals.modules.module_types() + ['custom']
 
 
 def flatten(items):
@@ -31,80 +31,49 @@ def sort_inputs(models, kwargs, pars, given, names):
     """
     Sort what `ss.Sim()` is given into the modules by kind, the settings of the sim, and the values of the model's parameters; not for the user
 
-    The model (modules, transitions, or dicts of settings, given as arguments), `modules=`, `pars=`, and the other keywords can each
-    hold any of the three. Each step below takes one of them out:
-
-    1. `take_modules()`: the modules given with `modules=`, or in `pars=`, are part of the model
-    2. `settings_in_models()`: a dict in the model holds settings of the sim (the keywords given win)
-    3. the modules given in a dict of settings (e.g. `diseases=`) are as if given by keyword
-    4. `model_pars()`: a keyword that is not a setting of the sim is a value of a parameter of the model, as in `pars=`
-    5. `sort_by_kind()`: the model's modules (transitions made a disease) are sorted into their kinds
-    6. `settings_in_pars()`: a name in `pars=` that is a setting of the sim, and not a parameter of the model, is a setting
+    The model (modules or transitions, given as arguments) is sorted by kind, after the modules given by kind (e.g. `diseases=`). A keyword that is
+    not a setting of the sim is a value of a parameter of the model, as in `pars=`, which holds only those: a setting there raises when the sim is
+    initialized, as any name that is no parameter does (see `ss.solvers.build.unknown_par()`), unless it was given to the sim as `ss.par`, to fit it,
+    when `pars=` gives its value (`pars=fit.pars`).
 
     Args:
         models (list): the arguments, the model
         kwargs (dict): the keywords that `ss.Sim()` does not name, e.g. `n_agents=`, or `beta=` for a parameter of the model
-        pars (dict/SimPars): `pars=`
-        given (dict): the arguments that `ss.Sim()` names (e.g. `label=`, `diseases=`), with None for those not given
+        pars (dict): `pars=`
+        given (dict): the modules given by kind (e.g. `diseases=`), with None for those not given
         names (dict): the names of the variables of the code that made the sim (see `ss.utils.caller_names()`)
 
     Returns:
         An `sc.obj` with `mods` (the modules by kind; `modules` for those sorted when the sim is initialized), `settings` (the sim's settings by name), and `par_values` (the values of the model's parameters by name, or None)
     """
+    check_models(models)
+    ss.internals.v3_deprecations.check('Sim', '__init__', kwargs) # E.g. modules=, which Starsim 3 took
     kwargs = dict(kwargs)
-    models, pars = take_modules(models, kwargs, pars)
-    kwargs = settings_in_models(models, kwargs, given)
-    kinds = ['demographics', 'connectors', 'networks', 'diseases', 'interventions', 'analyzers', 'custom'] # In the order of ss.Sim()'s arguments, the order they are named and copied in
-    mods = {key:(kwargs.pop(key) if given[key] is None and key in kwargs else given[key]) for key in kinds} # Modules given in a dict of settings are named and ordered as if given by keyword
-    mods['modules'] = None # Those of a whole ss.SimPars, or of a kind given by name (see sort_by_kind()), to sort when the sim is initialized
-    pars = model_pars(kwargs, ss.SimPars.names(), pars)
-    models = make_disease(models, names)
-    mods['diseases'] = make_disease(mods['diseases'], names)
+    if isinstance(pars, ss.SimPars):
+        errormsg = 'pars= holds the values of the model\'s parameters, not the settings of the sim (ss.SimPars): give those as keywords, e.g. ss.Sim(sir, **settings)'
+        raise TypeError(errormsg)
+    pars = dict(model_pars(kwargs, ss.SimPars.names(), pars) or {})
+    misplaced = [key for key in pars if key in module_kinds() + ['modules', 'people']]
+    if misplaced:
+        errormsg = f'pars= holds the values of the model\'s parameters, not modules: give {misplaced[0]}= to ss.Sim() itself, e.g. ss.Sim({misplaced[0]}=...), or the modules as arguments, ss.Sim(sir, net)'
+        raise TypeError(errormsg)
+    kwargs |= {key:pars.pop(key) for key in list(pars) if isinstance(kwargs.get(key), ss.par)} # A setting given as ss.par (e.g. n_agents=ss.par(...), to fit it) takes its value from pars= (pars=fit.pars)
+    mods = {key:given[key] for key in ['demographics', 'connectors', 'networks', 'diseases', 'interventions', 'analyzers', 'custom']} # In the order of ss.Sim()'s arguments, the order they are named and copied in
+    mods['modules'] = None # Those of a kind given by name (see sort_by_kind()), to sort when the sim is initialized
+    models = make_disease(list(models), names, mods)
+    mods['diseases'] = make_disease(mods['diseases'], names, mods)
     sort_by_kind(models, mods)
-    settings, par_values = settings_in_pars(pars, kwargs, given, given_modules(dict(enumerate(models)), mods))
-    return sc.obj(mods=mods, settings=settings, par_values=par_values)
+    return sc.obj(mods=mods, settings=kwargs, par_values=pars or None)
 
 
-def take_modules(models, kwargs, pars):
-    """
-    The model, with the modules given with `modules=` (by keyword, or in a dict of settings other than a whole `ss.SimPars`) as part of it, sorted by kind as
-    arguments are (those of no standard kind are kept in `sim.custom`); and a whole `ss.SimPars` given as `pars=`, or the modules by kind in `pars=`, as if
-    given in place of the model. Takes `modules=` out of `kwargs`, and returns the model and what is left of `pars`.
-    """
-    models = list(models)
-    mods = kwargs.pop('modules', None)
-    if mods is not None:
-        models.append(mods)
-    for i,arg in enumerate(models):
-        if isinstance(arg, dict) and not isinstance(arg, ss.SimPars) and 'modules' in arg:
-            arg = dict(arg)
-            mods = arg.pop('modules')
-            models[i] = arg
-            if mods is not None:
-                models.append(mods)
-    if isinstance(pars, dict) and not isinstance(pars, ss.SimPars) and 'modules' in pars:
-        pars = dict(pars)
-        mods = pars.pop('modules')
-        if mods is not None:
-            models.append(mods)
-    models = [arg for arg in models if arg is not None]
-    kinds = module_kinds()
-    if isinstance(pars, ss.SimPars): # The sim's settings as a whole, e.g. ss.Sim(pars=sim.pars), as if given in place of the model
-        models, pars = models + [pars], None
-    elif isinstance(pars, dict) and any(key in kinds for key in pars): # Modules in pars=, as if given in a dict in place of the model
-        models, pars = models + [{key:val for key,val in pars.items() if key in kinds}], {key:val for key,val in pars.items() if key not in kinds}
-    return models, pars
-
-
-def settings_in_models(models, kwargs, given):
-    """ The keywords, with the settings in the dicts of the model (e.g. `ss.Sim(dict(n_agents=1000))`) added, those given outright winning; what is not a dict must be the model """
+def check_models(models):
+    """ Check that the arguments are the model: modules, their classes, functions of the sim (each becomes a module's step()), or transitions, alone or in lists """
     for arg in models:
-        if isinstance(arg, dict):
-            kwargs = sc.mergedicts({k:v for k,v in arg.items() if given.get(k) is None}, kwargs) # A keyword given outright wins over the same key in the dict
-        elif not all(isinstance(obj, ss.Module) or ss.transitions.is_declaration(obj) or callable(obj) for obj in (arg if isinstance(arg, (list, tuple)) else [arg])): # A module's class, or a function of the sim (which becomes a module's step()), is made a module as for any kind
-            errormsg = f'ss.Sim() takes the model (modules, their classes, functions of the sim, or transitions, or lists of them) or a dict of parameters as positional arguments, not {type(arg).__name__}; give everything else by keyword, e.g. label="..."'
+        if not all(isinstance(obj, ss.Module) or ss.internals.transitions.is_declaration(obj) or callable(obj) for obj in (arg if isinstance(arg, (list, tuple)) else [arg])):
+            fix = 'give the settings of the sim by keyword, e.g. ss.Sim(sir, n_agents=1000), or a dict of them as ss.Sim(sir, **settings)' if isinstance(arg, dict) else 'give everything else by keyword, e.g. label="..."'
+            errormsg = f'ss.Sim() takes the model (modules, their classes, functions of the sim, or transitions, or lists of them) as positional arguments, not {type(arg).__name__}: {fix}'
             raise TypeError(errormsg)
-    return kwargs
+    return
 
 
 def model_pars(kwargs, settings, pars=None):
@@ -116,7 +85,7 @@ def model_pars(kwargs, settings, pars=None):
         settings (set): the names of the settings of the sim
         pars (dict): the values given as `pars=`
     """
-    model = [key for key in kwargs if key not in settings and key not in ss.v3_deprecations.keys('Sim')]
+    model = [key for key in kwargs if key not in settings and key not in ss.internals.v3_deprecations.keys('Sim')]
     if model:
         pars = sc.mergedicts(pars, {key:kwargs.pop(key) for key in model})
     return pars
@@ -136,33 +105,6 @@ def sort_by_kind(models, mods):
     return
 
 
-def settings_in_pars(pars, kwargs, given, mods):
-    """
-    The settings of the sim, and the values of the model's parameters by name, from `pars=` and the other keywords
-
-    `pars=` can hold settings of the sim too (as in Starsim 3), e.g. `pars=dict(n_agents=1000, beta=0.1)`: a name is a setting if no parameter of the model has it
-    (so `pars=fit.pars` works with a parameter called `dur`, and `pars=dict(dur=10)` with a network that has one); a keyword given outright wins over it.
-    A setting given as `ss.par` (e.g. `n_agents=ss.par(...)`, when it is fitted) takes its value from `pars=` too (`pars=fit.pars`).
-
-    Args:
-        pars (dict): `pars=`, with the values given by keyword (see `model_pars()`)
-        kwargs (dict): the other keywords, the settings
-        given (dict): the arguments that `ss.Sim()` names, with None for those not given
-        mods (list): the modules of the model, whose parameters `pars=` can set
-
-    Returns:
-        The settings by name, and the values of the model's parameters by name (or None); a name that is neither raises a `KeyError` when the sim is initialized
-    """
-    if not (isinstance(pars, dict) and len(pars)):
-        return kwargs, None
-    pars = dict(pars)
-    kwargs = kwargs | {key:pars.pop(key) for key in list(pars) if isinstance(kwargs.get(key), ss.par)}
-    names = {name for mod in mods for name in (mod.pars.keys() if getattr(mod, 'graph', None) is not None else mod.pars.bounded())} # Those pars= can set (see ss.solvers.set_values())
-    settings = {key:pars.pop(key) for key in list(pars) if (key in ss.SimPars.names() or key in ss.v3_deprecations.keys('Sim')) and key not in names}
-    kwargs = sc.mergedicts({k:v for k,v in settings.items() if given.get(k) is None}, kwargs) # A keyword given outright wins
-    return kwargs, pars or None
-
-
 def given_modules(*inputs):
     """ The modules among a sim's inputs, alone or in lists or dicts (e.g. `diseases=[sir, sis]`) """
     mods = []
@@ -173,41 +115,63 @@ def given_modules(*inputs):
     return mods
 
 
-def make_disease(arg, names):
-    """ Transitions given to the sim (alone or in a list, among modules) as one disease, named from its states (e.g. "sir"), whose results are also at the top of the sim's (`sim.results.I`) """
-    items = sc.tolist(arg) if isinstance(arg, (list, tuple)) or ss.transitions.is_declaration(arg) else None
+def make_disease(arg, names, mods):
+    """
+    Transitions given to the sim (alone or in a list, among modules) as one disease, named from its states (e.g. "sir"), whose results are also at the top of the sim's (`sim.results.I`);
+    the births, deaths, and migration of everyone among them (with no state, e.g. `ss.birth(rate=...)`) go in `mods['demographics']`, as if given as `demographics=`
+    """
+    items = sc.tolist(arg) if isinstance(arg, (list, tuple)) or ss.internals.transitions.is_declaration(arg) else None
     if items is None:
         return arg
     flat = [obj for item in items for obj in (item if isinstance(item, (list, tuple)) else [item])]
-    transitions = [obj for obj in flat if ss.transitions.is_declaration(obj)]
+    everyone = lambda obj: isinstance(obj, ss.Transition) and (getattr(obj, 'every_state', False) or (obj._inflow and not getattr(obj, 'state_given', True)))
+    pop = [obj for obj in flat if everyone(obj)]
+    if pop and isinstance(mods['demographics'], (dict, bool)):
+        errormsg = f'births, deaths, or migration of everyone (ss.birth(), ss.death(), ss.migration()) given as arguments can\'t be added to demographics={mods["demographics"]!r}: give them all in one list, e.g. demographics=[ss.birth(rate=...), ss.death(rate=...)]'
+        raise TypeError(errormsg)
+    if pop:
+        mods['demographics'] = sc.mergelists(mods['demographics'], pop)
+        flat = [obj for obj in flat if not everyone(obj)]
+        arg = flat if isinstance(arg, (list, tuple)) else None
+    transitions = [obj for obj in flat if ss.internals.transitions.is_declaration(obj)]
     if not transitions:
         return arg
     disease = ss.Disease(*transitions, _names=names)
     disease.setattribute('_implicit', True)
-    return [obj for obj in flat if not ss.transitions.is_declaration(obj)] + [disease]
+    return [obj for obj in flat if not ss.internals.transitions.is_declaration(obj)] + [disease]
 
 
 def copy_given(*inputs, copy_inputs=True):
-    """ The sim's inputs merged and copied together, so the modules given are never run themselves and can be given to other sims, and refer to each other as given; with `copy_inputs=False`, the rest is copied, but not the modules """
+    """
+    The sim's inputs merged and copied together, so that the modules given stay as they were made and can be given to other sims, and refer to each other's copies
+
+    A module made with `copy=False` (or with `copy=None`, the default, given to a sim with `copy_inputs=False`) is run itself, the first time it is given,
+    so that the user's own handle on it is the one that runs (e.g. for an object it holds that can't be copied, or that should advance). A module that a
+    sim has initialized can't be given to another sim: make it again.
+    """
     given = given_modules(*inputs)
-    if not copy_inputs: # The sim's own, as given
-        for mod in given:
-            if mod.__dict__.get('sim') is not None or getattr(mod, '_given', False):
-                errormsg = f'"{mod.name}" was already given to a sim, so it can\'t be given to another with copy_inputs=False, which runs the modules themselves: make it again, or give a copy (e.g. mod.copy())'
-                raise ValueError(errormsg)
-        memo = {id(mod):mod for mod in given} # Shared, so what refers to a module refers to the module itself
-        return sc.mergedicts(*[sc.dcp(inp, memo=memo) for inp in inputs])
-    for mod in given: # Marked, so that what is added to them later, which this sim would never see, raises (see ss.Module.check_not_given())
+    for mod in given:
+        if mod._copy is None: # As the sim says
+            mod.setattribute('_copy', bool(copy_inputs))
+    memo = {id(mod):mod for mod in given if not mod._copy and not mod._given} # The sim's own: what refers to one refers to the module itself
+    for mod in given:
+        if mod.pre_initialized: # Holding what its sim made of it (its people, results, ...), so a copy of it would not start afresh
+            sim = mod.__dict__.get('sim')
+            by = f'the sim "{sim.label}"' if getattr(sim, 'label', None) else 'another sim'
+            errormsg = f'"{mod.name}" was initialized by {by}, so it can\'t be given to this one: make it again' + ('' if mod._copy else ', or have the sim run a copy of it (copy=True of the module, or copy_inputs=True of the sim)')
+            raise ValueError(errormsg)
+        if id(mod) not in memo:
+            try:
+                memo[id(mod)] = sc.dcp(mod, memo=memo)
+            except Exception as E:
+                errormsg = f'"{mod.name}" could not be copied for the sim ({ss.utils.copy_error(E)}). Build what can\'t be copied (e.g. a lock, an open file, or a connection) in its init_post(), which each sim runs, or make it with copy=False, so that the sim runs the module itself'
+                raise ValueError(errormsg) from E
         mod.setattribute('_given', True)
-    out = sc.mergedicts(*inputs, _copy=True)
-    for mod in given_modules(out): # The sim's own copies are its to change, and hold their own results (also if the module given was given to a sim before)
-        mod.setattribute('_given', False)
-        if isinstance(getattr(mod, 'results', None), ss.Results):
-            mod.results.setattribute('_given_to', None)
-    for mod in given: # The modules given hold no results (the sim runs its copies), so reading one says where they are
-        if isinstance(getattr(mod, 'results', None), ss.Results) and not len(mod.results):
-            mod.results.setattribute('_given_to', mod.name)
-    return out
+        if mod._copy and isinstance(getattr(mod, 'results', None), ss.Results): # The copy holds its own results, and the module given none, so reading one says where they are
+            memo[id(mod)].results.setattribute('_given_to', None)
+            if not len(mod.results):
+                mod.results.setattribute('_given_to', mod.name)
+    return sc.mergedicts(*[sc.dcp(inp, memo=memo) for inp in inputs])
 
 
 class SimPars(ss.Pars):
@@ -295,7 +259,7 @@ class SimPars(ss.Pars):
 
     def check_key_mismatch(self, pars):
         """ As for any parameters, but a setting of Starsim 3's says what replaces it """
-        ss.v3_deprecations.check('Sim', '__init__', pars)
+        ss.internals.v3_deprecations.check('Sim', '__init__', [key for key in pars if key not in self]) # Not modules, the slot for those to sort
         return super().check_key_mismatch(pars)
 
     @classmethod
@@ -334,7 +298,7 @@ class SimPars(ss.Pars):
 
     def validate_sim_pars(self):
         """ Check each of the settings """
-        self.verbose = ss.parameters.check_verbose(self.verbose)
+        self.verbose = ss.internals.parameters.check_verbose(self.verbose)
         self.validate_whole()
         self.validate_agents()
         self.solver = ss.solvers.as_solver(self.solver) # A solver by name is the solver itself, e.g. 'ode' is ss.solvers.ode(); the one that runs, if 'auto', is chosen when the sim is initialized (see ss.solvers.choose_solver())
@@ -382,7 +346,7 @@ class SimPars(ss.Pars):
     def validate_modules(self):
         """ Check the modules given, make modules of what are not yet (e.g. 'sir'), and sort them by kind """
         self.validate_demographics() # Before the modules are made
-        modmap = ss.modules.module_map()
+        modmap = ss.internals.modules.module_map()
         for modkey in modmap.keys():
             if not isinstance(self[modkey], ss.ndict):
                 self[modkey] = flatten(self[modkey]) # E.g. a helper that returns several interventions
@@ -478,7 +442,7 @@ class SimPars(ss.Pars):
         Returns a flat list of (source_key, ss.Module) tuples, where the source is the kind it was given as (e.g. 'diseases', or 'modules')
         """
         out = []
-        classes = ss.modules.find_modules() # Each module class to choose from by name, by kind, e.g. ss.SIR in diseases
+        classes = ss.internals.modules.find_modules() # Each module class to choose from by name, by kind, e.g. ss.SIR in diseases
         classes['modules'] = classes['custom'] = sc.obj({k:v for vv in classes.values() for k,v in vv.items()}) # Modules of any kind, to sort by kind (those given to the sim as arguments), or of no standard kind, kept where they are given (custom=)
         for modkey in classes.keys():
             for i,mod in enumerate(self.given_list(modkey)):
@@ -515,7 +479,7 @@ def as_module(mod, modkey, classes, i=0):
         classes (dict): the classes it can be by name, e.g. {'sir': ss.SIR}
         i (int): its place among those of its kind, for the error if it is not one
     """
-    expected_cls = ss.modules.module_map().get(modkey, ss.Module) # The base class of the kind, e.g. ss.Disease
+    expected_cls = ss.internals.modules.module_map().get(modkey, ss.Module) # The base class of the kind, e.g. ss.Disease
 
     if isinstance(mod, str): # By name, e.g. 'sir', as a dict with only its type
         mod = dict(type=mod)
@@ -543,6 +507,11 @@ def as_module(mod, modkey, classes, i=0):
 
     if not isinstance(mod, ss.Module) and callable(mod): # A function, as the step() of a module of this kind
         mod = expected_cls.from_func(mod)
+
+    if modkey == 'custom' and module_kind(mod) != 'custom': # One way to give each module: custom= is for those of no standard kind
+        kind = module_kind(mod)
+        errormsg = f'custom= is for modules of no standard kind, but {type(mod).__name__} is one of the {kind}: give it as {kind}=, or as an argument of ss.Sim(), which sorts the modules by kind'
+        raise TypeError(errormsg)
 
     structural = modkey in ['networks', 'diseases'] # The sim relies on what these are; a module in any other slot only needs to step, e.g. ss.modify() in interventions=
     if not isinstance(mod, expected_cls if structural else (expected_cls, ss.Module)):

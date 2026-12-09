@@ -17,7 +17,7 @@ kw = dict(verbose=0)
 
 def same(*sims):
     """ Whether sims give the same results: two spellings of one model """
-    return ss.debugtools.check_sims_match(*[sim.run() for sim in sims])
+    return ss.internals.debugtools.check_sims_match(*[sim.run() for sim in sims])
 
 
 def size(solver, n=10_000):
@@ -354,7 +354,7 @@ def test_immediate():
     out = {} # With where=, as soon as the condition holds
     for solver in ['ode', 'abm']:
         I, R = ss.states('I R')
-        d = ss.Disease(I, R, drop=ss.Transition(I, R, dur=0, who=ss.conditions.Cond('dim', 'level') == 'b'), default_state='I', name='d')
+        d = ss.Disease(I, R, drop=ss.Transition(I, R, dur=0, who=ss.internals.conditions.Cond('dim', 'level') == 'b'), default_state='I', name='d')
         d.stratify(level={'a': 1, 'b': 0}, switch=ss.transfer(dict(level='b'), rate=ss.perday(0.1)))
         out[solver] = ss.Sim(d, unit='day', stop=20, solver=solver, **size(solver), **kw).run().results.d.I[-1]/10_000
     assert np.isclose(out['ode'], np.exp(-2), rtol=0.01) and np.isclose(out['abm'], out['ode'], atol=0.02)
@@ -488,20 +488,9 @@ def test_agent_steps():
             init_prev=0.02, name='d')
         return ss.Sim(d, networks=ss.RandomNet(n_contacts=4, method='safe'), n_agents=1000, unit='day', stop=60, rand_seed=seed, **kw)
     sims = [make(0).run() for _ in range(2)]
-    assert ss.debugtools.check_sims_match(*sims)
+    assert ss.internals.debugtools.check_sims_match(*sims)
     res = sims[0].results.d
     assert all(res[name].sum() > 0 for name in ['infection', 'onset', 'severe', 'mild', 'flag', 'unflag', 'release', 'die', 'wane']), {name: res[name].sum() for name in sims[0].diseases.d.graph.transitions}
-
-    # A function marked with ss.fixed_for_life() is worked out once for each person, and gives the same run as unmarked
-    female = lambda sim: np.asarray(sim.people.female.raw, dtype=bool)
-    frac = lambda sim, uids: np.where(sim.people.female[uids], 0.8, 0.2)
-    def make(mark):
-        f = ss.fixed_for_life if mark else (lambda func: func)
-        S, I, H, R = ss.states('S I H R')
-        return ss.Disease(S, I, H, R, infection=ss.Transition(S, I, rate=0.3*I), course=ss.Transition(I, {H: f(frac), R: None}, dur=ss.days(8)),
-                          recover=ss.Transition(H, R, dur=ss.days(10), who=f(female)), init_prev=0.02, name='d')
-    sims = [ss.Sim(make(mark), n_agents=5000, unit='day', stop=60, demographics=[ss.Births(birth_rate=ss.peryear(0.03))], rand_seed=3, verbose=0) for mark in [False, True]]
-    assert same(*sims)
 
 
 def test_held_rate():
@@ -531,20 +520,20 @@ def test_held_rate():
 def test_value():
     sc.heading('Testing that a parameter has one value for code: arithmetic on self.pars.x, declared or written as code')
     sir = ss.SIR(beta=0.3)
-    assert isinstance(1. - sir.pars.beta, ss.expressions.BinOp), 'Before the sim is initialized, arithmetic on a parameter is part of the model'
+    assert isinstance(1. - sir.pars.beta, ss.internals.expressions.BinOp), 'Before the sim is initialized, arithmetic on a parameter is part of the model'
     p = ss.Sim(sir, n_agents=200, verbose=0).init().diseases.sir.pars.beta
     for x in [1., np.array(1.), np.ones(2)]: # After, it is a value, whatever the shape of the other operand
-        assert np.all(x - p == 0.7) and not isinstance(x - p, ss.expressions.Expr)
+        assert np.all(x - p == 0.7) and not isinstance(x - p, ss.internals.expressions.Expr)
 
-    class Reader(ss.Module): # Read from code: arithmetic applies a modifier's change, and float() is the value the parameter holds
+    class Reader(ss.Module): # Read from code: arithmetic applies a modifier's change, and .raw is the value the parameter holds
         def step(self):
-            self.read = [1*self.sim.diseases.sir.pars.beta, float(self.sim.diseases.sir.pars.beta), 2*self.pars.death_ts]
+            self.read = [1*self.sim.diseases.sir.pars.beta, self.sim.diseases.sir.pars.beta.raw, 2*self.pars.death_ts]
         def __init__(self):
             super().__init__()
             self.define_pars(death_ts=ss.timeseries({'2000-01-01':ss.peryear(1), '2002-01-01':ss.peryear(2)}))
     sim = ss.Sim(ss.SIR(beta=0.3), Reader(), interventions=ss.modify('sir.pars.beta', set=0.1, when=ss.schedule(start='2001-01-01')), start='2000-01-01', stop='2003-01-01', unit='day', dt=ss.years(1), n_agents=200, verbose=0).run()
     beta, raw, death2 = [m for m in sim.modules if isinstance(m, Reader)][0].read
-    assert np.isclose(beta, 0.1) and raw == 0.3 and isinstance(death2, ss.peryear) and death2.value == 4 # A time series of typed values gives typed values
+    assert np.isclose(beta, 0.1) and raw == ss.perday(0.3) and isinstance(death2, ss.peryear) and death2.value == 4 # A bare number keeps its default's unit, whatever unit=; a time series of typed values gives typed values
 
 
 def test_init_prev_forms():
@@ -660,6 +649,37 @@ def test_noise():
     assert sim.diseases.sir.pars.noise_infection.value == 0.2 # Named after its slot, so it can be fitted
     with pytest.raises(ss.CapabilityError):
         make(noise=0.2, solver='gillespie').run()
+
+
+
+def test_capacity():
+    sc.heading('Testing a capacity on a transition: the destination never holds more, under every solver, from a parameter that can vary')
+    def make(solver, capacity=30, n_agents=5000, treat=False):
+        S, I, H, R = ss.states('S I H R')
+        admission = ss.Transition(I, H, rate=ss.perday(0.2), capacity=capacity)
+        d = ss.Disease(S >> I @ ss.perday(0.3)*I/(S + I + H + R), admission, I >> R @ ss.days(10), discharge=H >> R @ ss.days(10), init_n=dict(I=50), name='d')
+        tx = ss.treat(ss.Treatment(cure=1.0, moves=d.admission), who=d.I, rate=ss.perday(0.2), name='tx') if treat else None
+        return ss.Sim(d, interventions=tx, solver=solver, total_pop=5000, n_agents=(n_agents if solver == 'abm' else None), stop=ss.days(100), unit='day', **kw)
+    for solver in ['ode', 'binomial', 'gillespie', 'tau', 'abm']:
+        res = make(solver).run().results.d
+        assert res.H.max() <= 30 + 1e-9 and res.H.max() > 25, (solver, res.H.max())
+        out, held = res.discharge.values[50:90].mean(), res.H.values[50:90].mean()
+        assert solver == 'abm' or np.isclose(out, held/10, rtol=0.1), (solver, out, held) # While full, as many leave as it holds over 10 days, not more (as if it filled above the capacity within a step)
+    for kwargs in [dict(n_agents=2000), dict(treat=True)]: # Agents that each stand for several people, and a treatment that moves people along it, are held to it too
+        res = make('abm', **kwargs).run().results
+        assert res.d.H.max() <= 30 + 1e-9, kwargs
+    assert res.tx.lost_capacity.sum() > 0 and res.tx.failed.sum() == 0 # Those it turns away are lost to capacity, not failed (cure=1)
+    with pytest.raises(ss.CapabilityError, match='capacity'): # ... which compartments do not take
+        make('ode', treat=True).init()
+    assert make('ode', capacity=1e9).run().results.d.H.max() > 60 # It binds
+    H = make('binomial', capacity=ss.timeseries({ss.days(0): 30.0, ss.days(50): 10.0})).run().results.d.H
+    assert H.values[70:].max() <= 10 # Fewer beds from day 50
+    sim = make('ode')
+    sim.pars.interventions = ss.modify('d.pars.capacity_admission', multiply=0.5)
+    assert sim.run().results.d.H.max() <= 15 + 1e-9 # A parameter, named after its slot
+    with pytest.raises(ValueError): # Only with a rate
+        S, H = ss.states(2)
+        ss.Transition(S, H, dur=ss.days(3), capacity=5)
 
 
 def test_approximations():

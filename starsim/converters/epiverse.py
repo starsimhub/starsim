@@ -36,7 +36,7 @@ loaded = {} # The database, by version, once read
 def load(version=version):
     """ The entries of the database, downloaded on first use into starsim_data's cache """
     if version not in loaded:
-        ssd = ss.data.starsim_data()
+        ssd = ss.internals.data.starsim_data()
         try:
             path = ssd.cache.cached_download(url.format(version=version), filename=f'epiparameterDB_{version}.json', subdir='epiparameter', verbose=False)
         except OSError as E:
@@ -276,7 +276,7 @@ def contact_matrix(source):
         df = pd.read_csv(source, index_col=0)
     df.index = [str(i) for i in df.index]
     df.columns = [str(c) for c in df.columns]
-    if not ss.data.is_age_index(df.index):
+    if not ss.internals.data.is_age_index(df.index):
         errormsg = f'The rows of the matrix are not labeled by age group (e.g. "[0,5)"), but {list(df.index)}'
         raise ValueError(errormsg)
     df.attrs['ref'] = dict(provider='socialmixr')

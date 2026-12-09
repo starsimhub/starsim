@@ -80,6 +80,9 @@ pub fn some_binomials(rng: Rng, n: A1<f64>, prob: A1<f64>, out: A1<f64>, rows: A
 /// The number of good items in n drawn without replacement from good and bad ones, drawn one at a time (`hypergeometric()`)
 pub fn hypergeometric(rng: Rng, good: f64, bad: f64, n: f64) -> f64 {
     let (mut good, mut bad, mut n) = (to_int(good), to_int(bad), to_int(n));
+    if bad <= 0 || good <= 0 { // Nothing to draw
+        return if bad <= 0 { n as f64 } else { 0.0 };
+    }
     let flip = n > (good + bad).div_euclid(2);
     if flip {
         n = good + bad - n;
@@ -414,21 +417,25 @@ pub fn draw(rng: Rng, y: A2<f64>, p: &Program, w: &Work, dt: f64, flows: A2<f64>
     y.copy_from(new);
 }
 
-/// Move people between groups over a time dt, as whole numbers drawn at random (`move()`)
+/// Move people between groups over a time dt, as whole numbers drawn at random, each mover moving only those who were in a group before it (`move()`)
 pub fn move_people(rng: Rng, y: A2<f64>, p: &Program, dt: f64, flows: A2<f64>) {
+    let mut arrived = vec![0.0f64; if p.mov_starts.n1() > 1 { y.n1() } else { 0 }];
     for m in 0..p.mov_starts.n1().saturating_sub(1) {
-        for e in p.mov_starts.u(1, m)..p.mov_starts.u(1, m + 1) {
-            let rate = p.mov_rate.at(e);
-            if rate != 0.0 {
-                let (g, h) = (p.mov_pair.u(0, e), p.mov_pair.u(1, e));
-                let prob = -(-rate*dt).exp_m1();
-                for k in p.mov_starts.u(0, m)..p.mov_starts.u(0, m + 1) {
-                    let c = p.mov_comps.u(k);
-                    let moved = binomial(rng, y.at(c, g), prob);
+        for k in p.mov_starts.u(0, m)..p.mov_starts.u(0, m + 1) {
+            let c = p.mov_comps.u(k);
+            for e in p.mov_starts.u(1, m)..p.mov_starts.u(1, m + 1) {
+                let rate = p.mov_rate.at(e);
+                if rate != 0.0 {
+                    let (g, h) = (p.mov_pair.u(0, e), p.mov_pair.u(1, e));
+                    let moved = binomial(rng, y.at(c, g) - arrived[g], -(-rate*dt).exp_m1());
                     y.set(c, g, y.at(c, g) - moved);
                     y.add(c, h, moved);
+                    arrived[h] += moved;
                     flows.add(p.n_trans + m, g, moved);
                 }
+            }
+            for e in p.mov_starts.u(1, m)..p.mov_starts.u(1, m + 1) { // For the next compartment
+                arrived[p.mov_pair.u(1, e)] = 0.0;
             }
         }
     }

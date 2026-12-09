@@ -33,7 +33,7 @@ def names():
     import starsim.library as ssl
     out = {}
     def add(name, obj):
-        if not (callable(obj) or type(obj).__module__.startswith('starsim')): # Data (e.g. ss.data.world) has no docs of its own, but Starsim's objects (ss.options) do
+        if not (callable(obj) or type(obj).__module__.startswith('starsim')): # Data (e.g. ss.internals.data.world) has no docs of its own, but Starsim's objects (ss.options) do
             return
         out[name] = obj
         if inspect.isclass(obj):

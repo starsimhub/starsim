@@ -103,7 +103,7 @@ class StaticNet(ss.Network):
         self.nx_graph = graph if callable(graph) else None # A function that makes the graph (not self.graph, which is the graph of states and transitions of a declared model)
         self.graph_edges = None if graph is None or callable(graph) else graph_edges(graph) # A graph given, as its edges: not kept itself, since deep-copying and searching a large one is slow
         self.define_pars(**self.graph_pars())
-        self.graph_kwargs = {} if self.own_graph else {k:kwargs.pop(k) for k in list(kwargs) if k not in self.pars and k not in ss.modules.module_args} # Other arguments are passed to the graph generator
+        self.graph_kwargs = {} if self.own_graph else {k:kwargs.pop(k) for k in list(kwargs) if k not in self.pars and k not in ss.internals.modules.module_args} # Other arguments are passed to the graph generator
         self.update_pars(pars, **kwargs)
         self.dist = ss.Dist(name='StaticNet')
         return

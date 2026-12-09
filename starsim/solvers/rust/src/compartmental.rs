@@ -62,122 +62,84 @@ pub const LOAD: i64 = 23;
 pub const STORE: i64 = 24;
 pub const GROUP: i64 = 25; // A count in the group each rate is for (compartmental.py's GROUP)
 pub const NOISE: i64 = 26; // Gamma white noise on a rate, under the chain binomial (compartmental.py's NOISE)
+pub const LATCH: i64 = 27; // A modifier's until=: on once its when= holds, until its until= does, worked out at the start of the step (compartmental.py's LATCH)
 
 pub const GOLDEN: u64 = 0x9e3779b97f4a7c15;
 pub const SPARSE_FLOWS: usize = 256; // The flows above which the exact solver by place follows only the compartments that hold anyone
 pub const ROW_GROUPS: usize = 50; // The groups from which a draw for every group is made as a vectorized row
 
-/// The flows of a compartmental model (`kernels.Program`; see `fields` there)
-#[derive(Clone, Copy)]
-pub struct Program {
-    pub n_trans: usize,
-    pub src: A1<i64>,
-    pub named: A1<u8>,
-    pub index: A1<i64>,
-    pub record: A1<i64>,
-    pub inflow: A2<f64>,
-    pub fixed: A2<f64>,
-    pub mult: A2<f64>,
-    pub depth: usize,
-    pub starts: A1<i64>,
-    pub ops: A1<i64>,
-    pub args: A1<i64>,
-    pub consts: A2<f64>,
-    pub set_starts: A1<i64>,
-    pub set_comps: A1<i64>,
-    pub set_w: A1<i64>,
-    pub people: A1<i64>,
-    pub has_det: bool,
-    pub det: A1<u8>,
-    pub places: A1<i64>,
-    pub n_places: usize,
-    pub exp_set: A1<i64>,
-    pub exp_n: A1<u8>,
-    pub rel_trans: A2<f64>,
-    pub levels: A2<i64>,
-    pub sizes: A1<i64>,
-    pub block: A1<i64>,
-    pub contacts: A3<f64>,
-    pub use_: A2<u8>,
-    pub mat: A3<f64>,
-    pub sh_pair: A2<i64>,
-    pub sh_val: A1<f64>,
-    pub tgt_starts: A1<i64>,
-    pub tgt_comp: A1<i64>,
-    pub tgt_w: A2<f64>,
-    pub tgt_map: A1<i64>,
-    pub tgt_rec: A1<i64>,
-    pub crd_starts: A1<i64>,
-    pub crd_index: A1<i64>,
-    pub crd_w: A2<f64>,
-    pub crd_parent: A1<i64>,
-    pub maps: A3<f64>,
-    pub n_movers: usize,
-    pub mov_starts: A2<i64>,
-    pub mov_comps: A1<i64>,
-    pub mov_pair: A2<i64>,
-    pub mov_rate: A1<f64>,
-    pub mov_base: A1<f64>,
-    pub mov_par: A1<i64>,
-    pub src_starts: A1<i64>,
-    pub src_flows: A1<i64>,
-    pub src_chain: A1<i64>,
-    pub src_stage: A1<i64>,
-    pub src_last: A1<i64>,
-    pub local: bool,
-    pub pl_starts: A1<i64>,
-    pub pl_groups: A1<i64>,
-    pub tgt_par: A1<i64>,
-    pub crd_par: A1<i64>,
+/// A struct of views of one of compartmental.py's namedtuples, and its binding (`bind()`), which reads each field by its name (see
+/// `bind::fields()`): this list is the only copy of the namedtuple's, in any order, and a field on either side but not the other is an error.
+/// `#[w]` marks an array that a kernel writes to.
+macro_rules! namedtuple {
+    ($(#[$doc:meta])* $name:ident { $($(#[$w:ident])? $f:ident: $t:ty,)* }) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy)]
+        pub struct $name { $(pub $f: $t,)* }
+
+        impl $name {
+            pub fn bind<'py>(o: &pyo3::Bound<'py, pyo3::PyAny>, k: &mut bind::Keep<'py>) -> pyo3::PyResult<Self> {
+                let mut f = bind::fields(o, stringify!($name), &[$(stringify!($f)),*])?.into_iter();
+                Ok(Self { $($f: bind::Field::read(&f.next().unwrap(), k, namedtuple!(@write $($w)?))?,)* })
+            }
+        }
+    };
+    (@write) => { false };
+    (@write w) => { true };
 }
 
-/// A movement register (`kernels.Register`)
-#[derive(Clone, Copy)]
-pub struct Register {
-    pub starts: A1<i64>,
-    pub src: A1<i64>,
-    pub dst: A1<i64>,
-    pub n: A1<f64>,
-    pub sel: A1<i64>,
-    pub sel_starts: A1<i64>,
-    pub sel_comps: A1<i64>,
-    pub sel_to: A1<i64>,
-    pub ent_starts: A1<i64>,
-    pub ent_comps: A1<i64>,
-    pub ent_w: A2<f64>,
-    pub pg_starts: A1<i64>,
-    pub pg_groups: A1<i64>,
-    pub step: i64,
+namedtuple! {
+    /// The flows of a compartmental model (`kernels.Program`; see `fields` there)
+    Program {
+        // The flows
+        n_trans: usize, src: A1<i64>, named: A1<u8>, index: A1<i64>, record: A1<i64>, #[w] inflow: A2<f64>, #[w] fixed: A2<f64>, #[w] mult: A2<f64>,
+        // The rates that change within a step
+        depth: usize, starts: A1<i64>, ops: A1<i64>, args: A1<i64>, #[w] consts: A2<f64>,
+        set_starts: A1<i64>, set_comps: A1<i64>, set_w: A1<i64>, people: A1<i64>, has_det: bool, det: A1<u8>, places: A1<i64>, n_places: usize,
+        // Exposure to each infectious state
+        exp_set: A1<i64>, exp_n: A1<u8>, #[w] rel_trans: A2<f64>, levels: A2<i64>, sizes: A1<i64>, block: A1<i64>, contacts: A3<f64>,
+        r#use: A2<u8>, mat: A3<f64>, sh_pair: A2<i64>, #[w] sh_val: A1<f64>,
+        // Where the flows go
+        tgt_starts: A1<i64>, tgt_comp: A1<i64>, #[w] tgt_w: A2<f64>, tgt_map: A1<i64>, tgt_rec: A1<i64>,
+        crd_starts: A1<i64>, crd_index: A1<i64>, #[w] crd_w: A2<f64>, crd_parent: A1<i64>, maps: A3<f64>,
+        // Movement between groups
+        n_movers: usize, mov_starts: A2<i64>, mov_comps: A1<i64>, mov_pair: A2<i64>, #[w] mov_rate: A1<f64>, mov_base: A1<f64>, mov_par: A1<i64>,
+        // For the stochastic solvers: the flows in the order they are drawn, grouped by the compartment they leave
+        src_starts: A1<i64>, src_flows: A1<i64>, src_chain: A1<i64>, src_stage: A1<i64>, src_last: A1<i64>,
+        // For the exact solver when places do not affect each other within a step: see gillespie_places()
+        local: bool, pl_starts: A1<i64>, pl_groups: A1<i64>,
+        // Branch fractions that vary in time
+        tgt_par: A1<i64>, crd_par: A1<i64>,
+        // The time fraction between places, if its amount changes during the run (see ss.solvers.ContactRates.varying_amount())
+        sh_par: A1<i64>, sh_base: A1<f64>,
+        // The most a transition's destination can hold (ss.Transition(capacity=)): see cap_flows()
+        cap_par: A1<i64>, cap_set: A1<i64>,
+    }
 }
 
-/// The deliveries of a whole run (`kernels.Shifts`)
-#[derive(Clone, Copy)]
-pub struct Shifts {
-    pub due: A2<u8>,
-    pub sel: A3<f64>,
-    pub cov: A3<f64>,
-    pub to: A2<i64>,
-    pub rest: A2<i64>,
-    pub take: A2<f64>,
-    pub miss: A2<i64>,
-    pub land: A3<f64>,
+namedtuple! {
+    /// A movement register (`kernels.Register`)
+    Register {
+        starts: A1<i64>, src: A1<i64>, dst: A1<i64>, n: A1<f64>, sel: A1<i64>, sel_starts: A1<i64>, sel_comps: A1<i64>, sel_to: A1<i64>, ent_starts: A1<i64>,
+        ent_comps: A1<i64>, ent_w: A2<f64>, pg_starts: A1<i64>, pg_groups: A1<i64>, step: i64,
+    }
 }
 
-/// The values worked out once a step (`kernels.Tape`)
-#[derive(Clone, Copy)]
-pub struct Tape {
-    pub ops: A1<i64>,
-    pub a: A1<i64>,
-    pub b: A1<i64>,
-    pub const_grouped: A1<u8>,
-    pub set_starts: A1<i64>,
-    pub state_starts: A1<i64>,
-    pub state_comps: A1<i64>,
-    pub places: A1<i64>,
-    pub n_places: usize,
-    pub local: bool,
-    pub people: A1<i64>,
-    pub has_frac: bool,
+namedtuple! {
+    /// The deliveries of a whole run (`kernels.Shifts`)
+    Shifts {
+        due: A2<u8>, sel: A3<f64>, cov: A3<f64>, to: A2<i64>, rest: A2<i64>, take: A2<f64>, miss: A2<i64>, land: A3<f64>, cap: A2<f64>, credit: A1<i64>,
+    }
+}
+
+pub const N_TALLY: usize = 4; // What the kernels count of each delivery, by group (compartmental.py's N_TALLY)
+
+namedtuple! {
+    /// The values worked out once a step (`kernels.Tape`)
+    Tape {
+        ops: A1<i64>, a: A1<i64>, b: A1<i64>, const_grouped: A1<u8>, set_starts: A1<i64>, state_starts: A1<i64>, state_comps: A1<i64>, places: A1<i64>,
+        n_places: usize, local: bool, people: A1<i64>, has_frac: bool,
+    }
 }
 
 /// The fixed, mult, consts, and rel_trans tables of a run (see `run()`)
@@ -245,7 +207,7 @@ pub fn set_targets(p: &Program) {
     }
 }
 
-/// The rates of the movers whose rate is a parameter, from its value at a step or stage (`set_movers()`)
+/// The rates of the movers whose rate is a parameter, and the time fraction between places if its amount is one, from its value at a step or stage (`set_movers()`)
 #[inline(always)]
 pub fn set_movers(p: &Program) {
     for e in 0..p.mov_par.len() {
@@ -253,31 +215,82 @@ pub fn set_movers(p: &Program) {
             p.mov_rate.set(e, p.mov_base.at(e)*p.consts.at(p.mov_par.u(e), p.mov_pair.u(0, e)));
         }
     }
+    for e in 0..p.sh_par.len() {
+        if p.sh_par.at(e) >= 0 {
+            let v = p.sh_base.at(e)*p.consts.at(p.sh_par.u(e), 0);
+            p.sh_val.set(e, if p.sh_pair.at(0, e) == p.sh_pair.at(1, e) { crate::draws::max(1.0 + v, 0.0) } else { v });
+        }
+    }
 }
 
 pub fn parts(p: &Program) -> [A2<f64>; 4] { [p.fixed, p.mult, p.consts, p.rel_trans] }
 
+/// Hold each transition with a capacity to it after each substep, giving back to its source as many as it took over it (`cap_flows()`)
+pub fn cap_flows(y: A2<f64>, p: &Program, flows: A2<f64>, whole: bool) {
+    use crate::draws::min;
+    let ng = y.n1();
+    for f in 0..p.cap_par.len() {
+        if p.cap_par.at(f) < 0 {
+            continue;
+        }
+        let (s, i) = (p.cap_set.u(f), p.index.u(f));
+        let mut held = 0.0;
+        for k in p.set_starts.u(s)..p.set_starts.u(s + 1) {
+            for g in 0..ng {
+                held += y.at(p.set_comps.u(k), g);
+            }
+        }
+        let mut took = 0.0;
+        for g in 0..ng {
+            took += flows.at(i, g);
+        }
+        let mut back = min(held - p.consts.at(p.cap_par.u(f), 0), took);
+        if whole {
+            back = (back - 1e-9).ceil();
+        }
+        if back <= 0.0 {
+            continue;
+        }
+        for g in 0..ng { // Each group's share, of what is left to give back and of what is left of those taken
+            let mut share = if took > 0.0 { back*flows.at(i, g)/took } else { 0.0 };
+            if whole {
+                share = min(min((share - 1e-9).ceil(), flows.at(i, g)), back);
+            }
+            took -= flows.at(i, g);
+            back -= share;
+            for k in p.set_starts.u(s)..p.set_starts.u(s + 1) {
+                let c = p.set_comps.u(k);
+                let moved = min(share, y.at(c, g));
+                y.set(c, g, y.at(c, g) - moved);
+                y.add(p.src.u(f), g, moved);
+                flows.set(i, g, flows.at(i, g) - moved);
+                share -= moved;
+            }
+        }
+    }
+}
+
 /// Take one timestep (`step()`): the ODE by Euler or RK4, or the rates for the stochastic solvers, which hand them to `draw()` or `event()`
 #[allow(clippy::too_many_arguments)]
-pub fn step(rng: Rng, y: A2<f64>, p: &Program, w: &Work, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, varying: bool) {
+pub fn step(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, varying: bool) {
     if y.n1() == 1 {
-        step_one(rng, y, p, w, dt, n_sub, solver, flows, varying)
+        step_one(rng, y, latch, p, w, dt, n_sub, solver, flows, varying)
     } else {
-        step_many(rng, y, p, w, dt, n_sub, solver, flows, varying)
+        step_many(rng, y, latch, p, w, dt, n_sub, solver, flows, varying)
     }
 }
 
 /// `step()` for one group, compiled apart: the loops over groups are gone, where their set-up costs more than the arithmetic in them
 #[allow(clippy::too_many_arguments)]
-fn step_one(rng: Rng, y: A2<f64>, p: &Program, w: &Work, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, varying: bool) {
-    step_groups::<true>(rng, y, p, w, dt, n_sub, solver, flows, varying)
+fn step_one(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, varying: bool) {
+    step_groups::<true>(rng, y, latch, p, w, dt, n_sub, solver, flows, varying)
 }
 
 avx2! {
     /// `step()` for many groups, whose loops over groups are vectorized
     #[allow(clippy::too_many_arguments)]
-    pub fn step_many(rng: Rng, y: A2<f64>, p: &Program, w: &Work, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, varying: bool) {
-        step_groups::<false>(rng, y, p, w, dt, n_sub, solver, flows, varying)
+    pub fn step_many(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, varying: bool) {
+        step_groups::<false>(rng, y, latch, p, w, dt, n_sub, solver, flows, varying)
     }
 }
 
@@ -358,7 +371,7 @@ fn dp_substep(y: A2<f64>, yt: A2<f64>, dy: A3<f64>, df: A3<f64>, flows: A2<f64>,
 /// `step()`, for any number of groups, or (`ONE`) for one
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
-fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, p: &Program, w: &Work, dt: f64, mut n_sub: i64, solver: i64, flows: A2<f64>, varying: bool) {
+fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, dt: f64, mut n_sub: i64, solver: i64, flows: A2<f64>, varying: bool) {
     let (rates, exposures, stack, groups, cells, dy, df, yt) = (w.rates, w.exposures, w.stack, w.groups, w.cells, w.dy, w.df, w.yt);
     let (n, local_n, vals, infectious) = (groups.row(0), groups.row(1), groups.row(2), groups.row(3));
     let (num, den, num2, den2, prev) = (cells.row(0), cells.row(1), cells.row(2), cells.row(3), cells.row(4));
@@ -436,7 +449,7 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, p: &Program, w: &Work, dt:
                     }
                     let counted = p.exp_n.b(e);
                     for t in 0..p.sizes.len() {
-                        if counted && !p.use_.b(1, t) { // A count, which only the contact matrices act on
+                        if counted && !p.r#use.b(1, t) { // A count, which only the contact matrices act on
                             continue;
                         }
                         let size = p.sizes.u(t);
@@ -447,7 +460,7 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, p: &Program, w: &Work, dt:
                             den.add(p.levels.u(t, g), n.at(g));
                         }
                         let block = p.block.u(t);
-                        if p.use_.b(0, t) { // Move people to where they spend their time
+                        if p.r#use.b(0, t) { // Move people to where they spend their time
                             frac(p.sh_pair, p.sh_val, num, size, block, num2, true);
                             frac(p.sh_pair, p.sh_val, den, size, block, den2, true);
                             for i in 0..size {
@@ -458,7 +471,7 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, p: &Program, w: &Work, dt:
                         for i in 0..size {
                             prev.set(i, if counted { num.at(i) } else if den.at(i) > 0.0 { num.at(i)/den.at(i) } else { 0.0 });
                         }
-                        if p.use_.b(1, t) { // Mix between the levels in each place
+                        if p.r#use.b(1, t) { // Mix between the levels in each place
                             if block == size {
                                 mix(p.mat.plane(t), prev, size, num);
                             } else {
@@ -468,7 +481,7 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, p: &Program, w: &Work, dt:
                                 prev.set(i, num.at(i));
                             }
                         }
-                        if p.use_.b(2, t) { // Mix between places
+                        if p.r#use.b(2, t) { // Mix between places
                             frac(p.sh_pair, p.sh_val, prev, size, block, num, false);
                             for i in 0..size {
                                 prev.set(i, num.at(i));
@@ -557,6 +570,19 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, p: &Program, w: &Work, dt:
                                 }
                             } else if solver == TAU {
                                 noisy = true;
+                            }
+                        } else if op == LATCH { // On once its when= holds, until its until= does, as they are at the start of the step
+                            top -= 1;
+                            let (r, q, l) = (stack.row(top as usize), stack.row(top as usize + 1), latch.row(arg));
+                            for g in 0..ng {
+                                if sub == 0 && stage == 0 {
+                                    if r.at(g) > 0.0 {
+                                        l.set(g, 1.0);
+                                    } else if q.at(g) > 0.0 {
+                                        l.set(g, 0.0);
+                                    }
+                                }
+                                r.set(g, l.at(g));
                             }
                         } else if op >= EXP {
                             let r = stack.row(top as usize);
@@ -860,6 +886,9 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, p: &Program, w: &Work, dt:
                 }
             }
         }
+        if p.cap_par.len() > 0 { // After each substep, leap, or event, so that a full destination's exits run at its capacity
+            cap_flows(y, p, flows, solver >= BINOMIAL);
+        }
         sub += 1;
         if (timed && elapsed >= dt - 1e-12) || (dp && elapsed >= dt*(1.0 - 1e-12)) || (!timed && !dp && sub >= n_sub) {
             break;
@@ -892,7 +921,7 @@ pub fn varies(tables: &Tables) -> bool {
 
 /// Step ti of a run, from time point ti to ti+1 (`time_point()`): the deliveries at its start, the values of the step, the step, the events of the register at its end (time point ti+1), and the places' fixed delays; returns the people the register could not find
 #[allow(clippy::too_many_arguments)]
-pub fn time_point(rng: Rng, y: A2<f64>, p: &Program, w: &Work, ti: usize, row: i64, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, tables: &Tables,
+pub fn time_point(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, ti: usize, row: i64, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, tables: &Tables,
                   reg: &Register, sh: &Shifts, tally: A3<f64>) -> f64 {
     let whole = solver >= BINOMIAL;
     if sh.to.n0() > 0 {
@@ -904,7 +933,10 @@ pub fn time_point(rng: Rng, y: A2<f64>, p: &Program, w: &Work, ti: usize, row: i
     set_step(parts(p), row, tables);
     set_movers(p);
     set_targets(p);
-    step(rng, y, p, w, dt, n_sub, solver, flows, varies(tables));
+    step(rng, y, latch, p, w, dt, n_sub, solver, flows, varies(tables));
+    if sh.to.n0() > 0 {
+        credit_shifts(sh, ti, tally, flows);
+    }
     let mut short = 0.0;
     if reg.src.len() > 0 {
         short = apply_events(rng, y, reg, ti + 1, whole);
@@ -920,14 +952,14 @@ pub fn time_point(rng: Rng, y: A2<f64>, p: &Program, w: &Work, ti: usize, row: i
 
 /// Every step of a run from time point `start` to npts-1 (`run()`), one from each time point, into stocks (at the start of each step) and flows (over it); returns the people the register could not find
 #[allow(clippy::too_many_arguments)]
-pub fn run(rng: Rng, y: A2<f64>, p: &Program, dt: f64, npts: usize, solver: i64, n_sub: i64, tables: &Tables, reg: &Register, sh: &Shifts, tally: Nd<f64, 4>,
+pub fn run(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, dt: f64, npts: usize, solver: i64, n_sub: i64, tables: &Tables, reg: &Register, sh: &Shifts, tally: Nd<f64, 4>,
            start: usize, stocks: A3<f64>, flows: A3<f64>) -> f64 {
     let w = workspace(y.n0(), y.n1(), p);
     let mut short = 0.0;
     for ti in start..npts {
         let k = ti - start;
         stocks.plane(k).copy_from(y);
-        short += time_point(rng, y, p, &w, ti, k as i64, dt, n_sub, solver, flows.plane(k), tables, reg, sh, tally.sub(k));
+        short += time_point(rng, y, latch, p, &w, ti, k as i64, dt, n_sub, solver, flows.plane(k), tables, reg, sh, tally.sub(k));
     }
     short
 }
@@ -944,7 +976,7 @@ pub struct ManyOut {
 
 /// The steps from time point `start` to npts-1 of many runs that differ only in their random numbers, filling in their results (`run_many()`)
 #[allow(clippy::too_many_arguments)]
-pub fn run_many(rngs: &[Rng], ys: A3<f64>, p: &Program, dt: f64, start: usize, npts: usize, solver: i64, n_sub: i64, tables: &Tables, reg: &Register, sh: &Shifts,
+pub fn run_many(rngs: &[Rng], ys: A3<f64>, latches: A3<f64>, p: &Program, dt: f64, start: usize, npts: usize, solver: i64, n_sub: i64, tables: &Tables, reg: &Register, sh: &Shifts,
                 o: &ManyOut, state_of: A1<i64>, rows: A1<i64>, grp_state: A1<i64>, grp_flow: A1<i64>) {
     let (nc, ng) = (ys.n1(), ys.n2());
     let nflows = p.n_trans + p.n_movers;
@@ -952,9 +984,9 @@ pub fn run_many(rngs: &[Rng], ys: A3<f64>, p: &Program, dt: f64, start: usize, n
     let w = workspace(nc, ng, p);
     let (_o1, now) = own2(nflows, ng, 0.0);
     let n_sh = sh.to.n0();
-    let (_o2, now_sh) = own3(n_sh, 2, ng, 0.0);
+    let (_o2, now_sh) = own3(n_sh, N_TALLY, ng, 0.0);
     for (r, &rng) in rngs.iter().enumerate() {
-        let y = ys.plane(r);
+        let (y, latch) = (ys.plane(r), latches.plane(r));
         wake(&w);
         for ti in start..npts {
             let first = n_rows > 0 && (ti == 0 || rows.at(ti - 1) != rows.at(ti)); // The first time point of its row
@@ -969,14 +1001,14 @@ pub fn run_many(rngs: &[Rng], ys: A3<f64>, p: &Program, dt: f64, start: usize, n
             }
             let k = ti - start;
             for d in 0..n_sh { now_sh.plane(d).fill(0.0); }
-            time_point(rng, y, p, &w, ti, k as i64, dt, n_sub, solver, now, tables, reg, sh, now_sh);
+            time_point(rng, y, latch, p, &w, ti, k as i64, dt, n_sub, solver, now, tables, reg, sh, now_sh);
             for d in 0..n_sh {
-                for g in 0..ng {
-                    o.tally.add([r, ti, d, 0, 0], now_sh.at(d, 0, g));
-                    o.tally.add([r, ti, d, 1, 0], now_sh.at(d, 1, g));
-                    if n_rows > 0 {
-                        o.tally_g.add([r, rows.u(ti), d, 0, g], now_sh.at(d, 0, g));
-                        o.tally_g.add([r, rows.u(ti), d, 1, g], now_sh.at(d, 1, g));
+                for j in 0..N_TALLY {
+                    for g in 0..ng {
+                        o.tally.add([r, ti, d, j, 0], now_sh.at(d, j, g));
+                        if n_rows > 0 {
+                            o.tally_g.add([r, rows.u(ti), d, j, g], now_sh.at(d, j, g));
+                        }
                     }
                 }
             }
@@ -1010,14 +1042,14 @@ pub struct Advance<'a> {
 }
 
 /// Steps start to end-1 of runs first to last-1 (particles of a particle filter), each from its own compartments, with its own random numbers (`advance()`)
-pub fn advance(rngs: &[Rng], p: &Program, ys: A3<f64>, first: usize, last: usize, a: &Advance) {
+pub fn advance(rngs: &[Rng], p: &Program, ys: A3<f64>, latches: A3<f64>, first: usize, last: usize, a: &Advance) {
     let (nc, ng) = (ys.n1(), ys.n2());
     let nflows = p.n_trans + p.n_movers;
     let by_group = a.stocks.shape(3) == ng;
     let w = workspace(nc, ng, p);
     let (_o1, now) = own2(nflows, ng, 0.0);
     let n_sh = a.sh.to.n0();
-    let (_o2, tally) = own3(n_sh, 2, ng, 0.0); // Not kept
+    let (_o2, tally) = own3(n_sh, N_TALLY, ng, 0.0); // Not kept
     let pt = parts(p);
     let (_o3, own) = own3(last - first, nc, ng, 0.0); // A copy of these runs, so threads do not write to the same lines of memory
     for r in first..last {
@@ -1031,6 +1063,7 @@ pub fn advance(rngs: &[Rng], p: &Program, ys: A3<f64>, first: usize, last: usize
         if a.sh_vals.n0() > 1 {
             p.sh_val.copy_from(a.sh_vals.row(r));
         }
+        let latch = latches.plane(r);
         wake(&w);
         for ti in a.start..a.end {
             for s in 0..a.stocks.shape(2) {
@@ -1044,6 +1077,7 @@ pub fn advance(rngs: &[Rng], p: &Program, ys: A3<f64>, first: usize, last: usize
                 }
             }
             if n_sh > 0 {
+                for d in 0..n_sh { tally.plane(d).fill(0.0); }
                 apply_shifts(rng, y, a.sh, ti, a.solver >= BINOMIAL, tally);
                 if (0..a.sh.due.n0()).any(|k| a.sh.due.b(k, ti)) {
                     wake(&w);
@@ -1053,7 +1087,10 @@ pub fn advance(rngs: &[Rng], p: &Program, ys: A3<f64>, first: usize, last: usize
             set_step(pt, row, &tables);
             set_movers(p);
             set_targets(p);
-            step(rng, y, p, &w, a.dt, a.n_sub, a.solver, now, varies(&tables));
+            step(rng, y, latch, p, &w, a.dt, a.n_sub, a.solver, now, varies(&tables));
+            if n_sh > 0 {
+                credit_shifts(a.sh, ti, tally, now);
+            }
             if a.reg.src.len() > 0 {
                 apply_events(rng, y, a.reg, ti + 1, a.solver >= BINOMIAL);
                 if a.solver == GILLESPIE && p.local {
@@ -1081,11 +1118,11 @@ pub fn advance(rngs: &[Rng], p: &Program, ys: A3<f64>, first: usize, last: usize
 }
 
 /// `advance()` for every run, with the runs shared between threads, one program for each share (`advance_threads()`); each run draws from its own generator, so the results do not depend on the threads
-pub fn advance_threads(rngs: &[Rng], progs: &[Program], ys: A3<f64>, a: &Advance) {
+pub fn advance_threads(rngs: &[Rng], progs: &[Program], ys: A3<f64>, latches: A3<f64>, a: &Advance) {
     let k = progs.len();
     let n = ys.n0();
     crate::passes::set_threads(k);
-    crate::passes::par(k, |c| advance(rngs, &progs[c], ys, c*n/k, (c + 1)*n/k, a)); // On the threads of the passes, which wait between calls rather than start on each
+    crate::passes::par(k, |c| advance(rngs, &progs[c], ys, latches, c*n/k, (c + 1)*n/k, a)); // On the threads of the passes, which wait between calls rather than start on each
 }
 
 pub mod bind;

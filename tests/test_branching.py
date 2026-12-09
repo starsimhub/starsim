@@ -147,7 +147,7 @@ def test_solver_table():
         if waning is not None:
             flows['waning'] = R >> S @ waning
         n = 20_000 if solver == 'abm' else 100_000
-        size = dict(n_agents=n, dt=0.25) if solver == 'abm' else dict(total_pop=n) # Agents count those infected in the step reported, so a short step
+        size = dict(n_agents=n, dt=0.25 if waning else 1) if solver == 'abm' else dict(total_pop=n) # Agents count in I those infected in the step reported, about 1/5 more at the endemic level at daily steps, so that needs a short step
         dis = ss.Disease(recovery=ss.Transition(I, R, dur=infectious), **flows, init_prev=0.01, name='d')
         res = ss.Sim(dis, solver=solver, unit='day', stop=500 if waning else 300, rand_seed=1, **size, **kw).run().results.d
         return sc.objdict(final=res.R[-1]/n, S=res.S[-100:].mean()/n, I=res.I[-100:].mean()/n, peak=res.I.max()/n)

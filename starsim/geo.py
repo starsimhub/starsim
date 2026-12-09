@@ -8,9 +8,9 @@ Used with: agents and compartments; declared and coded modules
 import os
 import numpy as np
 import pandas as pd
-import scipy.sparse as spsp
 import sciris as sc
 import starsim as ss
+spsp = sc.lazyimport('scipy.sparse') # Imported when first used, since most runs never use it
 
 __all__ = ['geography', 'gravity', 'radiation', 'Mobility', 'register']
 
@@ -103,8 +103,8 @@ class geography:
         return
 
     def from_country(self, data, level, year, places):
-        """ The names, populations, positions, and borders of a country's administrative units (see `ss.data.geography()`), and where they came from """
-        found = ss.data.geography(data, level=level, year=year, places=places)
+        """ The names, populations, positions, and borders of a country's administrative units (see `ss.internals.data.geography()`), and where they came from """
+        found = ss.internals.data.geography(data, level=level, year=year, places=places)
         self.area, self.codes, self.ref = found['area'], found['codes'], found['ref']
         return dict(names=found['names'], populations=found['pop'], lat=found['lat'], lon=found['lon'], adjacency=found['adjacency'])
 
@@ -187,7 +187,7 @@ class geography:
             if self.ref is None:
                 errormsg = 'shapes=True needs a geography of a country (e.g. ss.geo.geography("Kenya")) or one made from shapes (a .shp, .geojson, or .gpkg file, or a GeoDataFrame)'
                 raise ValueError(errormsg)
-            ssd = ss.data.starsim_data()
+            ssd = ss.internals.data.starsim_data()
             found = pd.concat([ssd.download_shapes(place, level=self.ref['level']) for place in sc.tolist(self.ref['place'])]) # Keeps them a GeoDataFrame
             found = found.drop_duplicates('pcode').set_index('pcode')
             missing = [name for name,code in zip(self.names, self.codes) if code not in found.index]
@@ -545,14 +545,15 @@ class gravity(MovementModel):
     def __repr__(self):
         return f'gravity({", ".join(self.args() + [f"source_power={self.source_power}", f"dest_power={self.dest_power}", f"distance_power={self.distance_power}"])})'
 
-    def matrix(self, strat):
+    def matrix(self, strat, scale=None):
         """ The movement between each pair of levels of a stratification, from its geography
 
         Args:
             strat (Strat): the stratification, whose geography gives the populations and distances
+            scale (float): the scale, if not its own (its value at a step, when it varies in time)
         """
         pop, dist = self.pops_and_distances(strat)
-        scale, a, b, c = [float(v) for v in [sc.ifelse(self.scale, 1.0), self.source_power, self.dest_power, self.distance_power]] # Any can be a fitted ss.par
+        scale, a, b, c = [float(v) for v in [sc.ifelse(scale, self.scale, 1.0), self.source_power, self.dest_power, self.distance_power]] # Any can be a fitted ss.par
         with np.errstate(divide='ignore', invalid='ignore'): # 0/0 on the diagonal of an empty place, zeroed below
             out = scale*pop[:, None]**(a - 1)*pop[None, :]**b/dist**c # Without a scale, only the shape matters: see Mobility.time_frac()
         np.fill_diagonal(out, 0)
@@ -584,11 +585,12 @@ class radiation(MovementModel):
     def __repr__(self):
         return f'radiation({", ".join(self.args())})'
 
-    def matrix(self, strat):
+    def matrix(self, strat, scale=None):
         """ The movement between each pair of levels of a stratification, from its geography
 
         Args:
             strat (Strat): the stratification, whose geography gives the populations and distances
+            scale (float): the scale, if not its own (its value at a step, when it varies in time)
         """
         pop, dist = self.pops_and_distances(strat)
         order = np.argsort(dist, axis=1, kind='stable')
@@ -602,7 +604,7 @@ class radiation(MovementModel):
             out = m*n/((m + s)*(m + n + s))/(1 - pop[:, None]/pop.sum()) # Normalized for the finite population, so each row sums to 1
         np.fill_diagonal(out, 0)
         out = np.nan_to_num(out)
-        return float(sc.ifelse(self.scale, 1.0))*out
+        return float(sc.ifelse(scale, self.scale, 1.0))*out
 
 
 class Mobility:
@@ -800,16 +802,17 @@ class Mobility:
         return sc.obj(ti=ti[rows], src=places('from'), dst=places('to'), n=np.asarray(df['n'].values[rows], dtype=float),
                           states=states[set_of], to_states=to_states[set_of], sets=sets, set_of=set_of)
 
-    def matrix(self, strat):
+    def matrix(self, strat, scale=None):
         """ The movement between each pair of levels, with nothing on the diagonal
 
         Args:
             strat (Strat): the stratification
+            scale (float): for a movement model, its scale, if not its own (its value at a step, when it varies in time)
         """
         if self.data is not None:
             errormsg = 'A movement register has no matrix of rates; its events are applied on their dates'
             raise ValueError(errormsg)
-        out = self.model.matrix(strat) if self.model is not None else self.given.copy()
+        out = self.model.matrix(strat, scale=scale) if self.model is not None else self.given.copy()
         if self.labels is not None: # By name, in the order of the levels
             levels = [str(label) for label in strat.labels]
             unmatched = [label for label in self.labels if label not in levels]
@@ -829,25 +832,28 @@ class Mobility:
             np.fill_diagonal(out, 0)
         return out
 
-    def coupling(self, strat):
+    def coupling(self, strat, away=None):
         """ For a moving force of infection: the fraction of the force of infection of each level (columns) that each level (rows) receives, as a sparse array
 
         Args:
             strat (Strat): the stratification
+            away (float): the fraction of each place's force that goes to the others, if not its own (as for `time_frac()`)
         """
-        out = spsp.csr_array(self.time_frac(strat).T) # Each place keeps its own fraction, and receives what each other place's force sends it
+        out = spsp.csr_array(self.time_frac(strat, away=away).T) # Each place keeps its own fraction, and receives what each other place's force sends it
         out.sort_indices()
         return out
 
-    def time_frac(self, strat):
+    def time_frac(self, strat, away=None):
         """ For commuting: the fraction of their time that people from each level (rows) spend in each level; rows sum to 1. A sparse array, since most pairs of places share no one
 
         Args:
             strat (Strat): the stratification
+            away (float): the fraction of time away, if not its own (its value at a step, when it varies in time: see `ss.solvers.ContactRates.varying_amount()`)
         """
         out = self.matrix(strat)
         total = np.asarray(out.sum(axis=1)).ravel()
-        away = None if self.away is None else float(self.away) # A fitted ss.par, as its value
+        away = sc.ifelse(away, self.away)
+        away = None if away is None else float(away) # A fitted ss.par, as its value
         if away is not None:
             scale = np.divide(away, total, out=np.zeros(strat.n), where=total>0)
         else: # Nobody can spend more than all their time away

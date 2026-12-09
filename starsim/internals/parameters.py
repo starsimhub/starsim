@@ -13,7 +13,7 @@ import starsim as ss
 import datetime as dt
 import weakref
 from .expressions import as_expr, evaluate, Expr, par
-from .by import by, by_func, starting, level_values # Values by level, in a file of their own; imported here too, as ss.parameters.by etc.
+from .by import by, by_func, starting, level_values # Values by level, in a file of their own; imported here too, as ss.internals.parameters.by etc.
 
 
 # Define classes to not descend into further -- based on sciris.sc_nested
@@ -44,7 +44,7 @@ class Pars(sc.obj):
         """
         self = super().__new__(cls, *args, **kwargs)
         self.setattribute('_locked', False) # Whether new keys can be added; set by lock()
-        self.setattribute('_bare', None)    # The keys of the parameters set to a bare number, in their default's unit unless the sim is given unit=: see ss.solvers.build.bare_units()
+        self.setattribute('_bare', None)    # The keys of the parameters set to a bare number, which keep their default's unit, for the note of ss.solvers.build.bare_units()
         self.setattribute('_bounded', None) # For a module written as code, the parameters given as ss.par (e.g. with bounds, to be fitted), by name; see bounded()
         self.setattribute('_added', None)   # Keys added by setting them (pars.x = v) rather than defined (define_pars(), or update(create=True)); see check_added()
         self.setattribute('_module', None)  # The module whose parameters these are, once it is in a sim: see bind()
@@ -138,7 +138,7 @@ class Pars(sc.obj):
             key = added[0]
             known = [k for k in self.keys() if k not in added]
             errormsg = (f'"{label}" has no parameter named "{key}": it was set (e.g. pars.{key} = ...) but never defined, so it would do nothing. '
-                        f'Its parameters are {sc.strjoin(known) or "none"}{ss.expressions.did_you_mean(key, known) if known else "."} To add a new parameter on purpose, use pars.update({key}=..., create=True).')
+                        f'Its parameters are {sc.strjoin(known) or "none"}{ss.internals.expressions.did_you_mean(key, known) if known else "."} To add a new parameter on purpose, use pars.update({key}=..., create=True).')
             raise sc.KeyNotFoundError(errormsg)
         return
 
@@ -155,6 +155,9 @@ class Pars(sc.obj):
             else:
                 replaced_dist(key, current.value, value)
                 current.value = value
+            return
+        if isinstance(current, ss.Dist) and not isinstance(value, ss.Dist): # E.g. preg.pars.p_maternal_death = 0.01 sets its probability, as update() does (see _update_dist())
+            self.update({key:value})
             return
         if (isinstance(value, ss.par) or has_par(value)) and key in self: # A parameter of a module written as code, given with bounds (say): as update() takes it
             self.update({key:value})
@@ -288,7 +291,7 @@ class Pars(sc.obj):
         value may have been meant: for that, give `ss.constant(...)`. To change other parameters, use its own method, e.g. `pars.dur_inf.set(mean=8, std=2)`.
         """
         if isinstance(new, dict) and 'type' in new: # A distribution given by its type and parameters, e.g. dict(type='poisson', mean=4)
-            new = ss.dists.make_dist(new)
+            new = ss.internals.dists.make_dist(new)
 
         # It's a Dist, e.g. dur_inf = ss.normal(6,2); use directly
         if isinstance(new, ss.Dist):
@@ -330,7 +333,7 @@ class Pars(sc.obj):
         """ Check whether additional keys are being added to the dictionary """
         mismatches = [key for key in pars.keys() if key not in self]
         if len(mismatches):
-            errormsg = f'Key(s) {mismatches} not found; available keys are {list(self.keys())}{ss.v3_deprecations.hint(keys=mismatches, call="ss.Sim" if isinstance(self, ss.SimPars) else "ss.Module")}'
+            errormsg = f'Key(s) {mismatches} not found; available keys are {list(self.keys())}{ss.internals.v3_deprecations.hint(keys=mismatches, call="ss.Sim" if isinstance(self, ss.SimPars) else "ss.Module")}'
             raise sc.KeyNotFoundError(errormsg)
         return
 
@@ -410,7 +413,7 @@ def now(val):
     """
     mod = val.module
     sim = getattr(mod, 'sim', None)
-    if not ss.expressions.has_values(sim):
+    if not ss.internals.expressions.has_values(sim):
         return None
     typed = typed_now(val, sim)
     return typed if typed is not None else number_now(val, sim, cache=mod._converted)
@@ -585,7 +588,7 @@ class timeseries(TimeValue):
     duration, as the amount of `ss.modify()`, or as the coverage or capacity of a delivery.
     Before the first time the first value is used, and after the last time the last, so a
     value that holds from before the sim needs no time of its own: give it at the first time
-    you have. A bare time is read as the sim reads any (see `ss.timeline`): a calendar year if the sim has a
+    you have. A bare time is read as the sim reads any (see `ss.internals.timeline`): a calendar year if the sim has a
     calendar (a start that is a date or a year), however small, else a time in its unit from 0; a duration is a time
     after the start (e.g. `ss.days(91)`, 91 days in; with no calendar, day 91, the same when the start is 0). A bare value is read in the module's unit, as any other; to give the values a unit, put
     the series in a type (`ss.peryear(ss.timeseries(...))`, a series of rates per year), or
@@ -685,14 +688,14 @@ class timeseries(TimeValue):
             if np.any(np.diff(out) <= 0):
                 errormsg = f'The times of ss.timeseries() must be in order, not {self.times}'
                 if all(sc.isnumber(t) for t in self.times) and np.all(np.diff(self.times) > 0): # In order as given, but not as read: bare numbers are in the sim's unit, and a date has whole days
-                    errormsg += f', which are read as {sc.strjoin([f"{y:.6g}" for y in out])} years ({ss.timeline.how_bare(sim.t)})'
+                    errormsg += f', which are read as {sc.strjoin([f"{y:.6g}" for y in out])} years ({ss.internals.timeline.how_bare(sim.t)})'
                 raise ValueError(errormsg)
             start, stop = sim.t.yearvec[0], sim.t.yearvec[-1]
-            early = [time for time in self.times if sc.isnumber(time) and time < ss.time.cal_year_threshold] if sim.t.calendar is not None else []
-            if early and start >= ss.time.cal_year_threshold: # e.g. days of the year (0 to 365) in a sim with a calendar, which are read as the years 0 to 365
-                ss.warn(f'ss.timeseries() has the bare time{"s" if len(early) > 1 else ""} {sc.strjoin(early)}, read as {"years" if len(early) > 1 else "the year"} {sc.strjoin(early)}, long before the sim starts ({sim.t.start}): {ss.timeline.how_bare(sim.t)}')
+            early = [time for time in self.times if sc.isnumber(time) and time < ss.internals.time.cal_year_threshold] if sim.t.calendar is not None else []
+            if early and start >= ss.internals.time.cal_year_threshold: # e.g. days of the year (0 to 365) in a sim with a calendar, which are read as the years 0 to 365
+                ss.warn(f'ss.timeseries() has the bare time{"s" if len(early) > 1 else ""} {sc.strjoin(early)}, read as {"years" if len(early) > 1 else "the year"} {sc.strjoin(early)}, long before the sim starts ({sim.t.start}): {ss.internals.timeline.how_bare(sim.t)}')
             elif len(out) > 1 and (out[-1] < start or out[0] > stop) and any(sc.isnumber(time) for time in self.times): # Bare times all outside the run: the value is flat over it
-                ss.note(f'every time of an ss.timeseries ({self.times[0]} to {self.times[-1]}) is outside the run, so its value is the same throughout: {ss.timeline.how_bare(sim.t)}', sim=sim)
+                ss.note(f'every time of an ss.timeseries ({self.times[0]} to {self.times[-1]}) is outside the run, so its value is the same throughout: {ss.internals.timeline.how_bare(sim.t)}', sim=sim)
             self._years = (sim, np.array(out, dtype=float))
             if key is not None:
                 shared[key] = self._years[1]
@@ -757,9 +760,9 @@ class timeseries(TimeValue):
         return new
 
     def to_json(self):
-        out = dict(timeseries={str(time):ss.display.quantity_json(val, None, None) for time,val in zip(self.times, self.values.tolist() if isinstance(self.values, np.ndarray) else self.values)}, interpolation=self.interpolation)
+        out = dict(timeseries={str(time):ss.internals.display.quantity_json(val, None, None) for time,val in zip(self.times, self.values.tolist() if isinstance(self.values, np.ndarray) else self.values)}, interpolation=self.interpolation)
         if self.period is not None:
-            out['period'] = ss.display.quantity_json(self.period, 'dur', None)
+            out['period'] = ss.internals.display.quantity_json(self.period, 'dur', None)
         return out
 
 
@@ -848,7 +851,7 @@ class seasonal(TimeValue):
         return convert(mean)*self.factor(np.asarray(years, dtype=float)) # Converted once, rather than at each time
 
     def to_json(self):
-        out = dict(mean=ss.display.quantity_json(self.mean, None, None), amplitude=self.amplitude, peak=self.peak)
+        out = dict(mean=ss.internals.display.quantity_json(self.mean, None, None), amplitude=self.amplitude, peak=self.peak)
         if self.period is not None:
-            out['period'] = ss.display.quantity_json(self.period, 'dur', None)
+            out['period'] = ss.internals.display.quantity_json(self.period, 'dur', None)
         return dict(seasonal=out)

@@ -50,12 +50,12 @@ class Intervention(ss.Module):
     product = None # The product it delivers, if any
 
     def __init__(self, *args, who=None, when=None, **kwargs):
-        ss.v3_deprecations.check(type(self), '__init__', kwargs)
+        ss.internals.v3_deprecations.check(type(self), '__init__', kwargs)
         super().__init__(*args, **kwargs)
         if isinstance(who, str): # A state by its path, e.g. 'sis.I'
-            who = ss.conditions.ref(who)
-        ss.conditions.check_who_people(who.who if isinstance(who, at_age) else who, f'{type(self).__name__}()')
-        self.who = ss.conditions.as_cond(who) if isinstance(who, ss.Arr) else who # Who it can reach, as a condition, ss.at_age(), or a function of the sim (an event or delivery parses it: see parse_who())
+            who = ss.internals.conditions.ref(who)
+        ss.internals.conditions.check_who_people(who.who if isinstance(who, at_age) else who, f'{type(self).__name__}()')
+        self.who = ss.internals.conditions.as_cond(who) if isinstance(who, ss.Arr) else who # Who it can reach, as a condition, ss.at_age(), or a function of the sim (an event or delivery parses it: see parse_who())
         if not valid_when(when):
             errormsg = f'when= of {type(self).__name__}() is when it can reach people: a condition on the population (e.g. sir.I.n > 1000), an ss.schedule(), or both joined with & or | (e.g. ss.schedule(every=ss.years(1)) & (sir.I.n > 1000)); not {when!r}'
             raise TypeError(errormsg)
@@ -97,8 +97,8 @@ class Intervention(ss.Module):
             when = None
         if who is None and when is None:
             return sim.people.auids
-        selector = ss.conditions.Selector(sim)
-        if when is not None and not np.any(selector.select(ss.conditions.resolve_paths(when, sim))): # A condition on the population: everyone or nobody
+        selector = ss.internals.conditions.Selector(sim)
+        if when is not None and not np.any(selector.select(ss.internals.conditions.resolve_paths(when, sim))): # A condition on the population: everyone or nobody
             return ss.uids()
         if who is None:
             return sim.people.auids
@@ -113,7 +113,7 @@ class Intervention(ss.Module):
             out = ss.utils.call_fn(who, self=self, sim=sim)
             mask = selector.to_selection(out) if out is not None else selector.nobody()
         else:
-            mask = selector.select(ss.conditions.resolve_paths(who, sim))
+            mask = selector.select(ss.internals.conditions.resolve_paths(who, sim))
         mask = np.asarray(mask, dtype=bool) & alive
         if reaching is not None:
             mask &= reaching
@@ -126,8 +126,8 @@ def valid_when(when):
         return True
     if isinstance(when, ss.schedule):
         either = when.either # Joined with |: a condition on the population, not an event
-        return either is None or (not isinstance(either, ss.on) and ss.conditions.on_population(either))
-    return isinstance(when, (ss.conditions.Cond, ss.expressions.Expr)) and ss.conditions.on_population(when)
+        return either is None or (not isinstance(either, ss.on) and ss.internals.conditions.on_population(either))
+    return isinstance(when, (ss.internals.conditions.Cond, ss.internals.expressions.Expr)) and ss.internals.conditions.on_population(when)
 
 
 def is_fn(x):
@@ -248,7 +248,7 @@ replaced = dict( # A guard: keywords of Event._init() that would otherwise pass 
 
 def check_replaced(kwargs, cls):
     """ An error for a keyword that an event or delivery does not take (Starsim 3's, one of `replaced`, or one only a delivery takes), saying what to give instead """
-    ss.v3_deprecations.check(cls, '__init__', kwargs)
+    ss.internals.v3_deprecations.check(cls, '__init__', kwargs)
     delivery = issubclass(cls, Delivery)
     for key in kwargs:
         if key in ['priority', 'queue'] and not delivery:
@@ -291,11 +291,11 @@ def check_reach(coverage, rate, cov_key, name):
 
 
 def check_range(val, label, what, low=0, high=None):
-    """ An error for a value, including any in an ss.by(), a time series, or a dict, that is text, NaN, below `low`, or above `high` (None for no bound); see `ss.parameters.numbers_in()` """
+    """ An error for a value, including any in an ss.by(), a time series, or a dict, that is text, NaN, below `low`, or above `high` (None for no bound); see `ss.internals.parameters.numbers_in()` """
     if isinstance(val, ss.timeseries) and any(isinstance(v, ss.by) for v in sc.tolist(val.values)): # Read at each step as one number, so fails mid-run
         errormsg = f'{label} is a time series of ss.by() values; give it the other way round, an ss.by() of time series, e.g. ss.by(district=[ss.timeseries({{2020: 0.8, 2021: 0.7}}), ...])'
         raise TypeError(errormsg)
-    vals = ss.parameters.numbers_in(val, label)
+    vals = ss.internals.parameters.numbers_in(val, label)
     bad = vals[~((vals >= (-np.inf if low is None else low)) & (vals <= (np.inf if high is None else high)))] # NaN too
     if len(bad):
         valid = f'between {low} and {high}' if low is not None and high is not None else f'which must be >= {low}' if low is not None else 'which must be a number'
@@ -324,7 +324,7 @@ def parse_when(when, name, start=None, stop=None):
         out.update(at=when.at, every=when.every, start=when.start, stop=when.stop, gate=when.cond) # With a condition on the population joined to it (ss.schedule(...) & (sir.I.n > 1000)): on the schedule, while it holds
         if when.when is not None:
             fn = when.when
-            out['when_date'] = lambda t: ss.timeline.of_date(fn, t) # A function of the date, as for ss.schedule itself
+            out['when_date'] = lambda t: ss.internals.timeline.of_date(fn, t) # A function of the date, as for ss.schedule itself
         if when.either is not None: # Joined with | to an event or a condition on the population: on either
             either = parse_either(when.either, name)
             if either['gate'] is not None:
@@ -332,18 +332,18 @@ def parse_when(when, name, start=None, stop=None):
                 raise TypeError(errormsg)
             out.update({key:val for key,val in either.items() if key != 'gate'})
         return out
-    if isinstance(when, ss.on) or (isinstance(when, ss.conditions.Cond) and ss.conditions.has_event(when)): # An event, or one joined with | to a condition on the population
+    if isinstance(when, ss.on) or (isinstance(when, ss.internals.conditions.Cond) and ss.internals.conditions.has_event(when)): # An event, or one joined with | to a condition on the population
         out.update(parse_either(when, name))
         return out
-    if isinstance(when, (ss.conditions.Cond, ss.expressions.Expr)) and ss.conditions.on_population(when): # A condition on the population (e.g. sir.I.n > 1000): while it holds, decided for everyone at once
+    if isinstance(when, (ss.internals.conditions.Cond, ss.internals.expressions.Expr)) and ss.internals.conditions.on_population(when): # A condition on the population (e.g. sir.I.n > 1000): while it holds, decided for everyone at once
         out['gate'] = when
         return out
-    if isinstance(when, (ss.conditions.Cond, ss.expressions.Expr, ss.Transition, ss.dimensions.Transfer, ss.products.EventSource)) or (isinstance(when, str) and not when[:1].isdigit()): # An event, or a transition by its path, e.g. 'sir.infection' (a date starts with a digit)
+    if isinstance(when, (ss.internals.conditions.Cond, ss.internals.expressions.Expr, ss.Transition, ss.internals.dimensions.Transfer, ss.products.EventSource)) or (isinstance(when, str) and not when[:1].isdigit()): # An event, or a transition by its path, e.g. 'sir.infection' (a date starts with a digit)
         out['trigger'] = when
         return out
     if is_fn(when):
         fn = when
-        out['when_date'] = lambda t: ss.timeline.of_date(fn, t) # A function of the date (e.g. lambda now: now.month == 1), as for ss.schedule()
+        out['when_date'] = lambda t: ss.internals.timeline.of_date(fn, t) # A function of the date (e.g. lambda now: now.month == 1), as for ss.schedule()
         return out
     if isinstance(when, (ss.State, ss.Arr)):
         errormsg = f'when= of "{name}" is when it happens: times, an event, ss.schedule() (for how often, every=), or a condition on the population (e.g. sir.I.n > 1000), alone or joined to one of the others with & (both) or | (either), e.g. ss.schedule(every=ss.years(1)) & (sir.I.n > 1000); {when!r} is a condition on people, which goes in who='
@@ -365,11 +365,11 @@ def parse_either(when, name):
     if isinstance(when, ss.on):
         when, delay = when.x, when.delay
     out = dict(trigger=when, delay=delay, or_when=None, gate=None)
-    if isinstance(when, (ss.conditions.Cond, ss.expressions.Expr)) and ss.conditions.on_population(when): # Only a condition on the population (from a schedule joined to one with |)
+    if isinstance(when, (ss.internals.conditions.Cond, ss.internals.expressions.Expr)) and ss.internals.conditions.on_population(when): # Only a condition on the population (from a schedule joined to one with |)
         out.update(trigger=None, or_when=when)
         return out
-    if isinstance(when, ss.conditions.Cond) or isinstance(when, (ss.Transition, ss.products.EventSource, Event)):
-        events, population, gate = ss.conditions.split_either(when)
+    if isinstance(when, ss.internals.conditions.Cond) or isinstance(when, (ss.Transition, ss.products.EventSource, Event)):
+        events, population, gate = ss.internals.conditions.split_either(when)
         if population is not None:
             out.update(trigger=events, or_when=population, gate=gate)
     return out # With a delay, the condition still acts at once, at each step it holds: the delay is the event's
@@ -381,7 +381,7 @@ def parse_who(who, name):
     if isinstance(who, at_age):
         at, who = who.age, who.who
     where = None
-    ss.conditions.check_who_people(who, f'"{name}"')
+    ss.internals.conditions.check_who_people(who, f'"{name}"')
     if is_fn(who):
         who, where = None, who # A function of the sim: who is eligible (UIDs, a mask, or True or False for everyone), as for any condition
     return dict(who=who, gate=where, at_age=at)
@@ -391,7 +391,7 @@ def parse_who_when(who, when, name, start=None, stop=None):
     """ The `who=`, `when=`, `start=`, and `stop=` of an event, as the keywords of `Event._init()`: see `parse_who()` and `parse_when()`; a function of the sim in who= and a condition on the population in when= both decide who is reached now, so are joined """
     out = parse_when(when, name, start, stop)
     whos = parse_who(who, name)
-    out['gate'] = ss.conditions.join('&', [whos.pop('gate'), out['gate']])
+    out['gate'] = ss.internals.conditions.join('&', [whos.pop('gate'), out['gate']])
     return out | whos
 
 
@@ -500,7 +500,12 @@ class Event(ss.products.EventSource, Intervention):
         """ Set it up from the keywords the engine reads, which `__init__()` of each class makes from its own """
         cov_key, cap_key = self._keys['coverage'], self._keys['capacity'] # The keywords the user gave them as
         called = name or type(self).__name__ # For messages, before it has a name
-        trigger, eligible = ss.conditions.split_delivery(trigger=trigger, who=who, gate=gate)
+        unknown = [key for key in kwargs if key not in ss.Timeline.time_args + ss.internals.modules.module_args]
+        if unknown: # Its own keywords, rather than those of ss.Module
+            valid = [key for key in inspect.signature(type(self).__init__).parameters if key not in ['self', 'kwargs']] + product_keys(getattr(self, 'kind', None))
+            errormsg = f'ss.{type(self).__name__}() got an unexpected keyword {unknown[0]}= (it takes {sc.strjoin(valid)}){ss.internals.expressions.did_you_mean(unknown[0], valid)}' + (' For people of some ages, give who=, e.g. who=ss.person.age < 5' if unknown[0].startswith('age') else '')
+            raise TypeError(errormsg)
+        trigger, eligible = ss.internals.conditions.split_delivery(trigger=trigger, who=who, gate=gate)
         super().__init__(name=name, label=label, **kwargs)
         self.move_states = None # With move=S >> V: the names of the states people move from (a list), and the one they move to
         self.move_module = None # And the module of those states (as an object until named), which the delivery acts on
@@ -522,37 +527,37 @@ class Event(ss.products.EventSource, Intervention):
             raise ValueError(errormsg)
         self.strain = getattr(strain, 'name', strain) # The strain people arrive with, by name
         self.move = move # For a transfer: the level people move to, by dimension
-        self.increment = ss.transitions.parse_increment(increment, f'"{called}"') # Or the amount they move up a counter
+        self.increment = ss.internals.transitions.parse_increment(increment, f'"{called}"') # Or the amount they move up a counter
         rounds = sc.tolist(at)
-        if or_when is not None and not ss.conditions.on_population(or_when):
+        if or_when is not None and not ss.internals.conditions.on_population(or_when):
             errormsg = f'when= of "{called}" joins with | a condition that is not on the population ({or_when!r}); a condition on people says who, so give it as who='
             raise TypeError(errormsg)
         if at_age is not None: # As people reach the age: routine delivery to those that age or older, leaving out those already past it at the start (see _skip_past())
             if rounds or every is not None or trigger is not None or or_when is not None:
                 errormsg = 'who=ss.at_age() reaches people as they reach the age, so it cannot have a when= other than ss.schedule(start=..., stop=...)'
                 raise ValueError(errormsg)
-            self._who_given = None if eligible is None else ss.conditions.as_cond(eligible) # Checked for a compartmental form apart from the age: see _age_reason()
-            reached = ss.conditions.Cond('people', 'age') >= (ss.years(at_age).value if isinstance(at_age, ss.TimePar) else at_age)
+            self._who_given = None if eligible is None else ss.internals.conditions.as_cond(eligible) # Checked for a compartmental form apart from the age: see _age_reason()
+            reached = ss.internals.conditions.Cond('people', 'age') >= (ss.years(at_age).value if isinstance(at_age, ss.TimePar) else at_age)
             eligible = reached if self._who_given is None else reached & self._who_given
         self._at_age = at_age
         self.start = start
         self.stop = stop
         self._rounds = rounds
         self._every = every
-        self._who_now = None if eligible is None else ss.conditions.as_cond(eligible)
+        self._who_now = None if eligible is None else ss.internals.conditions.as_cond(eligible)
         check_reach(coverage, rate, cov_key, called)
         check_range(capacity, f'{cap_key}= of "{called}"', 'how many it can reach')
         self.coverage = coverage
         self.rate = rate
         self.capacity = capacity
         self._trigger = trigger # The events of when= (or of ss.on())
-        self._or_when = None if or_when is None else ss.conditions.as_cond(or_when) # A condition on the population joined to the rest of when= with |: on the steps it holds, everyone eligible is reached (see _due())
+        self._or_when = None if or_when is None else ss.internals.conditions.as_cond(or_when) # A condition on the population joined to the rest of when= with |: on the steps it holds, everyone eligible is reached (see _due())
         self._delay = delay # From the trigger to delivery
         self._delay_numeric = False # Whether a distribution of delays has been put in the sim's unit (see init_pre())
         if delay is not None and trigger is None:
             errormsg = f'A delay is the time from a trigger, so it goes with an event, as when=ss.on(event, delay=...); "{called}" has none'
             raise ValueError(errormsg)
-        self._when_date = ss.conditions.check_when(when_date)
+        self._when_date = ss.internals.conditions.check_when(when_date)
         self.disease = None # Worked out when the sim is initialized (see _find_disease())
         self.started = False # For at_age=: whether the people already past the age have been left out (see _skip_past())
         self.in_compartments = None # In a compartmental run, what differs from agents: see ss.solvers.CompartmentalDelivery
@@ -602,7 +607,7 @@ class Event(ss.products.EventSource, Intervention):
 
     def _guess_disease(self):
         """ Before the disease is worked out (see `_find_disease()`): the one whose states move= names, else the first that the product names, else the first disease its conditions name """
-        moved = ss.conditions.modname(self.move_module)
+        moved = ss.internals.conditions.modname(self.move_module)
         if moved is not None:
             return moved
         named = self.product.diseases if self.product is not None else None
@@ -610,7 +615,7 @@ class Event(ss.products.EventSource, Intervention):
             return named[0]
         sim = self.__dict__.get('sim') # Not set until Module.__init__() has run
         diseases = [mod.name for mod in sim.declared] + list(sim.diseases.keys()) if sim is not None and getattr(sim, 'declared', None) is not None else None # Declared modules and diseases written as code; before the sim is initialized, any module the conditions name
-        return next((mod for mod,_ in ss.conditions.state_refs(self) if diseases is None or mod in diseases), None)
+        return next((mod for mod,_ in ss.internals.conditions.state_refs(self) if diseases is None or mod in diseases), None)
 
 
     @property
@@ -646,7 +651,7 @@ class Event(ss.products.EventSource, Intervention):
             return (f'who=ss.at_age() of "{self.name}" needs people\'s ages, which a compartmental run has as age groups: stratify by age with an edge at {age:n} '
                     f'(e.g. sim.stratify(age=[0, {age:n}, ...])), or run as agents (solver="abm")')
         edges = [int(e) if e == int(e) else float(e) for e in strat.edges]
-        if ss.conditions.on_edge(strat, age) is None and age > strat.edges[0]: # As ss.conditions.group_reasons() finds it
+        if ss.internals.conditions.on_edge(strat, age) is None and age > strat.edges[0]: # As ss.internals.conditions.group_reasons() finds it
             return (f'at_age={age:n} of "{self.name}" falls inside an age group (the edges are {edges}), so a compartmental run cannot tell who reaches it: '
                     f'add {age:n} as an edge of the age groups, or run as agents (solver="abm")')
         return None
@@ -674,7 +679,7 @@ class Event(ss.products.EventSource, Intervention):
 
     def dims(self, sim=None, solver=None):
         """ The properties of people that this event needs, as stratifications where everyone starts at the first level (under the sim's solver, or `solver` if given) """
-        Strat = ss.dimensions.Strat
+        Strat = ss.internals.dimensions.Strat
         out = []
         for dim,level in (self.move or {}).items():
             if isinstance(level, bool):
@@ -692,8 +697,8 @@ class Event(ss.products.EventSource, Intervention):
     def agent_reasons(self, sim):
         """ The reasons, if any, that this event needs agents """
         out = super().agent_reasons(sim)
-        for leaf in ss.expressions.nodes(self._trigger) if isinstance(self._trigger, ss.conditions.Cond) else []:
-            if isinstance(leaf, ss.conditions.Event) and isinstance(leaf.args[1], ss.dimensions.Transfer):
+        for leaf in ss.internals.expressions.nodes(self._trigger) if isinstance(self._trigger, ss.internals.conditions.Cond) else []:
+            if isinstance(leaf, ss.internals.conditions.Event) and isinstance(leaf.args[1], ss.internals.dimensions.Transfer):
                 out.append(f'"{self.name}" is triggered by the transfer "{leaf.args[1].name}", which only agents keep as an event (yet)')
         if self._delay is not None:
             out.append(f'"{self.name}" has a delay (when=ss.on(..., delay=...)), whose people wait from the trigger to delivery, which only agents follow')
@@ -720,11 +725,11 @@ class Event(ss.products.EventSource, Intervention):
         Args:
             sim (Sim): the sim being initialized
         """
-        ss.conditions.check_path_events(sim, self._trigger, self.name)
-        if isinstance(self._who_now, ss.conditions.Cond) and ss.conditions.has_event(resolved := ss.conditions.resolve_paths(self._who_now, sim)) and not ss.conditions.has_event(self._who_now):
+        ss.internals.conditions.check_path_events(sim, self._trigger, self.name)
+        if isinstance(self._who_now, ss.internals.conditions.Cond) and ss.internals.conditions.has_event(resolved := ss.internals.conditions.resolve_paths(self._who_now, sim)) and not ss.internals.conditions.has_event(self._who_now):
             raise TypeError(f'who= of "{self.name}" says who it reaches, a condition; {resolved!r} is an event (a path to a transition), which triggers it, so give it as when=')
         if isinstance(self._delay, ss.Dist) and not self._delay_numeric: # Durations in the sim's unit, however they are given
-            self._delay = ss.transitions.numeric_dist(self._delay, lambda val: ss.solvers.convert(val, sim.unit_base))
+            self._delay = ss.internals.transitions.numeric_dist(self._delay, lambda val: ss.solvers.convert(val, sim.unit_base))
             self._delay_numeric = True
         self._find_disease(sim)
         self._init_events(sim)
@@ -744,7 +749,7 @@ class Event(ss.products.EventSource, Intervention):
         """
         declared = [mod.name for mod in sim.declared]
         coded = [name for name in sim.diseases.keys() if ss.solvers.deliveries.coded_disease(sim, name) is not None] # Diseases written as code, run as agents
-        self.disease = ss.utils.own_name(sim.diseases(), self._disease or ss.conditions.modname(self.move_module)) # A disease by its default name, e.g. disease='sir' for an ss.SIR called measles
+        self.disease = ss.utils.own_name(sim.diseases(), self._disease or ss.internals.conditions.modname(self.move_module)) # A disease by its default name, e.g. disease='sir' for an ss.SIR called measles
         if self._disease is None and (self.move or self.increment): # Moving people along a dimension of one disease's states: that disease
             owners = [mod.name for mod in sim.declared if any(strat.name in list(self.move or {}) + list(self.increment or {}) for strat in mod.graph.strats)]
             if len(owners) == 1:
@@ -780,13 +785,13 @@ class Event(ss.products.EventSource, Intervention):
             errormsg = (f'The capacity= of "{self.name}" is an ss.by(), but capacity is a total: the number that can be delivered across everyone, shared between strata in proportion to those eligible. '
                         f'For a capacity in each stratum (e.g. each district), make one delivery for each, with who= its stratum and its own capacity=; or give capacity= as a function of the sim.')
             raise ValueError(errormsg)
-        if self._routine and (sc.isnumber(cap) or (isinstance(cap, ss.parameters.timeseries) and all(sc.isnumber(v) for v in cap.values))): # A count per round or per step is clear; for routine delivery, which has neither, a number needs a unit of time
+        if self._routine and (sc.isnumber(cap) or (isinstance(cap, ss.internals.parameters.timeseries) and all(sc.isnumber(v) for v in cap.values))): # A count per round or per step is clear; for routine delivery, which has neither, a number needs a unit of time
             key = self._keys['capacity']
             errormsg = f'The {key}= of "{self.name}" is a bare number, but with no when= it happens routinely, with no rounds for it to be a number per round: give it as a rate, e.g. {key}=ss.perday({cap if sc.isnumber(cap) else "..."}) or ss.peryear(...), or give a when='
             raise ValueError(errormsg)
         to_ti = ss.connectors.to_ti
         npts = sim.t.npts
-        self.ti_start = 0 if self.start is None else to_ti(sim, self.start, name=f'the start of "{self.name}"', after=True) # The first step is 0 (see ss.loop.Loop); a start after the end never starts it, e.g. in a sim run to an earlier stop
+        self.ti_start = 0 if self.start is None else to_ti(sim, self.start, name=f'the start of "{self.name}"', after=True) # The first step is 0 (see ss.internals.loop.Loop); a start after the end never starts it, e.g. in a sim run to an earlier stop
         self.ti_stop = npts if self.stop is None else to_ti(sim, self.stop, name=f'the stop of "{self.name}"', after=True) # A stop after the end never stops it
         self.round_tis = None
         if self._in_rounds:
@@ -824,7 +829,7 @@ class Event(ss.products.EventSource, Intervention):
                 self.changes[d] = ('map', tuple(mapping.tolist()))
                 self.carriers = strat.states
                 continue
-            src, level = ss.transitions.level_pair(level, f'move= of "{self.name}" ({dim}=...)')
+            src, level = ss.internals.transitions.level_pair(level, f'move= of "{self.name}" ({dim}=...)')
             if src is not None:
                 self.sources[d] = np.array([strat.index(lev) for lev in src])
             self.changes[d] = strat.move_level(level)
@@ -856,7 +861,7 @@ class Event(ss.products.EventSource, Intervention):
             last = min(self.ti_stop, npts) # The step after the last that can have a round
             if steps < 0.5: # E.g. every 30 days with yearly steps: a round once a year
                 ss.note(f'The interval in when= of "{self.name}" is {steps:.2g} of a step, so it has one round per step; use a smaller dt to deliver it as often as that', sim=sim)
-            interval = self._every if isinstance(self._every, ss.Duration) else ss.time.get_dur_class(sim.unit_base)(self._convert(self._every))
+            interval = self._every if isinstance(self._every, ss.Duration) else ss.internals.time.get_dur_class(sim.unit_base)(self._convert(self._every))
             if steps < 0.5 or (abs(steps - every) < 1e-9 and interval.base in ['days', 'weeks']): # A whole number of steps of fixed length (e.g. weekly rounds on daily steps), or less than one step
                 tis += list(range(self.ti_start, last, every))
             elif self.ti_start < last: # Each round on the first step from its time, the start plus a whole number of intervals, as dates
@@ -895,7 +900,7 @@ class Event(ss.products.EventSource, Intervention):
 
     def _trigger_disease(self, sim):
         """ The disease of the first transition or delivery in the event that triggers this delivery, if any """
-        for leaf in ss.conditions.event_leaves(self._trigger):
+        for leaf in ss.internals.conditions.event_leaves(self._trigger):
             mod = leaf.args[0]
             if isinstance(mod, Event):
                 return mod.disease if mod.disease is not None else mod._trigger_disease(sim)
@@ -1050,8 +1055,8 @@ class Event(ss.products.EventSource, Intervention):
         ti = sim.ti
         if ti < self.ti_start or ti >= self.ti_stop:
             return False, False
-        timed = (self.round_tis is None or ti in self.round_tis) and (self._when_date is None or ss.conditions.holds_now(self._when_date, sim))
-        if self._or_when is not None and ss.conditions.holds(self._or_when, sim, self._selector):
+        timed = (self.round_tis is None or ti in self.round_tis) and (self._when_date is None or ss.internals.conditions.holds_now(self._when_date, sim))
+        if self._or_when is not None and ss.internals.conditions.holds(self._or_when, sim, self._selector):
             return True, True
         if self._trigger is not None and (self._in_rounds or self._when_date is not None): # A schedule joined to an event with |: due at every step, since the event can happen at any
             return True, timed
@@ -1060,7 +1065,7 @@ class Event(ss.products.EventSource, Intervention):
         return timed, False
 
     def step(self):
-        """ Deliver the product to whoever it is due to in this step (at its time point, as for all code in a step: see `ss.loop.Loop`), before the disease's transitions in it, under every solver """
+        """ Deliver the product to whoever it is due to in this step (at its time point, as for all code in a step: see `ss.internals.loop.Loop`), before the disease's transitions in it, under every solver """
         ss.solvers.deliveries.flush_memory(self.sim)
         if self.in_compartments is None or not self.in_compartments.step_whole(): # As the kernels take it in a whole run, if they can
             self._step_deliver()
@@ -1142,7 +1147,7 @@ class Event(ss.products.EventSource, Intervention):
         self.started = True
         if selector.abm:
             self._seen = self.sim.people.uid.len_used
-        past = selector.select(ss.conditions.Cond('people', 'age') >= self._age_years + self.t.dt_year*selector.abm)
+        past = selector.select(ss.internals.conditions.Cond('people', 'age') >= self._age_years + self.t.dt_year*selector.abm)
         if new is not None:
             if not new.any():
                 return
@@ -1243,8 +1248,9 @@ class Event(ss.products.EventSource, Intervention):
     def tabulated(self):
         """
         Whether a compartmental run can apply this delivery in the compiled kernels, for the whole run at once (fast), rather than step by
-        step in Python (see `ss.solvers.numba.compartmental.apply_shifts()`): in a compartmental run of one disease, a product that people hold, a transfer, or a move between states within each group (e.g. a seed, `move=S >> I`), given on a schedule (routine or in rounds) to people chosen by states and stratifications only,
-        with a coverage that is a number or `ss.by`, and no capacity, `when=`, or follow-ups (see `ss.solvers.CompartmentalDelivery.shifts()`)
+        step in Python (see `ss.solvers.numba.compartmental.apply_shifts()`): in a compartmental run of one disease, a product that people hold, a transfer, a move between states within each group (e.g. a seed, `move=S >> I`),
+        or a treatment that cures along one transition with a fixed chance (see `ss.solvers.CompartmentalDelivery.cure_reason()`), given on a schedule (routine or in rounds) to people chosen by states and stratifications only,
+        with a coverage that is a number or `ss.by`, a capacity that is a number or a rate (with no priority or queue), and no `when=` or follow-ups (see `ss.solvers.CompartmentalDelivery.shifts()`)
         """
         return self.in_compartments is not None and self.in_compartments.tabulated()
 
@@ -1391,24 +1397,24 @@ class Event(ss.products.EventSource, Intervention):
         unit = sim._unit_name if sim is not None else None
         routine = 'routine (each person is offered it once in each spell of being eligible)' if self._remembers else 'routine'
         how = 'in rounds' if self._in_rounds else f'on {self._trigger}' if self._trigger is not None else routine
-        if isinstance(self._who_now, ss.conditions.Cond):
+        if isinstance(self._who_now, ss.internals.conditions.Cond):
             how += f', to {self._who_now}'
         if self._every is not None: # When the rounds are, and how many they reach
-            how += f' every {ss.display.quantity_str(self._every, "dur", unit)}'
+            how += f' every {ss.internals.display.quantity_str(self._every, "dur", unit)}'
             if self.start is not None:
                 how += f' from {unit or "step"} {self.start:n}' if sc.isnumber(self.start) else f' from {self.start}'
         elif self._rounds: # At times: a duration is a time from 0, e.g. "at day 10"
             at = lambda t: f'{type(t).__name__.removesuffix("s")} {t.value:n}' if isinstance(t, ss.Duration) and t.is_scalar else f'{t:n}' if sc.isnumber(t) else str(t)
             how += f' at {sc.strjoin([at(t) for t in self._rounds[:4]])}' + (f' (and {len(self._rounds) - 4} more)' if len(self._rounds) > 4 else '')
         if self._delay is not None:
-            how += f', after {ss.display.quantity_str(self._delay, "dur", unit) if isinstance(self._delay, ss.TimePar) else self._delay}'
+            how += f', after {ss.internals.display.quantity_str(self._delay, "dur", unit) if isinstance(self._delay, ss.TimePar) else self._delay}'
         if self._trigger is not None and self._in_rounds:
             how += f', or on {self._trigger}'
         if self._or_when is not None:
             how += f', or to everyone eligible while {self._or_when}'
         for key,val in [('coverage', self.coverage), ('rate', self.rate)]:
             if val is not None and not callable(val):
-                how += f', {key} {ss.expressions.value_str(val)}'
+                how += f', {key} {ss.internals.expressions.value_str(val)}'
         dims = [strat.name for strat in self.dims(sim)]
         added = f'; adds {sc.strjoin(dims)} as {"a property" if len(dims) == 1 else "properties"} of people' if dims else ''
         return f'{self.name}: {self._describe_what()}; {"delivery " if isinstance(self, Delivery) else ""}{how}{self._describe_more(unit)}{added}'
@@ -1564,7 +1570,7 @@ class Delivery(Event):
             levels = [False] + [f'dose {k+1}' for k in range(len(doses))] if doses else [False, True]
             if self._boxed(sim, solver): # Waning as a boxcar: its levels
                 levels = [False] + self.product.boxcar_form.levels()
-            out.append(ss.dimensions.Strat(self.product.dim, levels, fractions=[1.0] + [0.0]*(len(levels) - 1)))
+            out.append(ss.internals.dimensions.Strat(self.product.dim, levels, fractions=[1.0] + [0.0]*(len(levels) - 1)))
         return out + super().dims(sim, solver)
 
     def dim_moves(self, sim=None):
@@ -1587,7 +1593,7 @@ class Delivery(Event):
             out.append(f'"{self.name}" is delivered for several diseases (disease=[...]), which only agents follow; a product keyed by the diseases (e.g. efficacy=dict(hpv16=0.9, hpv18=0.9)) has a compartmental form')
         if takes_uids(self.priority):
             reason = f'priority= of "{self.name}" takes uids'
-            out.append(ss.modules.Preference(reason) if ss.options.approximations != 'error' else reason)
+            out.append(ss.internals.modules.Preference(reason) if ss.options.approximations != 'error' else reason)
         return out
 
     def init_pre(self, sim):
@@ -1644,6 +1650,8 @@ class Delivery(Event):
                 ss.RatioResult('waited', dtype=float, scale=False, label='Mean time waited, of those served', auto_plot=False),
                 ss.FlowResult('left', dtype=float, scale=abm, label='Number who left the queue when no longer eligible', auto_plot=False),
             ]
+        if 'lost_capacity' not in [r.name for r in results] and any(getattr(e.tr, 'capacity', None) is not None for e in self.edges): # Cures along a transition with a capacity: those it turns away
+            results += [ss.FlowResult('lost_capacity', dtype=float, scale=abm, label='Number not reached for lack of capacity', auto_plot=False)]
         if len(self.edges) > 1:
             pairs = [(e.dis, e.tr.name) for e in self.edges if e.tr is not None]
             diseases = list(dict.fromkeys(e.dis for e in self.edges))
@@ -1755,9 +1763,9 @@ class Delivery(Event):
         if self.priority is not None:
             out += f'; {self.priority} first'
         if self.queue is not None:
-            out += '; those not served wait' + ('' if self.queue is True else f' up to {ss.display.quantity_str(self.queue, "dur", unit)}')
+            out += '; those not served wait' + ('' if self.queue is True else f' up to {ss.internals.display.quantity_str(self.queue, "dur", unit)}')
         if self.skip_reached_within is not None:
-            out += f'; not to those it reached within {ss.display.quantity_str(self.skip_reached_within, "dur", unit)}'
+            out += f'; not to those it reached within {ss.internals.display.quantity_str(self.skip_reached_within, "dur", unit)}'
         if self._waits:
             out += '; nobody waiting for a result is tested again'
         return out
@@ -1802,7 +1810,7 @@ class Delivery(Event):
 
     def _edge_sources(self):
         """ The condition of being in a source state of a transition the treatment moves people along """
-        return ss.conditions.join('|', [ss.conditions.Cond('state', e.dis, state.name) for e in self.edges for state in e.srcs])
+        return ss.internals.conditions.join('|', [ss.internals.conditions.Cond('state', e.dis, state.name) for e in self.edges for state in e.srcs])
 
     def _infected_states(self):
         """ The infected states of the disease, which a test with no detects= finds and a treatment with no who= is for; raises if there are none """
@@ -1866,8 +1874,8 @@ class Delivery(Event):
         if pr is None:
             return None
         selector = self._selector
-        bools = [*ss.conditions.comparisons, '&', '|', '~', 'isin', 'state', 'event', 'move', 'incidence'] # A condition, as opposed to a quantity such as ss.person.age
-        is_cond = lambda item: isinstance(item, ss.State) or (isinstance(item, ss.conditions.Cond) and (item.op in bools or (item.op == 'memory' and item.args[1] == 'ever')))
+        bools = [*ss.internals.conditions.comparisons, '&', '|', '~', 'isin', 'state', 'event', 'move', 'incidence'] # A condition, as opposed to a quantity such as ss.person.age
+        is_cond = lambda item: isinstance(item, ss.State) or (isinstance(item, ss.internals.conditions.Cond) and (item.op in bools or (item.op == 'memory' and item.args[1] == 'ever')))
         try:
             items = pr if isinstance(pr, list) else [pr]
             if all(is_cond(item) for item in items): # Tiers: the first condition, then the next, then everyone else
@@ -1891,10 +1899,10 @@ class Delivery(Event):
         selector = self._selector
         sim = self.sim
         if isinstance(val, ss.Arr):
-            val = ss.conditions.as_cond(val)
-        if isinstance(val, ss.conditions.Cond): # A quantity, e.g. ss.person.age
+            val = ss.internals.conditions.as_cond(val)
+        if isinstance(val, ss.internals.conditions.Cond): # A quantity, e.g. ss.person.age
             out = val.eval(selector)
-        elif isinstance(val, ss.expressions.Expr):
+        elif isinstance(val, ss.internals.expressions.Expr):
             out = selector.expr(val)
         elif callable(val) and ss.utils.takes_uids(val):
             if not selector.abm:
@@ -1953,7 +1961,7 @@ class Delivery(Event):
         """
         Move the people treated along the transitions of the treatment (see `ss.Treatment`), and record the outcomes as results
         and events: each person in a source of one of a disease's moves along it with its probability (`cured`), or does not
-        (`failed`); one in none is `unneeded`.
+        (`failed`); one in none is `unneeded`. Along a transition with a capacity, one a full capacity turns away is `lost_capacity`.
         """
         sim = self.sim
         diseases = list(dict.fromkeys(e.dis for e in self.edges))
@@ -1973,12 +1981,16 @@ class Delivery(Event):
                 inside = inside & ~treated # In the sources of an earlier move: the states of a disease written as code need not be exclusive, so each person is cured from the first state named that they are in
                 p = self._edge_prob(e, eng)
                 cured = inside & (rvs < (p if np.ndim(p) == 0 else p[uids]))
-                eng.force(uids[cured], e.tr, e.dst, srcs=e.srcs)
+                moved = eng.force(uids[cured], e.tr, e.dst, srcs=e.srcs)
+                lost = cured & ~np.isin(uids, moved) # Those a full capacity turned away (see ss.solvers.Agents.force())
+                cured &= ~lost
                 part = (dis, None if e.tr is None else e.tr.name)
                 self._add('cured', uids[cured], part=part)
-                self._add('failed', uids[inside & ~cured], part=part)
+                self._add('failed', uids[inside & ~cured & ~lost], part=part)
+                if lost.any():
+                    self._add('lost_capacity', uids[lost])
                 cured_any |= cured
-                failed_any |= inside & ~cured
+                failed_any |= inside & ~cured & ~lost
                 treated |= inside
             self._add('unneeded', uids[~treated], part=(dis, None)) # For each disease: with several, someone can be treated for one and not need it for another
             treated_any |= treated

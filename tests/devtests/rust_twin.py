@@ -82,6 +82,12 @@ def pytest_configure(config):
     return
 
 
+def pytest_collection_modifyitems(config, items):
+    """ Leave out the tests of how a backend is chosen, since this plugin chooses it """
+    items[:] = [item for item in items if item.name != 'test_auto_plain']
+    return
+
+
 def pytest_sessionfinish(session):
     """ In a worker of pytest-xdist, send its counts to the main process """
     if hasattr(session.config, 'workeroutput'):

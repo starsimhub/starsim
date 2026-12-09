@@ -144,7 +144,7 @@ def test_conditions():
     ppl = ss.People(100)
     sir = make_sir().stratify(age=[0, 15, 65])
     cond = (ppl.age < 15) & sir.S
-    assert isinstance(cond, ss.conditions.Cond) and str((ss.person.age < 15) & sir.S) == str(cond) # The same condition with no people made
+    assert isinstance(cond, ss.internals.conditions.Cond) and str((ss.person.age < 15) & sir.S) == str(cond) # The same condition with no people made
     with pytest.raises(TypeError):
         bool(cond)
 
@@ -309,6 +309,25 @@ def test_timing():
         assert len(res.delivered) == sim.interventions[0].t.npts != sim.t.npts
         assert res.delivered[index] > 0 and res.delivered.sum() == res.delivered[index] and res.coverage[index] == 1
     return
+
+
+def test_treat_in_kernels():
+    sc.heading('Testing a treatment that cures, with a capacity, taken in a whole run: the same as a run a step at a time')
+    from unittest import mock
+    def make():
+        S, I, R = ss.states('S I R')
+        d = ss.Disease(infection=S >> I @ 0.3*I, recovery=I >> R @ ss.days(10), init_n=dict(I=100), name='d').stratify(age=[0, 20, 40])
+        tx = ss.treat(ss.Treatment(cure=0.7), who=d.I, rate=ss.perday(0.1), capacity=ss.perday(500), name='tx')
+        return ss.Sim(d, interventions=tx, total_pop=1e6, dur=ss.days(200), verbose=0)
+    whole = make().run()
+    assert whole.interventions()[0].tabulated
+    with mock.patch.object(ss.solvers.deliveries.CompartmentalDelivery, 'stepped_by', lambda self: 'is stepped for this test'):
+        stepped = make().run()
+        assert not stepped.interventions()[0].tabulated
+    for mod,key in [('d', 'I'), ('d', 'recovery'), ('tx', 'cured'), ('tx', 'failed'), ('tx', 'lost_capacity')]:
+        assert np.allclose(whole.results[mod][key].values, stepped.results[mod][key].values, rtol=1e-9), f'{mod}.{key}'
+    assert whole.results.tx.lost_capacity.sum() > 0 and np.allclose(whole.results.d.recovery.strata, stepped.results.d.recovery.strata, rtol=1e-9)
+    return whole
 
 
 def test_whole_and_stepped():

@@ -27,6 +27,13 @@ leaves = ['people', 'state', 'dim', 'kind', 'array', 'incidence', 'event', 'memo
 memory_kinds = ['ever', 'n_times', 'since']
 
 
+def in_years(a, b):
+    """ Age is in years, so a duration beside it is read in years: `ss.person.age/ss.years(50)` is `age/50`, and `ss.person.age >= ss.months(18)` is `age >= 1.5` """
+    if any(isinstance(x, Cond) and x.op == 'people' and x.args == ('age',) for x in (a, b)):
+        return [x.years if isinstance(x, ss.Duration) else x for x in (a, b)]
+    return a, b
+
+
 class Cond(Shared): # A condition is never changed once made, and refers to modules by name, so is shared between copies of a sim
     """
     A lazy condition: an unevaluated expression over the arrays of the people and modules in a sim
@@ -59,11 +66,11 @@ class Cond(Shared): # A condition is never changed once made, and refers to modu
             return NotImplemented
         elif name in ufunc_ops:
             return Cond(ufunc_ops[name], *[x.item() if isinstance(x, np.ndarray) and x.ndim == 0 else x for x in inputs])
-        return ufunc(*[ss.expressions.as_expr(x) if isinstance(x, Cond) else x for x in inputs])
+        return ufunc(*[ss.internals.expressions.as_expr(x) if isinstance(x, Cond) else x for x in inputs])
 
     def clip(self, min=None, max=None, out=None):
         """ The value kept between two values, as an expression for a rate (`np.clip(0.5*ss.person.age, 0, 1)` calls this; see `ss.Expr.clip()`) """
-        return ss.expressions.as_expr(self).clip(min, max)
+        return ss.internals.expressions.as_expr(self).clip(min, max)
 
     def __init__(self, op, *args):
         self.op = op
@@ -87,10 +94,10 @@ class Cond(Shared): # A condition is never changed once made, and refers to modu
         elif op == 'incidence': return f'{args[0].name}.incidence(over={args[1]}, by={args[2]!r})'
         elif op == 'event': return modname(args[0]) + (f'.{args[1]}' if args[1] is not None else '')
         elif op == 'memory': return f'{args[0]!r}.{args[1]}'
-        inner = lambda x: f'({x!r})' if ss.expressions.op_of(x) is not None else repr(x)
+        inner = lambda x: f'({x!r})' if ss.internals.expressions.op_of(x) is not None else repr(x)
         if op == '~':      return f'~{inner(args[0])}'
         elif op == 'isin': return f'{inner(args[0])}.isin({list(args[1])})'
-        return ss.expressions.join_binop(self, repr, a=args[0], b=args[1])
+        return ss.internals.expressions.join_binop(self, repr, a=args[0], b=args[1])
 
     def __bool__(self):
         errormsg = f'The condition {self} has no single truth value: it is evaluated when the sim runs. Use &, |, and ~ instead of "and", "or", and "not"; anything else can be written as a function of the sim.'
@@ -103,10 +110,10 @@ class Cond(Shared): # A condition is never changed once made, and refers to modu
 
     def compare(self, op, other):
         """ A comparison: with an expression (e.g. a fitted ss.par), an expression that is 1 or 0, for a rate; otherwise a condition """
-        if isinstance(other, ss.expressions.Expr):
-            a = ss.expressions.as_expr(self)
+        if isinstance(other, ss.internals.expressions.Expr):
+            a = ss.internals.expressions.as_expr(self)
             return {'>':a.__gt__, '<':a.__lt__, '>=':a.__ge__, '<=':a.__le__}[op](other)
-        return Cond(op, self, other)
+        return Cond(op, *in_years(self, other))
 
     def __eq__(self, other): return Cond('==', self, other)
     def __ne__(self, other): return Cond('!=', self, other)
@@ -123,12 +130,13 @@ class Cond(Shared): # A condition is never changed once made, and refers to modu
         if states is None:
             errormsg = f'Only a set of states can be the sources of a transition, e.g. (I | R) >> D or I + R >> D, not the condition {self!r}'
             raise TypeError(errormsg)
-        return ss.expressions.total(states) >> other
+        return ss.internals.expressions.total(states) >> other
     def __add__(self, other): return self.arith('+', self, other)
     def __sub__(self, other): return self.arith('-', self, other)
     def __mul__(self, other): return self.arith('*', self, other)
     def __truediv__(self, other): return self.arith('/', self, other)
     def __pow__(self, other): return self.arith('**', self, other)
+    def __rpow__(self, other): return self.arith('**', other, self)
     def __radd__(self, other): return self.arith('+', other, self)
     def __rsub__(self, other): return self.arith('-', other, self)
     def __rmul__(self, other): return self.arith('*', other, self)
@@ -138,17 +146,17 @@ class Cond(Shared): # A condition is never changed once made, and refers to modu
     @staticmethod
     def arith(op, a, b):
         """ Arithmetic on a condition: with an expression (a parameter, a state's count), a typed value (ss.peryear(0.02)), or a value by level or in time (ss.by, ss.timeseries), it is an expression for a rate, e.g. b*ss.person.age; otherwise a condition. A set of states (Ia | Is) is their sum, so 0.3*(Ia | Is) is 0.3*(Ia + Is) """
-        a, b = [ss.expressions.as_expr(x) if ss.expressions.states_of(x) is not None else x for x in (a, b)]
-        if any(isinstance(x, (ss.expressions.Expr, ss.TimePar, ss.by, ss.parameters.TimeValue)) for x in (a, b)):
-            return ss.expressions.BinOp(op, a, b) # A value by level or in time is a parameter in it, as when it is the whole rate
+        a, b = in_years(*[ss.internals.expressions.as_expr(x) if ss.internals.expressions.states_of(x) is not None else x for x in (a, b)])
+        if any(isinstance(x, (ss.internals.expressions.Expr, ss.TimePar, ss.by, ss.internals.parameters.TimeValue)) for x in (a, b)):
+            return ss.internals.expressions.BinOp(op, a, b) # A value by level or in time is a parameter in it, as when it is the whole rate
         elif op == '**':
-            return ss.expressions.BinOp(op, a, b) # A power has no condition of its own
+            return ss.internals.expressions.BinOp(op, a, b) # A power has no condition of its own
         return Cond(op, a, b)
 
     @property
     def time_in(self):
         """ For a set of states (`A | B`): the time since entering it from outside it, in the sim's unit (moves within the set do not reset it; NaN outside it) """
-        return ss.expressions.Clock(self.as_states('time_in'))
+        return ss.internals.expressions.Clock(self.as_states('time_in'))
 
     @property
     def enter(self):
@@ -186,7 +194,7 @@ class Cond(Shared): # A condition is never changed once made, and refers to modu
         sim = getattr(mod, 'sim', None)
         if sim is not None and sim.initialized:
             return count_now(sim, self, mod)
-        return ss.expressions.Count(self.as_states('n'), kind='n')
+        return ss.internals.expressions.Count(self.as_states('n'), kind='n')
 
     @property
     def frac(self):
@@ -200,12 +208,12 @@ class Cond(Shared): # A condition is never changed once made, and refers to modu
         engine = getattr(mod, 'engine', None)
         if sim is not None and sim.initialized and engine is not None:
             return float(engine.frac([engine.graph.states[state.name] for state in states]))
-        return ss.expressions.Count(states, kind='frac')
+        return ss.internals.expressions.Count(states, kind='frac')
 
     @property
     def total(self):
         """ For a set of states (`(E | I).total`, the same as `(E + I).total`), the number in them in the whole population """
-        return ss.expressions.Count(self.as_states('total'), kind='total')
+        return ss.internals.expressions.Count(self.as_states('total'), kind='total')
 
     def as_states(self, kind):
         """ The states a condition is a set of, for `kind` (e.g. `n`, `time_in`, or `enter`) """
@@ -254,9 +262,9 @@ class Cond(Shared): # A condition is never changed once made, and refers to modu
         """ For `cond[uids]`, `cond.values`, and `cond.uids`: the sim of a module the condition reads, and the module, as (sim, mod), once the sim is initialized and as agents """
         mod = find_module(self)
         sim = getattr(mod, 'sim', None)
-        if sim is None and getattr(mod, '_given', False):
+        if sim is None and getattr(mod, '_given', False) and mod._copy:
             errormsg = (f'{self!r} has no values: "{mod.name}" was given to a sim, which runs a copy of each module it is given (so it can be given to other sims). '
-                        f'Read the one that ran from the sim, e.g. sim.{mod.name}, or make the sim with copy_inputs=False to run the modules themselves')
+                        f'Read the one that ran from the sim, e.g. sim.{mod.name}, or make the module with copy=False for the sim to run it itself')
             raise ValueError(errormsg)
         if sim is None or not sim.initialized:
             errormsg = f'{self!r} has no values yet: cond[uids] and cond.values are for a condition on a module in a sim that has been initialized'
@@ -478,7 +486,7 @@ class Event(Cond):
 
 class Named(Shared):
     """
-    An event a module records that is not one of its transitions (e.g. `preg.live_birth`), or several events (a tuple of names), for `ss.conditions.Event`
+    An event a module records that is not one of its transitions (e.g. `preg.live_birth`), or several events (a tuple of names), for `ss.internals.conditions.Event`
 
     It exists so that such events can be used wherever a transition can, e.g. in `when=`.
 
@@ -566,7 +574,7 @@ def ref(path):
 
 def module_refs(cond):
     """ The names of the modules whose states, arrays, or events a condition reads (not those of a function of the sim) """
-    out = {modname(c.module) if isinstance(c, Event) else modname(c.args[0]) for c in ss.expressions.nodes(cond) if isinstance(c, Event) or (isinstance(c, Cond) and c.op in ['state', 'array'])}
+    out = {modname(c.module) if isinstance(c, Event) else modname(c.args[0]) for c in ss.internals.expressions.nodes(cond) if isinstance(c, Event) or (isinstance(c, Cond) and c.op in ['state', 'array'])}
     return out - {None}
 
 
@@ -591,7 +599,7 @@ def check_clocks(amount, where, what):
     """ A modifier whose amount reads a clock needs a who= inside the clock's states, where the clock has a value """
     if where is not None and callable(where) and not isinstance(where, Cond): # Checked when it runs instead: see ss.modify.apply()
         return
-    for clock in ss.expressions.clocks_in(amount):
+    for clock in ss.internals.expressions.clocks_in(amount):
         names = set(clock.names)
         inside = bounding_states(where)
         if inside is None or not inside <= names:
@@ -602,14 +610,14 @@ def check_clocks(amount, where, what):
 
 def check_when(when):
     """ A function in when= is of the date alone; a condition on people (e.g. sir.I) goes in who=, and one on the population (d.I.n > 1000) is when= itself """
-    if when is not None and (isinstance(when, (Cond, ss.expressions.Expr, ss.State, ss.Arr)) or not callable(when)):
+    if when is not None and (isinstance(when, (Cond, ss.internals.expressions.Expr, ss.State, ss.Arr)) or not callable(when)):
         errormsg = f'when= as a function is of the date of each step, true on the steps it happens (e.g. when=lambda now: now.month == 1); for {when}, a condition on people, use who='
         raise TypeError(errormsg)
     return when
 
 
 def holds_now(when, sim):
-    """ Whether a when= holds on this step: a function of the timeline, which reads only the time (see `ss.timeline.of_date()`); who= is for functions of the sim """
+    """ Whether a when= holds on this step: a function of the timeline, which reads only the time (see `ss.internals.timeline.of_date()`); who= is for functions of the sim """
     return bool(when(sim.t))
 
 
@@ -619,13 +627,13 @@ def on_people(cond):
         if cond.op == 'incidence':
             return cond.args[2] is not None # By group (see ss.Transition.incidence()), or else one number
         return cond.op in leaves or any(on_people(arg) for arg in cond.args)
-    return isinstance(cond, ss.expressions.Expr) and any(isinstance(leaf, (ss.State, ss.expressions.Prop, ss.expressions.Clock, ss.expressions.attr, ss.expressions.mother)) for leaf in cond.leaves)
+    return isinstance(cond, ss.internals.expressions.Expr) and any(isinstance(leaf, (ss.State, ss.internals.expressions.Prop, ss.internals.expressions.Clock, ss.internals.expressions.attr, ss.internals.expressions.mother)) for leaf in cond.leaves)
 
 
 def on_population(cond):
     """ Whether a condition is on the population as a whole (a count, a fraction, or a parameter, e.g. `sir.I.n > 1000`), and not on people or an event: it says when, not who """
     cond = as_cond(cond)
-    return isinstance(cond, (Cond, ss.expressions.Expr)) and not has_event(cond) and not on_people(cond)
+    return isinstance(cond, (Cond, ss.internals.expressions.Expr)) and not has_event(cond) and not on_people(cond)
 
 
 def split_population(cond):
@@ -650,7 +658,7 @@ def check_who_people(who, what):
     who= says who something applies to, a condition on people; a condition on the population (a count, e.g. `sir.I.n > 1000`) says
     when, decided for everyone at once, so it goes in when=. One in who= raises, as does one joined to a condition on people, showing the split
     """
-    if not isinstance(who, (Cond, ss.expressions.Expr, ss.State)) or has_event(as_cond(who)): # An event in who= has its own error
+    if not isinstance(who, (Cond, ss.internals.expressions.Expr, ss.State)) or has_event(as_cond(who)): # An event in who= has its own error
         return who
     if on_population(who):
         errormsg = f'who= of {what} is who it applies to, a condition on people; {who!r} is a condition on the population, which says when, decided for everyone at once: give it as when={who!r} (joined with & to anything else in when=)'
@@ -723,14 +731,14 @@ def modname(mod):
 
 def leaf_states(cond):
     """ The state leaves of a condition, as (module, state name), with the module as given (an object, a name, or None) """
-    return [(c.args[0], c.args[1]) for c in ss.expressions.nodes(cond) if isinstance(c, Cond) and c.op == 'state']
+    return [(c.args[0], c.args[1]) for c in ss.internals.expressions.nodes(cond) if isinstance(c, Cond) and c.op == 'state']
 
 
 def state_refs(obj):
     """ The states of named modules that the conditions of a module (e.g. an `ss.modify()` or a delivery, and its product) refer to, as (module name, state name), and the dimensions of a disease's own (e.g. `measles.age`), as (module name, dimension name) """
     out = []
     def walk(cond):
-        for c in ss.expressions.nodes(cond):
+        for c in ss.internals.expressions.nodes(cond):
             if not isinstance(c, Cond):
                 continue
             elif c.op == 'state':
@@ -748,7 +756,7 @@ def state_refs(obj):
         for val in (vars(holder).values() if holder is not None else []):
             if isinstance(val, (Cond, ss.State)):
                 walk(as_cond(val))
-            elif isinstance(val, ss.expressions.Expr): # e.g. a modifier's amount, multiply=1 - 0.9*m.on
+            elif isinstance(val, ss.internals.expressions.Expr): # e.g. a modifier's amount, multiply=1 - 0.9*m.on
                 for leaf in val.leaves:
                     if isinstance(leaf, ss.State):
                         walk(as_cond(leaf))
@@ -765,7 +773,7 @@ def is_static(cond, sim):
         return False
     cond = as_cond(cond)
     if not isinstance(cond, Cond):
-        return not isinstance(cond, ss.expressions.Expr) # An expression (e.g. d.I.n > 1000) has a value that changes
+        return not isinstance(cond, ss.internals.expressions.Expr) # An expression (e.g. d.I.n > 1000) has a value that changes
     op, args = cond.op, cond.args
     dims = [strat.name for strat in sim.groups.strats]
     if op in ['dim', 'kind']:
@@ -789,7 +797,7 @@ def evaluate(obj, ctx):
     """ The value of one operand of a condition in `ctx` (a `Selector`), for `Cond.eval()`: a condition, an expression, a function of the sim, or a plain value """
     if isinstance(obj, Cond):
         return obj.eval(ctx)
-    elif isinstance(obj, ss.expressions.Expr) and not isinstance(obj, ss.State): # E.g. a clock compared with a duration
+    elif isinstance(obj, ss.internals.expressions.Expr) and not isinstance(obj, ss.State): # E.g. a clock compared with a duration
         return ctx.expr(obj)
     elif callable(obj) and not isinstance(obj, (ss.Arr, ss.Dist)): # A function of the sim, combined with a condition
         return ctx.select(obj)
@@ -798,13 +806,13 @@ def evaluate(obj, ctx):
 
 def person_cond(expr):
     """ Arithmetic on people's properties and states as a condition, which gives each person's value (1 or 0 for a state) """
-    if isinstance(expr, ss.expressions.BinOp) and expr.op in ops:
+    if isinstance(expr, ss.internals.expressions.BinOp) and expr.op in ops:
         return Cond(expr.op, person_cond(expr.a), person_cond(expr.b))
-    elif isinstance(expr, ss.expressions.Prop):
+    elif isinstance(expr, ss.internals.expressions.Prop):
         return expr.cond
     elif isinstance(expr, ss.State):
         return as_cond(expr)
-    elif isinstance(expr, ss.expressions.par) and expr.literal and sc.isnumber(expr.raw):
+    elif isinstance(expr, ss.internals.expressions.par) and expr.literal and sc.isnumber(expr.raw):
         return expr.raw
     return expr
 
@@ -829,17 +837,17 @@ def as_cond(obj):
         out = Cond('state', getattr(obj, 'module', None), obj.name)
         out.state = obj # The declared state itself, for a count of it in a rate ((I | R).n)
         return out
-    elif isinstance(obj, (ss.Transition, ss.dimensions.Transfer)): # An event, since people go through it
+    elif isinstance(obj, (ss.Transition, ss.internals.dimensions.Transfer)): # An event, since people go through it
         return Event('tr', obj)
     elif isinstance(obj, ss.Arr):
         return from_arr(obj)
-    elif isinstance(obj, ss.expressions.Expr) and not isinstance(obj, ss.expressions.par): # A declared sum of states (infected = P + A + C): being in any of them
-        split = ss.expressions.linear(obj, die=False)
+    elif isinstance(obj, ss.internals.expressions.Expr) and not isinstance(obj, ss.internals.expressions.par): # A declared sum of states (infected = P + A + C): being in any of them
+        split = ss.internals.expressions.linear(obj, die=False)
         if split is None:
             return obj
         const, terms = split
         states = list(terms)
-        if const is None and states and all(isinstance(s, ss.State) and s.people and ss.expressions.is_one(c) for s,c in terms.items()):
+        if const is None and states and all(isinstance(s, ss.State) and s.people and ss.internals.expressions.is_one(c) for s,c in terms.items()):
             return join('|', [as_cond(s) for s in states])
     return obj
 
@@ -855,7 +863,7 @@ def is_event(cond):
 
 def has_event(cond):
     """ Whether a condition has an event in it """
-    return isinstance(cond, Cond) and any(isinstance(c, Cond) and c.op in ['event', 'move'] for c in ss.expressions.nodes(cond))
+    return isinstance(cond, Cond) and any(isinstance(c, Cond) and c.op in ['event', 'move'] for c in ss.internals.expressions.nodes(cond))
 
 
 def group_reasons(cond, sim):
@@ -864,9 +872,9 @@ def group_reasons(cond, sim):
     state, a function of uids, events combined (`a.positive | b.positive`), a property of people that is not a
     dimension (`people.age` with no age groups), or a binned property compared with a number inside a bin
     """
-    if isinstance(cond, ss.expressions.mother):
+    if isinstance(cond, ss.internals.expressions.mother):
         return [f'{cond} reads each person\'s mother, which only agents know']
-    if callable(cond) and not isinstance(cond, (Cond, ss.expressions.Expr)):
+    if callable(cond) and not isinstance(cond, (Cond, ss.internals.expressions.Expr)):
         return [f'the function "{getattr(cond, "__name__", "function")}" takes uids'] if ss.utils.takes_uids(cond) else []
     if isinstance(cond, Cond) and cond.op == 'people' and not is_static(cond, sim):
         prop = cond.args[0]
@@ -892,17 +900,17 @@ def group_reasons(cond, sim):
 
 
 def rebind(cond, memo):
-    """ The condition with the transitions of its events replaced by their copies in `memo`, as `ss.expressions.rebind()` for an expression: e.g. `vax = ss.Transition(R, V, when=recovery)` in a class is of each instance's copy of `recovery`; a condition is not copied (see `Cond.__copy__()`), so this is a new one if anything changed """
+    """ The condition with the transitions of its events replaced by their copies in `memo`, as `ss.internals.expressions.rebind()` for an expression: e.g. `vax = ss.Transition(R, V, when=recovery)` in a class is of each instance's copy of `recovery`; a condition is not copied (see `Cond.__copy__()`), so this is a new one if anything changed """
     if isinstance(cond, Event):
         if cond.kind in ['tr', 'to'] and id(cond.obj) in memo:
             return Event(cond.kind, memo[id(cond.obj)], memo.get(id(cond.dst), cond.dst))
         return cond
-    return ss.expressions.rebind(cond, memo) if isinstance(cond, Cond) else cond
+    return ss.internals.expressions.rebind(cond, memo) if isinstance(cond, Cond) else cond
 
 
 def event_leaves(cond):
     """ The event leaves of a condition, including those that its memory is read from """
-    if isinstance(cond, ss.expressions.mother): # Read on the mother
+    if isinstance(cond, ss.internals.expressions.mother): # Read on the mother
         return event_leaves(cond.x)
     if not isinstance(cond, Cond):
         return []
@@ -937,7 +945,7 @@ def path_events(cond):
         event = Event('tr', Named(*c.args))
         event.path = c # Checked when the sim is initialized: see check_path_events()
         return event
-    return ss.expressions.transform(cond, fn) if isinstance(cond, Cond) else cond
+    return ss.internals.expressions.transform(cond, fn) if isinstance(cond, Cond) else cond
 
 
 def path_module(sim, path):
@@ -984,7 +992,7 @@ def resolve_paths(cond, sim):
         elif graph is not None and name in graph.states:
             return path
         return c
-    return ss.expressions.transform(cond, fn) if isinstance(cond, Cond) else cond
+    return ss.internals.expressions.transform(cond, fn) if isinstance(cond, Cond) else cond
 
 
 def split_events(cond):
@@ -1050,7 +1058,7 @@ def split_delivery(trigger=None, who=None, gate=None):
             trigger, rest = split_where(when)
         else:
             cond = path_events(as_cond(when)) # A path (ss.ref('sir.infection')) is taken for a transition, as a string is (see split_where())
-            if not isinstance(cond, (Cond, ss.expressions.Expr)):
+            if not isinstance(cond, (Cond, ss.internals.expressions.Expr)):
                 errormsg = f'when= of an event, as a trigger, is another event (e.g. when=screening.positive, when=sir.infection, or a transition by its path, when="sir.infection"), not {when!r}'
                 raise TypeError(errormsg)
             trigger, rest = split_events(cond)
@@ -1074,7 +1082,7 @@ def split_delivery(trigger=None, who=None, gate=None):
         raise TypeError(errormsg)
     if where is not None:
         cond = as_cond(where)
-        if not isinstance(cond, (Cond, ss.expressions.Expr)) and not callable(cond):
+        if not isinstance(cond, (Cond, ss.internals.expressions.Expr)) and not callable(cond):
             errormsg = f'who= of an event takes a condition on people or a function of the sim, and when= a condition on the population (e.g. when=d.I.n > 1000); not {where!r}'
             raise TypeError(errormsg)
     return trigger, join('&', [who, where])
@@ -1202,7 +1210,7 @@ class Selector(sc.prettyobj):
             name = args[0]
             if name in dims and not self.is_binned(name):
                 return self.dim(name)
-            elif name in dims and not self.abm and name != 'age': # A binned property, in a compartmental run: each group's worth (see ss.dimensions.Strat.worth())
+            elif name in dims and not self.abm and name != 'age': # A binned property, in a compartmental run: each group's worth (see ss.internals.dimensions.Strat.worth())
                 d = dims.index(name)
                 strat = sim.groups.strats[d]
                 return sim.groups.group_vals(d, strat.worth(), outside=strat.worth() @ strat.fractions)[None, :]
@@ -1404,7 +1412,7 @@ class Selector(sc.prettyobj):
             out = cond
         else:
             cond = as_cond(cond)
-            out = cond.eval(self) if isinstance(cond, Cond) else self.expr(cond) if isinstance(cond, ss.expressions.Expr) else cond
+            out = cond.eval(self) if isinstance(cond, Cond) else self.expr(cond) if isinstance(cond, ss.internals.expressions.Expr) else cond
         return self.to_selection(out, cond)
 
     def expr(self, expr, mask=None):
@@ -1462,13 +1470,13 @@ class Selector(sc.prettyobj):
     def per_person(self, val, convert=None, mask=None, owner=None):
         """ A value (a number, `ss.by`, or a function of the sim, and of `self`, the module it belongs to: `owner`, or the selector's module) as a scalar or one value per agent or per group; given a mask (see `expr()`), one that reads a clock is worked out only for those in it """
         sim = self.sim
-        if isinstance(val, ss.expressions.Expr) and any(isinstance(leaf, (ss.State, ss.expressions.Prop)) for leaf in val.leaves): # Of people's properties or states (of any module), read for each person as who= reads them, e.g. multiply=1 - 0.9*meth.on
+        if isinstance(val, ss.internals.expressions.Expr) and any(isinstance(leaf, (ss.State, ss.internals.expressions.Prop)) for leaf in val.leaves): # Of people's properties or states (of any module), read for each person as who= reads them, e.g. multiply=1 - 0.9*meth.on
             val = person_cond(val)
         if isinstance(val, Cond): # E.g. multiply=ss.person.age/50
             val = val.eval(self)
             val = val.astype(float) if isinstance(val, np.ndarray) and val.dtype == bool else val
-        if isinstance(val, ss.expressions.Expr) and self.mod is not None: # A parameter (e.g. one that is fitted), or an expression of parameters
-            val = self.expr(val, mask) if ss.expressions.clocks_in(val) else self.mod.engine.eval(val) # One that reads a clock has a value for each agent
+        if isinstance(val, ss.internals.expressions.Expr) and self.mod is not None: # A parameter (e.g. one that is fitted), or an expression of parameters
+            val = self.expr(val, mask) if ss.internals.expressions.clocks_in(val) else self.mod.engine.eval(val) # One that reads a clock has a value for each agent
         if isinstance(val, ss.by):
             typed = None if convert is None else lambda v: convert(v) if isinstance(v, ss.TimePar) else v # Its typed values converted, as one given alone is (below)
             if self.abm and val.on_people(sim): # Read from each person

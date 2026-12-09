@@ -109,7 +109,7 @@ class Transmission(Effects):
         elif not ss.options.crn:
             return dist.rvs(uids)
         slots = self.sim.people.slot_raw()
-        return ss.dists.hash_uniforms(dist.seed, ROUNDS + step_key(self.mod)*ROUND_MAX, uids if slots is None else slots[uids], dtype=dist.hash_dtype)
+        return ss.internals.dists.hash_uniforms(dist.seed, ROUNDS + step_key(self.mod)*ROUND_MAX, uids if slots is None else slots[uids], dtype=dist.hash_dtype)
 
     def pick_sources(self, pairs, name):
         """
@@ -490,12 +490,12 @@ class Transmitting:
         """ Whether the rate of a transmission is the same for everyone in a group, apart from their own susceptibility """
         if tr.name not in self.by_groups:
             leaves = [leaf.raw for leaf in tr.rate.leaves if isinstance(leaf, ss.par)]
-            funcs = [raw for raw in leaves if callable(raw) and not isinstance(raw, (ss.Dist, ss.parameters.TimeValue))]
+            funcs = [raw for raw in leaves if callable(raw) and not isinstance(raw, (ss.Dist, ss.internals.parameters.TimeValue))]
             spread = any(id(leaf) in self.spread for leaf in tr.rate.leaves if isinstance(leaf, ss.par)) # As does a distribution across people
             mods = [m for leaf in tr.rate.leaves if isinstance(leaf, ss.par) for m in self.par_mods(leaf)]
-            per_agent = any(m._who_now is not None or isinstance(m.amount, ss.by) or (callable(m.amount) and not isinstance(m.amount, ss.parameters.TimeValue)) for m in mods) # As does a modifier of a parameter for some people
-            props = any(isinstance(leaf, (ss.expressions.Prop, ss.expressions.attr)) or (isinstance(leaf, ss.par) and isinstance(leaf.raw, ss.by) and leaf.raw.on_people(self.sim)) for leaf in tr.rate.leaves) # As does a property or attribute of people
-            self.by_groups[tr.name] = not spread and not per_agent and not props and not any(ss.utils.takes_uids(func) for func in funcs) and not ss.expressions.clocks_in(tr.rate) # A function of the agents, or a clock, can give each a rate of their own
+            per_agent = any(m._who_now is not None or isinstance(m.amount, ss.by) or (callable(m.amount) and not isinstance(m.amount, ss.internals.parameters.TimeValue)) for m in mods) # As does a modifier of a parameter for some people
+            props = any(isinstance(leaf, (ss.internals.expressions.Prop, ss.internals.expressions.attr)) or (isinstance(leaf, ss.par) and isinstance(leaf.raw, ss.by) and leaf.raw.on_people(self.sim)) for leaf in tr.rate.leaves) # As does a property or attribute of people
+            self.by_groups[tr.name] = not spread and not per_agent and not props and not any(ss.utils.takes_uids(func) for func in funcs) and not ss.internals.expressions.clocks_in(tr.rate) # A function of the agents, or a clock, can give each a rate of their own
         return self.by_groups[tr.name] and np.ndim(self.mult_raw('transition', tr.name)) == 0 and np.ndim(self.mult_raw('rel_sus')) == 0
 
     def transmit_groups(self, tr, src):

@@ -4,9 +4,9 @@
 [![Downloads](https://static.pepy.tech/personalized-badge/starsim?period=total&units=international_system&left_color=grey&right_color=blue&left_text=Downloads)](https://pepy.tech/project/starsim)
 [![Tests](https://github.com/starsimhub/starsim/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/starsimhub/starsim/actions/workflows/tests.yml)
 
-> **Note: Starsim v4 is now available.** It's quite different from v3, with a new and simpler syntax for creating diseases, and support for compartmental and geospatial models. Models written for v3 will need to be [migrated](https://docs.starsim.org/v3v4); see the [changelog](https://starsim.org/v4/whatsnew.html) for details, or [contact us](mailto:info@starsim.org) for help. To continue using [Starsim v3](https://starsim.org/v3), use `pip install starsim<4`; the [v3 docs](https://starsim.org/v3) are also still available. But really, please upgrade to v4! You'll be glad you did!
-
 [Starsim](https://starsim.org) is a fast, flexible disease modeling framework, from compartments to agents. It supports modeling multiple co-transmitting diseases, including infectious and non-infectious diseases plus other health states (such as pregnancy and birth), and captures their biological and behavioral interactions. It lets users compare intervention strategies, such as vaccines or treatments, across delivery methods like mass campaigns or targeted outreach. It also includes built-in tools for scenario analyses and calibrating models to real-world data.
+
+A model is written much as you would write it on paper, as states and the transitions between them (`S >> I @ beta*I`, `I >> R @ ss.days(10)`). Starsim can then show the equations it read from it, run it as an ODE, a stochastic compartmental model, or agents on contact networks by changing one argument, and fit it to data. Parts that are hard to write this way can be ordinary Python, and a model you already have (a NumPy loop, an ODE right-hand side) can be used as a Starsim module as it is. Models can be imported from more than a dozen other frameworks, and exported to others, or to a plain Python script that does not need Starsim.
 
 Starsim builds on our previous suite of disease-specific models, including [Covasim](https://covasim.org) and [HPVsim](https://hpvsim.org), as well as many other disease modeling frameworks (see below). It can model different levels of detail, including agent-based, metapopulation, and deterministic or stochastic compartmental modeling. It is designed to be simple and fast enough to enable rapid or exploratory analyses (from project start to calibrated model and scenario analyses in hours to days), while also being flexible enough to support complex, long-term research projects (such as intrahost immunity, data-driven spatial network transmission, and health economics optimization).
 
@@ -27,7 +27,7 @@ Starsim includes an extensive library of features aimed to support a broad diver
 - **Data and places:** Extensive built-in data, including population and age structures for 187 countries and territories, contact matrices (Prem et al., 2021), and geospatial boundaries, with maps and animations of results by place ([population data](https://starsim.org/v4/user_guide/populations_places.html), [geography](https://starsim.org/v4/user_guide/populations_places.html));
 - **Fitting:** Automatic gradients for compartmental models, plus Bayesian fitting and calibrating algorithms including no-U-turn sampling (NUTS) and the tree-structured Parzen estimator (Optuna) ([fitting](https://starsim.org/v4/user_guide/calibration_fitting.html), [methods](https://starsim.org/v4/user_guide/calibration_methods.html));
 - **Scientific rigor:** Automatic checking of units to prevent common programming errors; common random numbers that allow exact comparison between even stochastic model runs ([time](https://starsim.org/v4/user_guide/building_time.html), [random numbers](https://starsim.org/v4/user_guide/mechanics_random.html));
-- **Intercompatibility:** Automated import from more than a dozen other disease modeling frameworks, and export to SBML and odin ([import and export](https://starsim.org/v4/user_guide/library_import.html)); interoperable with other disease modeling tools like [GeoPops](https://github.com/starsimhub/geopops) and [HubVerse](https://hubverse.io/);
+- **Intercompatibility:** Automated import from more than a dozen other disease modeling frameworks, and export to SBML, odin, and plain Python ([import and export](https://starsim.org/v4/user_guide/library_import.html)); interoperable with other disease modeling tools like [GeoPops](https://github.com/starsimhub/geopops) and [HubVerse](https://hubverse.io/);
 - **AI support:** Extensive set of skills and plugins that help implement Starsim models ([AI integration](#ai-integration)), including no-code chat interfaces for policymakers ([EpiChat](https://github.com/starsimhub/epichat)).
 <!-- V4-PREVIEW: restore the starsim.org/v4 links above to docs.starsim.org for normal publishing -->
 
@@ -67,11 +67,9 @@ We recommend, but do not require, installing Starsim in a virtual environment, s
 
 Starsim is most easily installed via [PyPI](https://pypi.org):
 ```sh
-pip install "starsim[jax]"
+pip install starsim
 starsim init
 ```
-
-JAX is recommended if you'll be calibrating compartmental models -- otherwise you can skip it, i.e. `pip install starsim`.
 
 `starsim init` compiles Starsim's numeric code if needed (usually it's not). It also asks if you want to install Starsim's AI skills (so you can type `/starsim` in your agent to use them). To do either the compile or the AI install, run `starsim init compile` or `starsim init ai`.
 
@@ -79,7 +77,7 @@ You can also of course install with [uv](https://github.com/astral-sh/uv):
 ```sh
 uv init example
 cd example
-uv add "starsim[jax]"
+uv add starsim
 ```
 
 To work on Starsim itself, clone this repository, then run:
@@ -98,10 +96,15 @@ R-Starsim can be installed with:
 # install.packages("devtools")
 devtools::install_github("starsimhub/rstarsim")
 library(starsim)
-init_starsim()
+install_starsim()
 ```
 
 See [r.starsim.org](https://r.starsim.org) for more information.
+
+
+## Upgrading from Starsim 3
+
+Starsim v4 is quite different from v3, with a new and simpler syntax for creating diseases, and support for compartmental and geospatial models. Models written for v3 will need to be [migrated](https://docs.starsim.org/v3v4); see the [changelog](https://starsim.org/v4/whatsnew.html) for details, or [contact us](mailto:info@starsim.org) for help. To continue using [Starsim v3](https://starsim.org/v3), use `pip install starsim<4`; the [v3 docs](https://starsim.org/v3) are also still available. But really, please upgrade to v4! You'll be glad you did!
 
 
 ## Documentation
@@ -142,7 +145,7 @@ import starsim as ss
 
 S = ss.State(label='Susceptible')
 I = ss.State(label='Infectious')
-R = ss.State(name='Recovered')
+R = ss.State(label='Recovered')
 beta = ss.perday(0.3)
 dur_inf = ss.expon(mean=ss.days(10))
 sir = ss.Disease(
@@ -158,7 +161,7 @@ sim.run()
 sim.plot()
 ```
 
-These run as a compartmental model (an ODE). To run the same model as agents, give the number of agents, e.g. `ss.Sim(sir, n_agents=5_000)`.
+The two are the same model, and give the same results: the short form fills in what the full one gives (the names from the variable names, a duration as the mean of an exponential, a rate per day since the duration is in days, and the solver). Both run as a compartmental model (an ODE). To run the same model as agents, give the number of agents, e.g. `ss.Sim(sir, n_agents=5_000)`.
 
 You can also run the same example from R:
 

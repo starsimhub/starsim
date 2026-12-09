@@ -1,5 +1,5 @@
 """
-Test data by place (ss.data): ages, populations, contact matrices, and administrative units, from starsim_data
+Test data by place (ss.internals.data): ages, populations, contact matrices, and administrative units, from starsim_data
 """
 import pytest
 import numpy as np
@@ -32,7 +32,7 @@ def test_contacts():
     assert sims[0].pars.total_pop == 10_000 and sims[0].groups.strats[0].fractions[:2].sum() > 0.4 # The ages of Kenya, but not its size
 
     # The data itself is a table labeled by age group, which ss.contacts() takes as it is
-    school = ss.data.contacts('Kenya', layer='school')
+    school = ss.internals.data.contacts('Kenya', layer='school')
     assert school.loc['10-14', '10-14'] == school.values[2, 2] and school.index[-1] == '75+' and school.attrs['ref']['layer'] == 'school'
     table = ss.contacts(school)
     assert np.array_equal(table.edges, ss.contacts('Kenya', layer='school').edges) and table.ref == school.attrs['ref'] and table.unit == 'day'
@@ -41,8 +41,8 @@ def test_contacts():
         assert np.array_equal(ss.contacts(df).bare, m) and ss.contacts(df).edges is None
         assert np.array_equal(ss.contacts(age=df).dims['age'], ss.contacts(age=m).dims['age'])
     intervals = pd.DataFrame(m, index=['[0,18)', '[18,Inf)'], columns=['[0,18)', '[18,Inf)']) # Age groups as R's cut() and socialmixr label them
-    assert ss.data.age_edges(intervals.index) == [0, 18] and list(ss.contacts(intervals).edges) == [0, 18]
-    assert ss.data.contacts('Japan').attrs['ref']['study'] == 'Prem et al. 2017' # By default, Prem 2021 where it has the place, else Prem 2017
+    assert ss.internals.data.age_edges(intervals.index) == [0, 18] and list(ss.contacts(intervals).edges) == [0, 18]
+    assert ss.internals.data.contacts('Japan').attrs['ref']['study'] == 'Prem et al. 2017' # By default, Prem 2021 where it has the place, else Prem 2017
     return sims
 
 
@@ -99,10 +99,10 @@ def test_geo():
 def test_people():
     sc.heading('Testing populations by name')
     ppl = ss.population('Kenya', year=2025)
-    pop = ss.data.population('Kenya', year=2020) # A table of women and men by age group
-    later = ss.data.population('Kenya', year=2030)
+    pop = ss.internals.data.population('Kenya', year=2020) # A table of women and men by age group
+    later = ss.internals.data.population('Kenya', year=2030)
     assert np.isclose(ppl.named.total, 0.5*pop.values.sum() + 0.5*later.values.sum()) # Between the decadal values, interpolated
-    assert np.array_equal(ss.data.age('Kenya', year=2020)[:-1], np.column_stack([np.arange(0, 101, 5), pop.female + pop.male])) # The age_data of ss.People, ending with 0 people at 105
+    assert np.array_equal(ss.internals.data.age('Kenya', year=2020)[:-1], np.column_stack([np.arange(0, 101, 5), pop.female + pop.male])) # The age_data of ss.People, ending with 0 people at 105
     assert list(pop.columns) == ['female', 'male'] and pop.index[1] == '5-9' and pop.attrs['ref']['year'] == 2020
 
     # The size and the age split of a compartmental model, with no agents
@@ -112,7 +112,7 @@ def test_people():
     assert isinstance(ode.solver, ss.solvers.ode) and ode.pars.total_pop == total
     n = ode.results.sir
     initial = n.S.strata[:, 0] + n.I.strata[:, 0] + n.R.strata[:, 0]
-    pop = ss.data.population('Kenya', year=2024)
+    pop = ss.internals.data.population('Kenya', year=2024)
     assert np.isclose(initial[0], pop.loc['0-4'].sum()) # The 0-4 group, which is one WPP age group
     female, male = pop.female.values, pop.male.values
 

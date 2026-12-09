@@ -120,12 +120,13 @@ def test_posterior_choices():
     new = sim2.new(pars={k:v[0] for k,v in draws.items()}).init()
     assert new.diseases.b.pars.beta.value == draws['b.beta'][0]
 
-    # A rate per year in a sim in days: its draws stay typed, and a bare number is checked in the unit it runs in (per day)
+    # A rate per year in a sim in days: its draws stay typed, and a bare number is in its unit (per year), whatever unit=, checked against its bounds
     wane = ss.par(ss.peryear(1), bounds=[ss.peryear(0.5), ss.peryear(2)], name='wane')
     sim3 = ss.Sim(ss.Disease(S >> I @ 0.3*I, I >> R @ ss.days(8), R >> S @ wane, init=dict(I=0.01), name='sir'), unit='day', stop=30, verbose=0)
     assert all(isinstance(v, ss.peryear) and 0.5 <= v.value <= 2 for v in ss.fitting.prior_draws(sim3, 4, rand_seed=1)['wane'])
+    assert sim3.new(pars=dict(wane=1.5)).init().diseases.sir.pars.wane.raw == ss.peryear(1.5)
     with pytest.raises(ValueError, match='outside its bounds'):
-        sim3.new(pars=dict(wane=1.5)).init()
+        sim3.new(pars=dict(wane=3)).init()
 
     # Synthetic data drawn from a lognormal given by its log_std, as its log-likelihood reads it
     vals = ss.fitting.draw(ss.lognormal(log_std=0.3), np.full(20_000, 100.0), np.random.default_rng(1))

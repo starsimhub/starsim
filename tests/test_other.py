@@ -76,16 +76,19 @@ class MySim(ss.Sim):
 
 
 def test_class_body_parts():
-    """ Parameters, arrays, and distributions in the class body of any module: each instance has its own, set by keyword """
+    """ Parameters, arrays, distributions, and results in the class body of any module: each instance has its own, set by keyword """
     class Decay(ss.Intervention):
         half_life = ss.par(ss.years(2))
         p_reset = ss.par(ss.bernoulli(p=0.1))
         level = ss.FloatArr(default=1.0)
         reset = ss.BoolState()
         noise = ss.normal(0, 1)
+        resets = ss.FlowResult()
         def step(self):
             self.level[:] *= 0.5**(self.t.dt/self.pars.half_life)
-            self.reset[self.pars.p_reset.filter()] = True
+            uids = self.pars.p_reset.filter()
+            self.reset[uids] = True
+            self.results.resets[self.ti] = len(uids)
     a, b = Decay(half_life=ss.years(5)), Decay(pars=dict(half_life=ss.years(1)))
     assert a.pars.half_life == ss.years(5) and b.pars.half_life == ss.years(1) and Decay.half_life.value == ss.years(2), 'Each instance has its own value'
     assert a.level is not b.level and a.noise is not b.noise and a.pars.p_reset is not b.pars.p_reset, 'Each instance has its own arrays and distributions'
@@ -93,7 +96,7 @@ def test_class_body_parts():
     assert a.pars.half_life == ss.years(3)
     sim = ss.Sim(n_agents=200, interventions=Decay(), pars=dict(half_life=ss.years(1)), dur=3, verbose=0).run() # Set by name from the sim
     dec = sim.interventions.decay
-    assert dec.pars.half_life == ss.years(1) and np.isclose(dec.level.mean(), 0.5**len(sim.timevec)) and 'reset' in sim.results.decay
+    assert dec.pars.half_life == ss.years(1) and np.isclose(dec.level.mean(), 0.5**len(sim.timevec)) and 'reset' in sim.results.decay and dec.results.resets.sum() > 0
 
     class MyNet(ss.RandomNet): # A subclass's default stands over its base's, and a coded disease and a declared one take them too
         n_contacts = ss.par(4)
@@ -142,8 +145,10 @@ class Counter(ss.Module):
     # Renames, verbose, and Starsim 3's diseases written as code
     text, changes, todo = migrate_text("p = ss.time_prob(0.1); pars = dict(verbose=-1)\nclass MySIS(ss.SIS): pass\nclass MyNCD(ss.Disease): pass\nclass MyHIV(ss.Infection): pass")
     assert text == "p = ss.probperyear(0.1); pars = dict(verbose=0)\nclass MySIS(ssl.AgentSIS): pass\nclass MyNCD(ss.Disease): pass\nclass MyHIV(ss.AgentDisease): pass" # ss.Disease keeps its meaning, and ss.Infection is ss.AgentDisease
-    text, changes, todo = migrate_text("sim = ss.Sim(pars=dict(n_agents=100, pop_scale=10)); print(sim.pars.pop_scale)")
-    assert text == "sim = ss.Sim(dict(n_agents=100, pop_scale=10)); print(sim.pop_scale)" and any('total_pop' in note for _,note in todo) # Settings are not pars=, and pop_scale= is total_pop=
+    text, changes, todo = migrate_text("sim = ss.Sim(pars=dict(n_agents=100, pop_scale=10, beta=0.1)); print(sim.pars.pop_scale)")
+    assert text == "sim = ss.Sim(n_agents=100, pop_scale=10, pars=dict(beta=0.1)); print(sim.pop_scale)" and any('total_pop' in note for _,note in todo) # Settings are not pars=, and pop_scale= is total_pop=
+    text = migrate_text("pars = dict(n_agents=10)\nsim = ss.Sim(pars, modules=[sir, net])\nx = sir.infected.true(); y = dist.filter(uids, both=True); ss.loop.Loop; ss.time.TimePar")[0]
+    assert text == "pars = dict(n_agents=10)\nsim = ss.Sim([sir, net], **pars)\nx = sir.infected.uids; y = dist.split(uids); ss.internals.loop.Loop; ss.TimePar" # A dict of settings and modules= (Starsim 3's) are keywords and arguments; .true(), filter(both=True), and the modules of the machinery
     text, _, todo = migrate_text('sir = ss.SIR(beta=0.1)')
     assert text == 'sir = ss.SIR(beta=ss.peryear(0.1))' and any('ssl.AgentSIR' in note for _,note in todo) # A use of ss.SIR is flagged, not rewritten, and its bare beta, a rate per year in Starsim 3, is given its unit
     todo = migrate_text('sir = ss.SIR()\nsim = ss.Sim(diseases=sir)\nn = sim.diseases.sir.infected.sum()\nsir.recovered[uids] = True\nx = sim.results.sir.infected')[2]
@@ -324,15 +329,15 @@ def test_jax_platform():
     pytest.importorskip('jax')
     env = os.environ.get('JAX_PLATFORMS')
     with ss.options(jax_platform='auto'):
-        jax = ss.gradients.jax() # Started on its own platforms (the CPU in the tests: see conftest.py)
+        jax = ss.internals.gradients.jax() # Started on its own platforms (the CPU in the tests: see conftest.py)
     with ss.options(jax_platform='cpu'): # Started again, on these
-        assert ss.gradients.jax().default_backend() == 'cpu'
+        assert ss.internals.gradients.jax().default_backend() == 'cpu'
         assert os.environ['JAX_PLATFORMS'] == 'cpu'
         assert float(jax.numpy.ones(2).sum()) == 2
     with ss.options(jax_platform='auto'):
-        ss.gradients.jax() # And back to what it had
+        ss.internals.gradients.jax() # And back to what it had
     assert os.environ.get('JAX_PLATFORMS') == env
-    assert (jax.config.jax_platforms or None) == ss.gradients.original['platforms']
+    assert (jax.config.jax_platforms or None) == ss.internals.gradients.original['platforms']
     return
 
 
@@ -370,9 +375,9 @@ def test_debugtools():
 
     # Summaries that are the same match, even with every value shown (once reported as different), and zeros show as equal
     same = {'a':1.0, 'b':0.0}
-    assert ss.debugtools.diff_sims(same, dict(same), full=True) is False
-    assert list(ss.debugtools.diff_sims(same, dict(same), full=True, output=True).change) == ['≈', '≈']
-    assert ss.debugtools.diff_sims(same, dict(a=3.0, b=0.0)) is True
+    assert ss.internals.debugtools.diff_sims(same, dict(same), full=True) is False
+    assert list(ss.internals.debugtools.diff_sims(same, dict(same), full=True, output=True).change) == ['≈', '≈']
+    assert ss.internals.debugtools.diff_sims(same, dict(a=3.0, b=0.0)) is True
 
     arr = ss.FloatArr('my_arr', default=ss.lognormal(5, 2, mock=100), mock=100)
     assert len(arr) == 100 and np.isclose(arr.mean(), 5, atol=3*2/np.sqrt(100)) # 3 sigma of the sample mean
@@ -387,12 +392,13 @@ def test_api_index():
     entries = index['entries']
     names = [entry['name'] for entry in entries]
     assert len(entries) > 150 and names == sorted(names, key=str.lower) and len(names) == len(set(names)), 'Entries should be sorted by name and unique'
-    namespaces = {'ss':ss, 'ssl':ssl, 'ss.solvers':ss.solvers, 'ss.fitting':ss.fitting, 'ss.geo':ss.geo, 'ss.data':ss.data}
+    namespaces = {'ss':ss, 'ssl':ssl, 'ss.solvers':ss.solvers, 'ss.fitting':ss.fitting, 'ss.geo':ss.geo, 'ss.internals.data':ss.internals.data}
     for entry in entries:
         name = entry['name']
         prefix, attr = name.rsplit('.', 1)
         assert hasattr(namespaces[prefix], attr), f'{name} is in the index but not in the Starsim namespace'
-        assert entry['kind'] in ['function', 'class'] and entry['signature'].startswith('(') and entry['summary'], name
+        callable_entry = entry['kind'] in ['function', 'class'] and entry['signature'].startswith('(')
+        assert (callable_entry or entry['kind'] == 'object') and entry['summary'], name # Objects are what a declaration is written with (ss.dead, ss.person)
         assert ' at 0x' not in str(entry['pars']), f'Default pars for {name} include a memory address, so are not reproducible'
     entrydict = {entry['name']:entry for entry in entries}
     assert entrydict['ss.SIR']['pars']['beta'] == 'ss.perday(0.3)' and entrydict['ss.Sim']['example'] and entrydict['ssl.Cholera']['module'] == 'library.diseases'
@@ -400,7 +406,7 @@ def test_api_index():
 
     short, full = [make_api.make_llms_txt(index, examples=examples) for examples in [False, True]]
     for text in [short, full]:
-        missing = [entry['name'] for entry in entries if f'`{entry["name"]}(' not in text]
+        missing = [entry['name'] for entry in entries if f'`{entry["name"]}' + ('`' if entry['kind'] == 'object' else '(') not in text]
         assert not missing, f'Missing from llms.txt: {missing}'
     assert len(full) > len(short)
     return index
@@ -419,7 +425,7 @@ def test_module_regressions():
     # A value by label is in the order of the sim's levels, not of the dict
     sim = ss.Sim(ss.SIS(), n_agents=100, stratify=dict(sex=['female', 'male']), verbose=0).init()
     val = ss.by(sex=dict(male=1.0, female=2.0))
-    assert np.array_equal(ss.parameters.number_now(val, sim), val.per_group(sim)) and np.array_equal(val.per_group(sim), [2, 1])
+    assert np.array_equal(ss.internals.parameters.number_now(val, sim), val.per_group(sim)) and np.array_equal(val.per_group(sim), [2, 1])
 
     # Updating a parameter that is an ss.by does not warn
     pars = ss.Pars(beta=ss.by(age=[1, 2]))

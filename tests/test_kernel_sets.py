@@ -2,7 +2,7 @@
 Test that every set of kernels gives the same numbers: Numba's, Rust's and plain Python's bit for bit, and JAX's ODE to rounding
 
 Numba's kernels are the reference: a change is made there first (plain Python is the same code, run uncompiled), then copied
-to Rust's in starsim/solvers/rust/src/ and, where it applies, to JAX's in ss.gradients (see starsim/solvers/rust/README.md). These are
+to Rust's in starsim/solvers/rust/src/ and, where it applies, to JAX's in ss.internals.gradients (see starsim/solvers/rust/README.md). These are
 quick checks of the main paths, plus one direct call of every kernel that Rust's replace (test_twins()), and a check that with Rust's on no kernel of Numba's runs (test_no_numba()), so a kernel written in Numba alone fails; tests/devtests/rust_twin.py compares every call to the compartmental kernels in any test.
 Rust's are skipped if they have not been built (cd starsim/solvers/rust && ./build), unless STARSIM_RUST_REQUIRED=1 (as in CI).
 """
@@ -11,6 +11,7 @@ Rust's are skipped if they have not been built (cd starsim/solvers/rust && ./bui
 import os
 import sys
 import subprocess
+import collections
 from unittest import mock
 import numba as nb
 import pytest
@@ -147,11 +148,11 @@ def twin_calls():
         compress    = lambda: P.compress(uni(), gone),
         exits       = lambda: P.competing_exits(auids, None, 1, 2, np.float32, 0.3, np.array([0.1, 0.3])),
         agent_exits = lambda: P.competing_agent_exits(auids, None, 1, 2, np.float32, uni(size=len(auids)), uni(size=len(auids)), uni(size=(2, len(auids)))),
-        true        = lambda: [ss.arrays.nb_true_raw(auids, a, True), ss.arrays.nb_true_raw(auids, a, False), ss.arrays.nb_count(auids, a), ss.arrays.nb_indexer(ages, auids)],
+        true        = lambda: [ss.internals.arrays.nb_true_raw(auids, a, True), ss.internals.arrays.nb_true_raw(auids, a, False), ss.internals.arrays.nb_count(auids, a), ss.internals.arrays.nb_indexer(ages, auids)],
         transmit    = lambda: net.nb_transmit(p1, p2, trans, sus, randvals, uni(np.float32, 3000)),
         shuffle     = lambda: changed(net.fisher_yates_shuffle, auids, uni(size=len(auids))),
         partners    = lambda: changed(lambda x: net._mark_partners(p1, p2, a, x), np.zeros(n, dtype=bool)),
-        hashes      = lambda: ss.dists.hash_uniforms(1, 2, auids, np.float32),
+        hashes      = lambda: ss.internals.dists.hash_uniforms(1, 2, auids, np.float32),
         combine     = lambda: [ss.multi_random.combine2_rvs(uni(np.float32), uni(np.float32), np.uint32, 2**32 - 1), ss.multi_random.combine_rvs(nb.typed.List([uni(np.float32) for _ in range(3)]), np.uint32, 2**32 - 1)],
         events      = lambda: [events_call(args) for args in events_inputs()],
         many        = lambda: [filled(D.many[k], *pars, uni(), dtype=float) for k,pars in [('expon', [uni()]), ('weibull', [uni(), uni()]), ('binomial', [10*uni(), uni()]), ('poisson', [5*uni()]), ('nbinom', [uni() + 1, uni()])]],
@@ -209,6 +210,10 @@ def test_stale():
             R.use(True)
     if rust and R.source_hash() is not None: # None when run against a wheel, which has no source beside it
         assert R.source_hash() == R.load().source_hash, 'Rebuild the Rust kernels'
+    if rust: # A field of the program that the Rust kernels don't read (e.g. one added to Numba's only) is refused, by name
+        Program = collections.namedtuple('Program', ss.solvers.numba.compartmental.fields + ['extra'])
+        with pytest.raises(TypeError, match='extra'):
+            R.load().compartmental.settle_places(np.zeros((1, 1)), Program(*[0]*len(Program._fields)), 1.0, np.zeros((1, 1)))
     return
 
 

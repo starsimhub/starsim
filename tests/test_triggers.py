@@ -327,7 +327,7 @@ def test_class_trigger_rebound():
         recovery = I >> R @ ss.days(10)
         vax = ss.Transition(R, V, when=recovery | infection)
     d = D(name='d')
-    event = ss.conditions.event_leaves(d.vax._trigger.x)[0]
+    event = ss.internals.conditions.event_leaves(d.vax._trigger.x)[0]
     assert event.obj is d.recovery and event.module is d # Not the class's transition, which has no module
 
     # A transition not yet in a module has no rate per agent: the error says so

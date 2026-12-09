@@ -357,7 +357,7 @@ class treat_pregnant(ss.Delivery):
         self.disease_name = disease
         self.growth_reversal = growth_reversal
         self.timing_reversal = timing_reversal
-        eligible = self.eligible if who is None else ss.conditions.Cond('&', who, self.eligible)
+        eligible = self.eligible if who is None else ss.internals.conditions.Cond('&', who, self.eligible)
         super().__init__(PregnancyTreatment(self, name=f'{name or "treat_pregnant"}_drug'), who=eligible, when=when, coverage=coverage, disease=disease, name=name, **kwargs)
         self.define_states(
             ss.FloatArr('ti_treated', label='Time of treatment'),

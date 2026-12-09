@@ -68,7 +68,7 @@ def in_people(*results):
     return
 
 
-class Result(ss.arrays.BaseArr):
+class Result(ss.internals.arrays.BaseArr):
     """
     Array-like container for holding sim results.
 
@@ -132,7 +132,7 @@ class Result(ss.arrays.BaseArr):
     in_people, use_years = False, False # Written in people already (see people_scale()), and labeled by years (see resample())
     _write_scale = 1.0 # What the values by group are multiplied by when written: see people_scale()
     def __getattr__(self, attr):
-        """ The flow to one destination of a transition with several (`res.cin.X`); otherwise, as `ss.arrays.BaseArr` """
+        """ The flow to one destination of a transition with several (`res.cin.X`); otherwise, as `ss.internals.arrays.BaseArr` """
         dests = self.dests
         if dests and attr in dests:
             return dests[attr]
@@ -766,7 +766,7 @@ class Result(ss.arrays.BaseArr):
 
     def convert(self, obj):
         """ As for any array, but always a plain result, whose kind is set by the arithmetic that made it (see `_derive_kind()`) """
-        return self.asnew(self._arr(obj), cls=Result) if isinstance(obj, (np.ndarray, ss.arrays.BaseArr)) else obj
+        return self.asnew(self._arr(obj), cls=Result) if isinstance(obj, (np.ndarray, ss.internals.arrays.BaseArr)) else obj
 
     def _column(self, col):
         """ A 1D result for one column of a 2D result (`res.select(column='alpha')`, or `res['alpha']`); its values are a view, so modifying them modifies the 2D result
@@ -1134,7 +1134,7 @@ class Result(ss.arrays.BaseArr):
         if self.use_years and not force: # Resampled with use_years=True: the periods are labeled by their year
             return np.asarray(self.timevec)
         if not self.has_dates or force:
-            if not force and len(self.timevec) and sc.isnumber(self.timevec[0]) and not ss.time.assume_cal_year(self.timevec[0]): # Elapsed time (e.g. from year 0), not calendar years, so there are no dates to give
+            if not force and len(self.timevec) and sc.isnumber(self.timevec[0]) and not ss.internals.time.assume_cal_year(self.timevec[0]): # Elapsed time (e.g. from year 0), not calendar years, so there are no dates to give
                 return np.asarray(self.timevec)
             return ss.DateArray([ss.date(t) for t in self.timevec])
         return self.timevec
@@ -1602,7 +1602,7 @@ class Results(ss.ndict):
         """ For the results of a module that was given to a sim, which ran its own copy: where the results are """
         name = self._given_to
         if name is not None and isinstance(key, str) and not key.startswith('_') and key not in self:
-            return f'"{key}" is not here: this module was given to a sim, which runs its own copy, so its results are in the sim, e.g. sim.results.{name}.{key}'
+            return f'"{key}" is not here: this module was given to a sim, which runs its own copy (unless it is made with copy=False), so its results are in the sim, e.g. sim.results.{name}.{key}'
         return None
 
     def _unknown_msg(self, key):
@@ -1618,7 +1618,7 @@ class Results(ss.ndict):
             if several:
                 return mods
             mods = f'; {mods}' if mods else ''
-            return f'"{key}" is not a result of {owner}{f"; did you mean {sc.strjoin(near[:3])}?" if near else ss.expressions.did_you_mean(key, keys)} The results are {sc.strjoin(keys)}{mods}'
+            return f'"{key}" is not a result of {owner}{f"; did you mean {sc.strjoin(near[:3])}?" if near else ss.internals.expressions.did_you_mean(key, keys)} The results are {sc.strjoin(keys)}{mods}'
         return None
 
     def _lookup(self, key, error):
@@ -2077,13 +2077,13 @@ class SimData:
     Data to compare with a sim's results, matched by name: each column is named like the result it corresponds to
 
     Args:
-        source (str/df): a file name or a dataframe, with a time column (`date`, `year`, `t`, or `time`) and one column per data series; an integer `year` column is calendar years, each row compared with the whole year it names
+        source (str/df): a file name or a dataframe, with a time column (`date`, `year`, `t`, or `time`) and one column per data series; a row of a flow (e.g. weekly cases) is labeled by the start of the period it covers, up to the next row; an integer `year` column is calendar years, each row compared with the whole year it names
         aliases (dict): for headers that do not match: the result (or time-column) name, and the column that holds it
         ignore_extra (bool): if True, drop columns that match no result (otherwise they are noted, and an error when a fit compares them with the results)
 
     Examples:
         ```python
-        data = ss.SimData('kenya_2020.csv', aliases=dict(cases='Reported Cases (weekly)', date='Week ending'), ignore_extra=True)
+        data = ss.SimData('kenya_2020.csv', aliases=dict(cases='Reported Cases (weekly)', date='Week starting'), ignore_extra=True)
         sim = ss.Sim(sir, data=data, start='2020-01-01', stop='2020-12-31')
         ```
     """
@@ -2141,6 +2141,9 @@ def validate_sim_data(data=None):
         if len(timecols) > 1:
             errormsg = f'Multiple time columns found: please ensure only one of {ss.SimData.time_cols} is present; you supplied {data.cols}.'
             raise ValueError(errormsg)
+        if not timecols and isinstance(data.index, pd.RangeIndex): # No time column by name (e.g. "Week ending"): a column that is all dates is the only one that can be
+            dated = [col for col in data.cols if is_dates(data[col])]
+            timecols = dated if len(dated) == 1 else []
         if timecols:
             data.set_index(timecols[0], inplace=True)
     except Exception as E: # Whatever went wrong, said as what was expected
@@ -2153,6 +2156,19 @@ def validate_sim_data(data=None):
         data = data.sort_index(kind='stable') # Stable, so data in long form (a row per group) keeps its order within each time
         once('the rows of the data were not in time order, so they have been sorted by time', fn=ss.note)
     return data
+
+
+def is_dates(values):
+    """ Whether every value of a column is a date written as text (e.g. "05/01/2025" or "2025-01-05") """
+    if not len(values) or not all(isinstance(v, str) for v in values):
+        return False
+    try:
+        with warnings.catch_warnings(): # pandas warns about the order of day and month, which read_dates() settles
+            warnings.simplefilter('ignore', UserWarning)
+            pd.to_datetime(pd.Series(list(values)), format='mixed')
+        return True
+    except (ValueError, TypeError):
+        return False
 
 
 def read_dates(values):
@@ -2249,7 +2265,7 @@ def check_data(sim, df, die=False):
     Args:
         sim (Sim): the sim
         df (dataframe): the data
-        die (bool): whether a column that matches no result, or data closer than a step, is an error
+        die (bool): whether a column that matches no result, data on a flow closer than a step, or data further apart than a step on a result with no kind, is an error
     """
     matched = {col:match_column(sim, col) for col in df.columns} # Each column's result, or None
     check_columns(sim, df, matched, die)
@@ -2299,25 +2315,42 @@ def unmatched_msg(sim, col, name):
 
 
 def check_times(sim, df, matched, die=False):
-    """ Note data partly outside the run, and warn about data on a flow that looks labeled by the end of each period, or spaced oddly (see `check_data()`) """
+    """ Note data partly outside the run; refuse in a fit (else warn about) data spaced more widely than a step on a result with no kind; and warn about data on a flow that looks labeled by the end of each period, or spaced oddly (see `check_data()`) """
     sim_t, data_t = data_times(sim, df)
     if len(sim_t) < 2 or not len(data_t): # Data entirely outside is an error when it is compared; partly outside, the rest is left out of the comparison
         return
-    _, eps = step_eps(sim_t)
+    step, eps = step_eps(sim_t)
     outside = (data_t < sim_t.min() - eps) | (data_t > sim_t.max() + eps)
     if outside.any() and not outside.all():
         ss.note(f'{outside.sum()} of the {len(data_t)} times in the data are outside the simulated period ({sim.t.start} to {sim.t.stop}), so are not compared with the results', sim=sim)
 
-    # Data on a flow by period whose last period starts inside the run but ends after it, so is not compared: a sign of data labeled by the end of each period (e.g. weeks ending on a date)
-    flows = [col for col in df.columns if matched[col] is not None and matched[col].kind == 'flow']
-    ended = [col for col in flows if np.isfinite(np.asarray(df[col], dtype=float)[-1])] # With a value in the last row
+    # Data rows further apart than a step, on a result with no kind: whether a row is a sum over its period (a flow) or a value at its time (a stock) changes the comparison, so it must be said
     spacing = np.median(np.diff(data_t)) if len(data_t) > 1 else 0
-    last = data_t[-1]
-    if ended and not by_year(df) and spacing > 3*eps and sim_t.min() - eps <= last <= sim_t.max() + eps and last + spacing > sim_t.max() + 3*eps:
-        msg = (f'the last row of the data on {sc.strjoin(ended)} ({df.index[-1]}) starts a period that ends after the run, so it is not compared with the results. '
-               f'Starsim labels each row of data on a flow by the start of the period it covers; if these data are labeled by its end (e.g. weeks ending on a date), '
-               f'subtract one period from their times; if not, run the sim to the end of that period.')
+    plain = [col for col in df.columns if matched[col] is not None and matched[col].kind is None]
+    if plain and spacing > step + eps/10: # More than a step apart, up to rounding
+        msg = (f'the data on {sc.strjoin(plain)} has a row every {spacing/step:.3g} steps, but the result has no kind, so each row would be compared with the model at its time only. '
+               f'Make it an ss.FlowResult (each row compared with the sum over its period, e.g. weekly cases) or an ss.StockResult (with the value at its time, e.g. the number infected).')
+        if die:
+            raise ValueError(msg)
         once(msg)
+
+    # Data on a flow by period whose first row is less than a period after the start, or whose last period ends after the run: signs of data labeled by the end of each period (e.g. weeks ending on a date)
+    flows = [col for col in df.columns if matched[col] is not None and matched[col].kind == 'flow']
+    if flows and not by_year(df) and spacing > 3*eps:
+        start, stop, first, last = sim_t.min(), sim_t.max(), data_t[0], data_t[-1]
+        begun = [col for col in flows if np.isfinite(np.asarray(df[col], dtype=float)[0])] # With a value in the first row
+        ended = [col for col in flows if np.isfinite(np.asarray(df[col], dtype=float)[-1])] # With a value in the last row
+        signs, fixes = [], []
+        if begun and start + eps < first < start + spacing - eps:
+            signs.append(f'the first row of the data on {sc.strjoin(begun)} ({df.index[0]}) is less than one period after the start of the run, so the model before it is not compared with the data')
+            fixes.append('start the sim at the first row (or a period or more before it)')
+        if ended and start - eps <= last <= stop + eps and last + spacing > stop + 3*eps:
+            signs.append(f'the last row of the data on {sc.strjoin(ended)} ({df.index[-1]}) starts a period that ends after the run, so it is not compared with the results')
+            fixes.append('run the sim to the end of the last period')
+        if signs:
+            msg = (f'{"; and ".join(signs)}. Starsim labels each row of data on a flow by the start of the period it covers; if these data are labeled by its end (e.g. weeks ending on a date), '
+                   f'subtract one period from their times; if not, {" and ".join(fixes)}.')
+            once(msg)
     if flows and not by_year(df):
         check_spacing(df, flows, sim_t, data_t, die=die)
     return
@@ -2386,6 +2419,10 @@ def data_times(sim, df, res=None):
         own = res.timevec
         sim_t = np.asarray(own.years if hasattr(own, 'years') else own, dtype=float)
     if years and not dated and sim.t.is_absolute: # Numbers in a sim with dates, read as any time is: a calendar year, since the sim has a calendar (see ss.connectors.to_time())
+        if isinstance(index, pd.RangeIndex) and index.name is None: # Rows numbered 0, 1, 2, ..., which are not years
+            errormsg = (f'the data has no time column: name it date, year, t, or time (the columns are {sc.strjoin(df.columns)}), '
+                        f'e.g. with ss.SimData(..., aliases=dict(date="Week starting"))')
+            raise ValueError(errormsg)
         data_t = np.array([ss.connectors.to_time(sim, float(v)).years for v in index], dtype=float)
     else:
         data_t = date_years(tuple(index)).copy() if years else np.asarray(index, dtype=float)
@@ -2446,6 +2483,17 @@ def note_by_year(sim, df):
     if by_year(df):
         ss.note('the data has whole years (an integer year column), so each row is compared with the year it names: a flow summed over the year, a stock or ratio averaged over it', sim=sim)
     return
+
+
+def flow_matching(sim):
+    """ How each row of the data on a flow is compared with the model, said with the first row (for `fit.summarize()`), since data labeled by the end of each period is compared one period late """
+    df = sim.data
+    times = df.index.unique() if df is not None else []
+    flows = [col for col in df.columns if (res := match_column(sim, col)) is not None and res.kind == 'flow'] if len(times) > 1 and not by_year(df) else []
+    if not flows:
+        return None
+    return (f'Data on {sc.strjoin(flows)}: each row is compared with the model from its time to the next row\'s (the first, with {times[0]} to {times[1]}); '
+            f'data labeled by the end of each period (e.g. weeks ending on a date) should have one period subtracted from its times')
 
 
 def compare(sim, data=None):

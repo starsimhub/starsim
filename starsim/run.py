@@ -50,15 +50,15 @@ def as_sims(*args):
 
 
 def check_run_options(kwargs, options=run_options, call=(None, 'parallel')):
-    """ A clear error for a keyword that is not an option for running many sims: one of Starsim 3's, a sim given by keyword, or an unknown one; `call` is the (class, method) it was given to, as `ss.v3_deprecations.check()` takes them """
+    """ A clear error for a keyword that is not an option for running many sims: one of Starsim 3's, a sim given by keyword, or an unknown one; `call` is the (class, method) it was given to, as `ss.internals.v3_deprecations.check()` takes them """
     for key,val in kwargs.items():
-        ss.v3_deprecations.check(*call, [key])
+        ss.internals.v3_deprecations.check(*call, [key])
         if isinstance(val, ss.Sim):
-            errormsg = f'Sims are not given to {ss.v3_deprecations.call_name(*call)} by keyword ({key}=...): give them as a dict by label, e.g. ss.parallel({{"{key}": sim, ...}}), so that keywords are only options for running them'
+            errormsg = f'Sims are not given to {ss.internals.v3_deprecations.call_name(*call)} by keyword ({key}=...): give them as a dict by label, e.g. ss.parallel({{"{key}": sim, ...}}), so that keywords are only options for running them'
             raise TypeError(errormsg)
     unknown = set(kwargs) - set(options)
     if unknown:
-        errormsg = f'Unknown argument{"s" if len(unknown) > 1 else ""} {sc.strjoin(sorted(unknown))} for running many sims; the options are n_runs, pars, priors, inplace, and {sc.strjoin(options)}{ss.v3_deprecations.hint(keys=sorted(unknown), call=ss.v3_deprecations.call_name(*call)[:-2])}'
+        errormsg = f'Unknown argument{"s" if len(unknown) > 1 else ""} {sc.strjoin(sorted(unknown))} for running many sims; the options are n_runs, pars, priors, inplace, and {sc.strjoin(options)}{ss.internals.v3_deprecations.hint(keys=sorted(unknown), call=ss.internals.v3_deprecations.call_name(*call)[:-2])}'
         raise TypeError(errormsg)
     return
 
@@ -171,7 +171,7 @@ class MultiSim:
         and `msim.disp()` (every attribute).
 
         Returns:
-            text (`ss.display.Text`): the summary, which shows itself at a prompt or in a notebook, as `describe()` does; it is a string (`print(text)`, `str(text)`)
+            text (`ss.internals.display.Text`): the summary, which shows itself at a prompt or in a notebook, as `describe()` does; it is a string (`print(text)`, `str(text)`)
 
         Examples:
             ```python
@@ -182,7 +182,7 @@ class MultiSim:
             ```
         """
         if kwargs:
-            ss.v3_deprecations.check(type(self), 'show', kwargs)
+            ss.internals.v3_deprecations.check(type(self), 'show', kwargs)
             errormsg = f'msim.show() takes no arguments, not {sc.strjoin(kwargs)}'
             raise TypeError(errormsg)
         labelstr = f' "{self.label}"' if self.label else ''
@@ -195,7 +195,7 @@ class MultiSim:
             string += '  Sims:\n'
             for s,sim in enumerate(self.sims):
                 string += f'    {s}: {sim}\n'
-        return ss.display.Text(string.rstrip())
+        return ss.internals.display.Text(string.rstrip())
 
     def disp(self):
         """ Print every attribute of the MultiSim """
@@ -225,13 +225,6 @@ class MultiSim:
         if 'size' not in runs[0]: # Several declared modules: by module
             return sc.obj({name:Branching([b[name] for b in runs]) for name in runs[0].keys()})
         return Branching(runs)
-
-    @property
-    def run_pars(self):
-        """ The values of the parameters swept (or drawn) in each run, as a dataframe (or None if there are none) """
-        if self.runs is None or not len(self.runs.columns.difference(['scenario', 'rand_seed'])):
-            return None
-        return self.runs.drop(columns=['scenario', 'rand_seed'], errors='ignore')
 
     def _resolve_runs(self, n_runs=None, pars=None, priors=False):
         """ The sims to run, how many times to run each, the sets of values to run them with, and whether those are draws (runs of each scenario) rather than a sweep (scenarios of their own) """
@@ -303,7 +296,7 @@ class MultiSim:
 
     def __getattr__(self, attr):
         """ Called only if the attribute isn't found: what replaced Starsim 3's methods that reduced the sims """
-        ss.v3_deprecations.check_attr(type(self), attr)
+        ss.internals.v3_deprecations.check_attr(type(self), attr)
         raise AttributeError(f"'{type(self).__name__}' object has no attribute '{attr}'")
 
     def init_sims(self, **kwargs):
@@ -357,7 +350,7 @@ class MultiSim:
                     return self
             sims, self.runs = self._make_runs(base, n_runs, pars, draws, **opts)
 
-        progress = ss.progress.RunsProgress(sims) if verbose and not kwargs['verbose'] else None # The runs' own progress, if they say nothing
+        progress = ss.internals.progress.RunsProgress(sims) if verbose and not kwargs['verbose'] else None # The runs' own progress, if they say nothing
         run_sims = run_each(sims, progress=progress, **kwargs) # This does all the work! Output sims are copies due to the pickling during parallelization
         if inplace:
             for old,new in zip(sims, run_sims):
@@ -376,7 +369,7 @@ class MultiSim:
             scenarios = list(dict.fromkeys(self.runs['scenario'])) if self.runs is not None else []
             n = len(self.runs) if self.runs is not None else len(self.sims)
             which = f' of {len(scenarios)} scenarios ({sc.strjoin(scenarios)})' if len(scenarios) > 1 else f' of "{scenarios[0]}"' if scenarios and scenarios[0] else ''
-            text = f'MultiSim: {n} run{"s" if n != 1 else ""}{which}\n  Done in {ss.progress.seconds_str(self.timer.elapsed)} s'
+            text = f'MultiSim: {n} run{"s" if n != 1 else ""}{which}\n  Done in {ss.internals.progress.seconds_str(self.timer.elapsed)} s'
             if progress is not None:
                 progress.finish(text)
             else:
@@ -895,7 +888,7 @@ def single_run(sim, ind=0, shrink=True, run_args=None, verbose=None, copy_sim=Fa
         run_args (dict): arguments passed to `sim.run()`
         verbose (int): detail to print
         copy_sim (bool): whether to run a copy of the sim (as pickling gives when running in parallel)
-        track (bool): whether to put how far the run has got in `globaldict`, by `ind` (see `ss.progress.RunsProgress`)
+        track (bool): whether to put how far the run has got in `globaldict`, by `ind` (see `ss.internals.progress.RunsProgress`)
         globaldict (dict): a dict shared with the other runs (given by `sc.parallelize()`, or by `run_each()` when run in a loop)
         show (func): what shows the progress, when run in this process
         options (dict): the options of Starsim to run with (`ss.options`), e.g. those set in the process that started this worker
@@ -905,7 +898,7 @@ def single_run(sim, ind=0, shrink=True, run_args=None, verbose=None, copy_sim=Fa
     if not sim.label:
         sim.label = f'Sim {ind}'
     if track:
-        sim.progress = ss.progress.Frac(sim, globaldict, ind, show)
+        sim.progress = ss.internals.progress.Frac(sim, globaldict, ind, show)
     with ss.options.context(**(options or {})):
         sim.run(**sc.mergedicts({'verbose': verbose}, run_args))
     if track:
@@ -921,7 +914,7 @@ def run_each(sims, workers=None, par_args=None, shrink=None, verbose=None, run_a
     """
     Run each of a list of sims: in parallel, with a worker process per CPU (or `workers` of them), or with `workers=1`, one after another in this process
 
-    With `progress` (an `ss.progress.RunsProgress`), each run puts how far it has got in a dict shared with
+    With `progress` (an `ss.internals.progress.RunsProgress`), each run puts how far it has got in a dict shared with
     this process (Sciris' `globaldict`), from which the progress is drawn ten times a second.
 
     Args:
@@ -931,7 +924,7 @@ def run_each(sims, workers=None, par_args=None, shrink=None, verbose=None, run_a
         shrink (bool): whether to shrink each sim after it runs
         verbose (float): how much to print
         run_args (dict): passed to `sim.run()`
-        progress (`ss.progress.RunsProgress`): the progress to draw
+        progress (`ss.internals.progress.RunsProgress`): the progress to draw
 
     Returns the list of run sims (copies, as they are pickled to run in parallel).
     """
@@ -1309,7 +1302,7 @@ def base_values(sim, keys):
     if not keys:
         return {}
     try:
-        found = ss.gradients.find_pars(sim, keys)
+        found = ss.internals.gradients.find_pars(sim, keys)
     except ValueError:
         return None
     return {key:sc.dcp(p.raw) for key,p in found.items()}
@@ -1325,14 +1318,14 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None):
     asked for), the results of every run (`ss.run.MultiResults`), and a dataframe of the runs.
 
     With `pars=` (see `ss.parallel()`), each set of values is run `n_runs` times (as runs of their sim's scenario if they are `draws`). An ODE
-    with `ss.options.backend = 'jax'` (and JAX installed) takes them all in one call to JAX (see `ss.gradients`), which is faster than
+    with `ss.options.backend = 'jax'` (and JAX installed) takes them all in one call to JAX (see `ss.internals.gradients`), which is faster than
     the compiled backend for tens of thousands of runs, once JAX has started.
 
     With `starts`, one for each set of values: where its runs start, by the name of the module that runs the compartments (each a `start`
     of `ss.solvers.Compartmental.run_many()`), for the runs to continue from (e.g. from the runs drawn with a posterior: see `ss.fitting.Fit.project()`);
     a module without one starts at the start. The sims of the runs are then not available, only their results.
     """
-    has_graph = lambda sim: any(getattr(mod, 'graph', None) is not None for mod in ss.simpars.given_modules(sim.pars)) # Only a sim with a declared module can be run whole
+    has_graph = lambda sim: any(getattr(mod, 'graph', None) is not None for mod in ss.internals.simpars.given_modules(sim.pars)) # Only a sim with a declared module can be run whole
     if not all(has_graph(sim) for sim in sims):
         return None
     sets = par_sets(pars)
@@ -1366,7 +1359,7 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None):
     for r,sim in enumerate(runners):
         first = r*len(sets[r])*n_runs # The position of the sim's first run
         if pars is not None and None not in sets[r] and starts is None and ss.options.backend == 'jax' and ss.solvers.why_not(sim, 'jax') is None: # Every run in one call to JAX (an ODE run does not depend on the seed)
-            outs = list(ss.gradients.run_sets(sim, [p for p in sets[r] for i in range(n_runs)]).items())
+            outs = list(ss.internals.gradients.run_sets(sim, [p for p in sets[r] for i in range(n_runs)]).items())
         else:
             outs = []
             for j,p in enumerate(sets[r]): # All the runs of each module with each set of values are one call to the kernels

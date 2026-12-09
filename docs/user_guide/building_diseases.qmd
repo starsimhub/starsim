@@ -183,7 +183,7 @@ print('Active after the first step:', res_explicit.A[1], '- after 10 years:', re
 
 :::
 
-The trigger's moves are counted in the result `debut`; the function's are counted in no flow.
+The two are the same rule, but not quite the same model: the function, as an intervention, runs at another point in each step than the disease ([the order of a step](running_sim.qmd#the-order-of-a-step)), so the numbers differ slightly, and the trigger's moves are counted in the result `debut`, while the function's are counted in no flow.
 
 ### Durations
 

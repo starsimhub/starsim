@@ -111,7 +111,7 @@ msim.plot('measles.I')
 
 ## Deaths: a branch
 
-A small fraction of people with measles die: from 1 in 1,000 cases or fewer in high-income countries to several in 100 in some low-income settings. Suppose it is 2 in 1,000. People leaving `I` then branch: 0.2% die and the rest recover. A branch is a transition with `p=`, the fraction that take it, and `p=None` marks the one that takes the rest. After `@`, a dict gives the transition's keywords:
+A small fraction of people with measles die: from 1 in 1,000 cases or fewer in high-income countries to several in 100 in some low-income settings. Suppose it is 2 in 1,000. People leaving `I` then branch: 0.2% die and the rest recover. A branch is a transition with `p=`, the fraction that take it, and `p=None` marks the one that takes the rest. A transition with both a duration and a fraction is written with `ss.Transition()`, its source and destination first:
 
 ::: {.panel-tabset group="language"}
 ## Python
@@ -120,8 +120,8 @@ A small fraction of people with measles die: from 1 in 1,000 cases or fewer in h
 S, E, I, R = ss.states('S E I R')
 infection   = S >> E @ 1.9*I
 progression = E >> I @ ss.days(10)
-recovery    = I >> R       @ dict(dur=ss.days(8), p=None)   # The rest recover...
-death       = I >> ss.dead @ dict(dur=ss.days(8), p=0.002)  # ...and 0.2% die
+recovery    = ss.Transition(I, R, dur=ss.days(8), p=None)        # The rest recover...
+death       = ss.Transition(I, ss.dead, dur=ss.days(8), p=0.002) # ...and 0.2% die
 measles = ss.Disease(infection, progression, recovery, death, init=dict(I=0.001))
 
 sim = ss.Sim(measles, total_pop=100_000, stop=ss.days(150))
@@ -175,7 +175,7 @@ print('Deaths:', round(sim_explicit.results.measles.death.sum()))
 measles.equations()
 ```
 
-There is another way to write a branch, as one transition with several destinations, which [Building diseases](../user_guide/building_diseases.qmd#branching) covers, with when the two differ; these tutorials use only the form above. Two transitions out of a state with rates and no `p=` are instead competing risks: whichever happens first moves each person. A branch gives the fraction directly, which is how the case fatality ratio is usually known.
+There is another way to write a branch, as one transition with several destinations, `I >> {R: None, ss.dead: 0.002} @ ss.days(8)`: with the same duration on every branch, as here, it gives the same numbers, with its results named `outcome.R` and `outcome.dead` rather than `recovery` and `death` ([Building diseases](../user_guide/building_diseases.qmd#branching) covers both); these tutorials use only the form above. Two transitions out of a state with rates and no `p=` are instead competing risks: whichever happens first moves each person. A branch gives the fraction directly, which is how the case fatality ratio is usually known.
 
 ## Naming the parameters
 
@@ -189,8 +189,8 @@ dur_infectious = ss.par(ss.days(8), doc='Average infectious period')
 
 infection   = S >> E @ beta*I
 progression = E >> I @ dur_latent
-recovery    = I >> R       @ dict(dur=dur_infectious, p=None)
-death       = I >> ss.dead @ dict(dur=dur_infectious, p=0.002)
+recovery    = ss.Transition(I, R, dur=dur_infectious, p=None)
+death       = ss.Transition(I, ss.dead, dur=dur_infectious, p=0.002)
 measles = ss.Disease(infection, progression, recovery, death, init=dict(I=0.001))
 
 sim = ss.Sim(measles, total_pop=100_000, stop=ss.days(150))

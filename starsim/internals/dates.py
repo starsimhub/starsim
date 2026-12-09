@@ -47,7 +47,7 @@ class DateArray(np.ndarray):
                 unit = ss.date if datelike else ss.years
         else:
             if isinstance(unit, str): # e.g. 'month'
-                unit = ss.date if unit == 'date' else ss.time.get_dur_class(unit)
+                unit = ss.date if unit == 'date' else ss.internals.time.get_dur_class(unit)
             if not isinstance(unit, type):
                 raise TypeError(f'unit must be a string (e.g. "month") or a type (e.g. ss.months), not an instance ({unit})')
             if not issubclass(unit, (ss.date, ss.Duration)):
@@ -647,7 +647,7 @@ class date(pd.Timestamp):
 
 class datedur(Duration):
     """
-    A calendar duration, e.g. `datedur(months=1)`: a thin wrapper of `pd.DateOffset`, used inside Starsim (as `ss.dates.datedur`)
+    A calendar duration, e.g. `datedur(months=1)`: a thin wrapper of `pd.DateOffset`, used inside Starsim (as `ss.internals.dates.datedur`)
 
     Users write `ss.months(1)` or `ss.years(1)`: a whole number of months or years added to a date is already a calendar
     offset, so `dt=ss.months(1)` steps a sim by calendar months; a datedur is what the timeline steps by.

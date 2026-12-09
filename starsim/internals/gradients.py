@@ -23,7 +23,7 @@ import numpy as np
 import sciris as sc
 import starsim as ss
 
-__all__ = ['jax', 'Run', 'JointRun', 'run', 'run_sets', 'gradient', 'of_results', 'Density', 'LogDensity', 'Unsupported'] # Used as ss.gradients (not imported into ss); these are the names documented
+__all__ = ['jax', 'Run', 'JointRun', 'run', 'run_sets', 'gradient', 'of_results', 'Density', 'LogDensity', 'Unsupported'] # Used as ss.internals.gradients (not imported into ss); these are the names documented
 
 # The parts of the program that are numbers, and so can be differentiated (the rest says how the flows are put together)
 diff_fields = ['inflow', 'contacts', 'mat', 'sh_val', 'tgt_w', 'crd_w', 'maps', 'mov_rate']
@@ -260,8 +260,8 @@ class Run(sc.prettyobj):
             self.comp_mats[nc] = (leave, arrive)
         return self.comp_mats[nc]
 
-    def rates(self, ys, vals):
-        """ The rate of every flow, by group, with the compartments at ys and the program's values in vals: as `ss.solvers.numba.compartmental.step()` works them out """
+    def rates(self, ys, vals, latch=None):
+        """ The rate of every flow, by group, with the compartments at ys and the program's values in vals: as `ss.solvers.numba.compartmental.step()` works them out (`latch`: see `evaluate()`) """
         jnp = jax().numpy
         p = self.p
         fixed, mult, consts, rel_trans, X = vals
@@ -305,9 +305,9 @@ class Run(sc.prettyobj):
 
         rows = [fixed[f] for f in range(self.nf)]
         regs = {} # The parts used more than once (see ss.solvers.numba.compartmental.LOAD), those several rates share first
-        self.evaluate(ys, 0, p.starts[0], consts, exposures, local_n, regs)
+        self.evaluate(ys, 0, p.starts[0], consts, exposures, local_n, regs, latch)
         for f in self.dynamic: # The operations on a stack, as in the kernels
-            rows[f] = jnp.broadcast_to(self.evaluate(ys, p.starts[f], p.starts[f+1], consts, exposures, local_n, regs), (self.ng,))*mult[f]
+            rows[f] = jnp.broadcast_to(self.evaluate(ys, p.starts[f], p.starts[f+1], consts, exposures, local_n, regs, latch), (self.ng,))*mult[f]
         return jnp.stack(rows)
 
     def members(self, ys, s, consts):
@@ -319,8 +319,12 @@ class Run(sc.prettyobj):
             out = out*jnp.stack([jnp.broadcast_to(consts[r], (self.ng,)) if r >= 0 else jnp.ones(self.ng) for r in rows])
         return out
 
-    def evaluate(self, ys, a, b, consts, exposures, local_n, regs):
-        """ The value of the operations a to b-1 of the program, by group, with the compartments at ys (as `ss.solvers.numba.compartmental.step()` works out a rate) """
+    def evaluate(self, ys, a, b, consts, exposures, local_n, regs, latch=None):
+        """
+        The value of the operations a to b-1 of the program, by group, with the compartments at ys (as `ss.solvers.numba.compartmental.step()` works out a rate)
+
+        `latch` is the value of each latch (a modifier's until=: see `ss.solvers.numba.compartmental.LATCH`) by group, and a dict to put their new values in at the start of a step, or None after it
+        """
         jnp = jax().numpy
         p = self.p
         kn = ss.solvers.numba.compartmental
@@ -335,6 +339,12 @@ class Run(sc.prettyobj):
                 regs[arg] = stack.pop()
             elif op == kn.NOISE: # Noise on a rate, which the ODE leaves out (its mean, 1)
                 pass
+            elif op == kn.LATCH:
+                off, on = stack.pop(), stack.pop()
+                held, fresh = latch
+                if fresh is not None:
+                    fresh[arg] = jnp.where(on > 0, 1.0, jnp.where(off > 0, 0.0, held[arg]))
+                stack.append(fresh[arg] if fresh is not None else held[arg])
             elif op == kn.EXPOSURE:
                 stack.append(exposures[arg])
             elif op == kn.TOTAL: # In the whole population, every place
@@ -439,6 +449,7 @@ class Run(sc.prettyobj):
         dt, n_max = self.dt, self.n_max
         rk4 = self.solver == 0
         rows = {}
+        latch = None
 
         def at(table, ti):
             """ A table's value at step ti """
@@ -447,13 +458,18 @@ class Run(sc.prettyobj):
         def vals(ti):
             return [rows[name] if name in rows else at(X[name], ti) for name in table_fields] + [X]
 
-        def step(y, ti, step_rows=None):
-            nonlocal rows
+        def step(y, ti, step_rows=None, held=None):
+            nonlocal rows, latch
             rows = step_rows or {} # The rows of the tables that vary in time for this step, if given (see function())
+            if held is not None and len(held): # The latches, worked out at the start of the step, and held over it (see ss.solvers.numba.compartmental.LATCH)
+                fresh = {}
+                self.rates(y, vals(ti), (held, fresh))
+                held = held.at[np.array(list(fresh))].set(jnp.stack(list(fresh.values())))
+            latch = (held, None)
             due = y[self.cv_last] # The people due to leave each conveyor, at a constant rate over the step (see ss.solvers.numba.compartmental.convey())
 
             if len(self.cv_flow): # The people due to leave each conveyor leave at a constant rate over the step, as the inflow of its flow (whose last target is its last slot, with a fraction of -1), lowered so that the slot is empty at its end with its other exits (see ss.solvers.numba.compartmental.release_rates())
-                x = self.cv_exits @ jnp.maximum(self.rates(y, vals(ti)), 0.0)*dt
+                x = self.cv_exits @ jnp.maximum(self.rates(y, vals(ti), latch), 0.0)*dt
                 small = x < 1e-12
                 frac = jnp.where(small, 1.0, jnp.where(small, 1.0, x)/jnp.expm1(jnp.where(small, 1.0, x)))
                 Xs = dict(X, inflow=X['inflow'].at[self.cv_flow].set(due/dt*frac))
@@ -462,7 +478,7 @@ class Run(sc.prettyobj):
             if self.n_sub:
                 n = need = self.n_sub
             else: # Enough substeps that no compartment turns over by more than a quarter in one, nor grows by more than a quarter through its inflows (see ss.solvers.numba.compartmental.step())
-                rates0 = self.rates(y, vals(ti))
+                rates0 = self.rates(y, vals(ti), latch)
                 fastest = jnp.max(rates0[self.leaves]) if len(self.leaves) else 0.0
                 if len(self.p.mov_rate):
                     fastest = jnp.maximum(fastest, jnp.max(X['mov_rate']))
@@ -486,7 +502,7 @@ class Run(sc.prettyobj):
             h = dt/n
 
             def derivs(ys, h=h):
-                return self.derivs(ys, self.rates(ys, vals(ti)), Xs, h)
+                return self.derivs(ys, self.rates(ys, vals(ti), latch), Xs, h)
 
             def sub(s, carry):
                 y, flows = carry
@@ -569,22 +585,31 @@ class Run(sc.prettyobj):
                 y_end, flows, need = lax.cond(fast, dormand_prince, substeps, y)
             if len(self.cv_flow): # Everyone in a conveyor moves along one slot
                 y_end = y_end.at[self.cv_next].set(y_end[self.cv_prev]).at[self.cv_last].add(y_end[self.cv_last]).at[self.cv_first].set(0.0) # What is left in the last slot stays, to leave with the next (see ss.solvers.numba.compartmental.convey())
-            return jnp.maximum(y_end, 0.0), flows, need # The compartments after the step, as the kernels record them, and the substeps it needed (more than it took, if clamped)
+            return jnp.maximum(y_end, 0.0), flows, need, held # The compartments after the step, as the kernels record them, the substeps it needed (more than it took, if clamped), and the latches
 
         return step
 
     @staticmethod
     def deliver(y, X, ti):
-        """ The deliveries at time point ti, at the start of the step from it, in order (see `ss.solvers.numba.compartmental.apply_shifts()`): each moves some of the people in each group to another, or (a move between states) into another state """
+        """
+        The deliveries at time point ti, at the start of the step from it, in order (see `ss.solvers.numba.compartmental.apply_shifts()`): each moves some of the people in each group to another,
+        or (a move between states, or a cure) into another state; returns the compartments after them, and the flows they are counted in (those cured)
+        """
+        jnp = jax().numpy
+        landed = []
         for k in range(X['sh_due'].shape[0]):
             reached = y*X['sh_sel'][k]*X['sh_due'][k, ti]
             a = reached*X['sh_cov'][k]
             b = reached - a
-            m = a*(1 - X['sh_take'][k]) # Of those reached, those not protected by an all-or-nothing product
+            total, cap = a.sum(), X['sh_cap'][k, ti]
+            over = total > cap
+            a = a*jnp.where(over, jnp.where(over, cap, 1.0)/jnp.where(over, total, 1.0), 1.0) # Held to the capacity; the rest stay (see ss.solvers.numba.compartmental.serve())
+            m = a*(1 - X['sh_take'][k]) # Of those reached, those not protected by an all-or-nothing product, or not cured
             a = a - m
             moves = X['sh_moves'][k] # 1 for a move between states, whose people land in the state's compartments (sh_land)
-            y = y - reached + (1 - moves)*(a @ X['sh_to'][k]) + X['sh_land'][k]*(a.sum(axis=0) @ X['sh_to'][k]) + b @ X['sh_rest'][k] + m @ X['sh_miss'][k]
-        return y
+            landed.append(moves*(a.sum(axis=0) @ X['sh_to'][k]))
+            y = y - reached + (reached*X['sh_cov'][k] - a - m) + (1 - moves)*(a @ X['sh_to'][k]) + X['sh_land'][k]*landed[-1] + b @ X['sh_rest'][k] + m @ X['sh_miss'][k]
+        return y, X['sh_credit'] @ jnp.stack(landed) if landed else 0.0
 
     def prepare(self, X):
         """
@@ -613,13 +638,17 @@ class Run(sc.prettyobj):
             step = self.stepper(X, clamp)
             steps = self.npts # One from each time point
             rows = {name:X[name][:steps] for name in table_fields if X[name].shape[0] > 1} # Each step's row of the tables that vary in time, given to it by the scan, rather than read from the whole table at each step (which reverse mode turns into adding into a table as large at every step)
-            def body(y, xs):
+            def body(carry, xs):
+                y, held = carry
                 ti, step_rows = xs
                 y_start = y
-                y = self.deliver(y, X, ti)
-                y_end, flows, n = step(y, ti, step_rows)
-                return y_end, (y_start, flows, n)
-            y_end, (stocks, flows, n) = checkpointed(body, X['y'], (jnp.arange(steps), rows), steps, self.fixed and self.checkpoint(X)) # Step ti goes from time point ti to ti+1, with the values at the start of it; the compartments at each time point are those at the start of its step, as the kernels record them
+                y, cured = self.deliver(y, X, ti)
+                y_end, flows, n, held = step(y, ti, step_rows, held)
+                flows = flows + cured
+                return (y_end, held), (y_start, flows, n)
+            latches = self.p.args[self.p.ops == ss.solvers.numba.compartmental.LATCH] # The row of each
+            init = (X['y'], jnp.zeros((latches.max() + 1 if len(latches) else 0, self.ng))) # Every latch is off at the start
+            (y_end, _), (stocks, flows, n) = checkpointed(body, init, (jnp.arange(steps), rows), steps, self.fixed and self.checkpoint(X)) # Step ti goes from time point ti to ti+1, with the values at the start of it; the compartments at each time point are those at the start of its step, as the kernels record them
             return y_end, stocks, flows, jnp.max(n)
 
         return run
@@ -658,7 +687,7 @@ def checkpointed(body, init, xs, steps, checkpoint):
         return v.reshape((outer, inner) + v.shape[1:])
     def masked(y, xs):
         y_end, out = body(y, xs)
-        return jnp.where(xs[0] < steps, y_end, y), out
+        return jx.tree_util.tree_map(lambda a, b: jnp.where(xs[0] < steps, a, b), y_end, y), out
     ti, rows = xs
     xs = (split(ti, first=True), jx.tree_util.tree_map(split, rows))
     y_end, outs = jx.lax.scan(jx.checkpoint(lambda y, xs: jx.lax.scan(masked, y, xs)), init, xs)
@@ -744,7 +773,8 @@ def capture(engine, compact=True):
     X['y'] = np.array(y, dtype=float)
     sh = engine.shifts # The deliveries, with where each group's people go as matrices
     onehot = lambda to: np.eye(engine.n_groups)[to] if len(to) else np.zeros((0, engine.n_groups, engine.n_groups))
-    X.update(sh_due=sh.due.astype(float), sh_sel=sh.sel, sh_cov=sh.cov, sh_to=onehot(sh.to), sh_rest=onehot(sh.rest), sh_take=sh.take, sh_miss=onehot(sh.miss), sh_land=sh.land, sh_moves=(sh.land.sum(axis=(1, 2)) > 0).astype(float))
+    X.update(sh_due=sh.due.astype(float), sh_sel=sh.sel, sh_cov=sh.cov, sh_to=onehot(sh.to), sh_rest=onehot(sh.rest), sh_take=sh.take, sh_miss=onehot(sh.miss), sh_land=sh.land, sh_moves=(sh.land.sum(axis=(1, 2)) > 0).astype(float),
+             sh_cap=sh.cap, sh_credit=(sh.credit[None, :] == np.arange(program.n_trans + program.n_movers)[:, None]).astype(float)) # The flow each delivery's cures are counted in, as flows by deliveries
     return sc.obj(program=program, how=(dt, npts, solver, n_sub), X=X)
 
 
@@ -1150,7 +1180,7 @@ def convert_fitted(raw, val, unit_base, xp=np):
 def fixed_rate(flow, dw, ctx):
     """ The rate of a flow before its multipliers, from the values in ctx (as `ss.solvers.Compartmental.flow_base()`): for a dwell time `dw`, its stages (each group's own, if ragged) over its mean; otherwise its expression """
     if flow.expr is not None:
-        return ss.expressions.evaluate(flow.expr, ctx)
+        return ss.internals.expressions.evaluate(flow.expr, ctx)
     val = ctx.value(dw.par)
     kg = dw.kg if flow.kind == 'stage' else None
     return ((flow.stages if kg is None else kg) if flow.kind == 'stage' else 1)/(1/val if dw.is_rate else val)
@@ -1174,8 +1204,8 @@ def rate_flows(engine, fitted):
 def time_value(raw, ctx, years, values=None):
     """ A value that varies in time (`ss.seasonal()` or `ss.timeseries()`), at each of the years, with the parameters inside it from ctx (as its series() works it out), or with the `values` of a time series fitted value by value """
     jnp = ctx.xp
-    val = lambda v: ss.expressions.evaluate(v, ctx) if isinstance(v, ss.expressions.Expr) else ctx.engine.convert(v)
-    if any(isinstance(ss.parameters.const_value(v), ss.prob) for name in raw.fields for v in sc.tolist(getattr(raw, name))):
+    val = lambda v: ss.internals.expressions.evaluate(v, ctx) if isinstance(v, ss.internals.expressions.Expr) else ctx.engine.convert(v)
+    if any(isinstance(ss.internals.parameters.const_value(v), ss.prob) for name in raw.fields for v in sc.tolist(getattr(raw, name))):
         raise Unsupported(f'a fitted parameter inside {raw}, which is a probability')
     if isinstance(raw, ss.seasonal):
         return val(raw.mean)*jnp.maximum(0.0, 1 + val(raw.amplitude)*jnp.cos(2*np.pi*(years - raw.peak_frac)/raw.period_years))
@@ -1369,7 +1399,7 @@ class Density(sc.prettyobj):
         self.timed = {} # The values that vary in time with fitted parameters inside them (e.g. the mean and amplitude of ss.seasonal()), which are not linear in them, so are worked out in JAX, by engine and parameter: the year of each row of the tables
         for engine in self.engines:
             for p in engine.time_pars:
-                if isinstance(p.raw, ss.parameters.TimeValue) and (id(p) in self.series_of or any(id(q) in self.index for q in p.raw.pars)):
+                if isinstance(p.raw, ss.internals.parameters.TimeValue) and (id(p) in self.series_of or any(id(q) in self.index for q in p.raw.pars)):
                     years = self.timed[(id(engine), id(p))] = engine.table_years(p.raw)
                     with jax().enable_x64(True):
                         same = np.allclose(np.asarray(Context(self, engine, self.x0, series=True).value(p)), engine.series[id(p)][1], rtol=1e-12, atol=0)
@@ -1532,8 +1562,8 @@ class Density(sc.prettyobj):
                 if key not in new and key not in out: # The flow to one destination of a transition with several, e.g. cin.CA
                     raise Unsupported(f'the outcome "{name}", from the flow to one destination ({key})')
                 flow = new[key] if key in new else out[key]
-                if isinstance(weight, ss.expressions.Expr):
-                    weight = ss.expressions.evaluate(weight, ctx)
+                if isinstance(weight, ss.internals.expressions.Expr):
+                    weight = ss.internals.expressions.evaluate(weight, ctx)
                 if np.ndim(weight) > 0:
                     raise Unsupported(f'the outcome "{name}", whose weight differs by group')
                 amount = amount + flow*weight
@@ -1572,7 +1602,7 @@ class Density(sc.prettyobj):
                     elif name in outcomes:
                         val = outcomes[name]
                     else:
-                        val = ss.expressions.evaluate(graph.exprs[name], ctx)
+                        val = ss.internals.expressions.evaluate(graph.exprs[name], ctx)
                     out[s.col] = val
         return out
 
@@ -1640,7 +1670,15 @@ class LogDensity(sc.prettyobj):
     Attributes:
         names (list): the parameters, in the order of the values
         x0 (array): their current values
-        fn (func): the function itself, of a JAX array of values, which can be composed with JAX (`jax.grad`, `jax.vmap`, ...)
+        fn (func): the function itself, of a JAX array of values, which can be composed with JAX (`jax.grad`, `jax.vmap`, `jax.hessian`, ...), or used in a model of your own; it includes the priors of the parameters (`prior=`, or uniform over the bounds, a constant), so a model of your own that gives them priors of its own should not give them `prior=` too
+
+    Examples:
+        ```python
+        density = sim.log_density()
+        def model(): # In NumPyro, with a prior of its own
+            beta = numpyro.sample('beta', numpyro.distributions.Uniform(0.05, 1))
+            numpyro.factor('sim', density.fn(jax.numpy.stack([beta])))
+        ```
     """
     def __init__(self, sim, pars=None, likelihood=None):
         why = ss.solvers.why_not(sim, 'jax')
@@ -1656,8 +1694,11 @@ class LogDensity(sc.prettyobj):
         except Unsupported as E:
             errormsg = f'The log-density in JAX does not cover {E} yet'
             raise ss.CapabilityError(errormsg) from E
-        self.fn = self.density
         jx = jax()
+        if not jx.config.jax_enable_x64: # Its numbers are 64-bit, so JAX's own functions of it (jax.grad, jax.vmap, a sampler's) need 64-bit numbers by default too
+            jx.config.update('jax_enable_x64', True)
+            ss.note("JAX's numbers are now 64-bit by default (jax_enable_x64), which the log-density needs to be used with JAX's own functions")
+        self.fn = self.density
         with jx.enable_x64(True):
             self._value = jx.jit(self.density)
             self._grad = jx.jit(jx.grad(self.density))

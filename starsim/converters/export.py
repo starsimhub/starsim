@@ -11,6 +11,7 @@ cannot be carried (except MEmilio's, whose models are fixed: an SIR or SEIR, or 
 
 - `sbml`: the compartmental form as species and reactions (https://sbml.org), for any SBML tool
 - `odin`: the compartmental form as `deriv()` equations (https://mrc-ide.github.io/odin)
+- `python`: the compartmental form as a plain Python script, with NumPy and no Starsim, that runs as the sim does and gives its numbers
 
 The other formats have importers too, and each exporter is beside its importer, as its
 reverse: `epimodel` and `siminf` (R scripts), `summer2`, `epydemix`, `epipack`,
@@ -52,7 +53,7 @@ from .memilio import to_memilio
 from .atomica import to_atomica
 from .starsim_json import to_json
 
-__all__ = ['exporters', 'extensions', 'export_to', 'flatten', 'in_unit', 'flow_form', 'timing', 'declared_pars', 'counted', 'to_sbml', 'to_odin', 'to_hub']
+__all__ = ['exporters', 'extensions', 'export_to', 'flatten', 'in_unit', 'flow_form', 'timing', 'declared_pars', 'counted', 'to_sbml', 'to_odin', 'to_python', 'to_hub']
 
 math_funcs = dict(exp='exp', log='ln', sqrt='root', abs='abs', absolute='abs', sin='sin', cos='cos', floor='floor', ceiling='ceiling')
 odin_funcs = dict(absolute='abs', minimum='min', maximum='max')
@@ -158,14 +159,14 @@ def year_of(sim):
 
 def seasonal_expr(raw, year):
     """ The factor of an `ss.seasonal`, as an expression in the year: see `ss.seasonal.factor()` """
-    amp = float(ss.parameters.const_value(raw.amplitude))
+    amp = float(ss.internals.parameters.const_value(raw.amplitude))
     return f'maximum(0.0, 1 + {amp!r} * cos(2 * pi * ({year} - {raw.peak_frac!r}) / {raw.period_years!r}))'
 
 
 def timeseries_expr(raw, sim, year, unit):
     """ An `ss.timeseries` as an expression in the year, a piece for each interval: see `ss.timeseries.weights()` """
     years = [float(y) for y in raw.years(sim)]
-    vals = [float(ss.solvers.convert(ss.parameters.const_value(v), unit)) for v in raw.values]
+    vals = [float(ss.solvers.convert(ss.internals.parameters.const_value(v), unit)) for v in raw.values]
     if raw.period is not None: # Fold the time into one period from the first time
         period = raw.period.years if isinstance(raw.period, ss.Duration) else float(raw.period)
         year = f'({year}) - {period!r} * floor((({year}) - {years[0]!r}) / {period!r})'
@@ -178,7 +179,7 @@ def timeseries_expr(raw, sim, year, unit):
     return f'where(({year}) < {years[0]!r}, {vals[0]!r}, {out})'
 
 
-def flatten(sim):
+def flatten(sim, solvers=('ode',)):
     """
     The compartmental form of a sim's declared diseases, as plain data for the exporters
 
@@ -186,14 +187,24 @@ def flatten(sim):
     numbers; the parameters (numbers in that unit); named expressions (a state with
     several stages is their sum, `N` is the people in a disease, and a parameter that
     varies in time is its formula, with `t` the time); the flows, each with its
-    compartments and its rate in total; and what was left out or changed.
+    compartments, its rate in total, and the result it counts toward; the states, and the
+    compartments that transmit; the results every disease has (`infected`, `prevalence`), as
+    expressions; and what was left out or changed (`lost`), of which `missing` is what
+    changes how the model runs, so that it no longer gives the sim's numbers.
+
+    Args:
+        sim (`ss.Sim`): the sim
+        solvers (list): the solvers the format carries (others are said to be written as an ODE)
     """
     sim, how = compartmental(sim)
     unit = sim.unit_base
     lost = [how] if how else []
     diseases = [mod for mod in sim.diseases.values() if getattr(mod, 'graph', None) is not None]
     many = len(diseases) > 1
-    out = sc.obj(name=diseases[0].name if len(diseases) == 1 else 'model', unit=unit, comps=sc.obj(), pars=sc.obj(), exprs=sc.obj(), flows=[], lost=lost, n_states=0, n_transitions=0)
+    out = sc.obj(name=diseases[0].name if len(diseases) == 1 else 'model', unit=unit, comps=sc.obj(), pars=sc.obj(), exprs=sc.obj(), flows=[], states=[], infectious=[], results=sc.obj(), lost=lost, missing=[], n_states=0, n_transitions=0)
+    def miss(text): # Lost, and the model runs differently without it
+        lost.append(text)
+        out.missing.append(text)
 
     for mod in diseases:
         g, e = mod.graph, mod.engine
@@ -201,11 +212,11 @@ def flatten(sim):
         contacts = contact_rate(sim, e) if g.transmissions else 1.0
         word = None
         if contacts is None:
-            lost.append(f'changed: the contacts of "{mod.name}" have no single number, so its transmission is written with 1 contact per {unit}')
+            miss(f'changed: the contacts of "{mod.name}" have no single number, so its transmission is written with 1 contact per {unit}')
         elif contacts != 1:
             word = 'contacts' if 'contacts' not in g.pars else 'mixing_contacts'
             out.pars[pre + word] = contacts
-        names, flows = ss.display.flow_terms(g, e, contacts=word)
+        names, flows = ss.internals.display.flow_terms(g, e, contacts=word)
         Y = np.asarray(e.y).sum(axis=1) # Summed over the groups of any stratification
         table = {}
         for i,name in enumerate(names):
@@ -220,6 +231,11 @@ def flatten(sim):
         if word:
             table[word] = pre + word
         out.exprs[pre + 'N'] = ' + '.join(pre + s.name for s in g.people_states)
+        out.states += [pre + s.name for s in g.states.values()]
+        sources = {state.name for tr in g.transmissions for state in tr.terms}
+        out.infectious += [table[n] for i,n in enumerate(names) if e.comps[i].state.name in sources]
+        for cv in e.conveyors:
+            miss(f'changed: the fixed delay of "{cv.flow.tr.name}" (dwells="exact") is written as rates of leaving each of its slots, not a move of one slot a step')
         out.n_states += len(g.states)
         out.n_transitions += len(g.transitions)
 
@@ -228,13 +244,13 @@ def flatten(sim):
         for name,p in g.pars.items():
             table[name] = pre + name
             raw = p.raw
-            if isinstance(raw, ss.parameters.seasonal) or isinstance(raw, ss.timeseries):
+            if isinstance(raw, ss.internals.parameters.seasonal) or isinstance(raw, ss.timeseries):
                 year = year_of(sim)
                 try:
                     if isinstance(raw, ss.timeseries):
                         out.exprs[pre + name] = timeseries_expr(raw, sim, year, unit)
                     else:
-                        out.pars[f'{pre}{name}_mean'] = float(ss.solvers.convert(ss.parameters.const_value(raw.mean), unit))
+                        out.pars[f'{pre}{name}_mean'] = float(ss.solvers.convert(ss.internals.parameters.const_value(raw.mean), unit))
                         out.exprs[pre + name] = f'{pre}{name}_mean * {seasonal_expr(raw, year)}'
                     continue
                 except (TypeError, ValueError):
@@ -257,8 +273,11 @@ def flatten(sim):
                     value = float(ss.solvers.convert(raw, unit))
                 except (TypeError, ValueError):
                     value = np.nan
-                    lost.append(f'not exported: the value of parameter "{name}" ({type(raw).__name__}), which is not a number; written as NaN')
+                    miss(f'not exported: the value of parameter "{name}" ({type(raw).__name__}), which is not a number; written as NaN')
             out.pars[pre + name] = value
+        for name,expr in g.exprs.items(): # The results every disease has (e.g. prevalence), in the compartments
+            if name in g.marked_results:
+                out.results[pre + name] = rename(ss.internals.expressions.format_expr(expr), table, unit)
 
         # Flows, each named after its transition (with a number when it is several)
         counts = sc.ddict(int)
@@ -272,32 +291,34 @@ def flatten(sim):
                 if counts[flow.tr.name] > 1:
                     seen[flow.tr.name] += 1
                     name = f'{name}_{seen[flow.tr.name]}'
-                out.flows.append(sc.obj(name=name, src=src, dst=None if dst is None else table[names[dst]], rate=rename(term, table, unit), transition=flow.tr.name))
+                out.flows.append(sc.obj(name=name, src=src, dst=None if dst is None else table[names[dst]], rate=rename(term, table, unit), transition=flow.tr.name, result=pre + flow.tr.name))
 
     # Anything a rate uses that is not exported
     known = set(out.comps) | set(out.pars) | set(out.exprs)
     for flow in out.flows:
         used = {n.id for n in ast.walk(ast.parse(flow.rate, mode='eval')) if isinstance(n, ast.Name)} - known - set(math_funcs) - set(extrema) - {'pi', 't', 'where'}
         if used:
-            lost.append(f'not exported: {sc.strjoin(sorted(used))}, used in the rate of "{flow.name}" ({flow.rate})')
+            miss(f'not exported: {sc.strjoin(sorted(used))}, used in the rate of "{flow.name}" ({flow.rate})')
 
     # What the sim has that these formats do not
     if not diseases:
-        lost.append('not exported: the sim has no declared diseases')
+        miss('not exported: the sim has no declared diseases')
     for mod in [mod for key in ['custom', 'demographics', 'diseases'] for mod in sim[key]() if not isinstance(mod, ss.demographics.Flows)]: # Births and deaths declared for the population are, by now, transitions of a disease
         if not any(mod is dis for dis in diseases):
-            lost.append(f'not exported: module "{mod.name}" ({type(mod).__name__}), which has no declared transitions')
+            miss(f'not exported: module "{mod.name}" ({type(mod).__name__}), which has no declared transitions')
             continue
         for text in strata(sim, mod):
-            lost.append(f'changed: "{mod.name}" is stratified ({text}), written as one group, the sum of its groups, with the base values of its parameters')
+            miss(f'changed: "{mod.name}" is stratified ({text}), written as one group, the sum of its groups, with the base values of its parameters')
         results = [(name, 'result') for name in mod.graph.exprs if name not in mod.graph.marked_results] + [(name, 'outcome') for name in mod.graph.outcomes] # Not those worked out from the infected states, which the model did not write
         for name,kind in sorted(results):
             lost.append(f'not exported: {kind} "{name}"')
         for name in sorted(mod.graph.funcs):
-            lost.append(f'not exported: function "{name}" (Python code)')
+            miss(f'not exported: function "{name}" (Python code)')
         for name,tr in mod.graph.transitions.items():
             if tr.noise is not None:
-                lost.append(f'not exported: the noise on the rate of "{name}" (noise=)')
+                miss(f'not exported: the noise on the rate of "{name}" (noise=)')
+            if tr.capacity is not None:
+                miss(f'not exported: the capacity of "{name}" (capacity=)')
     for mods,what in [(list(sim.networks()) + getattr(sim, 'mixed', []), 'network'), (sim.interventions(), 'intervention'), (sim.connectors(), 'modifier')]:
         for mod in mods:
             extra = ''
@@ -307,10 +328,14 @@ def flatten(sim):
                     extra = f' (no single number of contacts, so written as homogeneous mixing with 1 contact per {unit})'
                 else:
                     extra = f' (written as homogeneous mixing with {raw:n} contacts per {unit}' + (f', each transmitting at most once in a step, so {eff:.4g} in effect)' if raw and eff != raw else ')')
-            lost.append(f'not exported: {what} "{mod.name}"{extra}')
+            text = f'not exported: {what} "{mod.name}"{extra}'
+            if what == 'network': # Written as its contacts, as the compartmental sim runs it
+                lost.append(text)
+            else:
+                miss(text)
     if getattr(sim, 'joint_states', None):
-        lost.append('not exported: the coupling between diseases (each is written on its own)')
-    if not isinstance(sim.solver, ss.solvers.ode) and how is None:
+        miss('not exported: the coupling between diseases (each is written on its own)')
+    if sim.solver.name not in solvers and how is None:
         lost.append(f'changed: solver="{sim.solver}" is not carried; the model is written as an ODE')
     return out
 
@@ -609,11 +634,233 @@ def to_odin(sim):
     return '\n'.join(lines) + '\n', summary, list(flat.lost)
 
 
+#%% Python
+
+numpy_funcs = dict(exp='np.exp', log='np.log', sqrt='np.sqrt', absolute='abs', sin='np.sin', cos='np.cos', floor='np.floor', ceiling='np.ceil', minimum='np.minimum', min='np.minimum', maximum='np.maximum', max='np.maximum', where='np.where')
+
+# The step of each solver, as the script has it; what varies in time is taken at the middle of the step, as Starsim does (at its start for Euler's method and the map, which read everything there)
+python_steps = dict(
+    rk4 = '''
+def step(y, t, dt, pars, substeps={substeps}):
+    """ One step by fourth-order Runge-Kutta: the compartments at its end, and the people in each flow over it """
+    t = t + dt/2
+    h = dt/substeps
+    total = 0
+    for _ in range(substeps):
+        f1 = flows(t, y, pars)
+        f2 = flows(t, y + h/2*(change @ f1), pars)
+        f3 = flows(t, y + h/2*(change @ f2), pars)
+        f4 = flows(t, y + h*(change @ f3), pars)
+        f = (f1 + 2*f2 + 2*f3 + f4)/6
+        y = y + h*(change @ f)
+        total = total + h*f
+    return y, total
+''',
+    auto = '''
+def step(y, t, dt, pars):
+    """ One step of the ODE, solved closely (Starsim chooses its substeps to the same end): the compartments at its end, and the people in each flow over it """
+    n = len(y)
+    def rhs(s, z): # The compartments, and the total of each flow so far
+        f = flows(t + dt/2, z[:n], pars)
+        return np.concatenate([change @ f, f])
+    z = solve_ivp(rhs, (0, dt), np.concatenate([y, np.zeros(len(moves))]), method='DOP853', rtol=1e-10, atol=1e-10).y[:, -1]
+    return z[:n], z[n:]
+''',
+    euler = '''
+def step(y, t, dt, pars, substeps={substeps}):
+    """ One step by {method}: the compartments at its end, and the people in each flow over it """
+    h = dt/substeps
+    total = 0
+    for _ in range(substeps):
+        f = flows(t, y, pars)
+        x = h*((change < 0) @ f)/np.where(y > 0, y, 1) # How much of each compartment leaves it in the substep
+        scale = {scale}
+        f = f*np.where(source < 0, 1, scale[source])
+        y = y + h*(change @ f)
+        total = total + h*f
+    return y, total
+''',
+    binomial = '''
+rng = np.random.default_rng(1)
+infectious = np.isin(comps, {infectious}) # The compartments that transmit
+
+def step(y, t, dt, pars, substeps={substeps}):
+    """
+    One step of the chain binomial: the compartments at its end, and the people in each flow over it
+
+    In each substep, the people who leave a compartment are drawn at once, each with the
+    chance 1 - exp(-rate*h) (rate*h for one that transmits, in substeps), and shared between
+    its flows by their rates; a flow into the model is a Poisson draw.
+    """
+    t = t + dt/2
+    h = dt/substeps
+    total = 0
+    for _ in range(substeps):
+        f = flows(t, y, pars)
+        n = np.zeros(len(f))
+        for c in range(len(y)):
+            out = source == c
+            leaving = f[out].sum()
+            if leaving > 0:
+                x = h*leaving/y[c] # The rate of leaving, per person, times the substep
+                chance = min(x, 1) if infectious[c] and substeps > 1 else -np.expm1(-x) # In substeps, each stay in a compartment that transmits lasts its mean time, as in the ODE
+                n[out] = rng.multinomial(rng.binomial(round(y[c]), chance), f[out]/leaving)
+        n[source < 0] = rng.poisson(h*f[source < 0])
+        y = y + change @ n
+        total = total + n
+    return y, total
+''',
+)
+python_steps['map'] = python_steps['euler']
+
+
+def to_python(sim, die=True):
+    """
+    The compartmental form of a sim as a plain Python script, with NumPy (and SciPy for an ODE whose substeps Starsim chooses), and no Starsim
+
+    The script has the parameters, the initial compartments, each flow's source and destination,
+    `flows(t, y, pars)` (the people in each flow per unit of time) and `deriv(t, y, pars)` (the
+    ODE's right-hand side), and `run()`, which steps the model as the sim's solver does
+    (the ODE by RK4, Euler, or the map, or the chain binomial) and returns the sim's results for each state and
+    transition. An ODE gives the sim's numbers (to rounding, or to about a millionth when Starsim chooses the substeps);
+    the chain binomial, their distribution. What the script cannot run as the sim does
+    (a coded module, an intervention, a stratification, ...) is an error, naming it; with `die=False`, the rest
+    is exported, and it is listed in the warning with what else was lost.
+
+    Args:
+        sim (`ss.Sim`): the sim
+        die (bool): whether what the script cannot run as the sim does is an error
+    """
+    sim, how = compartmental(sim)
+    flat = flatten(sim, solvers=['ode', 'binomial'])
+    if flat.missing and die:
+        errormsg = 'The sim cannot be written as a Python script that gives its numbers, since the script would leave out or change:\n' + '\n'.join(f'  {line}' for line in flat.missing) + '\nExport the rest with die=False, or to odin or SBML for the compartmental form without them'
+        raise NotImplementedError(errormsg)
+    lost = ([how] if how else []) + flat.lost
+    solver = sim.solver
+    kind = solver.name if solver.name == 'binomial' else solver.integrator if solver.name == 'ode' else 'rk4'
+    substeps = sim.diseases[0].engine.substeps() if kind == 'binomial' else getattr(solver, 'substeps', None)
+    if substeps is None and kind == 'euler':
+        lost.append("changed: Euler's method with the substeps Starsim chooses in each step is written as the ODE solved closely; give substeps= for the script to take Euler's steps as the sim does")
+    if substeps is None:
+        kind = 'auto'
+    staged = [name for name in flat.states if len(counted(name, flat.exprs)) > 1]
+    if kind == 'binomial' and staged:
+        lost.append(f'changed: the script\'s chain binomial moves people one stage of {sc.strjoin(staged)} a substep, where the sim moves them through as many as they pass; it keeps them there longer when a stage is short against the substep (give the sim more substeps= to narrow it)')
+    method = dict(euler="Euler's method, with a compartment's flows out scaled down together if they would take more than everyone in it in a substep", map='the discrete-time map, with 1 - exp(-x) of each compartment leaving it in a substep, x its rate out times the substep, shared between its flows by rate')
+    scale = dict(euler='1/np.maximum(x, 1)', map='-np.expm1(-x)/np.where(x > 0, x, 1) # (A compartment with none leaving has no flows to scale)')
+    step = python_steps[kind].format(substeps=substeps, method=method.get(kind), scale=scale.get(kind), infectious=flat.infectious)
+
+    # The names, with a flow renamed if it is also a compartment, parameter, or expression
+    taken = set(flat.comps) | set(flat.pars) | set(flat.exprs)
+    names = [f.name if f.name not in taken else f'{f.name}_flow' for f in flat.flows]
+    py = lambda text: rewrite_expr(text, numpy_funcs, name=lambda n: ast.Name('np.pi') if n.id == 'pi' else n)
+    used = set().union(*[names_in(f.rate) for f in flat.flows])
+    for name in reversed(flat.exprs): # The expressions the rates use, and those they use in turn
+        if name in used:
+            used |= names_in(flat.exprs[name])
+    t = timing(sim)
+    unit = flat.unit
+    pars = [k for k in flat.pars if k in used]
+    comps = list(flat.comps)
+    unpack = ', '.join(comps) + (',' if len(comps) == 1 else '')
+    def stored(text): # An expression of the compartments and parameters, in the run's stored values
+        def name(n):
+            if n.id in flat.exprs:
+                return ast.parse(f'({stored(flat.exprs[n.id])})', mode='eval').body
+            return ast.Name(f'y[{n.id!r}]' if n.id in flat.comps else f'pars[{n.id!r}]' if n.id in flat.pars else 'np.pi' if n.id == 'pi' else n.id)
+        return rewrite_expr(text, numpy_funcs, name=name)
+    results = {name:stored(name) for name in flat.states}
+    state_of = {c:name for name in flat.states for c in counted(name, flat.exprs)}
+    counts = sc.ddict(list) # The flows each transition counts: those that leave its source state (not those between its stages), by the state each enters
+    for flow,name in zip(flat.flows, names):
+        dst = state_of.get(flow.dst)
+        if flow.src is None or dst != state_of[flow.src]:
+            counts[flow.result].append((dst, f'f[{name!r}]'))
+    for key,items in counts.items():
+        results[key] = ' + '.join(f for d,f in items)
+        dsts = list(dict.fromkeys(d for d,f in items))
+        if len(dsts) > 1: # A branch: also by destination
+            results.update({f'{key}.{dst or "dead"}':' + '.join(f for d,f in items if d == dst) for dst in dsts})
+    results.update({k:stored(v) for k,v in flat.results.items()})
+    start = f', which starts on {t.date}' if t.date is not None else f', which starts at {t.start:n}' if t.start else ''
+    solved = dict(rk4='fourth-order Runge-Kutta', auto='SciPy', euler="Euler's method", map='the discrete-time map', binomial='the chain binomial')[kind]
+
+    lines = [
+        '"""',
+        f'{flat.name}, exported from Starsim {ss.__version__} as plain Python, solved by {solved} as the sim was. Time is in {unit}s from the start of the sim{start}',
+        '',
+        'Run this file to print the results, or import it and call run(), e.g. run(dict(pars, beta=0.4)).',
+        '"""',
+        'import numpy as np',
+        *(['from scipy.integrate import solve_ivp'] if kind == 'auto' else []),
+        '',
+        f'# The parameters (a rate is per {unit}, a duration in {unit}s)',
+        'pars = dict(',
+        *[f'    {k} = {flat.pars[k]!r},' for k in pars],
+        ')',
+        '',
+        '# The number in each compartment at the start',
+        'y0 = dict(',
+        *[f'    {k} = {v!r},' for k,v in flat.comps.items()],
+        ')',
+        '',
+        '# The compartment each flow leaves and the one it enters (None: from or to outside the model)',
+        'moves = dict(',
+        *[f'    {name} = ({f.src!r}, {f.dst!r}),' for f,name in zip(flat.flows, names)],
+        ')',
+        'comps = list(y0)',
+        *(['source = np.array([comps.index(a) if a else -1 for a, b in moves.values()])'] if kind in ['euler', 'map', 'binomial'] else []),
+        'change = np.zeros((len(comps), len(moves))) # How each flow changes each compartment',
+        'for j, (a, b) in enumerate(moves.values()):',
+        '    if a: change[comps.index(a), j] -= 1',
+        '    if b: change[comps.index(b), j] += 1',
+        '',
+        '',
+        'def flows(t, y, pars):',
+        f'    """ The people in each flow, per {unit} """',
+        f'    {unpack} = y',
+        *[f'    {k} = pars[{k!r}]' for k in pars],
+        *[f'    {k} = {py(v)}' for k,v in flat.exprs.items() if k in used],
+        *[f'    {name} = {py(f.rate)}' for f,name in zip(flat.flows, names)],
+        f'    return np.array([{", ".join(names)}])',
+        '',
+        '',
+        'def deriv(t, y, pars):',
+        f'    """ The rate of change of each compartment, per {unit}: the ODE\'s right-hand side """',
+        '    return change @ flows(t, y, pars)',
+        '',
+        step,
+        '',
+        f'def run(pars=pars, y0=y0, dt={t.dt!r}, n_steps={sim.t.npts}):',
+        '    """ Run the model: the number in each state at the start of each step, and the people in each transition over it, as the sim\'s results """',
+        '    y = np.array(list(y0.values()), dtype=float)',
+        '    Y, F = [], []',
+        '    for i in range(n_steps):',
+        '        Y.append(y)',
+        '        y, f = step(y, i*dt, dt, pars)',
+        '        F.append(f)',
+        '    y, f = dict(zip(comps, np.transpose(Y))), dict(zip(moves, np.transpose(F)))',
+        '    return {',
+        "        't': dt*np.arange(n_steps),",
+        *[f'        {k!r}: {v},' for k,v in results.items()],
+        '    }',
+        '',
+        '',
+        "if __name__ == '__main__':",
+        '    for key, values in run().items():',
+        "        print(f'{key}: {values}')",
+    ]
+    summary = f'exported to Python: {flat.n_states} states, {flat.n_transitions} transitions, as {len(flat.comps)} compartments and {len(flat.flows)} flows, solved by {solved} (time in {unit}s)'
+    return '\n'.join(lines) + '\n', summary, lost
+
+
 #%% Exporting
 
 exporters = dict(
     sbml     = to_sbml,
     odin     = to_odin,
+    python   = to_python,
     epimodel = to_epimodel,
     siminf   = to_siminf,
     summer2  = to_summer2,
@@ -632,6 +879,7 @@ extensions = dict( # The extension of each format's files, for `starsim convert`
     starsim  = '.py',
     sbml     = '.xml',
     odin     = '.R',
+    python   = '.py',
     epimodel = '.R',
     siminf   = '.R',
     summer2  = '.py',
@@ -647,18 +895,20 @@ extensions = dict( # The extension of each format's files, for `starsim convert`
 )
 
 
-def export_to(sim, format, filename=None, verbose=None):
+def export_to(sim, format, filename=None, verbose=None, die=True):
     """
     Write a sim in another format (`sim.save()` and `ss.save()` write Starsim's own, a gzipped pickle that `ss.load()` reads)
 
     What the format cannot carry is listed as `ss.errors.LossyExport`; the export still
-    writes everything it can.
+    writes everything it can. The exception is 'python', whose script is meant to give the sim's numbers:
+    what it cannot run as the sim does is an error, unless `die=False`.
 
     Args:
         sim (`ss.Sim`): the sim, with declared diseases
-        format (str): one of `ss.converters.exporters` (e.g. 'sbml', 'odin', 'epimodel', 'summer2')
+        format (str): one of `ss.converters.exporters` (e.g. 'sbml', 'odin', 'python', 'epimodel', 'summer2')
         filename (str): the file to write, if any
         verbose (bool): whether to print what was exported (by default, unless something was lost)
+        die (bool): for 'python', whether what the script cannot run as the sim does is an error (by default), or is left out with a warning
 
     Returns:
         The text of the export (bytes for Atomica's workbook; for flepiMoP, a dict of its files by name, the config first)
@@ -667,6 +917,8 @@ def export_to(sim, format, filename=None, verbose=None):
         ```python
         ss.export_to(sim, 'sbml', filename='sir.xml')
         print(ss.export_to(sim, 'odin'))
+        ss.export_to(sim, 'python', filename='sir.py') # Then: python sir.py
+        ss.export_to(sim, 'python', die=False) # A sim with an intervention: the script without it
         ```
     """
     key = str(format).lower()
@@ -674,7 +926,7 @@ def export_to(sim, format, filename=None, verbose=None):
         errormsg = f'Cannot export to format "{format}"; the formats are {sc.strjoin(exporters)}'
         raise ValueError(errormsg)
     ss.converters.check_version(key)
-    text, summary, lost = exporters[key](sim)
+    text, summary, lost = exporters[key](sim, die=die) if key == 'python' else exporters[key](sim)
     if lost:
         ss.warn(f'{summary}\n' + '\n'.join(f'  {line}' for line in lost), ss.errors.LossyExport)
     elif verbose is not False:

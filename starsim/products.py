@@ -53,7 +53,7 @@ class EventSource:
     @property
     def event(self):
         """ The event itself (the people it reached on the step), as a condition """
-        return ss.conditions.Cond('event', self, None)
+        return ss.internals.conditions.Cond('event', self, None)
 
     @property
     def ever(self):
@@ -84,13 +84,13 @@ class EventSource:
             names = self.outcome_names()
         except AttributeError: # During __init__(), before what outcome_names() reads is set
             names = []
-        return ss.conditions.Cond('event', self, attr) if attr in names else None
+        return ss.internals.conditions.Cond('event', self, attr) if attr in names else None
 
     def _no_outcome(self, attr):
         """ The error for a misspelled outcome """
         names = self.outcome_names()
         name = self.__dict__.get('name') # Not self.name, which can recurse into __getattr__() before it is set
-        return AttributeError(f'"{name}" has no attribute or outcome "{attr}"; its outcomes (events) are {sc.strjoin(names) if names else "none"}{ss.expressions.did_you_mean(attr, names)}')
+        return AttributeError(f'"{name}" has no attribute or outcome "{attr}"; its outcomes (events) are {sc.strjoin(names) if names else "none"}{ss.internals.expressions.did_you_mean(attr, names)}')
 
     def _init_events(self, sim):
         """ Before a run: the people of each event on the current step, and the memory the sim needs (as agents, arrays of each person's last time and count) """
@@ -306,7 +306,7 @@ class Effect(sc.prettyobj):
     def constant(self):
         """ Whether the effect is the same at every step (so the tables need not be worked out step by step): a number for each group (also as a parameter, e.g. to fit or sweep) """
         eff = self.efficacy.raw if isinstance(self.efficacy, ss.par) else self.efficacy
-        return sc.isnumber(eff) or (isinstance(eff, ss.by) and not any(isinstance(v, ss.parameters.TimeValue) for v in eff.items))
+        return sc.isnumber(eff) or (isinstance(eff, ss.by) and not any(isinstance(v, ss.internals.parameters.TimeValue) for v in eff.items))
 
     def apply(self, value, engine):
         """ The quantity (e.g. `rel_sus`, per agent or per state and group) scaled by `1 - efficacy` for those who hold the product """
@@ -349,8 +349,8 @@ class held_cond:
     """ The condition `vx.held` (whether each person holds this product), which on a class is whether they hold any product of that kind (`who=ss.Vaccine.held`), for a model built before its products """
     def __get__(self, obj, cls):
         if obj is None:
-            return ss.conditions.Cond('kind', cls)
-        return ss.conditions.Cond('dim', obj) > 0
+            return ss.internals.conditions.Cond('kind', cls)
+        return ss.internals.conditions.Cond('dim', obj) > 0
 
 
 class boxcar:
@@ -442,7 +442,7 @@ class Held(Product):
     def __init__(self, efficacy=None, waning=None, doses=None, during=None, cost=None, name=None, label=None, **kwargs):
         super().__init__(name=name, label=label, **kwargs)
         for fn in (waning.values() if isinstance(waning, dict) else [waning]):
-            if isinstance(fn, ss.parameters.TimeValue): # Called with the sim, for the value at the current time
+            if isinstance(fn, ss.internals.parameters.TimeValue): # Called with the sim, for the value at the current time
                 errormsg = f'waning= is a duration or a function of the time since delivery, not {type(fn).__name__}, which varies with the time of the sim; for protection that fades by a table, give e.g. waning=lambda t: np.interp(t.years, [0, 1, 2], [1, 0.5, 0])'
                 raise TypeError(errormsg)
         if isinstance(waning, dict): # One for each effect: functions of time, or None for none
@@ -456,7 +456,7 @@ class Held(Product):
         if self.doses and waning is not None:
             errormsg = 'A product given in doses (doses=) cannot wane yet'
             raise NotImplementedError(errormsg)
-        self.during = None if during is None else ss.conditions.as_cond(during)
+        self.during = None if during is None else ss.internals.conditions.as_cond(during)
         self.cost = cost
         self.disease = None # Set by the delivery
         self.define_states(ss.FloatArr('ti_delivered', label='Time of delivery'))
@@ -478,8 +478,8 @@ class Held(Product):
 
     @property
     def held_frac(self):
-        """ The fraction of the people in the same place who hold it, as a quantity in a rate, each counted by the protection they have left, e.g. `itn.held_frac`, or `itn.held_frac(fn)` by a function of the time since delivery (see `ss.expressions.HeldFrac`) """
-        return ss.expressions.HeldFrac(self)
+        """ The fraction of the people in the same place who hold it, as a quantity in a rate, each counted by the protection they have left, e.g. `itn.held_frac`, or `itn.held_frac(fn)` by a function of the time since delivery (see `ss.internals.expressions.HeldFrac`) """
+        return ss.internals.expressions.HeldFrac(self)
 
     @property
     def effects(self):
@@ -515,7 +515,7 @@ class Held(Product):
             others = [k for k,ok in zip(eff, keyed) if not ok]
             raise sc.KeyNotFoundError(f'the efficacy of "{self.name}" is keyed by diseases and by {sc.strjoin(others)}, which is not a declared disease; the diseases are {sc.strjoin(names)}. '
                                    f'Give the efficacy against each thing within each disease, e.g. dict(hpv16=dict(acquisition=0.9)).')
-        return {ss.conditions.modname(k):(dict(v) if isinstance(v, dict) else {self.default_key:v}) for k,v in eff.items()}
+        return {ss.internals.conditions.modname(k):(dict(v) if isinstance(v, dict) else {self.default_key:v}) for k,v in eff.items()}
 
     @property
     def tabulated(self):
@@ -562,7 +562,7 @@ class Held(Product):
             return out
         elapsed = (self.sim.ti - self.ti_delivered.raw[uids])*engine.dt
         unit = self.sim.unit_base
-        t = elapsed if unit is None else ss.time.get_dur_class(unit)(elapsed) # Time in steps, if the sim has no unit
+        t = elapsed if unit is None else ss.internals.time.get_dur_class(unit)(elapsed) # Time in steps, if the sim has no unit
         if isinstance(fn, boxcar):
             vals = fn(t)
         else: # A function of the time since delivery, fn(t), and of any of self, sim, and uids, the agents who hold it (by name; by position, fn(t, sim, uids))
@@ -631,7 +631,7 @@ class Held(Product):
         elif key in graph.transitions or graph.destination(key) is not None:
             return [(graph.modifier_kind(key), key)], (graph.transitions.get(key) or graph.destination(key)).source
         options = ['acquisition', 'transmission'] + ['mortality']*bool(deaths) + list(graph.transitions) + graph.destinations()
-        raise sc.KeyNotFoundError(f'the efficacy of "{self.name}" has the key "{key}", which is not something it can act on in "{dis.name}". Valid keys are {sc.strjoin(options)}{ss.expressions.did_you_mean(key, options)}')
+        raise sc.KeyNotFoundError(f'the efficacy of "{self.name}" has the key "{key}", which is not something it can act on in "{dis.name}". Valid keys are {sc.strjoin(options)}{ss.internals.expressions.did_you_mean(key, options)}')
 
     def by_strain(self, eff, key, dis):
         """ An efficacy against acquisition by the strains of a disease with shared states (`ss.by(strain=[...])`, one per strain, or a dict by name): one for each strain, or None (for anything else) """
@@ -704,7 +704,7 @@ class Held(Product):
         return
 
     def describe(self):
-        eff = sc.strjoin([f'{ss.conditions.modname(key)} {val}' for key,val in self.effects.items()])
+        eff = sc.strjoin([f'{ss.internals.conditions.modname(key)} {val}' for key,val in self.effects.items()])
         waning = '' if self.waning is None else f'; protection lost after a mean of {self.waning!r}' if self.loses else f'; wanes as {self.waning!r}' if isinstance(self.waning, boxcar) else '; fades by a function of time since delivery'
         during = '' if self.during is None else f'; held while {self.during}'
         return f'{self.name}: {type(self).__name__.lower()} with efficacy against {eff}{waning}{during}'
@@ -1082,7 +1082,7 @@ class Treatment(Held):
             moves = sc.strjoin([f'{name(tr)} (probability {eff})' for tr,eff in self.moves.items()])
             out = f'{self.name}: treatment that moves people along {moves}'
             return (super().describe() + '; ' + out.split(': ', 1)[1]) if self.holds else out
-        prob = sc.strjoin(f'{k} {ss.expressions.value_str(v)}' for k,v in self.cure.items()) if isinstance(self.cure, dict) else f'with probability {self.cure}'
+        prob = sc.strjoin(f'{k} {ss.internals.expressions.value_str(v)}' for k,v in self.cure.items()) if isinstance(self.cure, dict) else f'with probability {self.cure}'
         cures = f'cures {prob}' + (f', {self.cure_note}' if self.cure_note else '') if self.cure is not None else ''
         if self.holds:
             return super().describe() + (f'; {cures}' if cures else '')
@@ -1158,7 +1158,7 @@ class Diagnostic(Product):
         self.specificity = specificity
         self.outcomes = outcomes
         self.result_delay = result_delay
-        self.detects = None if detects is None else ss.conditions.as_cond(detects)
+        self.detects = None if detects is None else ss.internals.conditions.as_cond(detects)
         self.cost = cost
         self.disease = None
         return
@@ -1217,9 +1217,9 @@ class Diagnostic(Product):
     def key_ref(key):
         """ A key of a dict by state, as (disease name, or None for the delivery's; state name): a declared state, a state of a disease written as code (`hpv16.cin`, an `ss.BoolArr`), or text (`'hpv16.cin'`) """
         if isinstance(key, ss.State):
-            return ss.conditions.modname(key.module), key.name
+            return ss.internals.conditions.modname(key.module), key.name
         if isinstance(key, ss.Arr):
-            return ss.conditions.modname(getattr(key, 'mod', None)), key.name
+            return ss.internals.conditions.modname(getattr(key, 'mod', None)), key.name
         mod, _, name = key.rpartition('.')
         return mod or None, name
 
@@ -1271,7 +1271,7 @@ class Diagnostic(Product):
         combined over diseases as the worst result (P(worst ≥ k) = 1 − ∏(1 − P_d(≥ k)))
 
         Args:
-            selector (`ss.conditions.Selector`): the selector of the delivery's disease
+            selector (`ss.internals.conditions.Selector`): the selector of the delivery's disease
             home (str): the delivery's disease, for states given without one
             infected (func): returns the infected states of `home`, which a test with no `detects=` detects
             together (list): the names of diseases written as code that a delivery gives it for (`disease=[...]`), which are tested together (see `test_together()`)
@@ -1289,11 +1289,11 @@ class Diagnostic(Product):
                 rows = sorted(rows, key=lambda row: self.severity(row[1]), reverse=True)
             for state,vals in rows:
                 if isinstance(name, tuple): # Diseases tested together: the people in the state in any of them, unless in a more severe one (see test_together())
-                    sel = np.maximum.reduce([selector.select(ss.conditions.Cond('state', m, state))*1.0 for m in name])*(1 - inside)
+                    sel = np.maximum.reduce([selector.select(ss.internals.conditions.Cond('state', m, state))*1.0 for m in name])*(1 - inside)
                 elif coded:
-                    sel = selector.select(ss.conditions.Cond('state', name, state))*(1 - inside)
+                    sel = selector.select(ss.internals.conditions.Cond('state', name, state))*(1 - inside)
                 elif name != 'detects':
-                    sel = selector.select(ss.conditions.Cond('state', name, state))
+                    sel = selector.select(ss.internals.conditions.Cond('state', name, state))
                 elif self.detects is not None:
                     sel = selector.select(self.detects)
                 else:

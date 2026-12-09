@@ -128,7 +128,7 @@ def logpdf(dist, observed, model, xp=np, pars=None):
         dist (`ss.Dist`/func): the likelihood
         observed (array): the data
         model (array): the model's values at the data
-        xp (module): the array namespace: NumPy, or `jax.numpy` for the log-density in JAX (see `ss.gradients.Density`)
+        xp (module): the array namespace: NumPy, or `jax.numpy` for the log-density in JAX (see `ss.internals.gradients.Density`)
         pars (dict): the distribution's parameters, if not their current values (the log-density in JAX gives those that are fitted as JAX values)
     """
     if not isinstance(dist, ss.Dist):
@@ -136,10 +136,10 @@ def logpdf(dist, observed, model, xp=np, pars=None):
             errormsg = f'A likelihood is a distribution (e.g. ss.poisson()) or a function fn(observed, model) returning the log-likelihood of each value, not {type(dist).__name__}'
             raise TypeError(errormsg)
         if xp is not np:
-            raise ss.gradients.Unsupported(f'the likelihood {getattr(dist, "__name__", "")}(), a function')
+            raise ss.internals.gradients.Unsupported(f'the likelihood {getattr(dist, "__name__", "")}(), a function')
         out = np.asarray(dist(np.asarray(observed), np.asarray(model)), dtype=float)
         return np.broadcast_to(out, np.broadcast_shapes(np.shape(observed), np.shape(model)))
-    jsp = None if xp is np else ss.gradients.jax().scipy
+    jsp = None if xp is np else ss.internals.gradients.jax().scipy
     gammaln = spsp.gammaln if jsp is None else jsp.special.gammaln
     norm = sps.norm if jsp is None else jsp.stats.norm
     if pars is None:
@@ -277,7 +277,7 @@ def logprior(par, x, xp=np, frozen=None):
     low, high = [b.value if isinstance(b, ss.TimePar) else b for b in par.bounds] # Uniform over the bounds is a constant, so the unit of typed bounds does not matter
     if prior is None:
         return -np.log(high - low)
-    stats = sps if xp is np else ss.gradients.jax().scipy.stats
+    stats = sps if xp is np else ss.internals.gradients.jax().scipy.stats
     if isinstance(prior, ss.uniform):
         return stats.uniform.logpdf(x, prior.pars.low, prior.pars.high - prior.pars.low)
     if frozen is None:
@@ -300,7 +300,7 @@ def logprior(par, x, xp=np, frozen=None):
         return stats.beta.logpdf(x, a, b, kw['loc'], kw['scale'])
     elif name == 'expon':
         return stats.expon.logpdf(x, kw['loc'], kw['scale'])
-    raise ss.gradients.Unsupported(f'the prior of "{par.name}" ({type(prior).__name__})')
+    raise ss.internals.gradients.Unsupported(f'the prior of "{par.name}" ({type(prior).__name__})')
 
 
 class ParticleFilter(sc.prettyobj):
@@ -352,7 +352,9 @@ class ParticleFilter(sc.prettyobj):
     @staticmethod
     def reason(sim):
         """ Why the particle filter cannot run a sim (apart from any data series without a likelihood), if it cannot """
-        if not isinstance(sim.solver, (ss.solvers.binomial, ss.solvers.gillespie, ss.solvers.tau)):
+        if not sim.declared: # Labelled solver="ode", though its modules may draw at random
+            return 'its modules are written as code, and the particle filter runs a declared model\'s compartments'
+        elif not isinstance(sim.solver, (ss.solvers.binomial, ss.solvers.gillespie, ss.solvers.tau)):
             return f'it has solver="{sim.solver}", not a stochastic compartmental one'
         elif sim._compiled_reason() is not None:
             return f'it is not run whole, in one compiled call ({sim._compiled_reason()})'
@@ -662,29 +664,29 @@ class Swarm(sc.prettyobj):
             errormsg = 'IF2 fits a sim with one declared disease (not tracked jointly with another); use method="pmcmc"'
             raise ValueError(errormsg)
         self.engine = engine = mods[0].engine
-        self.index, modified = ss.gradients.fitted_index(self.names, self.fitted, [engine.mod], sim) # The parameter objects that stand for each fitted value, as in ss.gradients.Density
+        self.index, modified = ss.internals.gradients.fitted_index(self.names, self.fitted, [engine.mod], sim) # The parameter objects that stand for each fitted value, as in ss.internals.gradients.Density
         if modified:
             errormsg = f'IF2 cannot fit "{modified[0]}", which a modifier changes; use method="pmcmc"'
             raise ValueError(errormsg)
         self.consts = {k:self.index[id(par)] for k,par in enumerate(engine.prog_pars) if id(par) in self.index}
-        try: # The flows whose rate is worked out from fitted values alone, as in ss.gradients.Density
-            flows = ss.gradients.rate_flows(engine, lambda leaf: id(leaf) in self.index)
-        except ss.gradients.Unsupported as E:
+        try: # The flows whose rate is worked out from fitted values alone, as in ss.internals.gradients.Density
+            flows = ss.internals.gradients.rate_flows(engine, lambda leaf: id(leaf) in self.index)
+        except ss.internals.gradients.Unsupported as E:
             raise ValueError(f'IF2 cannot fit {E}; use method="pmcmc"') from E
         self.flows = [(f, flow, dw, np.broadcast_to(engine.flow_mult(flow), (engine.n_groups,)).astype(float)) for f,flow,dw in flows]
 
         # Each fitted value must set the rates of the run, or the time fraction between places, and nothing else: the rest is the same for every particle
         self.x0 = x0 = to_x(z0)[0]
         set_pars(x0)
-        base = ss.gradients.capture(engine, compact=False).X
-        self.base = [base[key] for key in ss.gradients.table_fields]
+        base = ss.internals.gradients.capture(engine, compact=False).X
+        self.base = [base[key] for key in ss.internals.gradients.table_fields]
         self.sh0 = base['sh_val'] # The time fraction at x0, and its change with each value (see fracs())
         self.sh_slopes = np.zeros((len(self.names), len(self.sh0)))
         self.moving = False
         for i,name in enumerate(self.names):
             x = to_x(z0 + 0.5*np.eye(len(z0))[i])[0] # Another value of this one
             set_pars(x)
-            X = ss.gradients.capture(engine, compact=False).X
+            X = ss.internals.gradients.capture(engine, compact=False).X
             changed = [key for key in X if not np.array_equal(X[key], base[key])]
             others = [key for key in changed if key not in ['fixed', 'consts', 'sh_val']]
             if others or not changed:
@@ -692,7 +694,7 @@ class Swarm(sc.prettyobj):
                 errormsg = f'IF2 cannot fit "{name}" yet, since {why}; fit it with method="pmcmc", or fix it'
                 raise ValueError(errormsg)
             got = self.tables(x[None])
-            if not all(np.allclose(g[0], X[key], rtol=1e-9, atol=1e-12) for g,key in zip(got, ss.gradients.table_fields)):
+            if not all(np.allclose(g[0], X[key], rtol=1e-9, atol=1e-12) for g,key in zip(got, ss.internals.gradients.table_fields)):
                 errormsg = f'IF2 cannot fit "{name}" yet, since the rates worked out from it differ from the sim\'s own; fit it with method="pmcmc"'
                 raise ValueError(errormsg)
             if 'sh_val' in changed: # The movement between places, worked out for each particle from a straight line (as away= gives), which a third value checks
@@ -700,7 +702,7 @@ class Swarm(sc.prettyobj):
                 self.moving = True
                 x = to_x(z0 - 0.5*np.eye(len(z0))[i])[0]
                 set_pars(x)
-                if not np.allclose(self.fracs(x[None])[0], ss.gradients.capture(engine).X['sh_val'], rtol=1e-9, atol=1e-12):
+                if not np.allclose(self.fracs(x[None])[0], ss.internals.gradients.capture(engine).X['sh_val'], rtol=1e-9, atol=1e-12):
                     errormsg = f'IF2 cannot fit "{name}" yet, since the movement between places does not change in proportion to it (as away= does); fit it with method="pmcmc", or fix it'
                     raise ValueError(errormsg)
         set_pars(x0)
@@ -712,8 +714,8 @@ class Swarm(sc.prettyobj):
         return np.ascontiguousarray(self.sh0 + (x - self.x0) @ self.sh_slopes)
 
     def convert(self, i, val):
-        """ A fitted value as the engine uses it: in the sim's unit, as `ss.gradients.Density.convert()` """
-        return ss.gradients.convert_fitted(self.fitted[i].raw, val, self.sim.unit_base)
+        """ A fitted value as the engine uses it: in the sim's unit, as `ss.internals.gradients.Density.convert()` """
+        return ss.internals.gradients.convert_fitted(self.fitted[i].raw, val, self.sim.unit_base)
 
     def start(self, z, n):
         """ Start every one of n particles at the same values (on the search scale) """
@@ -745,7 +747,7 @@ class Swarm(sc.prettyobj):
         if self.flows:
             out[0] = np.repeat(out[0], n, axis=0)
             for f,flow,dw,mult in self.flows:
-                out[0][:, :, f, :] = ss.gradients.fixed_rate(flow, dw, ctx)*mult
+                out[0][:, :, f, :] = ss.internals.gradients.fixed_rate(flow, dw, ctx)*mult
         if self.consts:
             out[2] = np.repeat(out[2], n, axis=0)
             for k,i in self.consts.items():
@@ -753,7 +755,7 @@ class Swarm(sc.prettyobj):
         return out
 
 
-class ParticleCtx(ss.gradients.Context):
+class ParticleCtx(ss.internals.gradients.Context):
     """ The context for the rates of each particle of IF2: the fitted values as arrays over the particles, the others as the engine has them (a value that varies in time, at some rows of the tables) """
     def __init__(self, swarm, engine, x, rows):
         self.density = swarm
@@ -1120,8 +1122,8 @@ def nuts(logdensity, z0, draws='auto', warmup=300, chains=4, traced=False, forwa
 
     The log-density is given in one of two ways. By default, as a function of NumPy arrays that
     returns its value and gradient, so it can be anything (here, a run of the sim, differentiated
-    by `ss.gradients.gradient()`); it is called back from JAX, and the chains are run one after
-    another. With `traced=True`, as a JAX function (see `ss.gradients.Density`), so that the whole
+    by `ss.internals.gradients.gradient()`); it is called back from JAX, and the chains are run one after
+    another. With `traced=True`, as a JAX function (see `ss.internals.gradients.Density`), so that the whole
     of the sampling is compiled, with the chains run together (each on cores of its own); its
     gradient is taken in forward mode (one direction per parameter), which for a few parameters
     is much cheaper than reverse mode through the steps of an ODE, or with `forward=False` in
@@ -1148,7 +1150,7 @@ def nuts(logdensity, z0, draws='auto', warmup=300, chains=4, traced=False, forwa
     Returns:
         The draws (chains × draws × values), the log-density at each (chains × draws), and whether each followed a divergent trajectory (chains × draws)
     """
-    jax = ss.gradients.jax()
+    jax = ss.internals.gradients.jax()
     import blackjax
     jnp = jax.numpy
     starts = np.broadcast_to(np.asarray(z0, dtype=float), (chains, np.shape(z0)[-1])) # Each chain's start
@@ -1554,6 +1556,8 @@ class Fit(sc.prettyobj):
         ss.utils.return_table(self.table, index=False) # Printed in a script; in a notebook, shown once, as what is returned
         print(f'{self.measure.capitalize()}: {self.objective_before:.4g} before, {self.objective:.4g} after') # The measure says how many runs, if several
         print(f'{converged_label(self.converged)}: {self.why}')
+        if matching := ss.results.flow_matching(self.sim):
+            print(matching)
         if 'spread_lower' in self.table:
             spread = "the chains' estimates" if self.method == 'if2' else 'the best 10% of the trials'
             print(f'spread_lower and spread_upper: the range of {spread}, an indication of the uncertainty only, not an interval')
@@ -1657,19 +1661,19 @@ def product_pairs(sim, names):
     for mod in sim.declared:
         graph = mod.graph
         for tr in graph.transitions.values():
-            uses += [tr.rate, tr.dur, tr.noise] + sc.tolist(tr.p)
+            uses += tr.exprs()
         for tf in graph.transfers.values():
             uses += [tf.rate, tf.dur] + sc.tolist(tf.p)
         for oc in graph.outcomes.values():
             uses += [oc.source, oc.delay, oc.dur]
         uses += list(graph.exprs.values()) + [init for state in graph.states.values() for init in [state.init, state.init_n]]
     uses += [m.efficacy if isinstance(m, ss.products.Effect) else m.amount for mods in sim.modifiers.values() for m in mods] # A product's effect is its efficacy
-    uses = [use for use in uses if isinstance(use, ss.expressions.Expr)]
+    uses = [use for use in uses if isinstance(use, ss.internals.expressions.Expr)]
 
     def signs(expr, sign=1, out=None):
         """ The parameters that are factors of an expression: +1 for one it is multiplied by, -1 for one it is divided by """
         out = {} if out is None else out
-        if isinstance(expr, ss.expressions.BinOp) and expr.op in ['*', '/']:
+        if isinstance(expr, ss.internals.expressions.BinOp) and expr.op in ['*', '/']:
             signs(expr.a, sign, out)
             signs(expr.b, sign if expr.op == '*' else -sign, out)
         elif isinstance(expr, ss.par):
@@ -1956,7 +1960,7 @@ def central_slopes(fn, x, hs):
 
 def bound_value(b, raw):
     """ A bound of a parameter in the unit of its value: a typed bound (e.g. `ss.days(3)`) is converted to the type of the parameter, and a bound of a date (e.g. "2024-01-01") to a year, as the date is fitted """
-    if ss.timeline.is_date(raw):
+    if ss.internals.timeline.is_date(raw):
         return ss.date(b).years
     return (type(raw)(b) if isinstance(raw, ss.TimePar) else b).value if isinstance(b, ss.TimePar) else b
 
@@ -1974,7 +1978,7 @@ def bounded_pars(probe, pars=None, unused=()):
     """
     if pars is not None: # A module by its default name, e.g. 'sir.beta' for an ss.SIR called measles
         pars = [ss.utils.own_name(probe.modules, name) for name in pars]
-    fitted = ss.gradients.declared_pars(probe, lambda mod, name, p: id(p) not in unused and p.bounds is not None and (pars is None or name in pars or f'{mod.name}.{name}' in pars)) # Leaving out the parameters of likelihoods not used in this fit
+    fitted = ss.internals.gradients.declared_pars(probe, lambda mod, name, p: id(p) not in unused and p.bounds is not None and (pars is None or name in pars or f'{mod.name}.{name}' in pars)) # Leaving out the parameters of likelihoods not used in this fit
     mixed = getattr(probe, 'mixed', []) if not probe.solver.agents else [] # Networks that a compartmental run turns into contact rates
     contacts = [] # Their parameters that are fitted, which set the contact rates when the sim is built
     coded = [(mod, name, p) for mod in list(probe.modules) + mixed if isinstance(mod.pars, ss.Pars) for name,p in mod.pars.bounded().items()] # A parameter that a module's code reads (written as code, or the coded part of a declared one), given as ss.par with bounds, e.g. ssl.HIV(beta=ss.par(0.01, bounds=[0.001, 0.1])); see ss.Pars.bounded()
@@ -2083,12 +2087,12 @@ def entry(name, p, levels=None, elements=None):
 
 def type_of(raw):
     """ The type of a typed value (to keep its unit, or give a date), or None """
-    return type(raw) if isinstance(raw, ss.TimePar) else ss.date if ss.timeline.is_date(raw) else None
+    return type(raw) if isinstance(raw, ss.TimePar) else ss.date if ss.internals.timeline.is_date(raw) else None
 
 
 def start_values(raws):
     """ The values of entries of `expand()` as numbers (a date as a year), and the type of each typed one (see `type_of()`) """
-    x0 = np.array([raw.value if isinstance(raw, ss.TimePar) else ss.date(raw).years if ss.timeline.is_date(raw) else raw for raw in raws], dtype=float)
+    x0 = np.array([raw.value if isinstance(raw, ss.TimePar) else ss.date(raw).years if ss.internals.timeline.is_date(raw) else raw for raw in raws], dtype=float)
     return x0, [type_of(raw) for raw in raws]
 
 
@@ -2271,7 +2275,7 @@ def prior_draws(sim, n, rand_seed=None):
     """
     probe = sim.new(verbose=0).init()
     drawn = sc.objdict() # The parameter behind each draw, named as sim.new() takes it ("a.beta" if another module has a beta of its own)
-    for name,p in ss.gradients.declared_pars(probe, lambda mod, name, p: p.prior is not None or p.bounds is not None).items():
+    for name,p in ss.internals.gradients.declared_pars(probe, lambda mod, name, p: p.prior is not None or p.bounds is not None).items():
         keys = [f'{name}[{label}]' for label in vector_labels(probe, p.raw, name)] if isinstance(p.raw, ss.by) else [name]
         drawn.update({key:p for key in keys})
     out = sc.obj()
@@ -2396,15 +2400,15 @@ def default_method(sim, use_lik, no_grad=None, n_pars=None):
     if not isinstance(sim.solver, ss.solvers.ode):
         method, why = 'optuna', 'a stochastic sim'
         posterior = 'pmcmc' if use_lik and ParticleFilter.reason(sim) is None else 'abc-smc'
-    elif no_grad: # A random walk on the exact likelihood for a posterior (ABC-SMC gives none for a deterministic sim; see Problem.choose())
+    elif no_grad: # A random walk on the exact likelihood for a posterior (ABC-SMC gives none for a deterministic sim; see Problem.choose()), unless its modules are written as code, whose likelihood is that of one run
         method = 'nelder-mead' if few else 'l-bfgs-b'
         why = f'no gradients in JAX, since {no_grad}; ' + (f'{n_pars} fitted parameter{"s" if n_pars != 1 else ""}' if few else 'gradients by finite differences')
-        posterior = 'pmcmc'
+        posterior = 'pmcmc' if sim.declared else None
     else:
         method = 'nelder-mead' if few else 'l-bfgs-b'
         why = f'{n_pars} fitted parameter{"s" if n_pars != 1 else ""}, for which it is faster than gradients' if few else 'gradients by automatic differentiation'
         posterior = 'nuts'
-    if use_lik: # Every series has a likelihood, so a posterior can be asked for
+    if use_lik and posterior: # Every series has a likelihood, so a posterior can be asked for
         why += f'; for a posterior, method="{posterior}"'
     return method, why
 
@@ -2517,9 +2521,9 @@ class Problem(sc.prettyobj):
         elif method == 'nuts' and (not self.use_lik or self.no_grad):
             why = no_lik if not self.use_lik else f'it has no gradients, since {self.no_grad}'
             raise ValueError(f'method="nuts" gives a posterior, which needs a likelihood for every data series and the gradients of a sim run in JAX, but {why}.')
-        elif method == 'pmcmc' and (not self.use_lik or (self.stochastic and filtered)): # A deterministic sim's likelihood is exact, so it needs no filter
+        elif method == 'pmcmc' and (not self.use_lik or ((self.stochastic or not self.runner.declared) and filtered)): # A deterministic sim's likelihood is exact, so it needs no filter; that of modules written as code is one run's
             why = no_lik if not self.use_lik else filtered
-            raise ValueError(f'method="pmcmc" gives a posterior, which needs a likelihood for every data series and a deterministic sim (an ODE) or a stochastic compartmental sim that runs whole, in one compiled call, but {why}.')
+            raise ValueError(f'method="pmcmc" gives a posterior, which needs a likelihood for every data series and a declared model, deterministic (an ODE) or stochastic compartments that run whole, in one compiled call, but {why}.')
         elif method == 'smc' and not self.use_lik:
             raise ValueError(f'method="smc" gives a posterior, which needs a likelihood for every data series, but {no_lik}; for a posterior without one, use method="abc-smc" (for a stochastic sim)')
         elif method == 'abc-smc' and not self.stochastic: # Every run at the same values is the same, so the tolerance shrinks toward zero and the population with it, by as much as the generations allow
@@ -2529,7 +2533,8 @@ class Problem(sc.prettyobj):
             raise ss.CapabilityError(errormsg)
         elif method == 'if2' and (not self.use_lik or filtered or self.levels or self.elements or self.n_model < len(self.fitted)):
             why = no_lik if not self.use_lik else filtered or ('a parameter has several values' if self.levels or self.elements else 'a parameter of a likelihood is fitted')
-            raise ValueError(f'method="if2" needs a likelihood for every data series and a stochastic compartmental sim that runs whole, in one compiled call, and fits the parameters of the model\'s rates, but {why}; use method="pmcmc"')
+            other = '; use method="pmcmc"' if self.runner.declared else '' # Which needs a declared model too
+            raise ValueError(f'method="if2" needs a likelihood for every data series and a stochastic compartmental sim that runs whole, in one compiled call, and fits the parameters of the model\'s rates, but {why}{other}')
         return method
 
     def choose_scoring(self, method, filtered):
@@ -2624,7 +2629,7 @@ class Problem(sc.prettyobj):
 
     def jax_density(self):
         """
-        Minus the log-likelihood and its gradient as one compiled function in JAX (see `ss.gradients.Density`), or None if the
+        Minus the log-likelihood and its gradient as one compiled function in JAX (see `ss.internals.gradients.Density`), or None if the
         model is not covered (or not every series has a likelihood); built the first time it is asked for. With many values it is
         differentiated in reverse mode, in one pass, rather than in one direction per value
         """
@@ -2636,11 +2641,11 @@ class Problem(sc.prettyobj):
         if not self.use_lik:
             return None
         density = self.density
-        if isinstance(density, ss.gradients.Unsupported):
+        if isinstance(density, ss.internals.gradients.Unsupported):
             self.python_in_loop(f'the log-likelihood in JAX does not cover {density} yet', 'the gradients')
             return None
         density.priors = False
-        jax = ss.gradients.jax()
+        jax = ss.internals.gradients.jax()
         d = len(self.x0)
         reverse = self.reverse_mode(density)
         adaptive = [run for run in density.runs if not run.n_sub] # The runs whose substeps are worked out as the run goes
@@ -2672,15 +2677,15 @@ class Problem(sc.prettyobj):
         return call
 
     def new_density(self):
-        """ The log of the posterior density in JAX (see `ss.gradients.Density`); raises `ss.gradients.Unsupported` if it does not cover the model """
-        return ss.gradients.Density(self.runner, self.fitted, self.x0, self.restart, likelihood=self.likelihood, weights=self.weights, external=self.external, bounds=(self.lows, self.highs))
+        """ The log of the posterior density in JAX (see `ss.internals.gradients.Density`); raises `ss.internals.gradients.Unsupported` if it does not cover the model """
+        return ss.internals.gradients.Density(self.runner, self.fitted, self.x0, self.restart, likelihood=self.likelihood, weights=self.weights, external=self.external, bounds=(self.lows, self.highs))
 
     @functools.cached_property
     def density(self):
-        """ The log-likelihood in JAX (see `new_density()`), built once, for `jax_density()`; or the `ss.gradients.Unsupported` error that says what it does not cover """
+        """ The log-likelihood in JAX (see `new_density()`), built once, for `jax_density()`; or the `ss.internals.gradients.Unsupported` error that says what it does not cover """
         try:
             return self.new_density()
-        except ss.gradients.Unsupported as E:
+        except ss.internals.gradients.Unsupported as E:
             return E
 
     def reverse_mode(self, density):
@@ -2690,7 +2695,7 @@ class Problem(sc.prettyobj):
     def jax_uncovered(self):
         """ What the log-likelihood in JAX does not cover (e.g. a likelihood given as a function), or None if it covers the model, for choosing the default method """
         density = self.density
-        return str(density) if isinstance(density, ss.gradients.Unsupported) else None
+        return str(density) if isinstance(density, ss.internals.gradients.Unsupported) else None
 
     def python_in_loop(self, why, what):
         """ Take something (e.g. the gradients) with Python in the loop, which is much slower, only if `require_jax=False`; otherwise say why it can't be taken in JAX """
@@ -2702,12 +2707,12 @@ class Problem(sc.prettyobj):
         return
 
     def with_gradient(self, x):
-        """ The objective and its gradient, through the run in JAX: the log-likelihood as one function in JAX if the model allows (see `jax_density()`), else the run differentiated with Python either side (see `ss.gradients.gradient()`) """
+        """ The objective and its gradient, through the run in JAX: the log-likelihood as one function in JAX if the model allows (see `jax_density()`), else the run differentiated with Python either side (see `ss.internals.gradients.gradient()`) """
         density = self.jax_density()
         if density is not None:
             value, derivs = density(x)
         else:
-            value, derivs = ss.gradients.gradient(self.runner, self.restart, x, self.measure)
+            value, derivs = ss.internals.gradients.gradient(self.runner, self.restart, x, self.measure)
             derivs = np.array(derivs, dtype=float)
         if self.use_map or self.penalty_fn is not None: # The slope of the priors and the penalty, numerically
             derivs += central_slopes(self.penalty, x, 1e-6*np.maximum(np.abs(x), 1e-6))
@@ -2896,7 +2901,7 @@ class Problem(sc.prettyobj):
             def read(sim):
                 parts = [model/max(np.abs(expected).mean(), 1e-12) for expected,model in compare(sim).values()]
                 return np.concatenate(parts)
-            value, derivs = ss.gradients.gradient(self.runner, self.restart, best, read)
+            value, derivs = ss.internals.gradients.gradient(self.runner, self.restart, best, read)
             slopes = np.array([d*x for d,x in zip(derivs, best)]) # Relative to each value, so the scale of a parameter does not matter
             norms = np.linalg.norm(slopes, axis=1)
             for i in range(len(names)):
@@ -3425,7 +3430,7 @@ def laplace_starts(problem, optima, chains, curvature, inflate=2.0):
 
 def fit_nuts(problem, draws='auto', warmup=300, chains=4, scan=None, ess=ESS_TARGET, rhat=RHAT_TARGET, max_draws=5000, batch=100):
     """
-    The No-U-Turn sampler, each chain from a draw near an optimum found from one of the best points of a scan that are apart: the best, and others nearly as good (so that chains caught in different modes disagree, and none starts in a mode far below the best), drawn from the Laplace approximation there, made wider (see `laplace_starts()`), on the log-density as one function in JAX if the model allows (see `ss.gradients.Density`), else with Python in the loop (only with `require_jax=False`)
+    The No-U-Turn sampler, each chain from a draw near an optimum found from one of the best points of a scan that are apart: the best, and others nearly as good (so that chains caught in different modes disagree, and none starts in a mode far below the best), drawn from the Laplace approximation there, made wider (see `laplace_starts()`), on the log-density as one function in JAX if the model allows (see `ss.internals.gradients.Density`), else with Python in the loop (only with `require_jax=False`)
 
     For a deterministic sim with gradients, with a likelihood for every data series. It gives a posterior (`fit.samples`), and needs JAX and BlackJAX.
 
@@ -3449,12 +3454,12 @@ def fit_nuts(problem, draws='auto', warmup=300, chains=4, scan=None, ess=ESS_TAR
 
     def logpost(z): # The log of the posterior density and its gradient, on the sampler's scale, with Python in the loop
         x, frac = p.to_x(z)
-        value, derivs = ss.gradients.gradient(p.runner, p.restart, x, p.measure)
+        value, derivs = ss.internals.gradients.gradient(p.runner, p.restart, x, p.measure)
         return -float(value) + p.logprior(x) + p.logjac(x, frac), p.z_gradient(x, frac, derivs)
 
     try: # The log-density as one function in JAX, if the model allows (a new one, since it may be reversed); otherwise each gradient is worked out with Python in the loop
         density = p.new_density()
-    except ss.gradients.Unsupported as E:
+    except ss.internals.gradients.Unsupported as E:
         density = None
         p.python_in_loop(f'the log-density in JAX does not cover {E} yet', 'the posterior')
     compiled = p.jax_density() if density is not None else None # The log-likelihood and its gradient, compiled already for the optima
@@ -3470,7 +3475,7 @@ def fit_nuts(problem, draws='auto', warmup=300, chains=4, scan=None, ess=ESS_TAR
 
     z0 = laplace_starts(p, starts, chains, curvature) # Each chain's start
     if density is not None:
-        jnp = ss.gradients.jax().numpy
+        jnp = ss.internals.gradients.jax().numpy
         forward = not p.reverse_mode(density) # As for a best fit (see Problem.jax_density())
         if not forward:
             density.reverse()

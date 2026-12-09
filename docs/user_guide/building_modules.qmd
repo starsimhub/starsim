@@ -7,7 +7,7 @@ authorship:
   note: Written by AI, following the Starsim 3 user guide page on adding modules
 ---
 
-Most of a Starsim model is declared, but some parts are easier to say as code: a quantity that each person carries and that changes continuously (an antibody level, a CD4 count), a rule of behavior of your own, or a result worked out in a way of your own. A module written as code is a Python class with a `step()` method, which Starsim calls once each step. It can read and change the rest of the sim, and sits in the same sim as declared diseases. [T8 – Custom modules](../tutorials/t8_modules.qmd) builds modules up a step at a time.
+Most of a Starsim model is declared, but some parts are easier to say as code: a quantity that each person carries and that changes continuously (an antibody level, a CD4 count), a rule of behavior of your own, or a result worked out in a way of your own. A module written as code is a Python class with a `step()` method, which Starsim calls once each step. It can read and change the rest of the sim, and sits in the same sim as declared diseases. [T8 – Custom modules](../tutorials/t8_modules.qmd) builds modules up a step at a time. A model you already have as code can also run as a module as it is ([below](#using-a-model-you-already-have)).
 
 ## Before writing code
 
@@ -262,6 +262,136 @@ print(sim.results.check_states.in_states[-1])
 :::
 
 A function module is called at every step, so it has to check the time itself if it should act only at some (e.g. `if sim.now >= ss.date('2025-03-01'):`; not `==`, which a date between two steps never meets). Its keyword arguments with defaults are its parameters, passed to it at each call, so one given as `ss.par` with bounds can be fitted and set by name like any other parameter (`def close_schools(sim, start=2025, frac=ss.par(0.5, bounds=[0.2, 0.8])):`; see [Fitting a model](calibration_fitting.qmd#a-value-that-isnt-a-parameter)). It has no states or results of its own; as soon as it needs them, write a class instead. `ss.Intervention.from_func(fn)` (and likewise for the other types) makes the module from a function explicitly. For analyzers, see [Analyzers](interventions_analyzers.qmd).
+
+## Using a model you already have {#using-a-model-you-already-have}
+
+A model you already have as code, such as a NumPy loop, the right-hand side of an ODE, or an object from another package, can run as a module without being rewritten: the module calls your code once each step, and records what it reports as results. Here are the three, each an SIR model. First, a chain-binomial step written in NumPy:
+
+```{python}
+def sir_step(S, I, R, beta, gamma, N, rng): # Your code, as it is: one day of a chain-binomial SIR
+    infections = rng.binomial(S, 1 - np.exp(-beta*I/N))
+    recoveries = rng.binomial(I, 1 - np.exp(-gamma))
+    return S - infections, I + infections - recoveries, R + recoveries, infections
+
+class NumpySIR(ss.Module):
+    beta  = ss.par(0.3, bounds=[0.1, 0.6]) # Per day; with bounds, so that it can be fitted
+    gamma = ss.par(0.1)
+
+    def init_post(self):
+        super().init_post()
+        self.rng = np.random.default_rng(self.sim.pars.rand_seed) # Each run has its own seed
+        self.S, self.I, self.R = 9_990, 10, 0
+
+    def init_results(self):
+        super().init_results()
+        self.define_results(ss.StockResult('I'), ss.FlowResult('infections'))
+
+    def record_states(self):
+        super().record_states()
+        self.results.I[self.ti] = self.I
+
+    def step(self):
+        self.S, self.I, self.R, new = sir_step(self.S, self.I, self.R, self.pars.beta, self.pars.gamma, 10_000, self.rng)
+        self.results.infections[self.ti] = new
+
+sim = ss.Sim(NumpySIR(), stop=ss.days(100), verbose=0) # A step of a day, as the code assumes
+sim.run()
+sim.plot()
+```
+
+Second, the right-hand side of an ODE, as SciPy's `solve_ivp()` takes it, solved over each step:
+
+```{python}
+from scipy.integrate import solve_ivp
+
+def deriv(t, y, beta, gamma, N): # Your code, as it is
+    S, I, R = y
+    infection = beta*S*I/N
+    recovery = gamma*I
+    return [-infection, infection - recovery, recovery]
+
+class ScipySIR(ss.Module):
+    beta  = ss.par(1.9) # Per day
+    gamma = ss.par(1/8)
+
+    def init_post(self):
+        super().init_post()
+        self.y = np.array([99_900, 100, 0])
+
+    def init_results(self):
+        super().init_results()
+        self.define_results(ss.StockResult('I'))
+
+    def record_states(self):
+        super().record_states()
+        self.results.I[self.ti] = self.y[1]
+
+    def step(self):
+        t, dt = self.ti*self.t.dt.days, self.t.dt.days # In days
+        pars = (self.pars.beta, self.pars.gamma, 100_000)
+        self.y = solve_ivp(deriv, [t, t + dt], self.y, args=pars, rtol=1e-8).y[:, -1]
+
+sim = ss.Sim(ScipySIR(), stop=ss.days(50), verbose=0)
+sim.run()
+print('Most infectious at once:', round(sim.results.scipysir.I.max())) # As solve_ivp() gives over the 50 days
+```
+
+Third, an object from another package (a LASER model, or a model in R through `rpy2`), which has its own state and a method that advances it. Here `OtherModel` stands in for it. Build it in `init_post()`, which each run calls, so that each run (of `ss.parallel()`, or of a fit) has its own, and so that an object that can't be copied (an open file, an R session) never needs to be:
+
+```{python}
+class OtherModel: # Stands in for a model from another package
+    def __init__(self, n, seed):
+        self.rng = np.random.default_rng(seed)
+        self.infected = np.zeros(n, dtype=bool)
+        self.infected[:10] = True
+        self.beta = 0.0
+
+    def advance(self, days): # An SI model: people stay infected
+        p = 1 - np.exp(-self.beta*self.infected.mean()*days)
+        self.infected |= self.rng.random(self.infected.size) < p
+
+class Wrapped(ss.Module):
+    beta = ss.par(0.2) # Per day
+
+    def init_post(self):
+        super().init_post()
+        self.model = OtherModel(n=10_000, seed=self.sim.pars.rand_seed)
+
+    def init_results(self):
+        super().init_results()
+        self.define_results(ss.StockResult('infected'))
+
+    def record_states(self):
+        super().record_states()
+        self.results.infected[self.ti] = self.model.infected.sum()
+
+    def step(self):
+        self.model.beta = self.pars.beta # Given at each step, so that ss.modify() can change it
+        self.model.advance(days=self.t.dt.days)
+
+sim = ss.Sim(Wrapped(), stop=ss.days(60), verbose=0)
+sim.run()
+print('Infected after 60 days:', sim.results.wrapped.infected[-1])
+```
+
+Each of these is a module like any other, so the model gets what Starsim does around a model: results with dates (`sim.plot()`, `sim.to_df()`); repeated runs, each with its own seed, and scenarios, with `ss.parallel()`; its parameters changed by name, with `pars=` or `ss.modify()`; and, for those with bounds, fitting with `sim.fit()`. Here are masks that halve β from day 20, run 5 times each, and a fit of β to weekly data drawn from a run with β = 0.25:
+
+```{python}
+masks = ss.modify('numpysir.beta', multiply=0.5, start=ss.days(20))
+scenarios = {
+    'Baseline': ss.Sim(NumpySIR(), stop=ss.days(100), verbose=0),
+    'Masks':    ss.Sim(NumpySIR(), interventions=masks, stop=ss.days(100), verbose=0),
+}
+msim = ss.parallel(scenarios, n_runs=5)
+print(msim.summarize('numpysir.infections'))
+
+truth = ss.Sim(NumpySIR(beta=0.25), stop=ss.days(100), rand_seed=5, verbose=0).run()
+data = truth.to_synthetic_data('infections', resample='week')
+fit = ss.Sim(NumpySIR(), stop=ss.days(100), data=data, verbose=0).fit(verbose=0)
+fit.pars
+```
+
+What a wrapped model doesn't get is what Starsim reads from a declared one: `describe()` and `equations()` can't show what the code does, it runs only the way it is written (not under other solvers), and it is fitted by the methods that compare its results with the data (Nelder–Mead, the default here, or Optuna), since the particle filter (which IF2 and particle MCMC use for a stochastic model) and gradients (for NUTS) need a declared model. A model can also move to Starsim a part at a time: declared diseases and modules written as code run in the same sim, and change each other's parameters with `ss.modify()`.
 
 ## Pitfalls
 

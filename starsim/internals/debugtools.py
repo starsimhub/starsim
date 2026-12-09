@@ -283,7 +283,7 @@ def diff_sims(sim1, sim2, skip_key_diffs=False, skip=None, full=False, output=Fa
         ```python
         s1 = ss.Sim(rand_seed=1).run()
         s2 = ss.Sim(rand_seed=2).run()
-        ss.debugtools.diff_sims(s1, s2)
+        ss.internals.debugtools.diff_sims(s1, s2)
         ```
     '''
     # Convert to dicts
@@ -409,9 +409,9 @@ def check_sims_match(*args, full=False):
     Examples:
         ```python
         s1 = ss.Sim(diseases='sir', networks='random').run()
-        s2 = ss.Sim(dict(diseases='sir', networks='random')).run()
-        s3 = ss.Sim(diseases=ss.SIR(), networks=ss.RandomNet()).run()
-        assert ss.debugtools.check_sims_match(s1, s2, s3)
+        s2 = ss.Sim(diseases=ss.SIR(), networks=ss.RandomNet()).run()
+        s3 = ss.Sim(ss.SIR(), ss.RandomNet()).run()
+        assert ss.internals.debugtools.check_sims_match(s1, s2, s3)
         ```
     """
     if len(args) < 2:

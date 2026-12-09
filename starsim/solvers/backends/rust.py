@@ -1,8 +1,8 @@
 """
 Not for the user: Starsim's compiled kernels in Rust, as the other kernels to Numba's: with `ss.options.backend = 'auto'` (the default) when they are there (in
 the wheels, or built), or `'rust'` (or `STARSIM_BACKEND=rust`), the
-serial and threaded passes over the agents and a network's edges (`ss.solvers.numba.passes`), the pass of `solver=ss.solvers.abm(stepping='events')` (`ss.solvers.numba.agent_events`), the small kernels of `ss.arrays`, `ss.networks`,
-`ss.dists`, `ss.distributions` and `ss.People`, the draws of `ss.Dist` (`draws.many`), and the compartmental kernels (`ss.solvers.numba.compartmental`: see
+serial and threaded passes over the agents and a network's edges (`ss.solvers.numba.passes`), the pass of `solver=ss.solvers.abm(stepping='events')` (`ss.solvers.numba.agent_events`), the small kernels of `ss.internals.arrays`, `ss.networks`,
+`ss.internals.dists`, `ss.distributions` and `ss.People`, the draws of `ss.Dist` (`draws.many`), and the compartmental kernels (`ss.solvers.numba.compartmental`: see
 `compartmental()`) run in Rust, with the same arguments and results (the same
 numbers, bit for bit, whatever the number of threads). The Rust kernels are compiled ahead of time, so a first run takes no compiling, and
 they run at least as fast as Numba's in nearly every case. A threaded pass takes as many threads as Numba has (see `ss.options.threads`),
@@ -47,7 +47,7 @@ def fallback(rs, nb):
 
 def modules():
     """ Where the kernels are: modules, a class (whose kernels are static methods), and `draws.many` (a dict) """
-    return sc.obj(passes=passes, agent_events=agent_events, arrays=ss.arrays, networks=ss.networks, dists=ss.dists,
+    return sc.obj(passes=passes, agent_events=agent_events, arrays=ss.internals.arrays, networks=ss.networks, dists=ss.internals.dists,
                       multi_random=ss.distributions.multi_random, many=draws.many)
 
 single = ['levels', 'crossed', 'infection_probs', 'put_count', 'set_exits', 'edge_index', 'candidates_indexed', 'partners'] # The passes of ss.solvers.numba.passes with no threaded version
@@ -125,7 +125,7 @@ def use(rust=True):
             for k in names[m]:
                 nb = numba[m, k]
                 kernels[m, k] = fallback(getattr(rs, k), nb.__func__ if isinstance(nb, staticmethod) else nb) # A static method of multi_random, as its function
-        for k in names['many']: # The draws of ss.Dist (see ss.dists.inverse())
+        for k in names['many']: # The draws of ss.Dist (see ss.internals.dists.inverse())
             kernels['many', k] = fallback(getattr(rs, 'many_' + k), numba['many', k])
     else:
         kernels = numba

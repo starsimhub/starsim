@@ -67,7 +67,7 @@ The answers to the exercises are on the [solutions](tutorials/solutions.qmd) pag
 
 ## Running the tutorials yourself
 
-**Install Starsim** with `pip install "starsim[jax]"` (see [installation](index.qmd#installation)). JAX is used for gradients and for fitting by NUTS in the user guide; the tutorials run without it (`pip install starsim`).
+**Install Starsim** with `pip install starsim` (see [installation](index.qmd#installation)).
 
 **Download a tutorial** as a Jupyter notebook from the "Jupyter notebook" link beside the page's contents. The notebook has the Python code as cells; the R code is included as text.
 

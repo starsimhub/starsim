@@ -94,7 +94,7 @@ sim_explicit.measles.plot()
 ```
 :::
 
-That is a complete model of a measles outbreak, written, run, and plotted.
+That is a complete model of a measles outbreak, written, run, and plotted. The "Explicit" tab is the same model with what Starsim fills in itself written out, and gives the same results. Throughout these docs, an Explicit tab is the same model as the first tab unless the text says otherwise.
 
 In Starsim, compartments are states, and each transition gives where people move from and to, and its rate (after `@`). Read `S >> I @ 1.9*I` as "from S to I, at a rate of 1.9 × I". A state in a rate, like `I` in `1.9*I`, is the fraction of people in it. A duration, like `ss.days(8)`, is the average time in a state, 1/γ. A plain number takes the unit of the duration, so β = 1.9 is per day (`ss.perday(1.9)`). The shorthand builds an [`ss.Transition`](../api/internals.transitions.qmd), written out in full in the Explicit tab. [`ss.Disease`](../api/diseases.qmd) puts the transitions into a disease, named `measles` after its variable; `init_prev=0.001` starts with 0.1% of people (100) infectious.
 

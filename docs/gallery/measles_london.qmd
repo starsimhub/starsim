@@ -358,7 +358,7 @@ cat(sprintf("Reported cases over 21 years: %s ± %s\n", format(round(mean(totals
 ```
 :::
 
-The module keeps nothing for each person, so the sim has no agents: Starsim calls its `step()` once a day, and gives it the dates, seeds, and parallel runs. What it can't do is show what the module does, run it under another solver, or fit it with `sim.fit()`, since there is nothing declared to fit.
+The module keeps nothing for each person, so the sim has no agents: Starsim calls its `step()` once a day, and gives it the dates, seeds, and parallel runs. What it can't do is show what the module does, or run it under another solver. It can still be fitted with `sim.fit()` by the methods that compare its results with data, such as Nelder–Mead or Optuna, once the parameters to fit are `ss.par` with bounds and what is compared is recorded as a result ([Using a model you already have](../user_guide/building_modules.qmd#using-a-model-you-already-have)); the particle filter, which IF2 and particle MCMC use, needs a declared model.
 
 ## A likelihood of your own
 
@@ -513,7 +513,7 @@ The filter runs many copies of the model (the particles) and, at each week of da
 | | What you write | What Starsim still does | What is given up |
 |---|---|---|---|
 | Declared, with a little code | Functions of the sim; a connector for a value that changes each step | `describe()`, results, solvers that can take the code, outcomes and likelihoods | Speed (a step at a time), and the built-in particle filter, IF2 and particle MCMC |
-| Written as code | A module with `step()` | Time, seeds, parallel runs, results you record | Everything about the model's structure: `describe()`, other solvers, `sim.fit()` |
+| Written as code | A module with `step()` | Time, seeds, parallel runs, results you record, and fits that compare results with data | Everything about the model's structure: `describe()`, other solvers, and the particle filter (for IF2 and particle MCMC) |
 | Declared, with noise | Transitions with `noise=`, and time series worked out in advance | Everything: `describe()`, the whole run in one call, the built-in particle filter, IF2 and particle MCMC | The exact (Gillespie) solver, which refuses the noise, and anything that isn't known in advance or declared |
 
 A likelihood of your own (`fn(observed, model)`) gives up only gradients in JAX. Start declared, and write as code only the part that needs it.

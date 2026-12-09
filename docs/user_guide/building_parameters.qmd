@@ -170,7 +170,7 @@ Any of these can be wrapped in `ss.par()` to give it a name, bounds, or a source
 
 ### Values for each group
 
-`ss.by()` gives a value for each level of a stratification. Here β is higher for children than for older adults, and each scenario reports the fraction of each age group's susceptible people infected in a year. The "Explicit" tab gives β by age as a function of each person's age instead, so it runs as agents:
+`ss.by()` gives a value for each level of a stratification. Here β is higher for children than for older adults, and each scenario reports the fraction of each age group's susceptible people infected in a year. The "Explicit" tab gives β by age as a function of each person's age instead, so it runs as agents: the same model, but as 20,000 agents its attack rates differ a little by chance from the ODE's:
 
 ::: {.panel-tabset group="language"}
 ## Python
@@ -292,7 +292,7 @@ A distribution in a rate gives each person their own rate: in `S >> I @ ss.gamma
 
 ## Pitfalls
 
-- **A bare number in the wrong unit.** A bare number is in the unit given with `unit=`, else in that of the typed value it replaces, else in the model's unit of time: in a model whose unit is years, `I >> R @ 0.125` is 0.125 per year ([Units](building_time.qmd#units)). Typed values (`ss.perday(0.125)`, `ss.days(8)`) don't depend on it.
+- **A bare number in the wrong unit.** A bare number is in the unit of the typed value it replaces, else in the unit given with `unit=`, else in the model's unit of time: in a model whose unit is years, `I >> R @ 0.125` is 0.125 per year ([Units](building_time.qmd#units)). Typed values (`ss.perday(0.125)`, `ss.days(8)`) don't depend on it.
 - **Changing the disease after the sim is made** has no effect on that sim, which runs its own copy ([Writing models](building_writing.qmd#where-the-parts-of-a-sim-go)): give the value by name to a new sim (`ss.Sim(measles, pars=dict(beta=1.5))`, or `sim.new(pars=dict(beta=1.5))`).
 - **A distribution as a value or as a prior.** A distribution as a value is variation between people. Uncertainty about a single value is a prior, `ss.par(1.9, prior=...)`, used in calibration and in runs with `priors=True`.
 - **A function where a time series would do.** A function can't be printed by `describe()`, exported to another framework, or written out as equations.

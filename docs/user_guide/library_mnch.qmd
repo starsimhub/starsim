@@ -84,7 +84,7 @@ def fetal(beta, treat=False):
         demographics  = demographics(),
         connectors    = ssl.mnch.fetal_infection(),
         interventions = treatment,
-        modules       = ssl.mnch.FetalHealth(),
+        custom        = ssl.mnch.FetalHealth(),
         networks      = networks(),
         **mnch_pars,
     )

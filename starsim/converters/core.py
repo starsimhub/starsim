@@ -31,6 +31,7 @@ tested = dict(
     json     = ('Starsim',  ss.__version__, None), # Starsim's own JSON form, which is tested with the Starsim it is part of
     memilio  = ('MEmilio',  '2.4.1',   'memilio-simulation'),
     odin     = ('odin',     '1.2.7',   None),
+    python   = ('Starsim',  ss.__version__, None), # A plain Python script, tested with the Starsim that writes it
     sbml     = ('SBML',     'Level 3 Version 1', None),
     siminf   = ('SimInf',   '11.1.0',  None),
     summer2  = ('summer2',  '1.3.6',   'summerepi2'),
@@ -505,9 +506,9 @@ def code_value(val, pars=None):
         if all(isinstance(k, str) and k.isidentifier() and not keyword.iskeyword(k) for k in val):
             return f'dict({kwargs(val)})'
         return '{' + ', '.join(f'{cv(k)}: {cv(v)}' for k,v in val.items()) + '}'
-    elif isinstance(val, ss.dates.datedur): # Internal: one unit is that duration (a whole one follows the calendar), else the calendar duration itself
+    elif isinstance(val, ss.internals.dates.datedur): # Internal: one unit is that duration (a whole one follows the calendar), else the calendar duration itself
         kw = val.kwds
-        return f'ss.{next(iter(kw))}({cv(next(iter(kw.values())))})' if len(kw) == 1 else f'ss.dates.datedur({kwargs(kw)})'
+        return f'ss.{next(iter(kw))}({cv(next(iter(kw.values())))})' if len(kw) == 1 else f'ss.internals.dates.datedur({kwargs(kw)})'
     elif isinstance(val, ss.solvers.Solver): # A solver with its options, e.g. ss.solvers.binomial(substeps=1); with none, its name
         return repr(val) if val.given() else repr(str(val))
     elif type(val) is ss.Rate: # A rate with no class of its own keeps its unit, e.g. ss.Rate(0.3, ss.weeks(2))
@@ -865,7 +866,7 @@ def total_init(val):
         return 0
     elif sc.isnumber(val):
         return val
-    values = getattr(val, 'values', None) if not isinstance(val, ss.conditions.Cond) else None # ss.by of numbers (a condition's values are those of a running sim)
+    values = getattr(val, 'values', None) if not isinstance(val, ss.internals.conditions.Cond) else None # ss.by of numbers (a condition's values are those of a running sim)
     return float(np.sum(values)) if values is not None and np.ndim(values) else 0
 
 

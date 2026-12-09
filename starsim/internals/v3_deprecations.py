@@ -8,9 +8,11 @@ than a bare "unexpected keyword". Most names are looked up in the migration scri
 Used with: agents and compartments; declared and coded modules
 """
 import re
+import inspect
 import sciris as sc
+import starsim as ss
 
-__all__ = ['replaced', 'keys', 'check', 'check_attr', 'hint']
+__all__ = ['replaced', 'keys', 'check', 'check_attr', 'check_methods', 'hint']
 
 guide = 'https://docs.starsim.org/v3v4' # The migration guide
 
@@ -25,6 +27,7 @@ replaced = {
     ('Sim', '__init__', 'rescale_threshold'): 'give it to dynamic rescaling, an option of the agents: solver=ss.solvers.abm(rescale=dict(threshold=0.05))',
     ('Sim', '__init__', 'rescale_factor'): 'give it to dynamic rescaling, an option of the agents: solver=ss.solvers.abm(rescale=dict(factor=1.2))',
     ('Sim', '__init__', 'use_aging'): 'use aging= (by default, agents age if anyone is born or dies)',
+    ('Sim', '__init__', 'modules'): 'give the modules as arguments, ss.Sim(sir, net), which sorts them by kind, or by kind, e.g. diseases=sir',
     ('Sim', '__init__', 'pop_scale'): 'give the number of people (total_pop=) and of agents (n_agents=); sim.pop_scale is then the people each agent stands for, total_pop/n_agents',
 
     # sim.run(), and the sim's attributes
@@ -45,6 +48,7 @@ replaced = {
     **{('MultiSim', None, name): f'the results of a MultiSim have a run axis first, e.g. res = msim.results.sis.prevalence, then res.{name}() (by scenario), or low, mid, high = res.quantiles([0.1, 0.5, 0.9])' for name in ['reduce', 'mean', 'median']},
 
     # Networks, pregnancy, and interventions
+    **{('Network', method, 'beta'): "the weight of each edge of a network is weight= (e.g. weight=np.ones(n)); a disease's beta on a network is the disease's, by route (e.g. ss.SIS(beta=dict(mynet=0.05)))" for method in ['__init__', 'append', 'from_df']},
     ('Route', '__init__', 'beta'): "a route's transmissibility is the disease's, by route: e.g. ss.SIS(beta=dict(randomnet=0.05)), or S >> I @ dict(h=0.3, s=0.06)*I in a declared disease (0 for a route it does not spread on)",
     ('HybridNet', '__init__', 'beta'): "a route's transmissibility is the disease's, by route; Covasim's for each layer is ssl.HybridNet.betas(), e.g. ss.SIS(beta=ssl.HybridNet.betas())",
     ('HybridNet', '__init__', 'contacts'): 'the number of contacts in each network is n_contacts=, e.g. n_contacts=dict(s=10)',
@@ -66,7 +70,12 @@ replaced = {
     ('Intervention', '__init__', 'eligibility'): 'use who=, a condition on people or a function of the sim, e.g. ss.Intervention(who=lambda sim: sim.people.age < 5); check_eligibility() returns the people it holds for',
     ('Event', '__init__', 'product'): 'give it as the first argument, e.g. ss.Delivery(vaccine)',
 
+    # Methods that a module written as code defines, which Starsim 4 would never call (see check_methods())
+    ('Module', 'def', 'update_results'): 'split it into record_states(), for the results that are the state at the start of the step (e.g. a count of a state), and record_events(), for those about what happened in the step (e.g. new infections); see ss.internals.loop.Loop',
+    ('Disease', 'def', 'infect'): 'the transmission pass, infect(self), is transmit() now (infect(uids) infects people from code); in ss.AgentDisease, it returns the UIDs of the new cases (see ss.AgentDisease.transmit())',
+
     # States
+    ('Arr', None, 'true'): 'use .uids, the UIDs of the active agents for whom a boolean array is True (e.g. sir.infected.uids, or (arr > 0).uids for any other)',
     **{(cls, None, 'count'): 'use count_agents(), the number of agents (the number of people is .n, under every solver)' for cls in ['Arr', 'CountState']},
 }
 
@@ -122,6 +131,17 @@ def check_attr(cls, attr):
         names = [c.__name__ for c in cls.__mro__] if isinstance(cls, type) else [cls]
         obj = next((instances[n] for n in names if n in instances), names[0].lower()) # e.g. arr for any state of the agents
         raise AttributeError(f'{obj}.{attr} was removed in Starsim 4: {text}')
+    return
+
+
+def check_methods(cls):
+    """ Warn of a method of Starsim 3's that a class defines (method 'def' in `replaced`), which Starsim 4 would never call: one that takes only self, where its bases have none or one that takes more (e.g. Starsim 3's infect(self)); a helper of the same name that the class calls itself is valid, so this does not raise """
+    for name in [k for c,m,k in replaced if m == 'def' and inspect.isfunction(vars(cls).get(k))]:
+        text = find(cls, 'def', name)
+        base = getattr(cls.__mro__[1], name, None)
+        only_self = len(inspect.signature(vars(cls)[name]).parameters) == 1
+        if text is not None and only_self and (base is None or len(inspect.signature(base).parameters) > 1):
+            ss.warn(f'{cls.__name__} defines {name}(), which Starsim 4 never calls (unless your own code does): {text}. See {guide} for help migrating from Starsim 3')
     return
 
 

@@ -51,11 +51,11 @@ def parse_target(target):
         return target.module, 'par', target if target.module is None else target.name # Not a module's yet: named by the disease that holds the modifier (see modify.own())
     elif isinstance(target, Target):
         return target.module, target.kind, target.name
-    elif isinstance(target, ss.expressions.attr) and target.module is not None: # An attribute, wherever it is read
+    elif isinstance(target, ss.internals.expressions.attr) and target.module is not None: # An attribute, wherever it is read
         return target.module, 'attr', target.name
     elif isinstance(target, ss.Arr) and target.name in ['rel_sus', 'rel_trans'] and target.mod is not None: # The array itself, once the sim exists (or, for a disease written as code, e.g. hiv.rel_trans, at once)
         return target.mod, target.name, None
-    elif isinstance(target, (ss.Transition, ss.dimensions.Transfer)): # A transfer's rate is modified as a transition's is
+    elif isinstance(target, (ss.Transition, ss.internals.dimensions.Transfer)): # A transfer's rate is modified as a transition's is
         module = getattr(target, 'module', None)
         return module, 'transition', target if module is None else target.name # As for a parameter
     elif isinstance(target, str) and target in ['rel_sus', 'rel_trans']: # Of the disease that holds the modifier
@@ -77,7 +77,7 @@ def to_time(sim, val):
     """
     Convert a time (a date, a number, or a duration) to the same kind of time as the sim's timeline
 
-    How a bare number is read is decided once, from the sim's start (see `ss.timeline.calendar_of()`): if the sim has a
+    How a bare number is read is decided once, from the sim's start (see `ss.internals.timeline.calendar_of()`): if the sim has a
     calendar (its start is a date or a year), a number is a calendar year (`2005` is the start of 2005, `2005.5` the
     middle of it); otherwise, it is a time in the sim's unit from 0. A duration is that long after the sim's start if the
     sim has a calendar (`ss.days(30)` is 30 days in), and with none a point on the sim's own axis, counted from 0 as
@@ -98,7 +98,7 @@ def to_ti(sim, val, name='time', after=False):
     """
     The first step that starts at or after a time, which must be within the sim
 
-    Step `ti` runs from time point `ti` to the next (see `ss.loop.Loop`), so a time at the start of the sim is step 0.
+    Step `ti` runs from time point `ti` to the next (see `ss.internals.loop.Loop`), so a time at the start of the sim is step 0.
 
     Args:
         sim (Sim): the sim
@@ -109,7 +109,7 @@ def to_ti(sim, val, name='time', after=False):
     time = sim.t.to_time(val, name=name)
     tvec = sim.t.tvec
     if time < tvec[0] or (time > tvec[-1] and not after):
-        hint = f'; {ss.timeline.how_bare(sim.t)}' if sc.isnumber(val) else ''
+        hint = f'; {ss.internals.timeline.how_bare(sim.t)}' if sc.isnumber(val) else ''
         when = f'{val}, which is {time}' if sc.isnumber(val) else f'{val}'
         raise ValueError(f'{name} ({when}) is outside the sim ({tvec[0]} to {tvec[-1]}){hint}.')
     ti = next((ti for ti,now in enumerate(tvec) if reached(now, time)), len(tvec)) # len(tvec) if after the end
@@ -156,15 +156,15 @@ def scaled_transmissions(graph, par, what):
     the route is scaling the parameter
 
     Args:
-        graph (`ss.graph.Graph`): the graph of the disease
+        graph (`ss.internals.graph.Graph`): the graph of the disease
         par (`ss.par`): the parameter
         what (str): the modifier, for the errors
     """
     def factors(expr):
-        return factors(expr.a) + factors(expr.b) if isinstance(expr, ss.expressions.BinOp) and expr.op == '*' else [expr]
+        return factors(expr.a) + factors(expr.b) if isinstance(expr, ss.internals.expressions.BinOp) and expr.op == '*' else [expr]
     names = []
     for trname,tr in graph.transitions.items():
-        if tr.contact and any(part is par for part in ss.expressions.nodes(tr.rate)):
+        if tr.contact and any(part is par for part in ss.internals.expressions.nodes(tr.rate)):
             if not all(any(f is par for f in factors(coef)) for coef in tr.terms.values()):
                 errormsg = f'{what} acts on the transmissions that {par.name} scales, but it is not a factor of every term of the rate of "{trname}" ({tr.rate}); give the transmission instead, e.g. {graph.module.name}.{trname}'
                 raise ValueError(errormsg)
@@ -256,7 +256,7 @@ def unapplied(graph, modname, kind, name, mods):
             return (f'"{name}" is a plain parameter of "{modname}", not one of its model\'s parameters (ss.par), so only the module\'s own code reads it, and a modifier cannot change it. '
                     f'Modify a parameter or transition of its model instead (e.g. {modname}.{next(iter(graph.transitions), "transition")}), or give the value when the module is made.')
     elif kind in ['rel_sus', 'rel_trans']:
-        trans_read = kind == 'rel_trans' and any(isinstance(leaf, ss.expressions.Count) and leaf.trans for tr in graph.transitions.values() if tr.rate is not None for leaf in tr.rate.leaves) # Read by a count weighted by infectiousness (A.n_infectious)
+        trans_read = kind == 'rel_trans' and any(isinstance(leaf, ss.internals.expressions.Count) and leaf.trans for tr in graph.transitions.values() if tr.rate is not None for leaf in tr.rate.leaves) # Read by a count weighted by infectiousness (A.n_infectious)
         if not (graph.acquisitions if kind == 'rel_sus' else graph.infectious) and not trans_read:
             return f'"{modname}" has no {"acquisition" if kind == "rel_sus" else "transmission"} for it to scale. Modify one of its transitions by name instead: {sc.strjoin(graph.transitions)}.'
     elif kind in ['transition', 'branch']:
@@ -287,15 +287,15 @@ def parse_when(when, start=None, stop=None):
         return None, None, None, None, None
     if isinstance(when, ss.schedule): # With a condition on the population joined to it (ss.schedule(...) & (sir.I.n > 1000)): on the schedule, while it holds
         either = when.either
-        if either is not None and (isinstance(either, ss.on) or not ss.conditions.on_population(either)):
+        if either is not None and (isinstance(either, ss.on) or not ss.internals.conditions.on_population(either)):
             errormsg = f'when= of ss.modify() joins a schedule with | to a condition on the population, for either (e.g. ss.schedule(every=ss.years(1)) | (sir.I.n > 1000)); {either!r} is an event, which a modifier does not take'
             raise TypeError(errormsg)
         steps = None if (when.every is None and when.at is None and when.when is None) else copy.copy(when)
         if steps is not None:
             steps.cond = steps.either = None # Kept apart, as the conditions
         return when.start, when.stop, steps, when.cond, either
-    if isinstance(when, (ss.conditions.Cond, ss.expressions.Expr, ss.State, ss.Arr, ss.Transition, ss.on)):
-        if isinstance(when, (ss.conditions.Cond, ss.expressions.Expr)) and ss.conditions.on_population(when): # While a condition on the population holds, e.g. sir.I.n >= 1000
+    if isinstance(when, (ss.internals.conditions.Cond, ss.internals.expressions.Expr, ss.State, ss.Arr, ss.Transition, ss.on)):
+        if isinstance(when, (ss.internals.conditions.Cond, ss.internals.expressions.Expr)) and ss.internals.conditions.on_population(when): # While a condition on the population holds, e.g. sir.I.n >= 1000
             return None, None, None, when, None
         errormsg = f'when= of ss.modify() is when it applies: a window (ss.schedule(start=..., stop=...)), a function of the date, or a condition on the population (e.g. when=sir.I.n >= 1000), or a schedule joined to one with & (when=ss.schedule(start=2025) & (sir.I.n >= 1000)); {when!r} is a condition on people or an event, which goes in who='
         raise TypeError(errormsg)
@@ -448,7 +448,7 @@ class modify(Connector):
             ss.interventions.check_range(efficacy, 'efficacy= of ss.modify()', 'a fraction', high=1)
         else:
             ss.interventions.check_range(self.amount, f'{self.op}= of ss.modify()', 'a multiplier' if self.op == 'multiply' else 'an amount', low=0 if self.op == 'multiply' else None)
-        if any(isinstance(c, ss.conditions.Cond) and c.op == 'incidence' for c in ss.expressions.nodes(self.amount)): # The amount is tabulated or read per person, neither of which counts a flow over a window
+        if any(isinstance(c, ss.internals.conditions.Cond) and c.op == 'incidence' for c in ss.internals.expressions.nodes(self.amount)): # The amount is tabulated or read per person, neither of which counts a flow over a window
             raise ss.CapabilityError(f'{self.op}= of ss.modify() reads an incidence ({self.amount}), which can be used only in who= or when=, e.g. ss.modify(..., multiply=0.6, when=sir.infection.incidence(over=ss.days(7)) > 0.001).\n'
                                      f'     For an amount that changes smoothly with it, use a count of a state (e.g. multiply=1/(1 + 10*sir.I.frac)), or a function of the sim that reads its results.')
         if isinstance(self.amount, ss.Arr) and getattr(self.amount, 'mod', None) is not None: # A module's array, e.g. multiply=coded.factor: read from the sim by name, so it is not taken as a state of this modifier, and follows the sim's own copy
@@ -461,11 +461,11 @@ class modify(Connector):
             self.amount.name = named # Named by its target when the sim is built, if it is not named (see ss.solvers.choose)
         where = ss.ref(who) if isinstance(who, str) else who # A state by its path, e.g. who='sir.I'
         self.who, self.when = where, when # As given; what they decide is worked out from them (self._who_now, self._schedule, ...)
-        ss.conditions.check_not_time(where, 'ss.modify()')
-        ss.conditions.check_who_people(where, 'ss.modify()')
+        ss.internals.conditions.check_not_time(where, 'ss.modify()')
+        ss.internals.conditions.check_who_people(where, 'ss.modify()')
         self.start, self.stop, self._schedule, count, self._either = parse_when(when, start, stop) # A window, any steps within it (as an ss.schedule()), a condition on the population joined with &, and one joined with | (also on while it holds)
-        where = ss.conditions.join('&', [where, count]) # Both decide who it applies to now
-        self._who_now = None if where is None else where if isinstance(where, ss.State) and where.name is None else ss.conditions.as_cond(where) # A state of a class body has no name until its disease is built (see own())
+        where = ss.internals.conditions.join('&', [where, count]) # Both decide who it applies to now
+        self._who_now = None if where is None else where if isinstance(where, ss.State) and where.name is None else ss.internals.conditions.as_cond(where) # A state of a class body has no name until its disease is built (see own())
         self._when_date = None # A function of the timeline, true on the steps it applies, from the schedule once the sim is initialized (see init_pre())
         hold = until if isinstance(until, ss.Duration) or sc.isnumber(until) else None # A duration: held for at least this long
         until = None if hold is not None else until
@@ -477,7 +477,7 @@ class modify(Connector):
             raise ValueError(errormsg)
         self.hold = hold
         self.hold_steps = None # hold as a number of steps (see init_pre())
-        self.until = None if until is None else ss.conditions.as_cond(ss.ref(until) if isinstance(until, str) else until)
+        self.until = None if until is None else ss.internals.conditions.as_cond(ss.ref(until) if isinstance(until, str) else until)
         self.start_ti = self.stop_ti = None # The steps of start= and stop=, once the sim is initialized (see init_pre()); stop_ti is None for no stop
         self.on_rate = False # Whether it scales the rate of a transition even for a branch with p= (whose probability a modifier otherwise scales): set by ss.solvers.build
         self.held = {} # With until=: for each engine, the step until which each agent or group is held, and the value it was held at
@@ -503,7 +503,7 @@ class modify(Connector):
         if self.target_module is None: # A quantity of its own; a target in another module (e.g. 'hiv.latency') stays there
             self.target_module = module
         self.target_name = getattr(self.target_name, 'name', self.target_name)
-        self._who_now = None if self._who_now is None else ss.conditions.as_cond(self._who_now)
+        self._who_now = None if self._who_now is None else ss.internals.conditions.as_cond(self._who_now)
         self.name = self.label = name
         return
 
@@ -552,7 +552,7 @@ class modify(Connector):
         self.target_module, self.target_kind = modname, kind
         for key in [name] if self.networks is None else [f'{tr}@{route}' for tr in names for route in self.networks]: # On a route, under the transmission's name and the route's (see ss.connectors.route_mult())
             sim.modifiers[(modname, kind, key)].append(self)
-        ss.conditions.check_clocks(self.amount, self._who_now, f'the modifier "{self.name}"')
+        ss.internals.conditions.check_clocks(self.amount, self._who_now, f'the modifier "{self.name}"')
         self.start_ti = 0 if self.start is None else to_ti(sim, self.start, name=f'the start of "{self.name}"', after=True)
         if self.start_ti >= sim.t.npts: # A start after the end never starts it, e.g. in a sim run to an earlier stop
             ss.note(f'the modifier "{self.name}" starts after the end of the sim, so it never applies', sim=sim)
@@ -594,7 +594,7 @@ class modify(Connector):
                 found = kind in ['rel_sus', 'rel_trans'] or (kind == 'par' and name in mods[modname].pars) or (kind == 'attr' and name in graph.attrs)
         if not found:
             options = modifiable(sim)
-            raise sc.KeyNotFoundError(f'the target of the modifier "{self.name}", {self.target}, was not found. Quantities that can be modified: {sc.strjoin(options)}{ss.expressions.did_you_mean(self.target, options)}')
+            raise sc.KeyNotFoundError(f'the target of the modifier "{self.name}", {self.target}, was not found. Quantities that can be modified: {sc.strjoin(options)}{ss.internals.expressions.did_you_mean(self.target, options)}')
         return modname, kind, name
 
     def init_post(self):
@@ -628,13 +628,13 @@ class modify(Connector):
     @property
     def tabulated(self):
         """ Whether the engines can work out the modifier for every step before a run (see `ss.solvers.Compartmental.tables()`): one that depends only on time, and on who it applies to only through states and stratifications """
-        return self.inlined or (not self.holding and self.fixed_amount and self._either is None and ss.conditions.is_static(self._who_now, self.sim))
+        return self.inlined or (not self.holding and self.fixed_amount and self._either is None and ss.internals.conditions.is_static(self._who_now, self.sim))
 
     @property
     def fixed_amount(self):
         """ Whether the amount depends at most on time: not a function of the sim, nor an expression that reads states (e.g. `1 - 0.7*b.R.frac`), which is worked out at each step """
-        of_time = lambda val: not callable(val) or isinstance(val, ss.parameters.TimeValue)
-        if isinstance(self.amount, ss.expressions.Expr):
+        of_time = lambda val: not callable(val) or isinstance(val, ss.internals.parameters.TimeValue)
+        if isinstance(self.amount, ss.internals.expressions.Expr):
             return all(isinstance(leaf, ss.par) and of_time(leaf.raw) for leaf in self.amount.leaves)
         return of_time(self.amount)
 
@@ -642,7 +642,7 @@ class modify(Connector):
     def constant_amount(self):
         """ Whether the amount and `frac` are the same at every step: numbers, or expressions of parameters with plain values """
         plain = lambda val: not callable(val) and not isinstance(val, ss.by)
-        values = [leaf.raw if isinstance(leaf, ss.par) else leaf for val in [self.amount, self.frac] for leaf in (val.leaves if isinstance(val, ss.expressions.Expr) else [val])]
+        values = [leaf.raw if isinstance(leaf, ss.par) else leaf for val in [self.amount, self.frac] for leaf in (val.leaves if isinstance(val, ss.internals.expressions.Expr) else [val])]
         return all(plain(val) for val in values)
 
     def marks(self):
@@ -663,7 +663,7 @@ class modify(Connector):
             return False
         if self._when_date is None:
             return True
-        on = ss.conditions.holds_now(self._when_date, sim) or (self._either is not None and ss.conditions.holds(self._either, sim)) # A condition joined to the schedule with |: on while it holds too
+        on = ss.internals.conditions.holds_now(self._when_date, sim) or (self._either is not None and ss.internals.conditions.holds(self._either, sim)) # A condition joined to the schedule with |: on while it holds too
         if self.hold is not None: # Held on for a while after
             if on:
                 self.when_until = sim.ti + self.hold_steps
@@ -712,13 +712,13 @@ class modify(Connector):
     @property
     def per_edge(self):
         """ Whether its fraction is a function of the network, one value per edge """
-        return self.networks is not None and callable(self.frac) and not isinstance(self.frac, (ss.parameters.TimeValue, ss.Dist))
+        return self.networks is not None and callable(self.frac) and not isinstance(self.frac, (ss.internals.parameters.TimeValue, ss.Dist))
 
     def apply(self, value, engine):
         """ Apply the modifier to a value, for the people it applies to """
         mask = None if self._who_now is None else engine.selector.select(self._who_now)
         amount = self.current(engine, mask=mask if not self.holding else None)
-        if np.ndim(amount) and np.isnan(amount).any(): # A clock or an attribute read where it has no value: see ss.conditions.check_clocks()
+        if np.ndim(amount) and np.isnan(amount).any(): # A clock or an attribute read where it has no value: see ss.internals.conditions.check_clocks()
             check = amount if mask is None else np.where(mask > 0, amount, 0.0)
             if engine.selector.abm: # Only the people alive now: the spare slots in the arrays, for people not yet born, hold NaN
                 check = check[engine.sim.people.auids]
@@ -735,9 +735,9 @@ class modify(Connector):
 
     def nan_sources(self):
         """ What in the amount can have no value for some people, and how to give it one """
-        exprs = [self.amount] if isinstance(self.amount, ss.expressions.Expr) else []
-        clocks = ss.expressions.clocks_in(exprs)
-        attrs = [leaf for leaf in (exprs[0].leaves if exprs else []) if isinstance(leaf, ss.expressions.attr) and (leaf.kind == 'derived' or np.isnan(leaf.default))]
+        exprs = [self.amount] if isinstance(self.amount, ss.internals.expressions.Expr) else []
+        clocks = ss.internals.expressions.clocks_in(exprs)
+        attrs = [leaf for leaf in (exprs[0].leaves if exprs else []) if isinstance(leaf, ss.internals.expressions.attr) and (leaf.kind == 'derived' or np.isnan(leaf.default))]
         out = []
         if clocks:
             out.append(f'it reads {sc.strjoin(str(c) for c in clocks)}, which has a value only in the states it is kept for; give it a who= inside them')
@@ -760,7 +760,7 @@ class modify(Connector):
             out += f'   network={sc.strjoin(self.networks)}'
         people, population = None, None
         if self._who_now is not None:
-            people, population = ss.conditions.split_population(self._who_now) if isinstance(self._who_now, (ss.conditions.Cond, ss.expressions.Expr)) else (self._who_now, None)
+            people, population = ss.internals.conditions.split_population(self._who_now) if isinstance(self._who_now, (ss.internals.conditions.Cond, ss.internals.expressions.Expr)) else (self._who_now, None)
         if people is not None:
             out += f'   who={getattr(people, "__name__", people)}'
         window = ', '.join(f'{key}={getattr(self, key)!r}' for key in ['start', 'stop'] if getattr(self, key) is not None)
@@ -773,7 +773,7 @@ class modify(Connector):
             when = f'ss.schedule({window})'
         if self._either is not None:
             when = f'({when} | {self._either!r})'
-        when = sc.strjoin([w for w in [when, population if population is None else ss.expressions.operand(population, '&')] if w is not None], sep=' & ')
+        when = sc.strjoin([w for w in [when, population if population is None else ss.internals.expressions.operand(population, '&')] if w is not None], sep=' & ')
         if when:
             out += f'   when={when}'
         if self.hold is not None:

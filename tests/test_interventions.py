@@ -38,7 +38,7 @@ def test_products():
     vx2 = ss.vaccinate(vaccine, who=~vaccine.ever, when=ss.schedule(every=ss.years(1), start=2005), coverage=0.3)
     cytology = ss.Diagnostic(outcomes=dict(high=dict(I=0.9), low={'I': 0.05, None: 0.02}, normal=None)) # Three results, most severe first (Starsim 3's ss.Dx table)
     screening = ss.screen(cytology, when=ss.schedule(every=ss.years(1), start=2010), coverage=0.9)
-    sim = ss.Sim(make_pars(n_agents=5e3), interventions=[screening, vx1, vx2]).run()
+    sim = ss.Sim(**make_pars(n_agents=5e3), interventions=[screening, vx1, vx2]).run()
 
     dxres, y = sim.results.screening, sim.t.yearvec
     assert dxres.delivered[y < 2010].sum() == 0 and dxres.delivered[y > 2010].sum() > 0
@@ -48,13 +48,13 @@ def test_products():
     assert len(sim.products()) == 2
     assert sim.results.vx1.delivered.sum() + sim.results.vx2.delivered.sum() == sim.interventions.vx1.product.ti_delivered.notnan.sum() > 0, 'Expected each person to be vaccinated by one delivery, once'
     shared = ss.Vaccine(efficacy=0.9)
-    again = ss.Sim(make_pars(n_agents=2e3), interventions=[ss.vaccinate(shared, when=[2005], coverage=0.5, name='a'), ss.vaccinate(shared, when=[2005], coverage=0.5, name='b')]).run()
+    again = ss.Sim(**make_pars(n_agents=2e3), interventions=[ss.vaccinate(shared, when=[2005], coverage=0.5, name='a'), ss.vaccinate(shared, when=[2005], coverage=0.5, name='b')]).run()
     assert again.results.a.delivered.sum() + again.results.b.delivered.sum() > 1.2*shared.ti_delivered.notnan.sum() # Without who=~ever, a shared product reaches those who hold it too, each a dose, with their protection unchanged
 
     # Treatment of a fixed number each step (Starsim 3's treat_num): those not served wait, and leave the queue if no longer infected
     sis = ss.SIS(beta=ss.peryear(0.5), dur_inf=ss.years(10))
     treatment = ss.treat(ss.Treatment(cure=0.8), when=sis.infection, capacity=ss.capacity(50, queue=True))
-    res = ss.Sim(make_pars() | dict(diseases=sis), interventions=treatment).run().results.treatment
+    res = ss.Sim(**make_pars() | dict(diseases=sis), interventions=treatment).run().results.treatment
     assert res.delivered.max() == 50 and res.waiting.max() > 0, 'Expected at most 50 treated each step, and a queue'
 
     return sim
@@ -72,7 +72,7 @@ def test_delivery_years():
         ss.screen(make_dx(), start=2030, rate=ss.peryear(0.5), name='late_start'),
         ss.screen(make_dx(), rate=ss.probperyear(0.5), name='always'), # No window: every step, with a probability per year
     ]
-    sim = ss.Sim(make_pars(), dt=0.5, interventions=intvs).run()
+    sim = ss.Sim(**make_pars(), dt=0.5, interventions=intvs).run()
     r, y = sim.results, sim.t.yearvec # A step's results are in the row of the year it starts
     assert r.window.delivered[(y < 2008) | (y >= 2013)].sum() == 0 and r.window.delivered[np.isin(y, range(2008, 2013))].min() > 0
     assert r.scaleup.delivered[(y >= 2013) & (y <= 2015)].mean() > 3*r.scaleup.delivered[(y >= 2005) & (y <= 2007)].mean()
@@ -83,7 +83,7 @@ def test_delivery_years():
     assert r.late.delivered.sum() == r.late_start.delivered.sum() == 0 and any('"late" are after the end' in note for note in sim.notes) # With a note
     assert r.always.delivered.min() > 0 and np.isclose(r.always.delivered[0]/2000, 1 - 0.5**0.5, atol=0.05), 'Expected the probability per year to be per step'
     with pytest.raises(ValueError, match='outside the sim.*init='): # Before the sim starts is an error, saying how to start with those it protected
-        ss.Sim(make_pars(), interventions=ss.screen(make_dx(), when=[1950], coverage=0.5)).init()
+        ss.Sim(**make_pars(), interventions=ss.screen(make_dx(), when=[1950], coverage=0.5)).init()
 
     # Wrong inputs fail when the delivery is made: inside ss.by() and time series too, and numbers as text
     for err, kwargs in [(ValueError, dict(coverage=ss.by(age=[0.8, np.nan]))), (ValueError, dict(coverage=ss.timeseries(years, [0.3, 1.2, 0.7]))),
@@ -139,12 +139,16 @@ def test_modify_fast_paths():
         assert fast._compiled_reason() is None and np.array_equal(fast.results.sir.I.values, slow.results.sir.I.values)
     assert not np.array_equal(fast.results.sir.I.values, run().results.sir.I.values) # They had an effect
 
-    # A comparison of counts is part of the rate: the same as writing it there; with ss.options.require_compiled, what needs memory raises an error instead of falling back to Python
+    # A comparison of counts is part of the rate: the same as writing it there; with until=, a latch in the rate, the same as applying it at each step
     sir = make_sir()
     with ss.options.context(require_compiled=True):
         sim = ss.Sim(sir, interventions=ss.modify(sir.pars.beta, multiply=0.75, when=sir.I.n >= 20_000), **kw).run()
-        with pytest.raises(ss.CapabilityError):
-            ss.Sim(sir, interventions=ss.modify(sir.pars.beta, multiply=0.75, when=sir.I.n >= 20_000, until=sir.I.n <= 10_000), **kw).run()
+        held = lambda d: ss.Sim(d, interventions=ss.modify(d.pars.beta, multiply=0.75, when=d.I.n >= 20_000, until=d.I.n <= 10_000), **kw)
+        latched = held(make_sir()).run()
+    with mock.patch.object(ss.solvers.Compartmental, 'inline_modifiers', lambda *args: None):
+        stepped = held(make_sir()).run()
+    assert latched.interventions()[0].inlined and not stepped.interventions()[0].inlined
+    assert np.allclose(latched.results.sir.I.values, stepped.results.sir.I.values, rtol=1e-12)
     beta2 = ss.par(0.3, name='beta')
     S, I, R = ss.states('S I R')
     written = ss.Sim(ss.Disease(infection=S >> I @ (beta2*(1 - 0.25*(I.n >= 20_000)))*I, recovery=I >> R @ ss.days(10), init_n=dict(I=100), name='sir'), **kw).run()
@@ -358,10 +362,10 @@ def test_doses_and_holding():
 
 
 def test_renamed_hooks():
-    """ Code written for the old names fails loudly rather than silently doing nothing """
-    with pytest.raises(TypeError, match='record_events'):
+    """ Code written for Starsim 3's names warns, rather than silently doing nothing (a helper of the same name is valid) """
+    with pytest.warns(RuntimeWarning, match='record_states'):
         class Old(ss.Analyzer):
-            def record_flows(self):
+            def update_results(self):
                 pass
     assert ss.Intervention(who=ss.person.age < 15).who is not None
 

@@ -26,9 +26,9 @@ format-links:
     icon: journal-code
 ---
 
-This page provides a (relatively) quick tour of Starsim. It builds up a model step by step: a simple epidemic, then with age groups, an intervention, data to fit it to, and multiple runs with uncertainty.
+This page provides a (relatively) quick tour of Starsim. It builds up a model step by step: a simple epidemic, then with age groups, an intervention, data to fit it to, and multiple runs with uncertainty. It then shows how a model you already have as code can run in Starsim, and how to check a model written by someone else.
 
-To follow along, install Starsim with `pip install "starsim[jax]"`, then download this page as a Jupyter notebook from the "Jupyter notebook" link beside the page's contents. You can also clone the [Starsim repository](https://github.com/starsimhub/starsim) and open `docs/tour.qmd` in Jupyter (with `jupytext` installed, Jupyter opens `.qmd` files directly).
+To follow along, install Starsim with `pip install starsim`, then download this page as a Jupyter notebook from the "Jupyter notebook" link beside the page's contents. You can also clone the [Starsim repository](https://github.com/starsimhub/starsim) and open `docs/tour.qmd` in Jupyter (with `jupytext` installed, Jupyter opens `.qmd` files directly).
 
 ## An SIR model
 
@@ -199,9 +199,97 @@ msim.summarize()
 
 Most runs infect nearly the same number of people (a few die out early, which is why the low end of the range is near zero), but the epidemics vary considerably in terms of peak timing.
 
+## A model you already have
+
+If you already have a model as code, it can run in Starsim as it is. Here is an SIR model as a NumPy loop: one day of a chain binomial, in a population of 10,000:
+
+```{python}
+import numpy as np
+
+def sir_step(S, I, R, beta, gamma, N, rng):
+    infections = rng.binomial(S, 1 - np.exp(-beta*I/N))
+    recoveries = rng.binomial(I, 1 - np.exp(-gamma))
+    return S - infections, I + infections - recoveries, R + recoveries, infections
+```
+
+A module calls it once each step, and records what it returns as results:
+
+```{python}
+class NumpySIR(ss.Module):
+    beta  = ss.par(0.3) # Per day
+    gamma = ss.par(0.1)
+
+    def init_post(self):
+        super().init_post()
+        self.rng = np.random.default_rng(self.sim.pars.rand_seed) # Each run has its own seed
+        self.S, self.I, self.R = 9_990, 10, 0
+
+    def init_results(self):
+        super().init_results()
+        self.define_results(ss.StockResult('I'), ss.FlowResult('infections'))
+
+    def record_states(self):
+        super().record_states()
+        self.results.I[self.ti] = self.I
+
+    def step(self):
+        self.S, self.I, self.R, new = sir_step(self.S, self.I, self.R, self.pars.beta, self.pars.gamma, 10_000, self.rng)
+        self.results.infections[self.ti] = new
+
+loop = ss.Sim(NumpySIR(), stop=ss.days(100))
+loops = ss.parallel(loop, n_runs=20)
+loops.summarize('numpysir.infections')
+```
+
+The loop is unchanged, and the module can now be used with the tools above: parallel runs, scenarios with `ss.modify()` (e.g. `ss.modify('numpysir.beta', multiply=0.6)`), and `sim.fit()` for a parameter given bounds ([Using a model you already have](user_guide/building_modules.qmd#using-a-model-you-already-have)).
+
+The same model can also be declared, as in the first section. `ss.solvers.binomial(substeps=1)` runs it as the loop does, a chain binomial in whole days, and the two give the same distribution of results:
+
+```{python}
+S, I, R = ss.states('S I R')
+sir = ss.Disease(S >> I @ 0.3*I, I >> R @ ss.days(10), init_n=dict(I=10))
+pars = dict(total_pop=10_000, stop=ss.days(100))
+
+declared = ss.Sim(sir, solver=ss.solvers.binomial(substeps=1), **pars)
+runs = ss.parallel(declared, n_runs=20)
+runs.summarize('sir.infection')
+```
+
+Declared, the model can be run in other ways by changing one argument, such as an ODE or agents:
+
+```{python}
+for solver in ['ode', 'binomial', 'abm']:
+    s = ss.Sim(sir, solver=solver, verbose=0, **pars).run()
+    print(f'{solver:8s} infections: {s.results.sir.infection.sum():,.0f}')
+```
+
+It can also be written out for another tool, such as [odin](https://mrc-ide.github.io/odin/) in R, or as a plain Python script that doesn't need Starsim (`ss.export_to(sim, 'python')`; see [Import/export](user_guide/library_import.qmd#exporting-a-model)):
+
+```{python}
+print(ss.export_to(ss.Sim(sir, **pars), 'odin'))
+```
+
+## Checking a model
+
+A model written by someone else, or by an AI assistant, can be checked against what it is meant to be. Suppose a paper's methods say: "an SEIR model with a latent period of 5 days, an infectious period of 7 days, and R0 = 2.5, with 0.1% of people infectious at the start", and this is the code written from it:
+
+```{python}
+S, E, I, R = ss.states('S E I R')
+seir = ss.Disease(S >> E @ 0.5*I, E >> I @ ss.days(5), I >> R @ ss.days(7), init_prev=0.001)
+seir.equations()
+```
+
+The equations are the ones the paper describes, but `R0()` is not the paper's:
+
+```{python}
+seir.R0()
+```
+
+R0 is β times the infectious period, so β should be 2.5/7 ≈ 0.36, not 0.5 (which is 2.5 divided by the latent period). `sim.describe()` shows one more difference: `init_prev=` seeds the state a new infection enters, `E`, so nobody is infectious at the start; `init=dict(I=0.001)` seeds `I`, as the paper says.
+
 ## Next steps
 
 - The [tutorials](tutorials.qmd) cover each of these steps in more depth, one at a time, with a model of a measles outbreak.
 - The [user guide](user_guide.qmd) covers each topic in full, including networks, demographics, custom modules, and solvers.
 - The [gallery](gallery.qmd) has complete models to start from.
-- If you have a model in another framework, the [conversion guides](user_guide/library_import.qmd) show how to bring it into Starsim.
+- If you have a model in another framework, [Import/export](user_guide/library_import.qmd) shows how to bring it into Starsim, and how to write a Starsim model out.

@@ -12,8 +12,8 @@ sc.options.interactive = False # Assume not running interactively
 def test_arrs():
     """ Indexing by active agents, with births and deaths; BoolArr and UID operations, in place and not """
     pars = dict(n_agents=1000, diseases=ss.SIS(beta=ss.peryear(0.05), dur_inf=ss.years(10)), networks='random', verbose=0) # In years, for births and deaths over 50 years
-    s1 = ss.Sim(pars, demographics=ss.birth(rate=ss.peryear(0.01))).run()
-    s2 = ss.Sim(pars, demographics=ss.death(rate=ss.peryear(0.01))).run()
+    s1 = ss.Sim(**pars, demographics=ss.birth(rate=ss.peryear(0.01))).run()
+    s2 = ss.Sim(**pars, demographics=ss.death(rate=ss.peryear(0.01))).run()
     ppl = s1.people
     assert len(ppl.auids) > len(s2.people.auids), 'Should have more people with births'
     assert np.array_equal(ppl.age, ppl.age.raw[ppl.auids]) and np.array_equal(ppl.alive.uids, ppl.auids)

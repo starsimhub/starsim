@@ -7,7 +7,7 @@ without some)
 Each is one pass (or two) in place of several NumPy passes and their temporaries, in chunks that several threads take for
 a large network or population (see `ss.options.threads`; one thread in the workers of `ss.parallel()`). Lists are kept in
 order, and random numbers come from counters, so the results do not depend on the number of threads. Called by `ss.People`, `ss.Network`, `ss.RandomNet`, `ss.SexualNet`,
-`ss.Births`, `ss.solvers.Agents` and the groups of `ss.dimensions`. They are kept apart from the
+`ss.Births`, `ss.solvers.Agents` and the groups of `ss.internals.dimensions`. They are kept apart from the
 compartmental kernels (`ss.solvers.numba.compartmental`), so a change to either does not make Numba compile the other again.
 
 Used with: agents; declared and coded modules
@@ -153,7 +153,7 @@ def in_place(*args):
     return close_gaps(args[-2], found, n, nchunks)
 
 
-#%% Levels (ss.dimensions), and who could be infected (ss.solvers.Agents)
+#%% Levels (ss.internals.dimensions), and who could be infected (ss.solvers.Agents)
 
 @jit
 def levels(raw):

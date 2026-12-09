@@ -627,7 +627,7 @@ def load_atomica(framework, databook=None, progbook=None, calibration=None, star
     def fixed(text):
         """ Whether an expression (with its named expressions written out) has the same value throughout: no states, and no parameters that vary in time """
         names = {n.id for n in ast.walk(expand(text)) if isinstance(n, ast.Name)} - {'max', 'min', 'exp', 'log', 'sqrt', 'abs', 'floor', 'sdiv'}
-        varies = lambda v: isinstance(v, ss.parameters.TimeValue) or (isinstance(v, ss.by) and v.varies)
+        varies = lambda v: isinstance(v, ss.internals.parameters.TimeValue) or (isinstance(v, ss.by) and v.varies)
         return all(name in used and not any(varies(v) for v in used[name]) for name in names)
     for frm,to,p in links:
         if frm in junctions: # A branch of the transitions into it

@@ -244,13 +244,13 @@ class Undeclared(Transmission):
 
     def eval(self, expr):
         """ An expression of parameters (e.g. a modifier's amount, `ss.par(2, bounds=[1, 4])`), at their values """
-        return ss.expressions.evaluate(expr, self)
+        return ss.internals.expressions.evaluate(expr, self)
 
     def force(self, uids, tr, dst, srcs=None):
-        """ A cure by a delivery (see `ss.Delivery._cure()`): the disease's own `clear_infection()` """
+        """ A cure by a delivery (see `ss.Delivery._cure()`): the disease's own `clear_infection()`; returns the uids cured, as `ss.solvers.Agents.force()` does """
         if len(uids):
             self.mod.clear_infection(uids)
-        return len(uids)
+        return uids
 
     def unapplied(self, kind, name=None, mods=()):
         """ Why the disease would not apply the modifiers (`mods`) on a parameter (`name`) or on its `rel_sus` or `rel_trans` (`kind`), or None if it would: its class says its own code reads them (`allow_modifiers`; see `ss.connectors.check_applied()`) """
@@ -306,7 +306,7 @@ def clocks_of(mod):
     objs = [[tr.rate, tr.dur, tr.p, getattr(tr, '_who_now', None), getattr(tr._trigger, 'x', None)] for tr in graph.transitions.values()] if graph is not None else []
     objs += [a if a.kind == 'derived' else a.value for a in getattr(graph, 'attrs', {}).values()] # A derived attribute, through what it is worked out from; one set at an event, through its value
     objs += [getattr(mod, key, None) for key in ['amount', '_who_now', '_trigger', 'coverage']]
-    return ss.expressions.clocks_in(objs)
+    return ss.internals.expressions.clocks_in(objs)
 
 
 def choose_solver(sim):
@@ -391,7 +391,7 @@ def check_solver_options(sim):
 
 def gather_modules(sim):
     """ The sim's modules as given, as `sim.gathered` (the rules read these, not the modifiers `init_where()` adds), and the declared ones, as `sim.declared` """
-    sim.gathered = [mod for key in ss.modules.module_types() + ['custom'] for mod in sim.pars[key].values()]
+    sim.gathered = [mod for key in ss.internals.modules.module_types() + ['custom'] for mod in sim.pars[key].values()]
     sim.declared = [mod for mod in sim.gathered if getattr(mod, 'graph', None) is not None]
     return
 
@@ -479,7 +479,7 @@ def init_compartments(sim, joints=None, mixing=None, trial=None):
             msg = f'"{name}" of "{mod.name}" is a distribution across people ({type(raw).__name__}), so a compartmental run uses its mean'
             binned = f'{mod.name}.stratify({name}_group=ss.levels({{"low": 0.5, "high": 0.5}}, {name}=[0.5, 1.5]))' if name in ['rel_sus', 'rel_trans'] else f'a value by level, ss.by(group=[0.5, 1.5]), in place of the distribution, with {mod.name}.stratify(group={{"low": 0.5, "high": 0.5}})' # A multiplier for each level
             ss.note(f'{msg}; to keep the variation, run as agents or bin it into a dimension, e.g. {binned}', sim=sim, approx=True)
-    staged = any(ss.dimensions.transfer_stages(sim, mod, tf, sim.groups.strats[sim.groups.dim_index(tf.dim)]) is not None for mod in sim.declared for tf in mod.graph.transfers.values()) # Erlang stages of a transfer: see ss.dimensions.transfer_stages()
+    staged = any(ss.internals.dimensions.transfer_stages(sim, mod, tf, sim.groups.strats[sim.groups.dim_index(tf.dim)]) is not None for mod in sim.declared for tf in mod.graph.transfers.values()) # Erlang stages of a transfer: see ss.internals.dimensions.transfer_stages()
     boxed = any(mod._boxed(sim) for mod in pars.interventions.values() if isinstance(mod, ss.Delivery)) # Holding a product that wanes as a boxcar: its levels (see ss.boxcar)
     regroup = staged or boxed or any(ss.solvers.memory_strats(mod, sim) for mod in pars.interventions.values() if isinstance(mod, ss.Event)) # Levels that the deliveries and transfers need now the solver is known: see ss.Event.dims()
     if regroup or joint_groups(sim): # The groups change, so the mixing and the engines are laid out again (see make_engine()), each saying its own notes
@@ -511,7 +511,7 @@ def check_model(sim):
 
 def choose_backend(sim):
     """
-    Whether JAX takes the sim's whole run of the ODE, as `ss.gradients` runs it, rather than the compiled backend (Rust or Numba), and why
+    Whether JAX takes the sim's whole run of the ODE, as `ss.internals.gradients` runs it, rather than the compiled backend (Rust or Numba), and why
 
     By `ss.options.backend`: 'jax' for JAX, and otherwise the compiled backend. JAX is never chosen for a run by
     itself: it is chosen where it is needed, for gradients and the fits and log-densities that use them (`sim.gradient()`,
@@ -577,10 +577,10 @@ def joint_groups(sim):
                 join(mod.name, name, reason)
     for mod in list(sim.pars.connectors.values()) + list(sim.pars.interventions.values()):
         home = getattr(mod, 'target_module', None) or getattr(mod, 'disease', None) # The disease whose engine evaluates the conditions
-        home = ss.conditions.modname(home)
+        home = ss.internals.conditions.modname(home)
         if home not in links:
             continue
-        for other,state in ss.conditions.state_refs(mod):
+        for other,state in ss.internals.conditions.state_refs(mod):
             if other in links and other != home and state in sim._declared_module(other).graph.states:
                 join(home, other, f'"{mod.name}" acts on {home} by a state of {other}')
     for mod in sim.declared: # A trigger on another disease's state: the compartments where it holds are those of the joint states
@@ -589,10 +589,10 @@ def joint_groups(sim):
             if ev is not None: # A trigger on another disease's transition: a synchronized flow, in the joint states
                 join(mod.name, ev.mod, f'{mod.name}.{tr.name} is triggered by {ev.mod}.{ev.tr}')
                 continue
-            if tr._trigger is None or tr._trigger.event or not isinstance(tr._trigger.x, ss.conditions.Cond):
+            if tr._trigger is None or tr._trigger.event or not isinstance(tr._trigger.x, ss.internals.conditions.Cond):
                 continue
-            for other,state in ss.conditions.leaf_states(tr._trigger.x):
-                other = ss.conditions.modname(other)
+            for other,state in ss.internals.conditions.leaf_states(tr._trigger.x):
+                other = ss.internals.conditions.modname(other)
                 if other in links and other != mod.name and state in sim._declared_module(other).graph.states:
                     join(mod.name, other, f'{mod.name}.{tr.name} is triggered by a state of {other}')
     groups = []
@@ -625,16 +625,16 @@ def joint_layout(sim, group, solver):
         if len(tracks) != 1:
             raise ss.CapabilityError(f'the states of "{name}" cannot be tracked jointly with those of {sc.strjoin(n for n in members if n != name)} with solver="{solver}" yet, since people entering its first state ("{first}") are split between branches.\n'
                                      f'     Run with solver="abm".')
-        placed = [tr for tr in engine.graph.inflows if getattr(tr, 'birth_on', None) is not None and ss.conditions.modname(tr.birth_on.module) in members and ss.conditions.modname(tr.birth_on.module) != name]
+        placed = [tr for tr in engine.graph.inflows if getattr(tr, 'birth_on', None) is not None and ss.internals.conditions.modname(tr.birth_on.module) in members and ss.internals.conditions.modname(tr.birth_on.module) != name]
         if placed: # Its own state for the children of another disease's transition (ss.birth(when=)), which are all the births there are
             into = placed[0].dest[0].name
             tracks = [track for track in engine.tracks[into] if entered(track)]
-            if len(tracks) != 1 or len({(ss.conditions.modname(tr.birth_on.module), tr.birth_on.name, tr.dest[0].name) for tr in placed}) > 1:
+            if len(tracks) != 1 or len({(ss.internals.conditions.modname(tr.birth_on.module), tr.birth_on.name, tr.dest[0].name) for tr in placed}) > 1:
                 raise ss.CapabilityError(f'"{name}" places the children of another disease in "{into}", which cannot be done with its states tracked jointly with solver="{solver}" yet (people entering it are split between branches, or it places several transitions\' children).\n'
                                          f'     Run with solver="abm".')
         split = np.zeros(len(labels))
         split[engine.people_comps.index(tracks[0].first)] = 1.0 # Where people born to (or arriving in) the others start: in this disease's first state, as agents do, or where it places them
-        strat = ss.dimensions.Strat(name, labels, fractions=split, kind='disease')
+        strat = ss.internals.dimensions.Strat(name, labels, fractions=split, kind='disease')
         strat.holders = [n for n in members if n != name] # The diseases whose people have this dimension
         strat.state_levels = {state.name:[engine.people_comps.index(ind) for ind in engine.state_comps[state.name]] for state in engine.graph.people_states}
         strats.append(strat)
@@ -693,7 +693,7 @@ max_cv = 3 # A dwell time whose coefficient of variation is above this runs as a
 def dwell_cv(raw, sim):
     """ The coefficient of variation of a dwell time's distribution (NaN if it has no single value, as for parameters that are functions, or by group other than a Weibull's or gamma's scale) """
     try:
-        mean, std = ss.transitions.dwell_stats(raw, lambda val: convert(val, sim.unit_base))
+        mean, std = ss.internals.transitions.dwell_stats(raw, lambda val: convert(val, sim.unit_base))
     except ValueError: # A parameter by group: a Weibull's or a gamma's coefficient of variation depends only on its shape (e.g. a Weibull scaled by age)
         name = type(raw).__name__
         shape = raw.pars.get('shape') if name in ['weibull', 'gamma'] else None
@@ -729,7 +729,7 @@ def add_records(sim, rows):
         ingredient = rule.ingredient.format(**values)
         if ingredient.startswith('property:') and ingredient in [cap.ingredient for cap in sim.capabilities]:
             continue
-        fatal = 'asked' not in rule.engines and not isinstance(found.get('reason'), ss.modules.Preference)
+        fatal = 'asked' not in rule.engines and not isinstance(found.get('reason'), ss.internals.modules.Preference)
         sim.capabilities.append(sc.obj(ingredient=ingredient, reason=rule.message.format(**values), fatal=fatal, switch='raises' not in rule.engines))
     return
 
@@ -852,8 +852,8 @@ def several_givers(sim):
     """ A step triggered by a product delivered by several steps: the union of their people """
     deliveries = [mod for mod in sim.gathered if isinstance(mod, ss.Event)]
     for mod in deliveries:
-        for leaf in ss.conditions.event_leaves(mod._trigger) if isinstance(mod._trigger, ss.conditions.Cond) else []:
-            name = ss.conditions.modname(leaf.args[0]) if leaf.op == 'event' else None
+        for leaf in ss.internals.conditions.event_leaves(mod._trigger) if isinstance(mod._trigger, ss.internals.conditions.Cond) else []:
+            name = ss.internals.conditions.modname(leaf.args[0]) if leaf.op == 'event' else None
             givers = [d.name for d in deliveries if d.product is not None and d.product.name == name]
             if len(givers) > 1 and name not in [d.name for d in deliveries]:
                 yield dict(mod=mod, leaf=leaf, givers=sc.strjoin(givers))
@@ -875,7 +875,7 @@ def group_conditions(sim, mod):
     """ A condition of a delivery or a modifier (with `at_age=`, apart from the age) that no group can answer """
     aged = isinstance(mod, ss.Event) and mod._at_age is not None
     conds = [mod._who_given if aged and key == '_who_now' else getattr(mod, key, None) for key in ['_trigger', '_who_now']]
-    return [dict(reason=reason) for cond in conds for reason in ss.conditions.group_reasons(cond, sim)[:1]]
+    return [dict(reason=reason) for cond in conds for reason in ss.internals.conditions.group_reasons(cond, sim)[:1]]
 
 
 def kept_attrs(sim, mod):
@@ -898,7 +898,7 @@ def own_arrays(sim, mod):
 
 def reads_mother(sim, mod):
     """ Each person's mother, in a transition """
-    return next((dict(tr=tr) for tr in mod.graph.transitions.values() if ss.expressions.mothers_in([tr.rate, tr.dur, getattr(tr, '_who_now', None), tr._trigger] + sc.tolist(tr.p))), None)
+    return next((dict(tr=tr) for tr in mod.graph.transitions.values() if ss.internals.expressions.mothers_in([tr.rate, tr.dur, getattr(tr, '_who_now', None), tr._trigger] + sc.tolist(tr.p))), None)
 
 
 def uid_functions(sim, mod):
@@ -944,7 +944,7 @@ def value_props(sim, mod):
     """ A value that depends on a property of each person that is not a dimension """
     dims = dim_names(sim) # A property of people that is not a dimension is each person's own
     for leaf in mod.graph.leaves():
-        prop = isinstance(leaf, ss.expressions.Prop)
+        prop = isinstance(leaf, ss.internals.expressions.Prop)
         for name in (leaf.arrays if prop else []): # An array of a module written as code, e.g. hiv.cd4
             yield dict(prop=name, reason=f'a value in "{mod.name}" depends on {name}, an array of a module written as code, which only agents have')
         for name in leaf.names if prop else leaf.raw.dims if isinstance(leaf, ss.par) and isinstance(leaf.raw, ss.by) else []:
@@ -975,14 +975,14 @@ def far_dwell(sim, mod, tr):
     if not isinstance(raw, ss.Dist) or isinstance(raw, ss.expon):
         return None
     fixed = isinstance(raw, ss.constant) and tr.stages is None # A fixed delay, which is a conveyor (see ss.solvers.numba.compartmental.convey())
-    exact = fixed or tr.stages is not None or ss.transitions.exact_stages(raw) is not None
+    exact = fixed or tr.stages is not None or ss.internals.transitions.exact_stages(raw) is not None
     how = beyond_stages(raw, exact, sim)
     return dict(kind=type(raw).__name__, how=how) if how else None
 
 
 def dwell_changer(sim, mod, tr):
     """ A modifier of a dwell time that is a distribution, laid out once as compartments: see `Engine.dwell_mods()`, which can only refuse it once the modifiers are found, after the solver is chosen """
-    if not isinstance(ss.transitions.by_dist(None if tr.dur is None else tr.dur.raw), ss.Dist):
+    if not isinstance(ss.internals.transitions.by_dist(None if tr.dur is None else tr.dur.raw), ss.Dist):
         return None
     for m in list(sim.pars.interventions.values()) + list(sim.pars.connectors.values()):
         if isinstance(m, ss.modify) and getattr(m.target_module, 'name', m.target_module) == mod.name and m.target_kind in ['par', None] and m.target_name == getattr(tr.dur, 'name', None):
@@ -998,9 +998,9 @@ def trigger_kind(sim, mod, tr):
     elif trig.event:
         if ss.solvers.compartmental.synced_event(tr, sim, mod.name) is not None:
             return None
-        elif not (trig.x.args[0] in ['tr', 'to'] and ss.conditions.modname(getattr(trig.x.args[1], 'module', None)) in [None, mod.name]):
+        elif not (trig.x.args[0] in ['tr', 'to'] and ss.internals.conditions.modname(getattr(trig.x.args[1], 'module', None)) in [None, mod.name]):
             return 'event'
-    if (callable(trig.x) and not isinstance(trig.x, ss.conditions.Cond)) or any(isinstance(leaf, ss.conditions.Event) and leaf.args[0] not in ['tr', 'to'] for leaf in ss.conditions.event_leaves(trig.x)):
+    if (callable(trig.x) and not isinstance(trig.x, ss.internals.conditions.Cond)) or any(isinstance(leaf, ss.internals.conditions.Event) and leaf.args[0] not in ['tr', 'to'] for leaf in ss.internals.conditions.event_leaves(trig.x)):
         return 'code'
     return None
 
@@ -1022,22 +1022,22 @@ def same_people_dwells(sim, mod):
 
 
 def timed_transfers(mod):
-    """ The transfers of a module with a time drawn for each person, as Erlang stages (see `ss.dimensions.transfer_stages()`), and each one's distribution """
+    """ The transfers of a module with a time drawn for each person, as Erlang stages (see `ss.internals.dimensions.transfer_stages()`), and each one's distribution """
     for name,tf in mod.graph.transfers.items():
-        raw = ss.transitions.by_dist(getattr(tf.dur, 'raw', None))
+        raw = ss.internals.transitions.by_dist(getattr(tf.dur, 'raw', None))
         if isinstance(raw, ss.Dist) and not isinstance(raw, ss.expon):
             yield name, raw
 
 
 def varying_transfers(sim, mod):
     """ A transfer whose `dur=` has parameters by group or person """
-    return [dict(name=name, kind=type(raw).__name__) for name,raw in timed_transfers(mod) if ss.transitions.varying_pars(raw)]
+    return [dict(name=name, kind=type(raw).__name__) for name,raw in timed_transfers(mod) if ss.internals.transitions.varying_pars(raw)]
 
 
 def far_transfers(sim, mod):
     """ A transfer's `dur=` that Erlang stages cannot follow, or with `ss.options.approximations="error"`, not exactly """
     for name,raw in timed_transfers(mod):
-        how = None if ss.transitions.varying_pars(raw) else beyond_stages(raw, ss.transitions.exact_stages(raw) is not None, sim)
+        how = None if ss.internals.transitions.varying_pars(raw) else beyond_stages(raw, ss.internals.transitions.exact_stages(raw) is not None, sim)
         if how:
             yield dict(name=name, kind=type(raw).__name__, how=how)
 
@@ -1150,14 +1150,14 @@ layouts = [ # What the layout of the compartments refuses, found by making it (s
 def modifier_steps(mod):
     """ Why a modifier needs a step of its own, as words for own_steps() """
     def has_op(cond, op):
-        return isinstance(cond, ss.conditions.Cond) and (cond.op == op or (cond.op not in ss.conditions.leaves and any(has_op(arg, op) for arg in cond.args)))
+        return isinstance(cond, ss.internals.conditions.Cond) and (cond.op == op or (cond.op not in ss.internals.conditions.leaves and any(has_op(arg, op) for arg in cond.args)))
     if mod.hold is not None or mod.until is not None:
         return 'a modifier with until=, which remembers whether it is on'
-    elif callable(mod._who_now) and not isinstance(mod._who_now, ss.conditions.Cond):
+    elif callable(mod._who_now) and not isinstance(mod._who_now, ss.internals.conditions.Cond):
         return 'a modifier with a function as its who='
     elif has_op(mod._who_now, 'incidence'):
         return 'a modifier with a condition on incidence over a period, which is counted in Python'
-    elif callable(mod.amount) and not isinstance(mod.amount, ss.parameters.TimeValue):
+    elif callable(mod.amount) and not isinstance(mod.amount, ss.internals.parameters.TimeValue):
         return 'a modifier with a function as its amount'
     return 'a modifier with until=, a function as its who= or amount, a condition on incidence over a period, or a time series that does not hold its value'
 
@@ -1189,17 +1189,17 @@ def stepped_modifier(sim, mod):
 def weighted_rate(sim, mod):
     """
     A count of another disease, or the coverage of a product, in a rate or a dwell time, counted in Python once a step (see `init_program()`); or a
-    weighted count that the kernels do not take as part of the rate: of diseases tracked jointly, or inside a parameter that holds an expression, as a dwell time can (a rate held in one is that rate: see `ss.expressions.unheld()`)
+    weighted count that the kernels do not take as part of the rate: of diseases tracked jointly, or inside a parameter that holds an expression, as a dwell time can (a rate held in one is that rate: see `ss.internals.expressions.unheld()`)
     """
-    count = lambda leaf: isinstance(leaf, ss.expressions.Count)
+    count = lambda leaf: isinstance(leaf, ss.internals.expressions.Count)
     other = lambda leaf: count(leaf) and mod.engine.split_states(leaf.states)[1]
     def leaves(expr, held=False): # Including those inside a parameter that holds an expression, as a dwell time written as one is held, with whether they are
         for leaf in expr.leaves:
             yield leaf, held
-            if isinstance(leaf, ss.par) and isinstance(leaf.raw, ss.expressions.Expr):
+            if isinstance(leaf, ss.par) and isinstance(leaf.raw, ss.internals.expressions.Expr):
                 yield from leaves(leaf.raw, True)
-    stepped = lambda leaf, held: other(leaf) or isinstance(leaf, ss.expressions.HeldFrac) or (count(leaf) and leaf.weighted and (held or mod.engine.joint is not None))
-    leaf = next((leaf for tr in mod.graph.transitions.values() for expr in [tr.rate, tr.dur] if isinstance(expr, ss.expressions.Expr) for leaf,held in leaves(expr) if stepped(leaf, held)), None)
+    stepped = lambda leaf, held: other(leaf) or isinstance(leaf, ss.internals.expressions.HeldFrac) or (count(leaf) and leaf.weighted and (held or mod.engine.joint is not None))
+    leaf = next((leaf for tr in mod.graph.transitions.values() for expr in [tr.rate, tr.dur] if isinstance(expr, ss.internals.expressions.Expr) for leaf,held in leaves(expr) if stepped(leaf, held)), None)
     return None if leaf is None else dict(leaf=leaf, what='a count of another disease' if other(leaf) else 'a weighted count' if count(leaf) else 'the coverage of a product')
 
 
@@ -1259,8 +1259,8 @@ def step_function(sim, mod):
     """ A value that is a function of the sim, called each step """
     graph = mod.graph
     exprs = [p for tr in graph.transitions.values() for p in sc.tolist(tr.p) if p is not None] # The values that are read once for the whole run
-    exprs += [w for info in mod.engine.outcomes.values() for key,w in info.sources if isinstance(w, ss.expressions.Expr)]
-    funcs = [p for p in graph.all_pars() if callable(p.raw) and not isinstance(p.raw, (ss.Dist, ss.parameters.TimeValue))]
+    exprs += [w for info in mod.engine.outcomes.values() for key,w in info.sources if isinstance(w, ss.internals.expressions.Expr)]
+    funcs = [p for p in graph.all_pars() if callable(p.raw) and not isinstance(p.raw, (ss.Dist, ss.internals.parameters.TimeValue))]
     tabled = mod.engine.compartmental and mod.engine.time_branches() # Branch probabilities that vary in time, which the kernels take from the tables (see Compartmental.init_branches())
     funcs += [leaf for expr in exprs for leaf in expr.leaves if not (isinstance(leaf, ss.par) and (isinstance(leaf.raw, ss.Dist) or not callable(leaf.raw) or (tabled and ss.solvers.compartmental.timed(leaf))))]
     return dict(name=getattr(funcs[0], 'name', None) or getattr(getattr(funcs[0], 'raw', None), '__name__', 'a value')) if funcs else None
@@ -1311,6 +1311,8 @@ jax = [ # What stops JAX taking a whole run of the ODE
     Rule('declared', certain_rate, COMPILED, '"{mod.name}" has a probability of 1 over a period ({name}), an infinite rate, which a whole compiled run takes as everyone moving at once'),
     Rule('declared', lambda sim, mod: [dict(name=name) for name,tf in mod.graph.transfers.items() if mod.engine.par_transfer(tf)][:1], COMPILED, 'the rate of the transfer "{name}" of "{mod.name}" changes in time, which only the kernels take at each step'),
     Rule('declared', lambda sim, mod: mod.engine.compartmental and mod.engine.time_branches(), COMPILED, 'a branch probability of "{mod.name}" changes in time, which only the kernels take at each step'),
+    Rule('sim', lambda sim: sim.contact_rates.varying_amount() is not None, COMPILED, 'the movement between places changes in time, which only the kernels take at each step'),
+    Rule('declared', lambda sim, mod: [dict(name=name) for name,tr in mod.graph.transitions.items() if tr.capacity is not None][:1], COMPILED, '"{name}" of "{mod.name}" has a capacity, which only the kernels hold it to'),
 ]
 
 rules = capabilities + layouts + compiled + fixed + jax # The whole table, as solver_table() shows it
@@ -1327,7 +1329,7 @@ def as_ode(sim, **kwargs):
         kwargs = dict(n_agents=None, total_pop=sim.pars.total_pop) | kwargs
     new = sim.new(solver='ode', **kwargs)
     if sim.initialized: # Parameters set since the sim was initialized (sim.diseases.sir.pars.beta = 0.5), which sim.new() leaves out
-        modules = lambda s: {mod.name:mod for kind in ss.simpars.module_kinds() for mod in sc.tolist(s.pars.get(kind)) if isinstance(getattr(mod, 'pars', None), ss.Pars)}
+        modules = lambda s: {mod.name:mod for kind in ss.internals.simpars.module_kinds() for mod in sc.tolist(s.pars.get(kind)) if isinstance(getattr(mod, 'pars', None), ss.Pars)}
         base, copies = modules(sim._before_init), modules(new)
         for mod in sim.modules:
             if mod.name in base and mod.name in copies:
@@ -1342,11 +1344,15 @@ def model_ode(sim):
     """ The model as an ODE, initialized, without the interventions (for `R0()` and `describe()`, which are before any intervention), so over the model's own groups, not those deliveries add (e.g. has_vaccine); with them if the model needs them (e.g. a rate that reads a delivery) """
     delivered = {mod.name for mod in sim.interventions()} | {mod.product.name for mod in sim.interventions() if getattr(mod, 'product', None) is not None}
     def owner(arg): # The module a condition refers to, e.g. an event of a delivery (vx.ever)
-        arg = arg.module if isinstance(arg, ss.conditions.Event) else arg.args[0] if isinstance(arg, ss.conditions.Cond) and arg.args else arg
-        return ss.conditions.modname(arg) if isinstance(arg, (str, ss.Module)) else None
+        arg = arg.module if isinstance(arg, ss.internals.conditions.Event) else arg.args[0] if isinstance(arg, ss.internals.conditions.Cond) and arg.args else arg
+        return ss.internals.conditions.modname(arg) if isinstance(arg, (str, ss.Module)) else None
     graphs = [[vars(tr) for tr in mod.graph.transitions.values()] + [mod.graph.attrs, mod.graph.exprs] for mod in sim.declared]
-    reads = any(owner(arg) in delivered for part in ss.expressions.nodes(graphs) if isinstance(part, ss.conditions.Cond) for arg in part.args[:1])
-    return as_ode(sim, verbose=0, **({} if reads else dict(interventions=None))).init()
+    reads = any(owner(arg) in delivered for part in ss.internals.expressions.nodes(graphs) if isinstance(part, ss.internals.conditions.Cond) for arg in part.args[:1])
+    kwargs = {} if reads else dict(interventions=None)
+    by_sex = any(isinstance(net, ss.DegreeNet) and net.groups is not None and set(net.groups) <= {'male', 'female'} for net in sim.all_networks().values())
+    if by_sex and not any(strat.female is not None for strat in sim.groups.strats): # Partnerships between the sexes, which agents keep without it, need sex as a dimension as compartments (see ss.solvers.ContactRates.partnerships())
+        kwargs['stratify'] = dict(sim.pars.stratify or {}, sex=['female', 'male'])
+    return as_ode(sim, verbose=0, **kwargs).init()
 
 
 def in_proportions(sim):
