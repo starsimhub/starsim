@@ -2961,7 +2961,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
 
     @property
     def euler(self):
-        return isinstance(self.sim.solver, ss.solvers.ode) and self.sim.solver.integrator in ('euler', 'map') # Values at the start of the step
+        return isinstance(self.sim.solver, ss.solvers.ode) and self.sim.solver.integrator in ('euler', 'discrete') # Values at the start of the step
 
     def at_middle(self):
         """ Take values that vary smoothly in time at the middle of the step, which runs from time point `ti` to the next, as `tables()` does, so that a stepped run takes the same values as a whole one """

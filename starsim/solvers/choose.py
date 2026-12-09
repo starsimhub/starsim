@@ -84,16 +84,16 @@ class ode(Solver):
     The ODE solver (deterministic compartments: the average epidemic, with no randomness), with its options: `ss.Sim(solver=ss.solvers.ode(integrator='euler', substeps=1))`; `solver='ode'` is the same with the defaults
 
     Args:
-        integrator (str): the scheme: 'rk4' (fourth-order Runge–Kutta, the default: accurate at a coarse step), 'euler' (simpler and less accurate; use it to match a model written with Euler steps), or 'map' (the discrete-time map: each step taken whole, with 1 − exp(−rate·dt) of each compartment leaving it, shared between its exits by rate, the rates as at the start of the step; the expected value of `ss.solvers.binomial(substeps=1)`, and the form of a model written in discrete time, such as the renewal equation of EpiEstim and EpiNow2 with `dwells='exact'`; with `substeps=n`, each substep is taken this way, the exponential Euler method, which never empties a compartment by more than everyone in it at any step)
-        substeps (int): the number of substeps per timestep (default: enough that no compartment turns over, or grows through its inflows, by more than a quarter in one). More is more accurate and slower. With `integrator='map'`, the default is 1. With `integrator='euler'`, `substeps=1` takes each step whole, as a model written in discrete time does, e.g. to reproduce another model's numbers
+        integrator (str): the scheme: 'rk4' (fourth-order Runge–Kutta, the default: accurate at a coarse step), 'euler' (simpler and less accurate; use it to match a model written with Euler steps), or 'discrete' (the discrete-time model: each step taken whole, with 1 − exp(−rate·dt) of each compartment leaving it, shared between its exits by rate, the rates as at the start of the step; the expected value of `ss.solvers.binomial(substeps=1)`, and the form of a model written in discrete time, such as the renewal equation of EpiEstim and EpiNow2 with `dwells='exact'`; with `substeps=n`, each substep is taken this way, the exponential Euler method, which never empties a compartment by more than everyone in it at any step)
+        substeps (int): the number of substeps per timestep (default: enough that no compartment turns over, or grows through its inflows, by more than a quarter in one). More is more accurate and slower. With `integrator='discrete'`, the default is 1. With `integrator='euler'`, `substeps=1` takes each step whole, as a model written in discrete time does, e.g. to reproduce another model's numbers
         dwells (str): how the time spent in a state is modeled: 'stages' (the default: as Erlang stages, or exponential, which is fast) or 'exact' (the duration's own distribution, e.g. a fixed 5 days, as a conveyor of whole steps at its own chance of leaving: an integro-differential model, which under `branching=True` is the renewal equation; see the user guide on branching processes). Use 'exact' when the shape of the duration matters, e.g. a fixed incubation period
     """
     name = 'ode'
-    options = dict(integrator=('rk4', ['rk4', 'euler', 'map']), substeps=(None, None), dwells=('stages', ['stages', 'exact']))
+    options = dict(integrator=('rk4', ['rk4', 'euler', 'discrete']), substeps=(None, None), dwells=('stages', ['stages', 'exact']))
     example = "ss.solvers.ode(integrator='euler', substeps=4)"
 
     def __init__(self, *, integrator='rk4', substeps=None, dwells='stages'):
-        if integrator == 'map' and substeps is None: # The map takes each step whole unless told otherwise
+        if integrator == 'discrete' and substeps is None: # The discrete-time model takes each step whole unless told otherwise
             substeps = 1
         super().__init__(integrator=integrator, substeps=substeps, dwells=dwells)
 
@@ -139,7 +139,7 @@ class abm(Solver):
         stepping (str): how the agents of a declared module are stepped (default None: as the module's class suggests, else 'midstep'):
 
             - 'midstep': by steps, with those who arrive in a state during a step facing its rates for the rest of it, which is the more exact at a coarse step
-            - 'wholestep': by steps, with rates over whole steps only, for those in the state at the start of the step, as code with `ss.bernoulli()` takes them: faster, and a little less exact at a coarse step; use it to match a model written as code
+            - 'wholestep': a discrete-time model, as a plain coded model would be written: everything is read at the start of a step and takes effect at its end, every rate leaves with 1 − exp(−rate·dt) a step, and stays are whole steps (rounded up); on average this is `ss.solvers.ode(integrator='discrete')`, as a comparator
             - 'events': event by event in continuous time within each step (a prototype)
 
         rescale (bool/dict): dynamic rescaling of agents, as in Covasim (default False): each agent starts standing for one person, and the number grows to `sim.pop_scale` as the agents are infected, with some made naive again each time. This keeps the detail of a small outbreak in a large population without an agent per person. True, or a dict of its options, `dict(threshold=0.05, factor=1.2)` (the defaults): the fraction of agents who are not naive that triggers rescaling, and the least factor by which the scale grows each time
@@ -351,7 +351,7 @@ def choose_solver(sim):
     elif getattr(solver, 'dwells', None) == 'exact': # The ODE, with each dwell time as it is rather than as Erlang stages
         reason = 'requested (as an integro-differential model)'
     elif solver.agents and solver.stepping is not None: # Agents in a particular way, for every declared module without its own (see agent_solver())
-        how = dict(midstep='those who arrive during a step face its rates for the rest of it', wholestep='rates over whole steps only', events='by events, in continuous time')[solver.stepping]
+        how = dict(midstep='those who arrive during a step face its rates for the rest of it', wholestep='a discrete-time model, in whole steps', events='by events, in continuous time')[solver.stepping]
         reason = f'requested ({how})'
     else:
         reason = 'requested'

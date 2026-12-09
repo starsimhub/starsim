@@ -67,7 +67,7 @@ skip_solver = dict(screening=dict(gillespie='rounds of a delivery need a step'))
 closed = ['sir', 'seir', 'erlang', 'lognormal', 'ages', 'patches', 'vaccination', 'screening', 'flu_rsv', 'age_vaccine', 'patch_matrix'] # No births, deaths, or flows to ss.dead
 n_seeds = 10 # Runs of each stochastic solver, so the standard error of their mean is a third of one run's spread
 z = 4 # Standard errors allowed: with the error estimated from 10 runs, about 3 comparisons in 1,000 would fail by chance on this alone, and far fewer with the allowances below
-whole_steps = 2 # Agents and the chain binomial take each step whole, as the ODE's map does (`ss.solvers.ode(integrator='map')`), so differ from the ODE by an amount of order dt, as the map does; by up to twice as much, since they date what happens within a step differently
+whole_steps = 2 # Agents and the chain binomial take each step whole, as the ODE's discrete-time model does (`ss.solvers.ode(integrator='discrete')`), so differ from the ODE by an amount of order dt, as it does; by up to twice as much, since they date what happens within a step differently
 stochastic_gap = 0.02 # The mean of random runs differs from the ODE, their deterministic limit, through the randomness of the start and of extinctions: about 1/sqrt(n) for n agents (5,000 here), of the scale
 substep_gap = dict(binomial=0.05) # People who arrive in a compartment within a chain binomial's substep leave it from the next, a bias that its substeps keep to about 5% whatever the step (see `binomial_substeps()` in `ss.solvers.Compartmental`): e.g. 3% in an endemic SIS
 
@@ -87,7 +87,7 @@ def state_means(sim):
 def test_solvers_agree(name, step):
     """
     Every solver agrees with the ODE on the mean of each state, at the model's own step (typical) and a quarter of it
-    (fine), within standard errors plus an allowance of order dt measured on the model itself (the map's difference from
+    (fine), within standard errors plus an allowance of order dt measured on the model itself (the discrete-time model's difference from
     the ODE at that step); and a closed model keeps its population under every solver
     """
     make = corpus.models[name]
@@ -95,7 +95,7 @@ def test_solvers_agree(name, step):
     if step == 'fine':
         kw['dt'] = make(solver='ode').init().t.dt/4
     ode = state_means(make(solver='ode', **kw).run())
-    gap = {key:abs(val - ode[key]) for key,val in state_means(make(solver=ss.solvers.ode(integrator='map'), **kw).run()).items()}
+    gap = {key:abs(val - ode[key]) for key,val in state_means(make(solver=ss.solvers.ode(integrator='discrete'), **kw).run()).items()}
     floor = 0.1*max(ode.values()) # A small state is compared with a tenth of the largest, so its noise does not fail it
     for solver in stochastic:
         if solver in skip_solver.get(name, {}):

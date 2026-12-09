@@ -82,7 +82,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
 
     A disease's own `solver=` is useful when one disease of a sim needs a different way of running as agents from the others:
 
-    - `ss.solvers.abm(stepping='wholestep')`: by steps, with rates applied over whole steps to those in the state at the start of the step, as code with `ss.bernoulli()` does; faster, and a little less exact when the step is coarse
+    - `ss.solvers.abm(stepping='wholestep')`: a discrete-time model, as code with `ss.bernoulli()` would usually be written: everything read at the start of a step takes effect at its end, and stays are whole steps; on average `ss.solvers.ode(integrator='discrete')`
     - `ss.solvers.abm(stepping='events')`: event by event, in continuous time
     - by default: the sim's, if it names a step; else the class's `suggested_solver` (e.g. `suggested_solver = ss.solvers.abm(stepping='wholestep')` in the class body); else `'midstep'` (see `ss.solvers.abm()` and `ss.solvers.agent_solver()`)
 
@@ -1136,8 +1136,9 @@ class AgentDisease(Disease):
     An infection in a step is counted in transmission from the next step, so the infectious course scheduled from it starts
     there: schedule a move `dur` steps after it at `self.ti + 1 + dur`, in an `ss.TimeArr`, and take it when `due()`. A latent
     period, which does not transmit, starts halfway through the step, when the infection happened on average:
-    `self.ti + 0.5 + dur`. The seeds are dated by the step before the first (`self.ti` is -1 while they are set), so they
-    have the same course.
+    `self.ti + 0.5 + dur`. These make it match the same disease declared, and the ODE (`self.ti + dur` is not wrong, but
+    makes each infectious stay a step shorter: see the user guide on time). The seeds are dated by the step before the
+    first (`self.ti` is -1 while they are set), so they have the same course.
 
     A disease that can be written as states and transitions is shorter declared (see `ss.SIR`), and runs with every solver;
     strains (`ss.Strains`) are only for a declared disease.

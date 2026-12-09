@@ -1705,7 +1705,7 @@ class Engine(Effects):
     def note_fast_steps(self):
         """ See `note_steps()`: which notes apply to the solver """
         solver = self.sim.solver
-        euler = isinstance(solver, ss.solvers.ode) and solver.integrator in ('euler', 'map') and solver.substeps is not None # Euler with steps of a given size, or the map (whole steps); otherwise the ODE takes enough substeps
+        euler = isinstance(solver, ss.solvers.ode) and solver.integrator in ('euler', 'discrete') and solver.substeps is not None # Euler with steps of a given size, or the discrete-time model (whole steps); otherwise the ODE takes enough substeps
         self.note_density()
         self.note_smoothing()
         if solver.agents or euler:
@@ -1751,7 +1751,7 @@ class Engine(Effects):
         return
 
     def note_fast(self, euler):
-        """ For agents, the ODE's map, and Euler with steps of a given size, which take whole steps: say which transitions are fast compared with the step """
+        """ For agents, the ODE's discrete-time model, and Euler with steps of a given size, which take whole steps: say which transitions are fast compared with the step """
         sim = self.sim
         unit = sim._unit_name
         inflows = [tr.name for tr in self.graph.inflows] # Their rate is a number of people per unit time, so nobody leaves

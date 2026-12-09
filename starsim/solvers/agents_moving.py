@@ -764,9 +764,12 @@ class Moving:
         """
         Dwell times (in a state, or before a delayed move or a transfer) as whole numbers of steps, rounded up or down at random in proportion
         by each agent's phase, as `ss.TimeArr.due()` rounds a time (see `ss.People.phase()`; 0.2 steps is 0 steps for 80% of agents and
-        1 step for 20%), so their mean is kept; a dwell of 0 (dur=0) stays 0, a move in the step people enter
+        1 step for 20%), so their mean is kept; a dwell of 0 (dur=0) stays 0, a move in the step people enter. With `stepping='wholestep'`,
+        rounded up instead, as a discrete-time model takes a stay: so a dwell drawn from a rate leaves with 1 − exp(−rate·dt) a step,
+        as the rate itself does (see `ss.solvers.abm()`)
         """
-        return np.floor(np.asarray(dur, dtype=float)/(dt or self.dt) + self.sim.people.phase(uids))
+        steps = np.asarray(dur, dtype=float)/(dt or self.dt)
+        return np.ceil(steps - 1e-9) if self.wholestep else np.floor(steps + self.sim.people.phase(uids)) # Not a step more for rounding error
 
     def step_key(self):
         return step_key(self.mod)
@@ -1093,7 +1096,7 @@ class Moving:
             entered = np.floor(entered)
         loops = self.loops_of[name]
         exit = mod[f'exit_{name}']
-        if not loops.any() and ti_exit.raw.dtype in (np.float32, np.float64) and exit.raw.dtype == which.dtype and exit.shared is None: # The usual case: in one pass over them
+        if not loops.any() and not self.wholestep and ti_exit.raw.dtype in (np.float32, np.float64) and exit.raw.dtype == which.dtype and exit.shared is None: # The usual case: in one pass over them
             people = self.sim.people
             slots = people.slot_raw()
             ss.solvers.numba.passes.set_exits(np.asarray(new), np.asarray(best, dtype=float), np.atleast_1d(np.asarray(entered, dtype=float)), no_groups if slots is None else slots,

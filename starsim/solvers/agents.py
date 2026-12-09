@@ -123,7 +123,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         graph = self.graph
         self.init_bookkeeping()
         self.init_dims()
-        self.wholestep = agent_solver(mod, self.sim) == 'wholestep' # Each rate acts only over whole steps, on those in the state at the start of the step (see draw_competing())
+        self.wholestep = agent_solver(mod, self.sim) == 'wholestep' # A discrete-time model: everything read at the start of a step takes effect at its end, rates over whole steps on those in the state at its start, stays rounded up to whole steps, and a latent stay starting at the step's end (see enter())
         for obj in list(graph.states.values()) + list(graph.attrs.values()): # Remove the declarations, which are replaced by their run-time form
             if obj.name in mod.__dict__:
                 delattr(mod, obj.name)
@@ -166,7 +166,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                 todo.append(d)
         hazards = {state.name:[tr for tr in graph.exits[state.name].hazards if not tr.undriven and not self.never(tr)] for state in graph.people_states} # The rates out of each state; a transition with no driver (or a rate of 0 for the run) is only by intervention, so nothing to draw
         self.halved = set() if self.wholestep else infected & {s.name for s in graph.infectious if hazards[s.name]}
-        self.midway = infected - {s.name for s in graph.infectious} # The states people can enter by an infection that are not sources of it (a latent state), whose stays start halfway through the step: see enter()
+        self.midway = set() if self.wholestep else infected - {s.name for s in graph.infectious} # The states people can enter by an infection that are not sources of it (a latent state), whose stays start halfway through the step: see enter()
         self.late = set() # The states with a late_ array: see enter()
         unkept = [state.name for state in graph.people_states if read is not None and not state.keep_time and state.name not in read and state.name not in self.scheduled and state.name not in clocked and not any(getattr(tr, 'min_stay', None) is not None for tr in graph.exits[state.name].hazards)]
         exited = {s.name for tr in graph.transitions.values() if any(getattr(d, 'people', False) for d in (tr.dest or [])) for s in (tr.source or []) if getattr(s, 'people', False)}

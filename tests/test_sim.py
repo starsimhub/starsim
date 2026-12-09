@@ -414,12 +414,12 @@ def test_module_names():
 
 #%% Solvers and what a run says
 
-def test_ode_map():
-    """ The ODE's map integrator: each step whole, 1 - exp(-rate*dt) of each compartment leaving it, shared by rate, the rates as at the start of the step; compiled """
+def test_ode_discrete():
+    """ The ODE's discrete-time model: each step whole, 1 - exp(-rate*dt) of each compartment leaving it, shared by rate, the rates as at the start of the step; compiled """
     S, I, R, D = ss.states(4)
     beta, gamma, mu, dt = 0.4, 0.1, 0.02, 2.0
     dis = ss.Disease(S >> I @ ss.perday(beta)*I.frac, I >> R @ ss.perday(gamma), I >> D @ ss.perday(mu), init=dict(S=0.99, I=0.01), name='x')
-    sim = ss.Sim(dis, total_pop=1.0, unit='day', dt=ss.days(dt), stop=ss.days(60), verbose=0, solver=ss.solvers.ode(integrator='map'))
+    sim = ss.Sim(dis, total_pop=1.0, unit='day', dt=ss.days(dt), stop=ss.days(60), verbose=0, solver=ss.solvers.ode(integrator='discrete'))
     sim.init()
     assert sim._compiled_reason() is None and sim.solver.substeps == 1
     sim.run()
@@ -432,11 +432,21 @@ def test_ode_map():
         expect.append(s)
     assert np.allclose(sim.results.x.S.values, expect, rtol=1e-12, atol=0)
     assert np.isclose(sim.results.x.D.values[-1], d, rtol=1e-12)
-    run = lambda step, n: ss.Sim(dis, total_pop=1.0, unit='day', dt=ss.days(step), stop=ss.days(60), verbose=0, solver=ss.solvers.ode(integrator='map', substeps=n)).run().results.x.S.values
-    assert np.allclose(run(dt, 2), run(dt/2, 1)[::2], rtol=1e-12, atol=0) # With substeps, each substep is taken as the map (exponential Euler)
+    run = lambda step, n: ss.Sim(dis, total_pop=1.0, unit='day', dt=ss.days(step), stop=ss.days(60), verbose=0, solver=ss.solvers.ode(integrator='discrete', substeps=n)).run().results.x.S.values
+    assert np.allclose(run(dt, 2), run(dt/2, 1)[::2], rtol=1e-12, atol=0) # With substeps, each substep is taken this way (exponential Euler)
     ode = ss.Sim(dis, total_pop=1.0, unit='day', dt=ss.days(dt), stop=ss.days(60), verbose=0, solver='ode').run().results.x.S.values
     assert np.abs(run(dt, 50) - ode).max() < 0.1*np.abs(run(dt, 1) - ode).max() # More substeps approach the ODE
     return sim
+
+
+def test_abm_discrete():
+    """ Agents as a discrete-time model, `ss.solvers.abm(stepping='wholestep')`, are on average the ODE's, `ss.solvers.ode(integrator='discrete')`, whose final size differs from the continuous-time ODE's by 6% here """
+    S, E, I, R = ss.states('S E I R')
+    dis = ss.Disease(S >> E @ ss.perday(0.4)*I.frac, E >> I @ ss.days(4), I >> R @ ss.perday(0.2), init=dict(S=0.99, I=0.01), name='x')
+    final = lambda solver, **kw: ss.Sim(dis, unit='day', stop=150, verbose=0, solver=solver, **kw).run().results.x.R.values[-1]
+    ode = final(ss.solvers.ode(integrator='discrete'), total_pop=1.0)
+    assert abs(final(ss.solvers.abm(stepping='wholestep'), n_agents=20_000)/20_000/ode - 1) < 0.02
+    return
 
 
 
@@ -453,7 +463,7 @@ def test_solver_options():
     for make_solver in [lambda: ss.solvers.gillespie(substeps=2), lambda: ss.solvers.tau(foo=1)]: # An option a solver has none of is not dropped
         with pytest.raises(TypeError):
             make_solver()
-    assert ss.solvers.ode(integrator='map').substeps == 1 and ss.solvers.ode(integrator='map', substeps=3).substeps == 3 # The map takes each step whole unless given substeps
+    assert ss.solvers.ode(integrator='discrete').substeps == 1 and ss.solvers.ode(integrator='discrete', substeps=3).substeps == 3 # The discrete-time model takes each step whole unless given substeps
     named = ss.solvers.abm(stepping='midstep') # A step named as the default still overrides a module's suggested step, so it is not the same as abm()
     assert named != ss.solvers.abm() and repr(named) == "ss.solvers.abm(stepping='midstep')" and ss.solvers.abm(stepping='events') == ss.solvers.abm(stepping='events')
     agents = ss.Sim(make(), solver='abm', n_agents=500, total_pop=5000, unit='day', stop=5, verbose=0).init()

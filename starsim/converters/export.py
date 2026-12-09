@@ -638,7 +638,7 @@ def to_odin(sim):
 
 numpy_funcs = dict(exp='np.exp', log='np.log', sqrt='np.sqrt', absolute='abs', sin='np.sin', cos='np.cos', floor='np.floor', ceiling='np.ceil', minimum='np.minimum', min='np.minimum', maximum='np.maximum', max='np.maximum', where='np.where')
 
-# The step of each solver, as the script has it; what varies in time is taken at the middle of the step, as Starsim does (at its start for Euler's method and the map, which read everything there)
+# The step of each solver, as the script has it; what varies in time is taken at the middle of the step, as Starsim does (at its start for Euler's method and the discrete-time model, which read everything there)
 python_steps = dict(
     rk4 = '''
 def step(y, t, dt, pars, substeps={substeps}):
@@ -711,7 +711,7 @@ def step(y, t, dt, pars, substeps={substeps}):
     return y, total
 ''',
 )
-python_steps['map'] = python_steps['euler']
+python_steps['discrete'] = python_steps['euler']
 
 
 def to_python(sim, die=True):
@@ -721,7 +721,7 @@ def to_python(sim, die=True):
     The script has the parameters, the initial compartments, each flow's source and destination,
     `flows(t, y, pars)` (the people in each flow per unit of time) and `deriv(t, y, pars)` (the
     ODE's right-hand side), and `run()`, which steps the model as the sim's solver does
-    (the ODE by RK4, Euler, or the map, or the chain binomial) and returns the sim's results for each state and
+    (the ODE by RK4, Euler, or the discrete-time model, or the chain binomial) and returns the sim's results for each state and
     transition. An ODE gives the sim's numbers (to rounding, or to about a millionth when Starsim chooses the substeps);
     the chain binomial, their distribution. What the script cannot run as the sim does
     (a coded module, an intervention, a stratification, ...) is an error, naming it; with `die=False`, the rest
@@ -747,7 +747,7 @@ def to_python(sim, die=True):
     staged = [name for name in flat.states if len(counted(name, flat.exprs)) > 1]
     if kind == 'binomial' and staged:
         lost.append(f'changed: the script\'s chain binomial moves people one stage of {sc.strjoin(staged)} a substep, where the sim moves them through as many as they pass; it keeps them there longer when a stage is short against the substep (give the sim more substeps= to narrow it)')
-    method = dict(euler="Euler's method, with a compartment's flows out scaled down together if they would take more than everyone in it in a substep", map='the discrete-time map, with 1 - exp(-x) of each compartment leaving it in a substep, x its rate out times the substep, shared between its flows by rate')
+    method = dict(euler="Euler's method, with a compartment's flows out scaled down together if they would take more than everyone in it in a substep", discrete='the discrete-time model, with 1 - exp(-x) of each compartment leaving it in a substep, x its rate out times the substep, shared between its flows by rate')
     scale = dict(euler='1/np.maximum(x, 1)', map='-np.expm1(-x)/np.where(x > 0, x, 1) # (A compartment with none leaving has no flows to scale)')
     step = python_steps[kind].format(substeps=substeps, method=method.get(kind), scale=scale.get(kind), infectious=flat.infectious)
 
@@ -784,7 +784,7 @@ def to_python(sim, die=True):
             results.update({f'{key}.{dst or "dead"}':' + '.join(f for d,f in items if d == dst) for dst in dsts})
     results.update({k:stored(v) for k,v in flat.results.items()})
     start = f', which starts on {t.date}' if t.date is not None else f', which starts at {t.start:n}' if t.start else ''
-    solved = dict(rk4='fourth-order Runge-Kutta', auto='SciPy', euler="Euler's method", map='the discrete-time map', binomial='the chain binomial')[kind]
+    solved = dict(rk4='fourth-order Runge-Kutta', auto='SciPy', euler="Euler's method", discrete='the discrete-time model', binomial='the chain binomial')[kind]
 
     lines = [
         '"""',
@@ -810,7 +810,7 @@ def to_python(sim, die=True):
         *[f'    {name} = ({f.src!r}, {f.dst!r}),' for f,name in zip(flat.flows, names)],
         ')',
         'comps = list(y0)',
-        *(['source = np.array([comps.index(a) if a else -1 for a, b in moves.values()])'] if kind in ['euler', 'map', 'binomial'] else []),
+        *(['source = np.array([comps.index(a) if a else -1 for a, b in moves.values()])'] if kind in ['euler', 'discrete', 'binomial'] else []),
         'change = np.zeros((len(comps), len(moves))) # How each flow changes each compartment',
         'for j, (a, b) in enumerate(moves.values()):',
         '    if a: change[comps.index(a), j] -= 1',
