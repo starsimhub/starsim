@@ -87,9 +87,17 @@ def test_surveillance():
     assert np.median(d) < 0.25 # Mostly with those nearby (random pairs would be about 0.7 apart)
 
     # Genomes: the mutations, fitness, and samples
-    df = genomes.to_df()
+    df = genomes.to_df(mutations=True)
     assert df.n_mutations.sum() > 0 and len(genomes.haplotypes) > 1 and (df.parent >= 0).sum() > 0
     assert genomes.rel_fitness.values.max() > 1 and np.allclose(dis.rel_trans.values, genomes.rel_fitness.values) # Fitter genomes transmit more
+
+    # The substitutions of each branch are in the table, in the usual notation, and the fitness kept as the run goes matches reading the genome off the tree
+    i = int(df.n_mutations.idxmax())
+    branch = genomes.branch_mutations(i)
+    assert df.mutations[i] == ' '.join(f'{"ACGT"[f]}{s+1}{"ACGT"[t]}' for s,f,t in branch) and len(branch) == df.n_mutations[i]
+    assert (df.mutations == '').values[df.n_mutations.values == 0].all() # No substitutions, nothing listed
+    assert np.isclose(df.fitness[i], genomes.fitness_of(genomes.mutations(i)))
+    assert genomes.sequence(i) == genomes.sequence(haplotype=genomes.haplotype([i])[0])
     assert len(cases.samples) == 15 and np.allclose(ww.samples.groupby('catchment').fraction.sum(), 1)
     assert genomes.to_fasta(cases.samples).count('>') == 15
 
