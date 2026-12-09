@@ -46,6 +46,9 @@ def test_best_trial():
     normal = lambda observed, model: -0.5*((observed - model)/(0.1*model + 1))**2
     fit = ss.Sim(sir, data=data, **pars).fit(likelihood=dict(seen=normal), verbose=0)
     assert fit.method == 'nelder-mead' and np.isclose(fit.pars.beta, 0.5, rtol=0.05)
+    with mock.patch.object(ss.fitting, 'no_jax', lambda: 'JAX is not installed'): # Without JAX, gradients by finite differences
+        fit = ss.Sim(sir, data=data, **pars).fit(likelihood=ss.normal(std=1), verbose=0)
+    assert fit.method == 'l-bfgs-b' and np.isclose(fit.pars.beta, 0.5, rtol=0.05)
     return fit
 
 
@@ -94,6 +97,13 @@ def test_fit_start():
     lag_data = ss.Sim(lagged(ss.days(8)), pars=dict(beta=0.5), start='2024-01-15', **pars).run().to_synthetic_data('cases', resample='week', rand_seed=1)
     lag = ss.Sim(lagged(ss.par(ss.days(3), bounds=[ss.days(1), ss.days(15)], name='delay')), data=lag_data, pars=dict(beta=0.5), start='2024-01-15', **pars).fit(pars=['delay'], method='nelder-mead', scan=0)
     assert abs(lag.pars.delay.days - 8) < 1.5, lag.pars.delay
+    gamma = lambda mean: ss.gamma(mean=mean, std=ss.days(2)) # A parameter inside a distribution: of a dwell time, which a compartmental run lays out as stages when the sim is built, so each value is a new sim; and of a delay
+    staged = lambda dur, delay: ss.Disease(infection, I >> R @ gamma(dur), ss.outcome(0.5*infection, name='cases', delay=gamma(delay), likelihood=ss.poisson()), init_n=dict(I=10), name='sir')
+    stage_data = ss.Sim(staged(ss.days(8), ss.days(8)), pars=dict(beta=0.5), start='2024-01-15', **pars).run().to_synthetic_data('cases', resample='week', rand_seed=1)
+    sim = ss.Sim(staged(ss.par(ss.days(5), bounds=[2, 15], name='dur'), ss.par(ss.days(8), bounds=[2, 15])), data=stage_data, pars=dict(beta=0.5), start='2024-01-15', **pars)
+    fit = sim.fit(pars=['dur'], method='nelder-mead', scan=0)
+    assert abs(fit.pars.dur.days - 8) < 1, fit.pars.dur
+    assert 'cases_delay_mean' in fit.sim.diseases.sir.pars # The delay's, found to fit too
     bad = data.copy()
     bad.loc[3, 'cases'] = -2
     with pytest.raises(ValueError, match=f'cases at {bad.date[3].date()} is -2, which ss.poisson'):

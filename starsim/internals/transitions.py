@@ -1528,7 +1528,7 @@ class outcome(Nameable):
 
     Args:
         source (Transition/outcome/list): a transition, one branch of one (`cin.to(CA)`), another outcome, or a weighted sum of them, e.g. `0.5 * infection`
-        delay (any): the time from the source event to this one: a duration (exponential, as any duration is) or a distribution (e.g. `ss.constant(ss.days(5))` for a fixed delay)
+        delay (any): the time from the source event to this one: a duration (the mean of an exponential, as any duration is) or a distribution (e.g. `ss.constant(ss.days(5))` for a fixed delay); to fit it, a parameter (`ss.par(ss.days(5), bounds=[1, 40])`) or a distribution with one (`ss.gamma(mean=ss.par(ss.days(5), bounds=[1, 40]), std=ss.days(3))`)
         dur (any): how long each event counted stays in the outcome (e.g. a hospital stay), as a duration or a distribution; if given, also produces `n_<name>`: the number currently in it
         likelihood (`ss.Dist`/func): optional likelihood, for calibration: a distribution, or a function `fn(observed, model)` returning the log-likelihood of each value (see `ss.fitting.logpdf()`)
         name (str): the name; if not given, taken from the keyword or the variable it is assigned to
@@ -1805,6 +1805,8 @@ def dwell_stats(dist, convert):
         return np.nan, np.nan
     elif name == 'expon':
         mean = std = pars['mean']
+    elif name == 'gamma' and 'mean' in pars: # Given by its mean and standard deviation as parameters (see ss.gamma)
+        mean, std = pars['mean'], pars['std']
     elif name == 'gamma':
         mean = pars['shape']*pars['scale'] + pars.get('loc', 0)
         std = np.sqrt(pars['shape'])*pars['scale']
@@ -1940,13 +1942,24 @@ def by_dist(raw):
     return type(dists[0])(**pars)
 
 
+max_stages = 50 # The most Erlang stages a dwell time that is not exactly Erlang is approximated by
+
+
 def exact_stages(dist):
-    """ The number of Erlang stages a dwell time is exactly: the shape of a gamma distribution, if it is a whole number; else None """
+    """
+    The number of Erlang stages a dwell time is exactly: the shape of a gamma distribution, if it is a whole number; else None. A shape
+    worked out from a mean and standard deviation (`ss.gamma(mean=, std=)`) is exact only up to `max_stages`, since a whole number above
+    it is chance (e.g. a std of 0.5 days on a mean of 7, 196 stages), and many stages slow a run; a shape given as such is always exact
+    """
     shape = dist.pars.get('shape')
-    return int(shape) if isinstance(dist, ss.gamma) and sc.isnumber(shape) and shape == int(shape) else None
+    if not (isinstance(dist, ss.gamma) and sc.isnumber(shape) and shape == int(shape)):
+        return None
+    elif shape > max_stages and dist.given is not None and dist.given[0] == 'gamma': # Given by mean and std: limited as any other, with a note (see erlang_stages())
+        return None
+    return int(shape)
 
 
-def erlang_stages(mean, std, max_stages=50):
+def erlang_stages(mean, std, max_stages=max_stages):
     """ The number of Erlang stages that best matches a mean and standard deviation: k = round((mean/std)²), at least 1 """
     if std <= 0:
         return max_stages

@@ -31,6 +31,11 @@ def inner_pars(val):
     return []
 
 
+def delay_pars(oc):
+    """ The parameters of an outcome's delay that is a distribution, by key, e.g. the mean of `ss.gamma(mean=ss.par(ss.days(5), bounds=[1, 40]), std=ss.days(3))`; its kernel is worked out again from their values at each start (see `ss.solvers.Engine.delay_kernel()`) """
+    return {key:val for key,val in oc.delay.pars.items() if isinstance(val, par)} if isinstance(oc.delay, ss.Dist) else {}
+
+
 def bad_end(end, side):
     """ The message for a source or destination of a transition that is not a state: what to write instead """
     stay = ss.internals.transitions.stay
@@ -775,7 +780,7 @@ class Graph:
 
         # Register the explicit ss.par objects used in the module
         for oc in self.outcomes.values(): # A parameter written inside a likelihood, e.g. ss.nbinom(n=ss.par(10, bounds=[1, 100])), or as the delay, is named after the outcome and its keyword
-            for key,val in {**oc.likelihood_pars, 'delay': oc.delay}.items():
+            for key,val in {**oc.likelihood_pars, 'delay': oc.delay, **{f'delay_{k}':v for k,v in delay_pars(oc).items()}}.items():
                 if isinstance(val, par) and not val.literal and val.name is None and self.names.get(id(val)) is None:
                     val.name = f'{oc.name}_{key}'
         used = self.exprs_with_pars()
@@ -807,7 +812,7 @@ class Graph:
         for oc in self.outcomes.values(): # The weights and likelihoods of the outcomes
             used += [(oc.name, weight) for weight in oc.weights]
         for oc in self.outcomes.values():
-            used += [(oc.name, val) for val in list(oc.likelihood_pars.values()) + [oc.delay] if isinstance(val, par)]
+            used += [(oc.name, val) for val in list(oc.likelihood_pars.values()) + [oc.delay] + list(delay_pars(oc).values()) if isinstance(val, par)]
         for state in self.states.values(): # An initial value, so it can be fitted
             used += [(f'init of {state.name}', init) for init in [state.init, state.init_n] if isinstance(init, Expr)]
         for name,tf in self.transfers.items(): # The rate of a transfer

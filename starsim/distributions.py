@@ -612,7 +612,7 @@ class gamma(Dist):
                 errormsg = f'ss.gamma() is given by shape and scale, or by mean and std, not by {sc.strjoin([k for k,v in dict(shape=shape, scale=scale, mean=mean, std=std).items() if v is not None])}'
                 raise ValueError(errormsg)
             given = dict(mean=mean, std=std) | (dict(loc=loc) if loc else {})
-            if callable(mean) or callable(std): # Functions of the agents: converted at each draw, once they are called (see sync_pars())
+            if any(callable(v) or isinstance(v, ss.internals.expressions.Expr) for v in [mean, std]): # Functions of the agents, converted at each draw once they are called (see sync_pars()); or parameters (e.g. ss.par(ss.days(5), bounds=[1, 40])), converted once they have values
                 super().__init__(distname='gamma', dist='gamma', mean=mean, std=std, loc=loc, **kwargs)
                 self.given = ('gamma', given)
                 return
@@ -637,6 +637,8 @@ class gamma(Dist):
         p = self._pars
         if 'mean' in p:
             if has_function(p): # Only before a draw (e.g. at initialization), which calls them for the agents drawn for first
+                return {}
+            elif any(isinstance(v, ss.internals.expressions.Expr) for v in p.values()): # Parameters, which a declared model draws from a copy with their values (see ss.internals.transitions.numeric_dist())
                 return {}
             p.shape, p.scale = self.shape_scale(p.pop('mean'), p.pop('std'), p.loc)
         return super().sync_pars()

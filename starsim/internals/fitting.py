@@ -13,6 +13,7 @@ import sys
 import tempfile
 import warnings
 import functools
+import importlib.util
 import numpy as np
 import pandas as pd
 import scipy.stats as sps
@@ -1996,6 +1997,15 @@ def bounded_pars(probe, pars=None, unused=()):
     return fitted, contacts
 
 
+def staged_pars(probe, fitted):
+    """ The names of the fitted parameters inside a dwell time that is a distribution (e.g. `ss.gamma(mean=ss.par(...), std=...)`), which a compartmental run lays out as Erlang stages when the sim is built (see `ss.solvers.Engine.init_dwells()`), so a new value needs a new sim """
+    if probe.solver.agents:
+        return []
+    durs = [x.dur for mod in probe.declared for x in list(mod.graph.transitions.values()) + list(mod.graph.transfers.values()) if x.dur is not None]
+    inside = {id(val) for dur in durs if isinstance(dist := ss.internals.transitions.by_dist(dur.raw), ss.Dist) for val in dist.pars.values()}
+    return [name for name,p in fitted.items() if id(p) in inside]
+
+
 def expand(probe, fitted):
     """
     Each parameter that has several values as one entry for each, as a fit fits them and a gradient is taken with respect to them
@@ -2385,6 +2395,11 @@ def check_likelihoods(liks, likelihood=None, loss=None, sim=None, verbose=None):
     return liks
 
 
+def no_jax():
+    """ Why there are no gradients in JAX regardless of the model, if there is a reason: JAX is not installed (a fit then takes them by finite differences) """
+    return 'JAX is not installed' if importlib.util.find_spec('jax') is None else None
+
+
 def default_method(sim, use_lik, no_grad=None, n_pars=None):
     """
     The fitting method that suits a sim, and why: always a point estimate (a posterior is asked for by name), so that what is installed does not change what a fit gives; see `sim.fit()`
@@ -2395,7 +2410,7 @@ def default_method(sim, use_lik, no_grad=None, n_pars=None):
         no_grad (str): why there are no gradients, if the fit knows a reason the sim does not (e.g. a parameter that sets contact rates)
         n_pars (int): the number of fitted parameters; a point estimate of one or two uses Nelder-Mead even with gradients, since it is faster there
     """
-    no_grad = no_grad or ss.solvers.why_not(sim, 'jax')
+    no_grad = no_grad or ss.solvers.why_not(sim, 'jax') or no_jax()
     few = n_pars is not None and n_pars <= 2
     if not isinstance(sim.solver, ss.solvers.ode):
         method, why = 'optuna', 'a stochastic sim'
@@ -2448,6 +2463,7 @@ class Problem(sc.prettyobj):
         used = [id(val) for lik in liks.values() if use_lik and lik is not None for val in lik_pars(lik).values()]
         unused = [id(val) for mod in probe.declared for oc in mod.graph.outcomes.values() if oc.likelihood is not None for val in lik_pars(oc.likelihood).values() if id(val) not in used]
         fitted, contacts = bounded_pars(probe, pars, unused)
+        staged = staged_pars(probe, fitted)
         settings = [key for key in fitted if key in probe.pars.bounded()] # Sim settings, for which the sim is built again
         fitted, self.levels, self.elements = expand(probe, fitted) # A value for each level, an array, or a time series: each value fitted on its own
         levels, elements = self.levels, self.elements
@@ -2490,8 +2506,9 @@ class Problem(sc.prettyobj):
         self.particles = None # The particles of the filter that scores each point, if one does; see choose()
         self.runner = runner = base.new() # If the sim is nothing but compartments, it is built once and restarted for each evaluation
         runner.data = base.data
-        self.can_restart = runner.init()._compiled_reason() is None and not contacts and not settings # The mixing is worked out when the sim is built, as are its settings, so a new value needs a new sim
-        self.no_grad = ss.solvers.why_not(runner, 'jax') or (f'{contacts[0]} sets the mixing when the sim is built' if contacts else None) or (f'{settings[0]} is a setting of the sim' if settings else None) # Why there are no gradients, if there are not
+        self.can_restart = runner.init()._compiled_reason() is None and not contacts and not settings and not staged # The mixing is worked out when the sim is built, as are its settings and the stages of its dwell times, so a new value needs a new sim
+        self.no_grad = (ss.solvers.why_not(runner, 'jax') or (f'{contacts[0]} sets the mixing when the sim is built' if contacts else None) or (f'{settings[0]} is a setting of the sim' if settings else None)
+                        or (f'{staged[0]} sets the stages of a dwell time when the sim is built' if staged else None) or no_jax()) # Why there are no gradients, if there are not
         self.trials = [] # Every evaluation
         return
 
@@ -2548,7 +2565,7 @@ class Problem(sc.prettyobj):
             raise ValueError('method="optuna" scores each point by a particle filter (particles=) or by the mean of several runs (n_runs=), not both')
         if method not in ['optuna', 'pmcmc', 'smc'] or not self.stochastic or given.n_runs is not None:
             return
-        why = filtered or ('the data series have no likelihood' if not self.use_lik else None) or (None if self.can_restart else 'a fitted parameter is a setting of the sim, or sets its mixing, so the sim is built again for each point')
+        why = filtered or ('the data series have no likelihood' if not self.use_lik else None) or (None if self.can_restart else 'a fitted parameter is a setting of the sim, or sets its mixing or the stages of a dwell time, so the sim is built again for each point')
         if given.particles is not None and why:
             raise ValueError(f'particles= scores each point by a particle filter, which cannot run this sim, since {why}; leave out particles= to score it by the mean of several runs (n_runs=)')
         if why is None:

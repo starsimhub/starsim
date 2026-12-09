@@ -1318,7 +1318,7 @@ class Density(sc.prettyobj):
         self.init_several()
         if modified:
             raise Unsupported(f'a modifier of the fitted parameter "{modified[0]}"')
-        delays = [f'{mod.name}.{name}' for mod in self.mods for name,oc in mod.graph.outcomes.items() if isinstance(oc.delay, ss.par) and {oc.delay.name, f'{mod.name}.{oc.delay.name}'} & set(self.names)]
+        delays = [f'{mod.name}.{name}' for mod in self.mods for name,oc in mod.graph.outcomes.items() for p in [oc.delay, *ss.internals.graph.delay_pars(oc).values()] if isinstance(p, ss.par) and {p.name, f'{mod.name}.{p.name}'} & set(self.names)]
         if delays: # Its delay is a table of fractions by step (see ss.solvers.Engine.delay_kernel()), not a function of the value
             raise Unsupported(f'the fitted delay of the outcome "{delays[0]}"')
         self.init_program()

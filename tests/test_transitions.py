@@ -180,6 +180,9 @@ def test_solvers():
     assert isinstance(sim.solver, ss.solvers.ode) and len(sim.diseases[0].engine.state_comps['I']) == 4
     with ss.options.context(approximations='error'):
         assert isinstance(ss.Sim(sir, stop=100, **kw).init().solver, ss.solvers.abm)
+    n_stages = lambda dur: len(ss.Sim(make_sir(dur=dur), stop=10, solver='ode', **kw).init().diseases[0].engine.state_comps['I'])
+    assert n_stages(ss.gamma(mean=ss.days(7), std=ss.days(0.5))) == 50 # (7/0.5)² is a whole number (196), but from a mean and std, so limited to 50 stages as any other
+    assert n_stages(ss.gamma(shape=60, scale=ss.days(0.1))) == 60 # A shape given as such is exact
     spread = make_sir(beta=ss.lognormal(0.3, 0.3)) # A compartmental run uses its mean
     assert isinstance(ss.Sim(spread, stop=100, **kw).init().solver, ss.solvers.abm)
     assert np.allclose(ss.Sim(spread, stop=100, solver='ode', **kw).run().results.sir.I, ss.Sim(make_sir(), stop=100, solver='ode', **kw).run().results.sir.I)
