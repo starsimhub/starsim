@@ -71,7 +71,7 @@ Ask the user, rather than choosing, when a value would change the answer and has
 
 ## Where to read
 
-https://starsim.org/v4/llms.txt is the map: every tutorial and user guide page, with a summary and a link to its text, then every public name with its signature, summary, and defaults. It is for the latest release, which can differ from the version installed (`ss.__version__`); for that version's own docs of a name, run `starsim help Sim` (or `help(ss.Sim)`), which for any other term lists the names and pages that mention it. Read the page before writing that part of a model.
+https://docs.starsim.org/llms.txt is the map: every tutorial and user guide page, with a summary and a link to its text, then every public name with its signature, summary, and defaults. It is for the latest release, which can differ from the version installed (`ss.__version__`); for that version's own docs of a name, run `starsim help Sim` (or `help(ss.Sim)`), which for any other term lists the names and pages that mention it. Read the page before writing that part of a model.
 
 | Task | Pages |
 | --- | --- |
@@ -105,4 +105,3 @@ Load one of these only when the task needs it (`starsim ai show <skill>`). The f
 - `convert-model`: translate a model to or from another framework, including the parts that do not map one to one, and check it against the original
 - `migrate-starsim3`: upgrade Starsim 3 code to Starsim 4
 
-<!-- V4-PREVIEW: restore the link above to docs.starsim.org/llms.txt for normal publishing -->

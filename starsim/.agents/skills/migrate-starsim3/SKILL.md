@@ -9,8 +9,8 @@ Starsim 4 keeps Starsim 3's module API: a disease written as code (`ss.Disease`,
 
 ## Where the answers are
 
-- [Migration guide](https://starsim.org/v4/migration/v3_v4.html) (`docs/migration/v3_v4.md`): "The migration script"; "What changes the numbers" (each change that runs without an error but gives different results); "Jobs and spellings" (each Starsim 3 job and its Starsim 4 spelling); "Migrating one disease at a time" and "What needs a declared disease" (the Starsim 4 tools that work on an unchanged model).
-- [Full changelog](https://starsim.org/v4/migration/v4_changelog.html) (`docs/migration/v4_changelog.md`): every rename and removal ("Vocabulary and renames", the *Migration* items), and every change that may affect results ("Changes that may affect results").
+- [Migration guide](https://docs.starsim.org/migration/v3_v4.html) (`docs/migration/v3_v4.md`): "The migration script"; "What changes the numbers" (each change that runs without an error but gives different results); "Jobs and spellings" (each Starsim 3 job and its Starsim 4 spelling); "Migrating one disease at a time" and "What needs a declared disease" (the Starsim 4 tools that work on an unchanged model).
+- [Full changelog](https://docs.starsim.org/migration/v4_changelog.html) (`docs/migration/v4_changelog.md`): every rename and removal ("Vocabulary and renames", the *Migration* items), and every change that may affect results ("Changes that may affect results").
 - The errors: every removed name fails loudly, and its error says what replaced it (from `starsim/internals/v3_deprecations.py`). Nothing removed fails silently.
 
 ## Workflow

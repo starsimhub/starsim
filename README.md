@@ -17,21 +17,20 @@ For more information, see the [documentation](https://docs.starsim.org) or the [
 
 Starsim includes an extensive library of features aimed to support a broad diversity of disease modeling needs. The full set is covered in the [documentation](https://docs.starsim.org/user_guide.html). Because the features are modular and written in Python, you can mix-and-match Starsim features with custom-written code, and you only use what you need. Highlights include:
 
-- **Modeling modalities:** Switch between compartmental, stochastic compartmental, metapopulation, and agent-based modeling using a flag (`solver='abm'`) without needing to rewrite any code ([solvers](https://starsim.org/v4/user_guide/running_solvers.html));
-- **Performance:** Numeric code is heavily optimized, with Numba and Rust backends that give the same numbers, plus GPU support (via JAX) ([performance](https://starsim.org/v4/user_guide/running_performance.html));
-- **Diseases:** A large library of already-implemented diseases including COVID, flu, measles, malaria, syphilis, gonorrhea, cholera, Ebola and many others (plus HIV, TB, COVID, HPV, chlamydia, typhoid, and others in the models below); diseases support coinfection between different diseases, as well as multiple strains of a single disease ([library diseases](https://starsim.org/v4/user_guide/library_diseases.html), [diseases](https://starsim.org/v4/user_guide/building_diseases.html));
-- **Networks:** Contact networks including age-stratified contact matrices, sexual (including male-female, male-male, and commercial), respiratory (household/workplace/school); also supports other forms of disease transmission including environmental and vector-borne ([networks](https://starsim.org/v4/user_guide/populations_mixing.html), [library networks](https://starsim.org/v4/user_guide/library_networks.html));
-- **Interventions:** Flexible options for representing interventions, including screening, diagnostics, treatments, vaccination, and care cascades; health system considerations such as prioritization, capacity constraints, and clinic visits ([interventions](https://starsim.org/v4/user_guide/interventions_interventions.html), [products](https://starsim.org/v4/user_guide/interventions_products.html));
-- **Costing:** Support for intervention- and disease-related costs, health outcomes like disability-adjusted life years (DALYs), and budget optimization ([costs](https://starsim.org/v4/user_guide/library_econ.html), [optimization](https://starsim.org/v4/user_guide/calibration_optimization.html));
-- **Time:** Unit-aware time and date handling, including natural dates for data and plotting, module-specific timesteps, and timestep-aware conversion of rates and probabilities ([time](https://starsim.org/v4/user_guide/building_time.html));
-- **Data and places:** Extensive built-in data, including population and age structures for 187 countries and territories, contact matrices (Prem et al., 2021), and geospatial boundaries, with maps and animations of results by place ([population data](https://starsim.org/v4/user_guide/populations_places.html), [geography](https://starsim.org/v4/user_guide/populations_places.html));
-- **Fitting:** Automatic gradients for compartmental models, plus Bayesian fitting and calibrating algorithms including no-U-turn sampling (NUTS) and the tree-structured Parzen estimator (Optuna) ([fitting](https://starsim.org/v4/user_guide/calibration_fitting.html), [methods](https://starsim.org/v4/user_guide/calibration_methods.html));
-- **Scientific rigor:** Automatic checking of units to prevent common programming errors; common random numbers that allow exact comparison between even stochastic model runs ([time](https://starsim.org/v4/user_guide/building_time.html), [random numbers](https://starsim.org/v4/user_guide/mechanics_random.html));
-- **Intercompatibility:** Automated import from more than a dozen other disease modeling frameworks, and export to SBML, odin, and plain Python ([import and export](https://starsim.org/v4/user_guide/library_import.html)); interoperable with other disease modeling tools like [GeoPops](https://github.com/starsimhub/geopops) and [HubVerse](https://hubverse.io/);
+- **Modeling modalities:** Switch between compartmental, stochastic compartmental, metapopulation, and agent-based modeling using a flag (`solver='abm'`) without needing to rewrite any code ([solvers](https://docs.starsim.org/user_guide/running_solvers.html));
+- **Performance:** Numeric code is heavily optimized, with Numba and Rust backends that give the same numbers, plus GPU support (via JAX) ([performance](https://docs.starsim.org/user_guide/running_performance.html));
+- **Diseases:** A large library of already-implemented diseases including COVID, flu, measles, malaria, syphilis, gonorrhea, cholera, Ebola and many others (plus HIV, TB, COVID, HPV, chlamydia, typhoid, and others in the models below); diseases support coinfection between different diseases, as well as multiple strains of a single disease ([library diseases](https://docs.starsim.org/user_guide/library_diseases.html), [diseases](https://docs.starsim.org/user_guide/building_diseases.html));
+- **Networks:** Contact networks including age-stratified contact matrices, sexual (including male-female, male-male, and commercial), respiratory (household/workplace/school); also supports other forms of disease transmission including environmental and vector-borne ([networks](https://docs.starsim.org/user_guide/populations_mixing.html), [library networks](https://docs.starsim.org/user_guide/library_networks.html));
+- **Interventions:** Flexible options for representing interventions, including screening, diagnostics, treatments, vaccination, and care cascades; health system considerations such as prioritization, capacity constraints, and clinic visits ([interventions](https://docs.starsim.org/user_guide/interventions_interventions.html), [products](https://docs.starsim.org/user_guide/interventions_products.html));
+- **Costing:** Support for intervention- and disease-related costs, health outcomes like disability-adjusted life years (DALYs), and budget optimization ([costs](https://docs.starsim.org/user_guide/library_econ.html), [optimization](https://docs.starsim.org/user_guide/calibration_optimization.html));
+- **Time:** Unit-aware time and date handling, including natural dates for data and plotting, module-specific timesteps, and timestep-aware conversion of rates and probabilities ([time](https://docs.starsim.org/user_guide/building_time.html));
+- **Data and places:** Extensive built-in data, including population and age structures for 187 countries and territories, contact matrices (Prem et al., 2021), and geospatial boundaries, with maps and animations of results by place ([population data](https://docs.starsim.org/user_guide/populations_places.html), [geography](https://docs.starsim.org/user_guide/populations_places.html));
+- **Fitting:** Automatic gradients for compartmental models, plus Bayesian fitting and calibrating algorithms including no-U-turn sampling (NUTS) and the tree-structured Parzen estimator (Optuna) ([fitting](https://docs.starsim.org/user_guide/calibration_fitting.html), [methods](https://docs.starsim.org/user_guide/calibration_methods.html));
+- **Scientific rigor:** Automatic checking of units to prevent common programming errors; common random numbers that allow exact comparison between even stochastic model runs ([time](https://docs.starsim.org/user_guide/building_time.html), [random numbers](https://docs.starsim.org/user_guide/mechanics_random.html));
+- **Intercompatibility:** Automated import from more than a dozen other disease modeling frameworks, and export to SBML, odin, and plain Python ([import and export](https://docs.starsim.org/user_guide/library_import.html)); interoperable with other disease modeling tools like [GeoPops](https://github.com/starsimhub/geopops) and [HubVerse](https://hubverse.io/);
 - **AI support:** Extensive set of skills and plugins that help implement Starsim models ([AI integration](#ai-integration)), including no-code chat interfaces for policymakers ([EpiChat](https://github.com/starsimhub/epichat)).
-<!-- V4-PREVIEW: restore the starsim.org/v4 links above to docs.starsim.org for normal publishing -->
 
-Starsim "stands on the shoulders of giants", and aims to build on the best aspects of other disease modeling frameworks. It is especially indebted to [EpiModel](https://www.epimodel.org/), [MEmilio](https://github.com/SciCompMod/memilio), [SimInf](https://github.com/stewid/SimInf), [summer2](https://github.com/monash-emu/summer2), [camdl](https://github.com/vsbuffalo/camdl), [epidemics](https://epiverse-trace.github.io/epidemics/), and [epydemix](https://github.com/epistorm/epydemix) (see the [full list](https://starsim.org/v4/user_guide/intro_starsim.html)). If there's a feature you think Starsim should support, please [get in touch](mailto:info@starsim.org).
+Starsim "stands on the shoulders of giants", and aims to build on the best aspects of other disease modeling frameworks. It is especially indebted to [EpiModel](https://www.epimodel.org/), [MEmilio](https://github.com/SciCompMod/memilio), [SimInf](https://github.com/stewid/SimInf), [summer2](https://github.com/monash-emu/summer2), [camdl](https://github.com/vsbuffalo/camdl), [epidemics](https://epiverse-trace.github.io/epidemics/), and [epydemix](https://github.com/epistorm/epydemix) (see the [full list](https://docs.starsim.org/user_guide/intro_starsim.html)). If there's a feature you think Starsim should support, please [get in touch](mailto:info@starsim.org).
 
 
 ## Starsim models
@@ -45,7 +44,7 @@ Starsim is the basis of several other established disease modeling frameworks. T
 - [FPsim](https://fpsim.org), for modeling family planning and women's life courses.
 - [Typhoidsim](https://starsim.org/typhoidsim/), for modeling typhoid, including environmental transmission.
 
-A full list of diseases modeled using Starsim is available in the [documentation](https://starsim.org/v4/user_guide/intro_starsim.html#models-built-with-starsim).
+A full list of diseases modeled using Starsim is available in the [documentation](https://docs.starsim.org/user_guide/intro_starsim.html#models-built-with-starsim).
 
 
 ## Installation
@@ -104,7 +103,7 @@ See [r.starsim.org](https://r.starsim.org) for more information.
 
 ## Upgrading from Starsim 3
 
-Starsim v4 is quite different from v3, with a new and simpler syntax for creating diseases, and support for compartmental and geospatial models. Models written for v3 will need to be [migrated](https://docs.starsim.org/v3v4); see the [changelog](https://starsim.org/v4/whatsnew.html) for details, or [contact us](mailto:info@starsim.org) for help. To continue using [Starsim v3](https://starsim.org/v3), use `pip install starsim<4`; the [v3 docs](https://starsim.org/v3) are also still available. But really, please upgrade to v4! You'll be glad you did!
+Starsim v4 is quite different from v3, with a new and simpler syntax for creating diseases, and support for compartmental and geospatial models. Models written for v3 will need to be [migrated](https://docs.starsim.org/v3v4); see the [changelog](https://docs.starsim.org/whatsnew.html) for details, or [contact us](mailto:info@starsim.org) for help. To continue using [Starsim v3](https://starsim.org/v3), use `pip install starsim<4`; the [v3 docs](https://starsim.org/v3) are also still available. But really, please upgrade to v4! You'll be glad you did!
 
 
 ## Documentation
@@ -135,8 +134,7 @@ sim.run()
 sim.sir.plot()
 ```
 
-![Results of the SIR model](https://raw.githubusercontent.com/starsimhub/starsim/v4/docs/images/readme_sir.png)
-<!-- V4-PREVIEW: change the v4 branch in the image URL above to main for normal publishing -->
+![Results of the SIR model](https://raw.githubusercontent.com/starsimhub/starsim/main/docs/images/readme_sir.png)
 
 The same model, written out in full:
 

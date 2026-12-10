@@ -6,8 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Starsim is a fast, flexible disease modeling framework, from compartments to agents: the same model can run as an ODE, as a stochastic compartmental or metapopulation model, or as agents on dynamic transmission networks. It supports co-transmission of multiple diseases and detailed modeling of intervention strategies.
 
-For a compact index of the docs and the whole public API (every tutorial and user guide page with a summary and a link to its source; every name with its signature, summary, and default parameters), see https://starsim.org/v4/llms.txt (or `llms-full.txt`, which adds an example for each entry). These are generated when the docs are built and are not committed; to generate them locally for the current branch (as `docs/llms.txt` etc.), run `cd docs && python make_api.py`. The equivalent for Sciris is at https://docs.sciris.org/llms.txt.
-<!-- V4-PREVIEW: while v4 is in development its docs are at starsim.org/v4 (see docs/publish); restore the link above to docs.starsim.org for normal publishing -->
+For a compact index of the docs and the whole public API (every tutorial and user guide page with a summary and a link to its source; every name with its signature, summary, and default parameters), see https://docs.starsim.org/llms.txt (or `llms-full.txt`, which adds an example for each entry). These are generated when the docs are built and are not committed; to generate them locally for the current branch (as `docs/llms.txt` etc.), run `cd docs && python make_api.py`. The equivalent for Sciris is at https://docs.sciris.org/llms.txt.
 
 The design record of v4 (the constitution, the spec, the current plan, and what was deferred or decided against) is in the [lingua_franca](https://github.com/starsimhub/lingua_franca) repo (`../lingua_franca` beside this checkout); start at its `README.md`.
 

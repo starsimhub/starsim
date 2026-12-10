@@ -10,7 +10,7 @@ Starsim v4 runs v3 modules written as code (`ss.Disease` and `ss.Infection` subc
 
 ## Mapping
 
-The mapping of each Starsim 3 job to Starsim 4 (states, transitions, competing exits, death from infection, rates by agent, parameters, initial infections, demographics, connectors, products and deliveries, calibration, and results) is in the migration guide's [Jobs and spellings](https://starsim.org/v4/migration/v3_v4.html#jobs-and-spellings), and what changes results on the way is in its [What changes the numbers](https://starsim.org/v4/migration/v3_v4.html#what-changes-the-numbers). What the guide doesn't cover, for porting a disease written as code:
+The mapping of each Starsim 3 job to Starsim 4 (states, transitions, competing exits, death from infection, rates by agent, parameters, initial infections, demographics, connectors, products and deliveries, calibration, and results) is in the migration guide's [Jobs and spellings](https://docs.starsim.org/migration/v3_v4.html#jobs-and-spellings), and what changes results on the way is in its [What changes the numbers](https://docs.starsim.org/migration/v3_v4.html#what-changes-the-numbers). What the guide doesn't cover, for porting a disease written as code:
 
 | Starsim v3 | Starsim v4 | Fit |
 |---|---|---|

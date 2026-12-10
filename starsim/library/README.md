@@ -21,11 +21,11 @@ Classes can be accessed either at the top level (`ssl.Measles`) or via their sub
 
 ### Diseases (`diseases/`)
 
-About twenty diseases: declared models of measles, Ebola, cholera, malaria, TB, COVID, influenza, RSV, pertussis, dengue, typhoid, polio, syphilis, and gonorrhea; and, written as code, HIV with treatment and CD4 counts, a non-communicable disease, and Starsim 3's SIR, SIS, and SEIR. Each says in its docstring where its structure and its default parameters came from. The user guide page [Library: diseases](https://starsim.org/v4/user_guide/library_diseases.html) describes them, with their sources, and its appendix lists every one, generated from the classes: whether it is declared or written as code, its default parameters (flagging placeholders), and its results.
+About twenty diseases: declared models of measles, Ebola, cholera, malaria, TB, COVID, influenza, RSV, pertussis, dengue, typhoid, polio, syphilis, and gonorrhea; and, written as code, HIV with treatment and CD4 counts, a non-communicable disease, and Starsim 3's SIR, SIS, and SEIR. Each says in its docstring where its structure and its default parameters came from. The user guide page [Library: diseases](https://docs.starsim.org/user_guide/library_diseases.html) describes them, with their sources, and its appendix lists every one, generated from the classes: whether it is declared or written as code, its default parameters (flagging placeholders), and its results.
 
 ### Networks (`networks/`)
 
-Households (`HouseholdNet`, `ClusterNet`, and Covasim's `HybridNet`), space (`DiskNet`, `GridNet`, and `GeoNet` for real places), and theoretical networks (`StaticNet` from any NetworkX graph, by default an Erdős–Rényi graph, `SmallWorldNet`, `ScaleFreeNet`, and `NullNet`). See [Library: networks](https://starsim.org/v4/user_guide/library_networks.html), whose appendix lists every one with its parameters and whether it keeps common random numbers.
+Households (`HouseholdNet`, `ClusterNet`, and Covasim's `HybridNet`), space (`DiskNet`, `GridNet`, and `GeoNet` for real places), and theoretical networks (`StaticNet` from any NetworkX graph, by default an Erdős–Rényi graph, `SmallWorldNet`, `ScaleFreeNet`, and `NullNet`). See [Library: networks](https://docs.starsim.org/user_guide/library_networks.html), whose appendix lists every one with its parameters and whether it keeps common random numbers.
 
 ### MNCH (`mnch/`)
 
@@ -41,7 +41,7 @@ Maternal, newborn, and child health examples, demonstrating patterns that are mo
 
 ### Economics (`econ/`)
 
-Health economics, which most sims don't need, so it is here rather than in core Starsim. See the user guide page on [health economics](https://starsim.org/v4/user_guide/library_econ.html).
+Health economics, which most sims don't need, so it is here rather than in core Starsim. See the user guide page on [health economics](https://docs.starsim.org/user_guide/library_econ.html).
 
 | Name | Base | Description |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ Health economics, which most sims don't need, so it is here rather than in core 
 
 ## Documentation
 
-- User guide: [Library: diseases](https://starsim.org/v4/user_guide/library_diseases.html), [Library: networks](https://starsim.org/v4/user_guide/library_networks.html), and [Library: maternal-child health](https://starsim.org/v4/user_guide/library_mnch.html)
+- User guide: [Library: diseases](https://docs.starsim.org/user_guide/library_diseases.html), [Library: networks](https://docs.starsim.org/user_guide/library_networks.html), and [Library: maternal-child health](https://docs.starsim.org/user_guide/library_mnch.html)
 - API reference: [starsim.library](https://docs.starsim.org/api/)
 
 ## Contributing

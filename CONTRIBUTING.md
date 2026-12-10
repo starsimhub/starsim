@@ -10,4 +10,4 @@ Welcome! We are thrilled you are interested in contributing to Starsim. This doc
 If you have any other questions, please reach out to us: <info@starsim.org>. Thank you!
 
 ## Changelog entries and releases
-See the [developer guide](https://starsim.org/v4/contributing/developer.html#changelog-entries) for how to write changelog entries, and for the [release procedure](https://starsim.org/v4/contributing/developer.html#release-procedure). <!-- V4-PREVIEW: drop /v4 on release -->
+See the [developer guide](https://docs.starsim.org/contributing/developer.html#changelog-entries) for how to write changelog entries, and for the [release procedure](https://docs.starsim.org/contributing/developer.html#release-procedure).

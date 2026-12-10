@@ -17,7 +17,7 @@ import urllib.request
 
 __all__ = ['help', 'names', 'lookup', 'search_names', 'search_pages']
 
-docs_url = 'https://starsim.org/v4' # V4-PREVIEW: restore to https://docs.starsim.org for normal publishing (as in docs/make_api.py)
+docs_url = 'https://docs.starsim.org'
 max_names = 30 # The most names to list for a term that isn't one
 max_pages = 20 # The most sections of pages to list
 whole = ['starsim.converters', 'starsim.library.diseases', 'starsim.library.networks', 'starsim.library.mnch', 'starsim.library.econ'] # Packages documented as a whole, on one page each, rather than by module
