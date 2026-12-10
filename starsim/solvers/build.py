@@ -31,7 +31,7 @@ def init_model(sim):
     sim.joint_states = [] # Diseases whose states are tracked jointly in a compartmental run: see init_joint_states()
     sim.layouts = {} # The engines of the declared modules, laid out as compartments to choose the solver, by name: see lay_out()
     sim.groups = ss.internals.dimensions.Groups(sim) # The groups of people that the stratifications give: see ss.internals.dimensions.Groups
-    for key in [key for key in pars.keys() if key not in ss.SimPars.names()]: # A model parameter assigned on the sim's parameters, e.g. sim.pars.beta = 0.1, is a value by name
+    for key in [key for key in pars.keys() if key not in ss.SimPars.names()]: # A module parameter assigned on the sim's parameters, e.g. sim.pars.beta = 0.1, is a value by name
         if any(key in mod.pars for mod in sim.declared):
             sim._par_values = sc.mergedicts(sim._par_values, {key:pars.pop(key)})
     set_par_values(sim)
@@ -282,23 +282,23 @@ def par_owners(sim, coded, key):
 
 def unknown_par(sim, coded, key, mods):
     """ The error for a parameter given by name that belongs to no module (`mods` empty), or to more than one """
-    if not mods and key in ss.SimPars.names(): # A setting of the sim, given where only the model's parameters are (e.g. sim.new(pars=...) or ss.parallel(sim, pars=...))
-        return sc.KeyNotFoundError(f'"{key}" is a parameter of the sim: give it by keyword, ss.Sim({key}=...) or sim.new({key}=...). To fit a setting, or sweep it with ss.parallel(sim, pars=...), give it to the sim as ss.par, e.g. ss.Sim(..., {key}=ss.par(...)), and pars= then sets it')
+    if not mods and key in ss.SimPars.names(): # A sim parameter, given where only the modules' parameters are (e.g. sim.new(pars=...) or ss.parallel(sim, pars=...))
+        return sc.KeyNotFoundError(f'"{key}" is a parameter of the sim: give it by keyword, ss.Sim({key}=...) or sim.new({key}=...). To fit a sim parameter, or sweep it with ss.parallel(sim, pars=...), give it to the sim as ss.par, e.g. ss.Sim(..., {key}=ss.par(...)), and pars= then sets it')
     options = [f'{mod.name}.{k}' for mod in sim.declared for k in mod.graph.pars] + [f'{mod.name}.{k}' for mod in coded for k in mod.pars.bounded()]
     listed = f'Parameters are {sc.strjoin(options)}{ss.internals.expressions.did_you_mean(key, options)}' if options else 'This sim has none that pars= can set (those of a declared model, and those of a module written as code that have bounds).'
     if not mods and key in ss.solvers.abm.options: # An option of the agents
         listed += f' "{key}" is an option of the agents: solver=ss.solvers.abm({key}=...).'
     elif not mods and key in ss.options: # An option of Starsim, for every sim
         listed += f' "{key}" is an option of Starsim: ss.options.{key} = ..., or for one sim, with ss.options.context({key}=...): sim.run().'
-    elif not mods and (near := ss.internals.expressions.did_you_mean(key, sorted(ss.SimPars.names()))) != '.': # Perhaps a setting of the sim, misspelled
-        listed += f' Of the settings of the sim, {near[2:]}'
+    elif not mods and (near := ss.internals.expressions.did_you_mean(key, sorted(ss.SimPars.names()))) != '.': # Perhaps a sim parameter, misspelled
+        listed += f' Of the sim parameters, {near[2:]}'
     elif not mods and key in ['N', 'n', 'pop_size', 'popsize', 'n_people', 'population']: # Other frameworks' names
         listed += f' The number of people is total_pop= (e.g. ss.Sim(..., total_pop=10_000)), and the number of agents, if run as agents, n_agents=.'
     elif not mods and key in ['gamma', 'R0']:
         durs = [opt for opt in options if opt.rpartition('.')[2].startswith('dur')]
         listed += (f' A recovery rate gamma is given as its duration, 1/gamma, e.g. {durs[0].rpartition(".")[2] if durs else "dur_I"}=ss.days(1/gamma).' if key == 'gamma' else
                    f' R0 is not a parameter: it follows from the model (sim.diseases[0].R0()); set the rate of transmission, beta, for the R0 wanted.')
-    what = 'is no setting of the sim or parameter of the model' if not mods else 'is a parameter of more than one module'
+    what = 'is no sim parameter or module parameter' if not mods else 'is a parameter of more than one module'
     return sc.KeyNotFoundError(f'"{key}" (given by keyword, or in pars=) {what}. {listed}')
 
 
@@ -322,7 +322,7 @@ def by_levels(sim, key, given, whole=None):
 
 
 def check_par_values(sim):
-    """ Check that every parameter of the model has a value, inside its bounds """
+    """ Check that every module parameter has a value, inside its bounds """
     for mod in sim.declared:
         for name,p in mod.graph.pars.items():
             raw = p.raw

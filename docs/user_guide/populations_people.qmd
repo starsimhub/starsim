@@ -145,7 +145,7 @@ demographics <- list(
   birth(rate = peryear(0.03)), # 30 births per 1,000 people per year
   death(rate = peryear(0.01))  # 10 deaths per 1,000 people per year
 )
-make_sim <- function(...) { # A sim with these settings, and any others given
+make_sim <- function(...) { # A sim with these sim parameters, and any others given
   Sim(measles, total_pop = 100000, start = "2000", stop = "2030", dt = days(1), verbose = 0, ...)
 }
 msim <- parallel(list("No births or deaths" = make_sim(), "Births and deaths" = make_sim(demographics = demographics)))
@@ -212,7 +212,7 @@ deaths   <- death(rate = peryear(0.01))
 constant <- birth(rate = peryear(0.04))
 falling  <- birth(rate = ss$timeseries(list("2000-01-01" = peryear(0.04), "2030-01-01" = peryear(0.02)), interpolation = "linear"))
 
-make_sim <- function(...) { # A sim with these settings, and any others given
+make_sim <- function(...) { # A sim with these sim parameters, and any others given
   Sim(measles, total_pop = 100000, start = "2000", stop = "2030", dt = months(1), verbose = 0, ...)
 }
 msim <- parallel(list(

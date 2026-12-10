@@ -292,7 +292,7 @@ def load_summer2(source, pars=None, verbose=None):
 
     src.states[comps[0]].init = None # The first compartment is the rest of the population, as total_pop is everyone
 
-    # Run settings
+    # Sim parameters
     t0, t1 = d['times']
     src.config.update(dt=d['timestep'], stop=t1, solver='ode', total_pop=sum(r['value'] for r in d['initial']))
     if t0:

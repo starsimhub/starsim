@@ -20,7 +20,7 @@ guide = 'https://docs.starsim.org/v3v4' # The migration guide
 # What replaces each, by (class, method, name): method '__init__' is a keyword of the class, a method's name is a keyword of that method, and None is an attribute. A class matches its subclasses too (e.g. 'Event' covers ss.vaccinate); a class of None is a function, e.g. ss.parallel()
 replaced = {
 
-    # ss.Sim(): the settings of the sim
+    # ss.Sim(): the sim parameters
     ('Sim', '__init__', 'birth_rate'): 'declare births for the population, per person, e.g. ss.Sim(..., demographics=[ss.birth(rate=ss.peryear(0.02))]) for 20 per 1,000 people per year, which runs under every solver; or use ss.Births(birth_rate=...) for data by year',
     ('Sim', '__init__', 'death_rate'): 'declare deaths for the population, per person, e.g. ss.Sim(..., demographics=[ss.death(rate=ss.peryear(0.01))]) for 10 per 1,000 people per year, which runs under every solver; or use ss.Deaths(death_rate=...) for data by year, age, and sex',
     ('Sim', '__init__', 'rescale'): 'dynamic rescaling is an option of the agents: solver=ss.solvers.abm(rescale=True)',
@@ -38,7 +38,7 @@ replaced = {
     ('People', None, 'n_alive'): 'the number of people alive is people.n (as agents, the people they stand for), and the number of agents alive is people.alive.sum()',
 
     # Running many sims
-    ('MultiSim', '__init__', 'base_sim'): 'the first sim is the one whose label and settings the MultiSim shows (msim.base_sim)',
+    ('MultiSim', '__init__', 'base_sim'): 'the first sim is the one whose label and sim parameters the MultiSim shows (msim.base_sim)',
     ('MultiSim', '__init__', 'initialize'): 'msim.init_sims() makes and initializes the sim of each run without running them',
     ('MultiSim', '__init__', 'parallel'): 'workers=1 runs them one after another in this process (workers=None, the default, runs them in parallel, one worker per CPU)',
     ('MultiSim', 'run', 'parallel'): 'workers=1 runs them one after another in this process (workers=None, the default, runs them in parallel, one worker per CPU)',

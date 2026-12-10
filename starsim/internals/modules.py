@@ -907,7 +907,7 @@ class Module(Base):
                 self.pars.bind(self) # Arithmetic on a value that varies is on its value now, once the sim is initialized
             if self.name not in sim.pars: # Add a new key, which is allowed even if the sim's parameters are locked
                 sim.pars.update({self.name: self.pars}, create=True)
-            elif isinstance(sim.pars[self.name], ss.Pars): # Not a setting of the sim with the same name, e.g. a module called "branching", which is left as it is
+            elif isinstance(sim.pars[self.name], ss.Pars): # Not a sim parameter with the same name, e.g. a module called "branching", which is left as it is
                 sim.pars[self.name] = self.pars
             sim.results[self.name] = self.results
             self.results.setattribute('_default', self.default_name) # So that sim.results.sir finds them by the default name too

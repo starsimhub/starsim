@@ -1650,7 +1650,7 @@ def product_pairs(sim, names):
 
     Args:
         sim (`ss.Sim`): the sim, initialized
-        names (list): the names of the fitted parameters of the model ("beta", or "sir.beta")
+        names (list): the names of the fitted module parameters ("beta", or "sir.beta")
 
     Returns a list of (name, name, 'product' or 'ratio').
     """
@@ -1829,7 +1829,7 @@ def optimize(sim, goal, total=None, start=None, spend=None, bounds=None, target=
     for name in names:
         found = [mod.pars[name] for mod in probe.declared if name in mod.pars]
         if not found:
-            raise sc.KeyNotFoundError(f'sim.optimize() has spend="{name}", which is not a parameter of the model')
+            raise sc.KeyNotFoundError(f'sim.optimize() has spend="{name}", which is not a module parameter')
         current[name] = found[0].raw if isinstance(found[0], ss.par) else found[0]
     to_time = lambda time: ss.connectors.to_time(probe, time) # On the sim's timeline: a date, or a duration on its own axis
     as_year = lambda time: time.years if isinstance(time, ss.date) else time.to('year').value
@@ -1991,7 +1991,7 @@ def bounded_pars(probe, pars=None, unused=()):
             fitted[f'{mod.name}.{name}' if taken else name] = p
             if any(mod is net for net in mixed):
                 contacts.append(f'{mod.name}.{name}')
-    for name,p in probe.pars.bounded().items(): # A sim setting given as ss.par, e.g. ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000])): each value is a new sim (see ss.Sim.new())
+    for name,p in probe.pars.bounded().items(): # A sim parameter given as ss.par, e.g. ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000])): each value is a new sim (see ss.Sim.new())
         if p.bounds is not None and (pars is None or name in pars) and name not in fitted:
             fitted[name] = p
     return fitted, contacts
@@ -2064,7 +2064,7 @@ def typed(val, cls):
 
 def to_pars(names, fitted, x, types, elements=None, external=None, levels=None):
     """
-    The values of the model's parameters, for `sim.new(pars=...)`: a level by its name ("beta[a]"), an array or a time series whole (with the elements not fitted as they were)
+    The values of the modules' parameters, for `sim.new(pars=...)`: a level by its name ("beta[a]"), an array or a time series whole (with the elements not fitted as they were)
 
     Args:
         external (list): for each, whether it is a likelihood's own parameter, which is left out (see `Problem.set_lik_pars()`)
@@ -2209,7 +2209,7 @@ def likelihood_profile(sim, par, values=None, level=0.95, **kwargs):
     problem = Problem(sim, **{k:kwargs[k] for k in ['pars', 'data', 'weights', 'likelihood', 'loss', 'penalty', 'rand_seed'] if k in kwargs}, **(given.scoring if given is not None else {}), verbose=0)
     name_of = lambda key: key.rpartition('[')[0] if key in problem.levels else key
     if par not in problem.names[:problem.n_model] and values is None:
-        errormsg = f'likelihood_profile() takes a parameter of the model that is fitted (one with bounds), or its values=; "{par}" is not one of {sc.strjoin(dict.fromkeys(map(name_of, problem.names)))}'
+        errormsg = f'likelihood_profile() takes a module parameter that is fitted (one with bounds), or its values=; "{par}" is not one of {sc.strjoin(dict.fromkeys(map(name_of, problem.names)))}'
         raise ValueError(errormsg)
     if par in problem.levels or any(name_of(key) == par for key in problem.levels):
         errormsg = f'likelihood_profile() takes a parameter with a single value, but "{par}" has a value for each level'
@@ -2274,7 +2274,7 @@ def likelihood_profile(sim, par, values=None, level=0.95, **kwargs):
 
 def prior_draws(sim, n, rand_seed=None):
     """
-    Values of the model's parameters drawn from their priors (`ss.par(prior=...)`, truncated to the bounds if it has them, as the samplers use it; or uniform over the bounds of one with bounds and no prior), for `ss.parallel(sim, priors=True)`
+    Values of the modules' parameters drawn from their priors (`ss.par(prior=...)`, truncated to the bounds if it has them, as the samplers use it; or uniform over the bounds of one with bounds and no prior), for `ss.parallel(sim, priors=True)`
 
     The draws are a Latin hypercube, as in `sim.sensitivity_analysis()`: each parameter's range is cut into
     `n` slices of equal probability with one draw in each, which covers it evenly in few runs.
@@ -2464,7 +2464,7 @@ class Problem(sc.prettyobj):
         unused = [id(val) for mod in probe.declared for oc in mod.graph.outcomes.values() if oc.likelihood is not None for val in lik_pars(oc.likelihood).values() if id(val) not in used]
         fitted, contacts = bounded_pars(probe, pars, unused)
         staged = staged_pars(probe, fitted)
-        settings = [key for key in fitted if key in probe.pars.bounded()] # Sim settings, for which the sim is built again
+        settings = [key for key in fitted if key in probe.pars.bounded()] # Sim parameters, for which the sim is built again
         fitted, self.levels, self.elements = expand(probe, fitted) # A value for each level, an array, or a time series: each value fitted on its own
         levels, elements = self.levels, self.elements
         self.n_model = len(fitted)
@@ -2506,8 +2506,8 @@ class Problem(sc.prettyobj):
         self.particles = None # The particles of the filter that scores each point, if one does; see choose()
         self.runner = runner = base.new() # If the sim is nothing but compartments, it is built once and restarted for each evaluation
         runner.data = base.data
-        self.can_restart = runner.init()._compiled_reason() is None and not contacts and not settings and not staged # The mixing is worked out when the sim is built, as are its settings and the stages of its dwell times, so a new value needs a new sim
-        self.no_grad = (ss.solvers.why_not(runner, 'jax') or (f'{contacts[0]} sets the mixing when the sim is built' if contacts else None) or (f'{settings[0]} is a setting of the sim' if settings else None)
+        self.can_restart = runner.init()._compiled_reason() is None and not contacts and not settings and not staged # The mixing is worked out when the sim is built, as are its sim parameters and the stages of its dwell times, so a new value needs a new sim
+        self.no_grad = (ss.solvers.why_not(runner, 'jax') or (f'{contacts[0]} sets the mixing when the sim is built' if contacts else None) or (f'{settings[0]} is a sim parameter' if settings else None)
                         or (f'{staged[0]} sets the stages of a dwell time when the sim is built' if staged else None) or no_jax()) # Why there are no gradients, if there are not
         self.trials = [] # Every evaluation
         return
@@ -2551,7 +2551,7 @@ class Problem(sc.prettyobj):
         elif method == 'if2' and (not self.use_lik or filtered or self.levels or self.elements or self.n_model < len(self.fitted)):
             why = no_lik if not self.use_lik else filtered or ('a parameter has several values' if self.levels or self.elements else 'a parameter of a likelihood is fitted')
             other = '; use method="pmcmc"' if self.runner.declared else '' # Which needs a declared model too
-            raise ValueError(f'method="if2" needs a likelihood for every data series and a stochastic compartmental sim that runs whole, in one compiled call, and fits the parameters of the model\'s rates, but {why}{other}')
+            raise ValueError(f'method="if2" needs a likelihood for every data series and a stochastic compartmental sim that runs whole, in one compiled call, and fits the parameters of the modules\' rates, but {why}{other}')
         return method
 
     def choose_scoring(self, method, filtered):
@@ -2565,7 +2565,7 @@ class Problem(sc.prettyobj):
             raise ValueError('method="optuna" scores each point by a particle filter (particles=) or by the mean of several runs (n_runs=), not both')
         if method not in ['optuna', 'pmcmc', 'smc'] or not self.stochastic or given.n_runs is not None:
             return
-        why = filtered or ('the data series have no likelihood' if not self.use_lik else None) or (None if self.can_restart else 'a fitted parameter is a setting of the sim, or sets its mixing or the stages of a dwell time, so the sim is built again for each point')
+        why = filtered or ('the data series have no likelihood' if not self.use_lik else None) or (None if self.can_restart else 'a fitted parameter is a sim parameter, or sets its mixing or the stages of a dwell time, so the sim is built again for each point')
         if given.particles is not None and why:
             raise ValueError(f'particles= scores each point by a particle filter, which cannot run this sim, since {why}; leave out particles= to score it by the mean of several runs (n_runs=)')
         if why is None:
@@ -2592,12 +2592,12 @@ class Problem(sc.prettyobj):
         return f'negative {kind} of one run' if self.use_lik else 'loss of one run'
 
     def to_pars(self, x):
-        """ The values of the model's parameters, for `sim.new(pars=...)` (see `to_pars()`); the values of a likelihood's own parameters are set on them """
+        """ The values of the modules' parameters, for `sim.new(pars=...)` (see `to_pars()`); the values of a likelihood's own parameters are set on them """
         self.set_lik_pars(x)
         return to_pars(self.names, self.fitted, x, self.types, self.elements, self.external)
 
     def set_lik_pars(self, x):
-        """ Set the values of the likelihoods' own parameters (those given at calibration time), which are not parameters of the model """
+        """ Set the values of the likelihoods' own parameters (those given at calibration time), which are not module parameters """
         for p,val,cls,ext in zip(self.fitted.values(), x, self.types, self.external):
             if ext:
                 p.value = typed(val, cls)

@@ -205,7 +205,7 @@ def load_epidemics(source, run=0, verbose=None, **kwargs):
     if mods:
         src.config.interventions = Code('[\n    ' + ',\n    '.join(mods) + ',\n]')
 
-    # Groups, contacts, and run settings
+    # Groups, contacts, and sim parameters
     if n > 1:
         src.stratify(**{dim:levels}, fractions=(dem/dem.sum()).tolist())
         src.config.networks = Code(f'ss.contacts({dim}={np.round(contacts, 15).tolist()!r})')

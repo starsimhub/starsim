@@ -12,7 +12,7 @@ authorship:
 A model of a real outbreak is checked against what was observed. This tutorial fits the measles model to the cases reported in an outbreak, checks the fit, and projects what happens next, with and without a campaign. Advanced sections then find how sure the fit is, and project from that range. A last section gives the model a real population, with births and deaths. By the end, you will be able to:
 
 - say what data measure, as an outcome of the model, and attach data to the model's results by name;
-- fit the model's parameters to the data, check the fit, and project scenarios from it;
+- fit the module parameters to the data, check the fit, and project scenarios from it;
 - (advanced) find the range of values consistent with the data, and project from it;
 - use a country's population and contact matrix, and add births and deaths.
 
@@ -68,7 +68,7 @@ measles <- Disease(
 measles$stratify(age = list("0" = 0.3, "15" = 0.6, "65" = 0.1)) # Ages 0-14, 15-64, and 65+
 
 age_contacts <- contacts(ages = c(0, 15, 65), matrix = rbind(c(10, 6, 1), c(3, 8, 1), c(3, 6, 3)))
-make_sim <- function(...) { # A sim with these settings, and any others given
+make_sim <- function(...) { # A sim with these sim parameters, and any others given
   Sim(measles, networks = age_contacts, total_pop = 100000, start = "2025-01-01", stop = "2025-09-01", ...)
 }
 ```

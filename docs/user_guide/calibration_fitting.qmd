@@ -47,7 +47,7 @@ I0     <- par(0.0001, bounds = c(1e-5, 1e-3), name = "I0") # Fraction infectious
 cases <- outcome(report * ssl$Measles$onset) # Reported cases: a fraction of the onsets, added to the library's model
 measles <- ssl$Measles(beta = beta, dur_exp = ss$expon(days(8)), dur_inf = ss$expon(days(11)), cases = cases, init = list(I = I0, R = 0.9))
 
-make_sim <- function(...) { # A sim with these settings, and any others given
+make_sim <- function(...) { # A sim with these sim parameters, and any others given
   Sim(measles, total_pop = 100000, start = "2025-01-01", stop = "2026-01-01", ...)
 }
 ```
@@ -125,13 +125,13 @@ fit.pars
 
 ## Parameters and data
 
-Every parameter with `bounds` is fitted, wherever it is: a rate, a fraction, a duration (with bounds in its own unit, e.g. `ss.par(ss.days(8), bounds=[5, 12])`), an initial condition, a parameter of a network or intervention, a value for each level of a stratification, an array, a time series, or a setting of the sim. Each kind, and how it is named in `fit.pars`, is in the [appendix](#what-can-be-fitted). In addition:
+Every parameter with `bounds` is fitted, wherever it is: a rate, a fraction, a duration (with bounds in its own unit, e.g. `ss.par(ss.days(8), bounds=[5, 12])`), an initial condition, a parameter of a network or intervention, a value for each level of a stratification, an array, a time series, or a sim parameter. Each kind, and how it is named in `fit.pars`, is in the [appendix](#what-can-be-fitted). In addition:
 
 - `pars=` fits only the parameters named, keeping the others at their values: `sim.fit(pars=['beta'])`.
 - Wide positive bounds (the high end 10 or more times the low end) are searched on a log scale, since going from 0.01 to 0.02 doubles transmission, but going from 0.11 to 0.12 hardly changes it. The fit says which.
 - A prior, `ss.par(1.5, bounds=[0.5, 4], prior=ss.normal(2, 0.3))`, is used by the methods that use likelihoods; without one, the prior is uniform over the bounds.
 - `penalty=` adds a function of the values to what a best fit minimizes, e.g. to keep a curve smooth: `sim.fit(penalty=lambda pars: 10*np.sum(np.diff(pars['curve'], 2)**2))`.
-- The start date (when an outbreak was introduced) is fitted as a setting of the sim, `ss.Sim(start=ss.par('2024-01-10', bounds=['2024-01-01', '2024-02-01']))`; `fit.pars.start` is a date.
+- The start date (when an outbreak was introduced) is fitted as a sim parameter, `ss.Sim(start=ss.par('2024-01-10', bounds=['2024-01-01', '2024-02-01']))`; `fit.pars.start` is a date.
 
 ### A value that isn't a parameter
 
@@ -320,7 +320,7 @@ Every kind of value that a fit can take as a parameter, and how it is named in `
 | A parameter of a network, intervention, or other module | `ss.vaccinate(coverage=ss.par(0.5, bounds=[0.2, 0.9]))` | Its name, e.g. `coverage`, with its module's name if needed |
 | A keyword argument of a function given as a module | `def set_trans(sim, rel_trans=ss.par(...))` | `rel_trans` |
 | A likelihood's own parameter | `ss.nbinom(n=ss.par(5, bounds=[1, 100], name='dispersion'))` | `dispersion` (fitted only by a fit that uses the likelihood) |
-| A setting of the sim | `ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000]))`, fitted with a new sim for each value | `n_agents` |
+| A sim parameter | `ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000]))`, fitted with a new sim for each value | `n_agents` |
 
 ### Likelihoods and priors
 

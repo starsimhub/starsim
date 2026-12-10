@@ -101,7 +101,7 @@ sim = ss.Sim(sir, start='2020-01-01', stop='2020-07-01')
 sim.init()
 ```
 
-Errors are raised at the earliest point that can detect them: a mistake in the model's structure when the module is built, a value out of bounds at step 1, and a function that asks for something the solver can't give when it is first called. After `sim.init()` the sim's settings are frozen: a changed copy is made with `sim.new()`.
+Errors are raised at the earliest point that can detect them: a mistake in the model's structure when the module is built, a value out of bounds at step 1, and a function that asks for something the solver can't give when it is first called. After `sim.init()` the sim parameters are frozen: a changed copy is made with `sim.new()`.
 
 ### The runtime objects
 

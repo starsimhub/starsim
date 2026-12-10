@@ -82,7 +82,7 @@ interactions <- list(
   modify(hiv$rel_trans, multiply = 2.7, who = sti$I)          # ... and as infectious with it
 )
 
-make_sim <- function(...) { # A sim with these settings, and any others given
+make_sim <- function(...) { # A sim with these sim parameters, and any others given
   Sim(list(hiv, sti), networks = ss$SexualNet(dur = years(1)), n_agents = 2000, start = 2000, stop = 2030, dt = months(1), verbose = 0, ...)
 }
 msim <- parallel(list(

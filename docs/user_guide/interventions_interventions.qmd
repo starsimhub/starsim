@@ -56,7 +56,7 @@ measles <- Disease(
 vaccination <- vaccinate(efficacy = 0.93, leaky = FALSE, when = "2025-05-01", coverage = 0.8)        # Delivers a product
 distancing  <- modify(measles$pars$beta, multiply = 0.5, start = "2025-05-01", stop = "2025-07-01") # Changes a parameter
 
-make_sim <- function(...) { # A sim with these settings, and any others given
+make_sim <- function(...) { # A sim with these sim parameters, and any others given
   Sim(measles, total_pop = 100000, start = "2025-01-01", stop = "2026-07-01", verbose = 0, ...)
 }
 msim <- parallel(list(
@@ -137,7 +137,7 @@ sis <- Disease(
   init_prev = 0.1
 )
 
-make_sim <- function(...) { # A sim with these settings, and any others given
+make_sim <- function(...) { # A sim with these sim parameters, and any others given
   Sim(sis, n_agents = 5000, start = 2000, stop = 2020, dt = months(1), verbose = 0, ...)
 }
 ```

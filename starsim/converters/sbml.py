@@ -245,7 +245,7 @@ def load_sbml(filename, unit=None, stop=None, solver='ode', verbose=None, **kwar
             src.skip(f'reaction {rid} (reversible)', 'it is reversible: the kinetic law was taken as the net flow forward, which is right only while it stays positive')
         src.add_flow(used[0] if used else None, made[0] if made else None, ast.unparse(node), per='total', name=rid if rid and rid.isidentifier() else None, label=r.get('name'))
 
-    # Run settings
+    # Sim parameters
     cfg = dict(solver=solver, unit=unit)
     if stop is not None:
         cfg['stop'] = getattr(ss, f'{unit}s')(stop) if unit else stop

@@ -87,7 +87,7 @@ measles.equations()
 
 ### Runs that should match but don't
 
-When two sims that should agree don't, compare what each says about itself: `describe()` gives the text of each (a string), and a diff of the two shows only the lines where their states, transitions, parameters, and settings differ. Here a second sim has a lower β and a shorter step:
+When two sims that should agree don't, compare what each says about itself: `describe()` gives the text of each (a string), and a diff of the two shows only the lines where their states, transitions, module parameters, and sim parameters differ. Here a second sim has a lower β and a shorter step:
 
 ```{python}
 import difflib
@@ -224,7 +224,7 @@ The tools on this page and elsewhere, by the question each answers. "Builds" mea
 | Tool | What it answers | Runs the sim? |
 |---|---|---|
 | The lines a run prints, and `sim.notes` | What Starsim assumed, approximated, or wants checked | Notes are made as the sim is built and run |
-| `sim.describe()` | The model as built: every state, transition, parameter, and setting, with each guess marked | Builds |
+| `sim.describe()` | The model as built: every state, transition, module parameter, and sim parameter, with each guess marked | Builds |
 | `disease.equations()` | The model as the equations of an ODE | No |
 | `disease.diagram()` | The states and transitions, drawn | No |
 | `sim.solver`, `sim.solver_reason` | Which solver was chosen, and why | Builds |

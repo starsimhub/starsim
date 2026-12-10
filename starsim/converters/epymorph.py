@@ -128,7 +128,7 @@ def load_epymorph(source, solver='tau', verbose=None, **kwargs):
         moved = away.sum(axis=1)
         src.notes.append(f'places        the {n} nodes as the places "{places[0]}" to "{places[-1]}", ' + (f'with the movement clauses run and averaged into commuting: people spend {moved.min():.3g} to {moved.max():.3g} of their time away' if away.any() else 'with no movement'))
 
-    # Run settings
+    # Sim parameters
     src.config.update(unit='day', dt=1, start=d['start'], stop=str(dates[-1] + np.timedelta64(1, 'D')), solver=solver, total_pop=float(totals.sum()), aging=False)
     return build(src, verbose=verbose, **kwargs)
 
