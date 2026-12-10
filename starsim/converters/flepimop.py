@@ -390,7 +390,7 @@ def outcome(name, o, dims, src, notes):
     p = mean_of(o['probability']['value'], f'outcomes: {name}.probability', src) if 'probability' in o else None
     kw = {}
     if 'delay' in o:
-        kw['delay'] = ss.days(mean_of(o['delay']['value'], f'outcomes: {name}.delay', src))
+        kw['delay'] = ss.constant(mean_of(o['delay']['value'], f'outcomes: {name}.delay', src), unit='days') # A fixed delay, as in flepiMoP (a bare duration would be exponential)
     if 'duration' in o:
         kw['dur'] = ss.constant(mean_of(o['duration']['value'], f'outcomes: {name}.duration', src), unit='days') # A fixed stay, as in flepiMoP
         notes.append(f'outcomes: {name} has a stay of {kw["dur"]}; the number in it is n_{name} (flepiMoP\'s {o["duration"].get("name", name + "_curr")})')
