@@ -283,7 +283,7 @@ def par_owners(sim, coded, key):
 def unknown_par(sim, coded, key, mods):
     """ The error for a parameter given by name that belongs to no module (`mods` empty), or to more than one """
     if not mods and key in ss.SimPars.names(): # A setting of the sim, given where only the model's parameters are (e.g. sim.new(pars=...) or ss.parallel(sim, pars=...))
-        return sc.KeyNotFoundError(f'"{key}" is a setting of the sim: give it by keyword, ss.Sim({key}=...) or sim.new({key}=...). To fit a setting, or sweep it with ss.parallel(sim, pars=...), give it to the sim as ss.par, e.g. ss.Sim(..., {key}=ss.par(...)), and pars= then sets it')
+        return sc.KeyNotFoundError(f'"{key}" is a parameter of the sim: give it by keyword, ss.Sim({key}=...) or sim.new({key}=...). To fit a setting, or sweep it with ss.parallel(sim, pars=...), give it to the sim as ss.par, e.g. ss.Sim(..., {key}=ss.par(...)), and pars= then sets it')
     options = [f'{mod.name}.{k}' for mod in sim.declared for k in mod.graph.pars] + [f'{mod.name}.{k}' for mod in coded for k in mod.pars.bounded()]
     listed = f'Parameters are {sc.strjoin(options)}{ss.internals.expressions.did_you_mean(key, options)}' if options else 'This sim has none that pars= can set (those of a declared model, and those of a module written as code that have bounds).'
     if not mods and key in ss.solvers.abm.options: # An option of the agents

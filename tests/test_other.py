@@ -148,7 +148,7 @@ class Counter(ss.Module):
     text, changes, todo = migrate_text("sim = ss.Sim(pars=dict(n_agents=100, pop_scale=10, beta=0.1)); print(sim.pars.pop_scale)")
     assert text == "sim = ss.Sim(pars=dict(n_agents=100, pop_scale=10, beta=0.1)); print(sim.pop_scale)" and any('total_pop' in note for _,note in todo) # Settings stay in pars=, and pop_scale= is total_pop=
     text = migrate_text("pars = dict(n_agents=10)\nsim = ss.Sim(pars, modules=[sir, net])\nx = sir.infected.true(); y = dist.filter(uids, both=True); ss.loop.Loop; ss.time.TimePar")[0]
-    assert text == "pars = dict(n_agents=10)\nsim = ss.Sim([sir, net], pars)\nx = sir.infected.uids; y = dist.split(uids); ss.internals.loop.Loop; ss.TimePar" # modules= (Starsim 3's) is the arguments; .true(), filter(both=True), and the modules of the machinery
+    assert text == "pars = dict(n_agents=10)\nsim = ss.Sim(pars, modules=[sir, net])\nx = sir.infected.uids; y = dist.split(uids); ss.internals.loop.Loop; ss.TimePar" # modules= stays; .true(), filter(both=True), and the modules of the machinery
     text, _, todo = migrate_text('sir = ss.SIR(beta=0.1)')
     assert text == 'sir = ss.SIR(beta=ss.peryear(0.1))' and any('ssl.AgentSIR' in note for _,note in todo) # A use of ss.SIR is flagged, not rewritten, and its bare beta, a rate per year in Starsim 3, is given its unit
     todo = migrate_text('sir = ss.SIR()\nsim = ss.Sim(diseases=sir)\nn = sim.diseases.sir.infected.sum()\nsir.recovered[uids] = True\nx = sim.results.sir.infected')[2]

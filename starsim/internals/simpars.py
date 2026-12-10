@@ -55,10 +55,10 @@ def sort_inputs(models, kwargs, pars, given, names):
     kwargs = dict(kwargs)
     models, pars = take_modules(models, pars)
     kwargs = settings_in_models(models, kwargs, given)
-    models = [arg for arg in models if not isinstance(arg, dict)]
+    models = [arg for arg in models if not isinstance(arg, dict)] + module_list(given['modules']) + module_list(kwargs.pop('modules', None)) # modules= (by keyword, or in pars= or a dict of settings) is the same as giving them as arguments
     kinds = ['demographics', 'connectors', 'networks', 'diseases', 'interventions', 'analyzers', 'custom'] # In the order of ss.Sim()'s arguments, the order they are named and copied in
     mods = {key:(kwargs.pop(key) if given[key] is None and key in kwargs else given[key]) for key in kinds} # Modules given in a dict of settings are named and ordered as if given by keyword
-    mods['modules'] = sc.mergelists(*[m for m in [kwargs.pop('modules', None)] if m is not None]) or None # Those of a whole ss.SimPars, or of a kind given by name (see sort_by_kind()), to sort when the sim is initialized
+    mods['modules'] = None # Those of a kind given by name (see sort_by_kind()), to sort when the sim is initialized
     pars = model_pars(kwargs, ss.SimPars.names(), pars)
     models = make_disease(models, names, mods)
     mods['diseases'] = make_disease(mods['diseases'], names, mods)
@@ -67,11 +67,21 @@ def sort_inputs(models, kwargs, pars, given, names):
     return sc.obj(mods=mods, settings=settings, par_values=par_values)
 
 
+def module_list(modules):
+    """ The modules given as `modules=`, as a list: a list, one alone, or a dict of them by name (e.g. those of a whole `ss.SimPars`) """
+    if isinstance(modules, dict) and all(isinstance(m, ss.Module) for m in modules.values()):
+        return list(modules.values())
+    return sc.tolist(modules)
+
+
 def take_modules(models, pars):
     """ The model, with a whole `ss.SimPars` given as `pars=` (e.g. `ss.Sim(pars=sim.pars)`), or the modules by kind in `pars=`, as if given in a dict in place of the model; and what is left of `pars` """
     models = [arg for arg in models if arg is not None]
     kinds = module_kinds() + ['modules']
     if isinstance(pars, ss.SimPars):
+        if any(isinstance(v, ss.Pars) for kind in module_kinds() if isinstance(pars[kind], dict) for v in pars[kind].values()): # Once initialized, each module's parameters stand in for the module
+            errormsg = 'pars= is the sim.pars of a sim that has been initialized, which holds its modules\' parameters rather than the modules. Copy the pars before the sim is initialized (pars = sc.dcp(sim.pars)), or make a new sim from it with sim.new()'
+            raise ValueError(errormsg)
         models, pars = models + [dict(pars)], None
     elif isinstance(pars, dict) and any(key in kinds for key in pars):
         models, pars = models + [{key:val for key,val in pars.items() if key in kinds}], {key:val for key,val in pars.items() if key not in kinds}
@@ -216,14 +226,14 @@ def copy_given(*inputs, copy_inputs=True):
 
 class SimPars(ss.Pars):
     """
-    The settings of a sim, as `sim.pars`; each is described in `ss.Sim`
+    The parameters of a sim, which become `sim.pars`; each is described in `ss.Sim`
 
     Typically made by the sim rather than by the user: `ss.Sim(stop=2030)`, then `sim.pars.stop`.
 
     Args:
-        pars (dict): the settings, by name
+        pars (dict): the parameters
         create (bool): whether a key that doesn't exist yet can be added
-        kwargs (dict): the settings, by name
+        kwargs (dict): merged with pars
     """
     def __init__(self, pars=None, create=True, **kwargs):
 

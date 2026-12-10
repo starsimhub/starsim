@@ -27,7 +27,6 @@ replaced = {
     ('Sim', '__init__', 'rescale_threshold'): 'give it to dynamic rescaling, an option of the agents: solver=ss.solvers.abm(rescale=dict(threshold=0.05))',
     ('Sim', '__init__', 'rescale_factor'): 'give it to dynamic rescaling, an option of the agents: solver=ss.solvers.abm(rescale=dict(factor=1.2))',
     ('Sim', '__init__', 'use_aging'): 'use aging= (by default, agents age if anyone is born or dies)',
-    ('Sim', '__init__', 'modules'): 'give the modules as arguments, ss.Sim(sir, net), which sorts them by kind, or by kind, e.g. diseases=sir',
     ('Sim', '__init__', 'pop_scale'): 'give the number of people (total_pop=) and of agents (n_agents=); sim.pop_scale is then the people each agent stands for, total_pop/n_agents',
 
     # sim.run(), and the sim's attributes
