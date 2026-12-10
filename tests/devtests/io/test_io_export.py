@@ -3,6 +3,7 @@ Test exporting a sim to each format (ss.export_to()): each export of a small SIR
 """
 import os
 import csv
+import runpy
 import glob
 import json
 import subprocess
@@ -104,6 +105,45 @@ def test_odin(tmp_path):
     rscript = framework('odin', 'Rscript')
     out = run(rscript, '-e', f'gen <- odin::odin("{filename}", verbose=FALSE); y <- gen$new()$run(0:60); cat(y[, "I"], sep=",")')
     assert np.allclose(np.array(out.split(','), dtype=float), a.I.values, rtol=1e-4)
+
+
+def test_python_script(tmp_path):
+    sc.heading('Testing export to a plain Python script, run without Starsim')
+    def check(sim, rtol=1e-9):
+        """ The script gives the sim's results """
+        text = ss.export_to(sim, 'python', filename=tmp_path/'model.py', verbose=False)
+        assert 'starsim' not in text.split('"""')[2], 'The script should not use Starsim'
+        res = runpy.run_path(tmp_path/'model.py')['run']()
+        for key,r in sim.run().results[sim.diseases[0].name].items():
+            if key != 'timevec':
+                assert np.allclose(res[key], r.values, rtol=rtol, atol=rtol*np.abs(r.values).max()), f'The script\'s "{key}" should be the sim\'s'
+        return res
+
+    S, E, I, R, V = ss.states('S E I R V')
+    seirv = ss.Disease(S >> E @ ss.perday(0.4)*I, E >> I @ ss.days(4), I >> {R: None, ss.dead: 0.05} @ ss.days(7), vaccination=S >> V @ ss.perday(0.005), init_prev=0.01, name='seirv')
+    S, I, R = ss.states('S I R')
+    beta = ss.timeseries({ss.days(0): 0.3, ss.days(30): 0.1, ss.days(60): 0.25}, interpolation='linear')
+    sir = ss.Disease(S >> I @ beta*I, I >> R @ ss.days(7), init_prev=0.01, name='sir')
+    check(ss.Sim(seirv, total_pop=1e5, unit='day', stop=120, solver=ss.solvers.ode(substeps=2), verbose=0)) # RK4
+    check(ss.Sim(sir, total_pop=1e3, unit='day', stop=100, solver=ss.solvers.ode(integrator='euler', substeps=1), verbose=0), rtol=1e-8) # Euler, with a time-varying parameter
+    with pytest.warns(ss.errors.LossyExport, match='7 exponential stages'):
+        check(corpus.seird(), rtol=1e-5) # Births and deaths, and substeps that Starsim chooses (solved by SciPy)
+
+    # The chain binomial in whole steps: the same mean
+    sim = ss.Sim(seirv, total_pop=1e5, unit='day', stop=120, solver=ss.solvers.binomial(substeps=1), verbose=0)
+    ss.export_to(sim, 'python', filename=tmp_path/'binomial.py', verbose=False)
+    run = runpy.run_path(tmp_path/'binomial.py')['run']
+    for key in ['I', 'infection']:
+        a = np.mean([run()[key] for i in range(10)], axis=0)
+        b = np.mean([sim.new(rand_seed=i).run().results.seirv[key].values for i in range(10)], axis=0)
+        assert np.allclose(a, b, rtol=0.03, atol=0.03*b.max()), f'The script\'s chain binomial should have the sim\'s mean "{key}"'
+
+    # What the script cannot run as the sim does is an error
+    vsim = ss.Sim(seirv, interventions=ss.vaccinate(efficacy=0.9, when=20, coverage=0.5), total_pop=1e3, unit='day', stop=50, verbose=0)
+    with pytest.raises(NotImplementedError, match='intervention "vaccinate"'):
+        ss.export_to(vsim, 'python')
+    with pytest.warns(ss.errors.LossyExport, match='intervention "vaccinate"'): # Unless die=False: the rest, with a warning
+        ss.export_to(vsim, 'python', die=False)
 
 
 def test_siminf(tmp_path):

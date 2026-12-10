@@ -35,8 +35,8 @@ What to write for the pieces that `ss.import_from()` lists as not translated (`I
 
 | In the source | In Starsim |
 |---|---|
-| Births into a state | `ss.birth(S, rate=mu)` (per person, by the population), or `ss.unborn >> S @ mu * (S + I + R).n` |
-| Deaths from some states, or from all | `S + R >> ss.dead @ mu`, `ss.death(rate=mu)` (from every state) |
+| Births into a state | `ss.birth(S, rate=ss.perday(mu))` (per person, by the population; a bare number is per year, whatever `unit=`), or `ss.unborn >> S @ mu * (S + I + R).n` |
+| Deaths from some states, or from all | `S + R >> ss.dead @ mu`, `ss.death(rate=ss.perday(mu))` (from every state) |
 | An absorbing dead state that is removed (`autoremove`) | An outflow to `ss.dead` |
 | Immigration and emigration | `ss.immigration(S, n=)`, `ss.emigration(rate=)` |
 | Aging between age groups | `aging=True` on the sim with an age stratification; or `ss.transfer` between levels |

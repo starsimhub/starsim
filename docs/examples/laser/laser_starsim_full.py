@@ -118,7 +118,7 @@ def run_sim(run=True, plot=False):
     sir_model = SIRModel()
 
     # Initialize the model
-    sim = ss.Sim(pars, [intrahost, transmission, sir_model])
+    sim = ss.Sim([intrahost, transmission, sir_model], **pars)
 
     # Run the simulation
     if run:

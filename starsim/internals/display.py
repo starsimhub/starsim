@@ -141,7 +141,7 @@ class Description:
         return self.html()
 
     def as_text(self):
-        """ As `ss.display.Text`: plain text that shows itself in color in a terminal and as tables in a notebook """
+        """ As `ss.internals.display.Text`: plain text that shows itself in color in a terminal and as tables in a notebook """
         return Text('\n'.join(self.text()), color='\n'.join(self.text(color=True)), html=self.html())
 
 
@@ -191,7 +191,7 @@ def r0_text(dis):
         infected = {id(s) for s in graph.infected}
         frac = susceptible/float(engine.count([s for s in graph.people_states if id(s) not in infected]))
         at_start = f' (R = {R:.3g} at the start, with {frac:.0%} susceptible)'
-    timed = [name for name,p in graph.pars.items() if isinstance(p.raw, ss.parameters.TimeValue)] # So R0 is at the start time
+    timed = [name for name,p in graph.pars.items() if isinstance(p.raw, ss.internals.parameters.TimeValue)] # So R0 is at the start time
     when = f' at the start ({sc.strjoin(timed)} {"varies" if len(timed) == 1 else "vary"} in time)' if timed else ''
     own = ' (from the declared rates; its own transmit() is left out)' if dis.custom_transmit else ''
     return f'R0 = {R0:.3g}{when}{at_start}{own}'
@@ -222,7 +222,7 @@ def describe_graph(graph, sim=None, out=None):
                 par_line(leaf, 'rate' if leaf.slot == 'rate' else None)
         return
 
-    kind = next((cls for cls in type(mod).__mro__ if cls in ss.modules.module_map().values()), type(mod)) # Its kind (e.g. Disease), for a class of its own too
+    kind = next((cls for cls in type(mod).__mro__ if cls in ss.internals.modules.module_map().values()), type(mod)) # Its kind (e.g. Disease), for a class of its own too
     out.section(f"{kind.__name__} '{mod.name}'", f'{n_str(len(graph.states), "state")}, {n_str(len(graph.transitions), "transition")}')
     people = ', '.join(s.name for s in graph.people_states)
     add('States', people)
@@ -241,7 +241,7 @@ def describe_graph(graph, sim=None, out=None):
     infected = [s.name for s in graph.infected if s.people]
     if infected and not graph.transmissions: # With a transmission, they are its destination and its source, as above
         add('', f'Infected: {", ".join(infected)}', 'Counted in prevalence, and cured by ss.treat')
-    init_str = lambda v: f'{value_str(v)}(sim)' if callable(v) and not isinstance(v, (ss.Dist, Expr, ss.by, ss.parameters.TimeValue)) else v # A function by its name, e.g. Sv = mosquito_start(sim)
+    init_str = lambda v: f'{value_str(v)}(sim)' if callable(v) and not isinstance(v, (ss.Dist, Expr, ss.by, ss.internals.parameters.TimeValue)) else v # A function by its name, e.g. Sv = mosquito_start(sim)
     inits = {s.name:init_str(s.init) for s in graph.states.values() if s.init is not None} | {s.name:f'{s.init_n} {"person" if s.init_n == 1 else "people"}' if s.people else s.init_n for s in graph.states.values() if s.init_n is not None} # A state that is not people, as a plain number
     if graph.init_prev is not None and not (sc.isnumber(graph.init_prev) and graph.init_prev == 0):
         inits['init_n' if graph.seed_n else 'init_prev'] = value_str(graph.init_prev.raw) if isinstance(graph.init_prev, par) else graph.init_prev
@@ -253,7 +253,8 @@ def describe_graph(graph, sim=None, out=None):
     if fracs:
         people = {s.name for s in graph.people_states}
         given = lambda k: '' if k not in inits or sc.isnumber(inits[k]) else f' ({inits[k]})' # How it was given, if not as a number, e.g. I = 0.1 (start(sim))
-        used = [f'{k} = {ss.results.format_value(v)}{given(k)}' for k,v in fracs.items() if v > 0] + [f'{k} = {v}' for k,v in inits.items() if k not in people and k not in ['init_prev', 'init_n']] # Each state of people by its fraction, then the counts of the others as given
+        frac_str = lambda v: f'{v:.{int(np.ceil(-np.log10(1 - v))) + 2}g}' if 0.999 < v < 1 else ss.results.format_value(v) # Never 1 when it is not, e.g. 0.9995
+        used = [f'{k} = {frac_str(v)}{given(k)}' for k,v in fracs.items() if v > 0] + [f'{k} = {v}' for k,v in inits.items() if k not in people and k not in ['init_prev', 'init_n']] # Each state of people by its fraction, then the counts of the others as given
         keys = [key for key in ['init', 'init_prev'] if key in graph.guessed]
         guesses = [graph.guessed[key] for key in keys] or (['nothing given'] if not inits else [])
         add('', 'Init: ' + ', '.join(used), f'{init_label(keys)}: {"; ".join(guesses)}' if guesses else None)
@@ -265,7 +266,8 @@ def describe_graph(graph, sim=None, out=None):
     if sim is not None and sim.initialized and (graph.transmissions or graph.infectious or graph.count_sources):
         r0 = r0_text(mod)
         if r0:
-            add('', r0, 'Worked out as an ODE' if isinstance(sim.solver, ss.solvers.abm) else None)
+            lasting = any(isinstance(net, ss.DegreeNet) for net in sim.all_networks().values()) # Under the partner-change model, which is approximate (see ss.solvers.ContactRates.partnerships())
+            add('', r0, f'Worked out as an ODE{", with the partner-change model" if lasting else ""}' if isinstance(sim.solver, ss.solvers.abm) else 'Approximate: the partner-change model' if lasting else None)
     add('', '')
 
     def flow_line(tr):
@@ -316,7 +318,7 @@ def describe_graph(graph, sim=None, out=None):
             elif not tr._inflow and (tr.dur is not None or (engine is not None and name in engine.dwells)):
                 add('', *dwell_line(tr, engine, unit))
             elif tr.by_level is not None: # A birth rate per person by level, which the engine runs as a weighted count at each level (see ss.solvers.Engine.per_level())
-                rate = tr.per_person*ss.expressions.Count(list(graph.people_states), kind='n')
+                rate = tr.per_person*ss.internals.expressions.Count(list(graph.people_states), kind='n')
                 add('', f'rate = {numbers(rate, unit)}', 'Each person at the rate of their level' + (f', born at their level of {sc.strjoin(tr.by_level)}' if tr.by_level else ''))
             elif tr.rate is not None:
                 add('', f'rate = {numbers(tr.rate, unit)}')
@@ -334,9 +336,11 @@ def describe_graph(graph, sim=None, out=None):
             add('', f'Not before {quantity_str(tr.min_stay, "dur", unit)} in {sc.strjoin(s.name for s in tr.source)}')
         if tr.noise is not None: # Noise on the rate
             add('', f'Noise: the rate times gamma white noise with mean 1, sigma = {format_expr(tr.noise, values=True)} (per square root of a {unit})' if unit else f'Noise: the rate times gamma white noise with mean 1, sigma = {format_expr(tr.noise, values=True)}', 'drawn each step by the chain binomial; left out of the ODE')
+        if tr.capacity is not None: # The most its destination holds
+            add('', f'Capacity: {sc.strjoin(s.name for s in tr.dest)} holds at most {format_expr(tr.capacity, values=True)}', 'those it cannot take stay')
         if tr.guessed.get('import'):
             add('', f'Imported as {tr.guessed["import"]}', 'Guessed')
-        for expr in [tr.rate, tr.dur, tr.noise] + sc.tolist(tr.p): # The other parameters of the transition that are documented (or labeled) or can be fitted, each with its value
+        for expr in tr.exprs(): # The other parameters of the transition that are documented (or labeled) or can be fitted, each with its value
             for leaf in (expr.leaves if isinstance(expr, Expr) else []):
                 if isinstance(leaf, par) and (leaf.doc or leaf.source or leaf.label or leaf.bounds is not None) and id(leaf) not in shown:
                     par_line(leaf, leaf.slot if leaf.slot in ['rate', 'dur'] else None)
@@ -362,7 +366,7 @@ def dwell_line(tr, engine, unit):
     raw = (tr.dur if tr.dur is not None else tr.rate).raw
     dw = engine.dwells.get(tr.name) if engine is not None else None
     stages = None # The guess of how many stages, if one was made
-    scaled = ss.transitions.scaled_dist(raw) if tr.dur is not None and isinstance(raw, ss.expressions.Expr) else None # A distribution times a factor, each draw scaled (see Engine.init_dwells())
+    scaled = ss.internals.transitions.scaled_dist(raw) if tr.dur is not None and isinstance(raw, ss.internals.expressions.Expr) else None # A distribution times a factor, each draw scaled (see Engine.init_dwells())
     if scaled is not None:
         raw = scaled[0].raw
     within = f'time in {" | ".join(s.name for s in tr.source)} ~' # The time people spend in the state before leaving this way
@@ -447,11 +451,11 @@ def diagram_links(sim):
                     return key
         return None
     for mod in list(sim.connectors()) + list(sim.interventions()):
-        home = ss.conditions.modname(getattr(mod, 'target_module', None) or getattr(mod, 'disease', None))
+        home = ss.internals.conditions.modname(getattr(mod, 'target_module', None) or getattr(mod, 'disease', None))
         if home not in declared:
             continue
         tr = target_of(mod, declared[home].graph)
-        for other,state in dict.fromkeys(ss.conditions.state_refs(mod)):
+        for other,state in dict.fromkeys(ss.internals.conditions.state_refs(mod)):
             if other in declared and other != home and state in declared[other].graph.states:
                 links.append(sc.objdict(src=other, state=state, dst=home, tr=tr, label=mod.name, mod=mod))
     for mod in sim.declared: # A transition triggered by another disease's state or transition
@@ -463,9 +467,9 @@ def diagram_links(sim):
                 dest = declared[ev.mod].graph.transitions[ev.tr].dest if ev.mod in declared else None
                 if dest:
                     links.append(sc.objdict(src=ev.mod, state=dest[0].name, dst=mod.name, tr=name, label=f'on {ev.mod}.{ev.tr}', mod=None))
-            elif not tr._trigger.event and isinstance(tr._trigger.x, ss.conditions.Cond):
-                for other,state in ss.conditions.leaf_states(tr._trigger.x):
-                    other = ss.conditions.modname(other)
+            elif not tr._trigger.event and isinstance(tr._trigger.x, ss.internals.conditions.Cond):
+                for other,state in ss.internals.conditions.leaf_states(tr._trigger.x):
+                    other = ss.internals.conditions.modname(other)
                     if other in declared and other != mod.name and state in declared[other].graph.states:
                         links.append(sc.objdict(src=other, state=state, dst=mod.name, tr=name, label=f'when {other}.{state}', mod=None))
     return links
@@ -497,7 +501,7 @@ def plot_diagram(graphs, titles=None, links=None, fig=None):
     transition it acts on in another.
 
     Args:
-        graphs (list): the graphs (`ss.graph.Graph`)
+        graphs (list): the graphs (`ss.internals.graph.Graph`)
         titles (list): a title for each, e.g. the disease's name
         links (list): how the diseases act on each other: see `diagram_links()`
         fig (Figure): the figure to draw in (by default, a new one)
@@ -707,7 +711,8 @@ def equations(graph, engine=None):
         if flow.src is not None:
             terms[flow.src].append(('-', flow.term))
         for ind,term in flow.dst:
-            terms[ind].append(('+', term))
+            if ind is not None:
+                terms[ind].append(('+', term))
 
     lines = []
     width = max(len(name) for name in names)
@@ -755,7 +760,7 @@ def equation_symbols(graph, engine=None):
         lines.append(f'The rate of {sc.strjoin(noisy)} is also multiplied by gamma white noise with mean 1 (noise=), which the chain binomial draws each step and the equations leave out')
     for name,p in graph.pars.items():
         raw = p.raw
-        if isinstance(raw, ss.parameters.seasonal):
+        if isinstance(raw, ss.internals.parameters.seasonal):
             lines.append(f'{name} = {seasonal_str(raw, value_str(raw.mean))}, with t in years')
         elif isinstance(raw, TimeValue):
             lines.append(f'{name} = {value_str(raw)}, which varies in time')
@@ -770,7 +775,7 @@ def flow_terms(graph, engine=None, contacts=None):
 
     Returns the name of each compartment (a state, or its stages as `I_1`, `I_2`, ...),
     and for each flow its transition, the compartment it leaves (or None), the flow
-    out of it, and the compartments it enters, each with its fraction of the flow (none for an outflow).
+    out of it, and the compartments it enters, each with its fraction of the flow (none for an outflow; None for what ss.dead takes out of the model).
     If `contacts` is given, it is the name to multiply each transmission by (an export has no mixing to carry them).
     """
     mod = graph.module
@@ -843,10 +848,12 @@ def flow_terms(graph, engine=None, contacts=None):
         if flow.to is not None:
             dsts.append((flow.to, term))
         else:
-            fracs, leaving = branch_fracs(tr)
+            fracs, leaving, dying = branch_fracs(tr)
             for dst,w in zip(tr.dest, fracs):
                 for ind,weight in entry(dst.name, w):
                     dsts.append((ind, f'{weight}{term}'))
+            if dying is not None: # Out of the model
+                dsts.append((None, f'{dying}{term}'))
             term = f'{leaving}{term}' # With ss.stay, only those who do not stay leave
         out.append(sc.obj(tr=tr, src=flow.src, term=term, dst=dsts))
 
@@ -857,13 +864,20 @@ def flow_terms(graph, engine=None, contacts=None):
 #%% A sim: describe(), what_modifies(), and check_dt()
 
 def check_dt(sim, factor=2):
-    """ Rerun the sim with a smaller timestep, and report how much each result changes: see `ss.Sim.check_dt()` """
+    """ Rerun the sim with a smaller timestep (or, for the chain-binomial solver's default substeps, more substeps), and report how much each result changes: see `ss.Sim.check_dt()` """
     coarse = sim if sim.results_ready else sim.new(verbose=0).run()
-    fine = sim.new(dt=coarse.t.dt/factor, verbose=0)
-    for val in fine.pars.values(): # A module with its own timestep takes a smaller one too
-        for mod in sc.tolist(val):
-            if isinstance(mod, ss.Module) and mod.t.dt is not None:
-                mod.t.dt = mod.t.dt/factor
+    auto = isinstance(coarse.solver, ss.solvers.binomial) and coarse.solver.substeps is None # Its substeps are the same length whatever the step (see binomial_substeps()), so a smaller step would show nothing of their bias
+    subs = [mod.engine.substeps() for mod in coarse.declared if mod.engine.compartmental] if auto else []
+    if subs:
+        steps = 1
+        fine = sim.new(solver=ss.solvers.binomial(substeps=max(subs)*factor), verbose=0)
+    else:
+        steps = factor
+        fine = sim.new(dt=coarse.t.dt/factor, verbose=0)
+        for val in fine.pars.values(): # A module with its own timestep takes a smaller one too
+            for mod in sc.tolist(val):
+                if isinstance(mod, ss.Module) and mod.t.dt is not None:
+                    mod.t.dt = mod.t.dt/factor
     fine.run()
     rows = []
     for mod in coarse.declared:
@@ -873,21 +887,20 @@ def check_dt(sim, factor=2):
                 continue
             other = fine.results[mod.name][key].values
             if res.kind == 'flow': # A flow: total it over each of the larger steps (a flow at a time point is over the step that starts there)
-                a, b = res.values[:n], other[:n*factor].reshape(n, factor).sum(axis=1)
+                a, b = res.values[:n], other[:n*steps].reshape(n, steps).sum(axis=1)
             else: # A stock: at each of the larger steps' time points
-                b = other[::factor]
+                b = other[::steps]
                 a, b = res.values[:len(b)], b[:len(res.values)]
             scale = np.abs(a).max()
             change = np.abs(b - a).max()/scale if scale else 0.0
             rows.append(dict(module=mod.name, result=key, peak=a.max(), peak_fine=b.max(), change=change))
     df = sc.dataframe(rows).sort_values('change', ascending=False).reset_index(drop=True)
     dt, unit = coarse.t.dt.to(coarse.unit_base).value, coarse._unit_name
-    inner = lambda sim: [mod.engine.dt/max(mod.engine.substeps(), 1) for mod in sim.declared if mod.engine.compartmental]
-    if isinstance(coarse.solver, ss.solvers.binomial) and coarse.solver.substeps is None and len(inner(coarse)) and np.allclose(inner(coarse), inner(fine)): # It takes substeps of the same size whatever the step
-        text = (f'The chain-binomial solver takes enough substeps by default (here of {inner(coarse)[0]:n} {unit}s) that the step does not change its results: '
-                f'a step of {dt:n} or {dt/factor:n} {unit}s gives the same run. Give solver=ss.solvers.binomial(substeps=1) to take whole steps, as most chain-binomial models do, and see how much they matter')
-        return Text(text, table=df)
-    lines = [f'Change in each result when the timestep goes from {dt:n} to {dt/factor:n} {unit}s (largest difference, as a fraction of the largest value):']
+    if steps == 1:
+        lines = [f'Change in each result when the chain-binomial solver takes {max(subs)*factor} substeps a step rather than its default {max(subs)} (largest difference, as a fraction of the largest value; '
+                 f'its default substeps are the same length whatever the step, so a smaller dt would not show their bias; substeps=1 takes whole steps, as most chain-binomial models do):']
+    else:
+        lines = [f'Change in each result when the timestep goes from {dt:n} to {dt/factor:n} {unit}s (largest difference, as a fraction of the largest value):']
     for row in df.itertuples():
         lines.append(f'  {row.module}.{row.result:<20s} {row.change:6.1%}   (peak {row.peak:n} → {row.peak_fine:n})')
     return Text('\n'.join(lines), table=df)
@@ -950,8 +963,7 @@ def describe_sim(sim):
     named = getattr(sim, 'named_people', None)
     popguess = '' if ('total_pop' in sim.given or 'n_agents' in sim.given or getattr(sim, 'pop_from', None)) else ' [Default]'
     stopguess = '' if ('stop' in sim.given or 'dur' in sim.given) else ' [Default]' # The default length of a run
-    t = sim.t
-    when = f'{unit}s {t.start:g} to {t.stop:g}' if sim.unit is None or not t.is_absolute else f'{t.start} to {t.stop}'
+    when = ss.internals.progress.time_span(sim)
     pop = f'in proportions (total_pop={pars.total_pop:g})' if ss.solvers.in_proportions(sim) else f'{pars.total_pop:,.0f} people'
     desc.section('Sim', f'{len(mods)} module{"s" if len(mods) != 1 else ""}, {pop}{popguess}, {when}{stopguess}')
     if sim.declared:
@@ -985,7 +997,11 @@ def describe_sim(sim):
             add('Unit', text, 'Nothing in the model has a unit')
         else:
             add('Unit', sim.unit, f'From {sim.unit_source}' if sim.unit_source else None)
+        held = {prod.dim:prod.name for prod in sim.products() if getattr(prod, 'holds', False)} # Holding a product, a dimension that its deliveries make (see ss.products.Held)
         for strat in sim.groups.strats: # Each dimension: its levels, the states it applies to, and what it generates
+            if strat.name in held:
+                add('Dimension', f'{strat.name}: whether people hold "{held[strat.name]}", from its deliveries ({sc.strjoin(strat.labels)})')
+                continue
             text = f'{strat.name} ({strat.kind}): {sc.strjoin(strat.labels)}'
             text += f'; for {strat.who_given or ", ".join(f"{k}={sc.strjoin(sc.tolist(v))}" for k,v in strat.who.items())}' if getattr(strat, 'who', None) else ''
             text += f'; applies to {sc.strjoin(strat.states)}' if strat.states is not None else '; applies to every state' if strat.kind == 'space' else f'; applies to the people of {sc.strjoin(strat.holders)}' if strat.kind == 'disease' else ''
@@ -1019,7 +1035,7 @@ def describe_sim(sim):
     if coded:
         desc.section('Written as code')
         for mod in coded:
-            kind = ss.simpars.module_kind(mod, default='module')
+            kind = ss.internals.simpars.module_kind(mod, default='module')
             add((kind.removesuffix('s') if kind != 'demographics' else kind).capitalize(), f'{mod.name} ({type(mod).__name__})')
     if sim.declared:
         desc.section('Mixing and interventions')
@@ -1071,7 +1087,7 @@ def describe_sim(sim):
     for mod in mods:
         if isinstance(mod, ss.Product) and mod.name not in sim.results: # Given by a delivery, so not run on its own
             continue
-        groups[mod.t.dt.to(sim.unit_base).value if sim.declared else mod.t.dt.years].append(mod.name)
+        groups[mod.t.dt.to(sim.unit_base if sim.declared else sim.unit or 'day').value].append(mod.name) # With no unit, a step is counted in days (see ss.solvers.build.init_unit())
     for i,(dt,names) in enumerate(sorted(groups.items())):
         every = f'Every {unit}' if dt == 1 else f'Every {dt:n} {unit}s'
         add('Timestep' if i == 0 else '', f'{every}: {", ".join(names)}')
@@ -1099,7 +1115,7 @@ def describe_steps(sim, desc):
         for name,tr in mod.graph.transitions.items():
             if tr.contact: # The rate of each person depends on the others, so only its parameters can be converted
                 for leaf in tr.rate.leaves:
-                    if isinstance(leaf, ss.expressions.par) and not leaf.literal and (val := plain(leaf.raw)) is not None:
+                    if isinstance(leaf, ss.internals.expressions.par) and not leaf.literal and (val := plain(leaf.raw)) is not None:
                         desc.add(name, f'{leaf.name} = {val:n} per {unit} → {val*dt:n} per step')
                 continue
             dw = mod.engine.dwells.get(name)
@@ -1154,9 +1170,9 @@ def factor_str(expr):
 
 
 def branch_fracs(tr):
-    """ The fraction of a transition's flow that goes to each of its destination states, as a factor to put before it (e.g. "0.3 * ", or "" for all of it), and the fraction that leaves its source ("" unless ss.stay is one of its destinations); what ss.dead takes goes nowhere """
+    """ The fraction of a transition's flow that goes to each of its destination states, as a factor to put before it (e.g. "0.3 * ", or "" for all of it), the fraction that leaves its source ("" unless ss.stay is one of its destinations), and the fraction that ss.dead takes out of the model (None if it is not a destination) """
     if not tr._split:
-        return ['']*len(tr.dest), ''
+        return ['']*len(tr.dest), '', None
     ps = list(tr.p or [None]*len(tr.dest))
     ends = ps + [tr.p_stay]*tr.stays + [tr.p_die]*tr.may_die # One entry for each destination, with ss.stay and ss.dead
     given = [factor_str(p) for p in ends if p is not None]
@@ -1164,7 +1180,8 @@ def branch_fracs(tr):
     leaving = ''
     if tr.stays:
         leaving = f'(1 - {fracs[len(ps)]}) * ' if tr.p_stay is not None else f'({" + ".join(given)}) * '
-    return [f'{frac} * ' for frac in fracs[:len(ps)]], leaving
+    dying = f'{fracs[-1]} * ' if tr.may_die else None
+    return [f'{frac} * ' for frac in fracs[:len(ps)]], leaving, dying
 
 
 def edge_label(tr, p, unit):
@@ -1293,7 +1310,7 @@ def route_lines(mod, tr, sim):
 
 
 def partnership_lines(mod, tr, sim, name):
-    """ For describe(), under the partner-change model (see `ss.solvers.ContactRates.partnerships()`): how often partnerships form, and the chance one transmits in each direction, from each source state """
+    """ For describe(), under the partner-change model (see `ss.solvers.ContactRates.partnerships()`): how often partnerships form, and the infections over one in each direction, from each source state """
     engine = getattr(mod, 'engine', None)
     terms = [term for term in getattr(getattr(sim, 'contact_rates', None), 'terms', []) if term.name == name and 'partnership' in term]
     if not terms or engine is None or not engine.compartmental:
@@ -1303,7 +1320,7 @@ def partnership_lines(mod, tr, sim, name):
     chances = sc.obj()
     for flow in engine.flows:
         if flow.kind == 'contact' and flow.tr.name == tr.name:
-            routes = flow.routes if flow.routes is not False else engine.route_betas(flow) # Worked out once, when first needed: by source state, the chance for each term of the mixing (see Compartmental.partnership_chance())
+            routes = flow.routes if flow.routes is not False else engine.route_betas(flow) # Worked out once, when first needed: by source state, the infections over a partnership for each term of the mixing (see Compartmental.partnership_infections())
             for state,outs in (routes or {}).items():
                 for term,out in zip(sim.contact_rates.terms, outs):
                     if term.name != name or 'partnership' not in term:
@@ -1312,7 +1329,7 @@ def partnership_lines(mod, tr, sim, name):
                         key = f'{sides[term.src_side]}2{sides[pt.group_side[g]]}' if sides else 'each'
                         chances[f'{key} from {state}' if len(tr.terms) > 1 else key] = out[g]
     chances = ', '.join(f'{k} {v:.2g}' for k,v in chances.items())
-    return [f'    partner-change model (approx): partnerships formed at {pt.formed:.2g} a {sim._unit_name}; chance over a partnership {chances}']
+    return [f'    partner-change model (approx): partnerships formed at {pt.formed:.2g} a {sim._unit_name}; infections over a partnership, with those people have when infected, {chances}']
 
 
 def seasonal_str(raw, mean):

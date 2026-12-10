@@ -67,9 +67,9 @@ def read(source):
 
 def age_edges(groups):
     """ The lower edge of each group, if the groups are labeled as age groups that start at 0 and go up (e.g. "[0,20)", "20-64", "65+"); else None """
-    if not ss.data.is_age_index(pd.Index([str(g) for g in groups])):
+    if not ss.internals.data.is_age_index(pd.Index([str(g) for g in groups])):
         return None
-    edges = ss.data.age_edges(groups)
+    edges = ss.internals.data.age_edges(groups)
     return edges if edges[0] == 0 and all(b > a for a,b in zip(edges, edges[1:])) else None
 
 

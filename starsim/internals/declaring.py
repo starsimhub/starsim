@@ -1,6 +1,6 @@
 """
 How a declared disease is built: what `ss.Disease` is given (states, transitions, outcomes, results, parameters, and modifiers; by position,
-by keyword, or in a class body) made into its graph (`ss.graph.Graph`), with the class's members copied for each instance
+by keyword, or in a class body) made into its graph (`ss.internals.graph.Graph`), with the class's members copied for each instance
 
 These are the steps behind `ss.Disease.__init__()` and `ss.Disease.build_graph()`, kept apart from the class so that it reads as the API.
 
@@ -40,39 +40,39 @@ def check_init_prev(init_prev, seed_n, name):
 
 def has_structure(kwargs):
     """ Whether these keywords declare part of a model, not just a parameter's value """
-    declared = (ss.State, ss.Transition, ss.outcome, ss.expressions.Expr, ss.transitions.FlowSum, ss.modify)
-    return any((isinstance(v, declared) and not isinstance(v, ss.par)) or key in ss.graph.Graph.grouped for key,v in kwargs.items())
+    declared = (ss.State, ss.Transition, ss.outcome, ss.internals.expressions.Expr, ss.internals.transitions.FlowSum, ss.modify)
+    return any((isinstance(v, declared) and not isinstance(v, ss.par)) or key in ss.internals.graph.Graph.grouped for key,v in kwargs.items())
 
 
 def rebind_member(obj, memo):
-    """ A member given to an instance of a declared class (e.g. `ssl.Measles(rash=ss.outcome(0.9*ssl.Measles.onset))`), reading the instance's copies of the class's states, transitions, and parameters (`memo`, see `ss.expressions.rebind()`); a transition is copied only if it reads any of them """
+    """ A member given to an instance of a declared class (e.g. `ssl.Measles(rash=ss.outcome(0.9*ssl.Measles.onset))`), reading the instance's copies of the class's states, transitions, and parameters (`memo`, see `ss.internals.expressions.rebind()`); a transition is copied only if it reads any of them """
     if isinstance(obj, (list, tuple)): # E.g. transitions=[...]
         return type(obj)(rebind_member(x, memo) for x in obj)
     if isinstance(obj, dict) and not isinstance(obj, ss.Pars): # E.g. outcomes=dict(...)
         return {k:rebind_member(v, memo) for k,v in obj.items()}
     if not isinstance(obj, ss.Transition) or isinstance(obj, ss.State):
-        reads = any(id(x) in memo for x in ss.expressions.nodes(obj)) or isinstance(obj, ss.outcome)
-        return ss.expressions.rebind(obj, memo) if reads else obj # Unchanged otherwise, so a positional member keeps the name of its variable
-    exprs = [obj.rate, obj.dur, obj.p_die, obj.p_stay, obj.noise] + list(obj.p or [])
+        reads = any(id(x) in memo for x in ss.internals.expressions.nodes(obj)) or isinstance(obj, ss.outcome)
+        return ss.internals.expressions.rebind(obj, memo) if reads else obj # Unchanged otherwise, so a positional member keeps the name of its variable
+    exprs = obj.exprs() + [obj.p_die, obj.p_stay]
     conds = [c for c in [obj._who_now, getattr(obj._trigger, 'x', None)] if c is not None]
-    reads = any(id(x) in memo for x in list(obj.source or []) + list(obj.dest or []) + list(ss.expressions.nodes(exprs)))
-    reads = reads or any(id(ev.args[1]) in memo for c in conds for ev in ss.conditions.event_leaves(c) if len(ev.args) > 1)
+    reads = any(id(x) in memo for x in list(obj.source or []) + list(obj.dest or []) + list(ss.internals.expressions.nodes(exprs)))
+    reads = reads or any(id(ev.args[1]) in memo for c in conds for ev in ss.internals.conditions.event_leaves(c) if len(ev.args) > 1)
     if not reads:
         return obj
     new = sc.cp(obj)
     new.source = None if obj.source is None else [memo.get(id(st), st) for st in obj.source]
     new.dest = None if obj.dest is None else [memo.get(id(st), st) for st in obj.dest]
     for key in ['rate', 'dur', 'p_die', 'p_stay', 'noise']:
-        setattr(new, key, ss.expressions.rebind(getattr(obj, key), memo))
-    new.p = None if obj.p is None else [ss.expressions.rebind(v, memo) for v in obj.p]
+        setattr(new, key, ss.internals.expressions.rebind(getattr(obj, key), memo))
+    new.p = None if obj.p is None else [ss.internals.expressions.rebind(v, memo) for v in obj.p]
     rebind_conditions(new, memo)
     return new
 
 
 def rebind_conditions(tr, memo):
     """ In place: who a transition applies to (`_who_now`), and its `when=` as resolved (`_trigger`), reading the copies in `memo` (see `rebind_member()`) """
-    tr._who_now = ss.conditions.rebind(tr._who_now, memo)
-    if tr._trigger is not None and (x := ss.conditions.rebind(tr._trigger.x, memo)) is not tr._trigger.x:
+    tr._who_now = ss.internals.conditions.rebind(tr._who_now, memo)
+    if tr._trigger is not None and (x := ss.internals.conditions.rebind(tr._trigger.x, memo)) is not tr._trigger.x:
         tr._trigger = ss.on(x, delay=tr._trigger.delay)
     return
 
@@ -85,7 +85,7 @@ def reuse(args, members, names=None):
     counted = {} # States counted in a rate (I.n), which may be another disease's
     read = {} # States of a disease read in a rate, e.g. 0.3*I: copied with it, so they must be ones the transitions move people between
     conds = [] # Conditions in a who=, which may be on another disease's states
-    walked = (list, tuple, ss.conditions.Cond, ss.State, ss.par, ss.Transition, ss.expressions.Expr, ss.outcome, ss.transitions.FlowSum) # What walk() finds things in; anything else (numbers, text, arrays) it would pass over
+    walked = (list, tuple, ss.internals.conditions.Cond, ss.State, ss.par, ss.Transition, ss.internals.expressions.Expr, ss.outcome, ss.internals.transitions.FlowSum) # What walk() finds things in; anything else (numbers, text, arrays) it would pass over
     seen = {} # The shallowest depth each object has been walked from, with or without where=: what it adds is the same each time, and walking it again from deeper finds nothing more
     def walk(obj, depth=0, where=False): # The states, transitions, and parameters in what was given
         key = (id(obj), where)
@@ -95,13 +95,13 @@ def reuse(args, members, names=None):
         if isinstance(obj, (list, tuple)):
             for item in obj:
                 walk(item, depth, where)
-        elif isinstance(obj, ss.conditions.Cond):
+        elif isinstance(obj, ss.internals.conditions.Cond):
             conds.append(obj)
         elif isinstance(obj, ss.State) and where: # A state in a who=, e.g. who=hpv16.Ca
             counted[id(obj)] = obj
         elif isinstance(obj, ss.par):
             pars[id(obj)] = obj
-        elif isinstance(obj, (ss.State, ss.Transition, ss.expressions.Expr, ss.outcome, ss.transitions.FlowSum)) and depth < 6:
+        elif isinstance(obj, (ss.State, ss.Transition, ss.internals.expressions.Expr, ss.outcome, ss.internals.transitions.FlowSum)) and depth < 6:
             if getattr(obj, 'module', None) is not None and isinstance(obj, (ss.State, ss.Transition)):
                 owners[id(obj.module)] = obj.module
                 if isinstance(obj, ss.State) and depth:
@@ -110,10 +110,10 @@ def reuse(args, members, names=None):
                 ends = [st for st in (obj.source or []) + (obj.dest or []) if isinstance(st, ss.State)]
                 endpoints.update(id(st) for st in ends)
                 for st in ends:
-                    ss.graph.Graph.check_read(st)
+                    ss.internals.graph.Graph.check_read(st)
             elif isinstance(obj, ss.State) and depth == 0:
                 endpoints.add(id(obj))
-            elif isinstance(obj, ss.expressions.Count):
+            elif isinstance(obj, ss.internals.expressions.Count):
                 counted.update({id(st):st for st in obj.states})
             for key,val in vars(obj).items():
                 if key not in ['module', 'who'] and isinstance(val, walked): # who= as given is also kept resolved, as _who_now
@@ -127,12 +127,12 @@ def reuse(args, members, names=None):
             raise ValueError(errormsg)
     others = {key:st for key,st in counted.items() if key not in endpoints and getattr(st, 'module', None) is not None} # Another disease's state in a rate, e.g. syph.I.n: a reference to it, not a copy
     for cond in conds: # A condition on another disease's states is kept as it is, unless it is on a state being copied
-        if not any(id(mod.graph.states.get(name)) in endpoints for mod,name in ss.conditions.leaf_states(cond) if getattr(mod, 'graph', None) is not None):
+        if not any(id(mod.graph.states.get(name)) in endpoints for mod,name in ss.internals.conditions.leaf_states(cond) if getattr(mod, 'graph', None) is not None):
             others[id(cond)] = cond
     if not owners:
         return args, members
     members = dict(members)
-    grouped = [obj for key in ss.graph.Graph.grouped for obj in sc.tolist(members.pop(key, None))]
+    grouped = [obj for key in ss.internals.graph.Graph.grouped for obj in sc.tolist(members.pop(key, None))]
     positional = []
     for obj in list(args) + grouped: # Named first, as keywords, since a copy is not bound to the variable
         name = getattr(obj, 'name', None) or (None if isinstance(obj, ss.State) else (names or {}).get(id(obj)))
@@ -151,8 +151,8 @@ def check_par_members(dis, args, members, kwargs):
     for key,val in kwargs.items():
         if isinstance(val, ss.par) and val.name_given and val.name == key:
             exprs = [e for obj in list(args) + list(members.values()) + list(kwargs.values()) if isinstance(obj, ss.Transition) for e in [obj.rate, obj.dur] + sc.tolist(obj.p)]
-            exprs += [obj for obj in list(members.values()) + list(kwargs.values()) if isinstance(obj, ss.expressions.Expr) and obj is not val]
-            if any(part is val for part in ss.expressions.nodes(exprs)):
+            exprs += [obj for obj in list(members.values()) + list(kwargs.values()) if isinstance(obj, ss.internals.expressions.Expr) and obj is not val]
+            if any(part is val for part in ss.internals.expressions.nodes(exprs)):
                 errormsg = (f'"{key}" of "{dis.name}" is given the parameter "{key}" itself, which its transitions already read, so it is not a result: a result needs a name of its own. '
                             f'For a result of a parameter, write an expression of it under another name, e.g. {key}_now = 1*{key}')
                 raise ValueError(errormsg)
@@ -160,9 +160,9 @@ def check_par_members(dis, args, members, kwargs):
 
 
 def build(dis, args, members, pars, kwargs, names=None, strains=None):
-    """ Build the graph of a declared disease's states and transitions (see `ss.graph.Graph`) from what it was given, and make its members its attributes """
-    meta = {key:kwargs.pop(key) for key in ['name', 'label'] if key in kwargs}
-    declared = (ss.State, ss.Transition, ss.outcome, ss.expressions.Expr, ss.transitions.FlowSum, ss.dimensions.Transfer)
+    """ Build the graph of a declared disease's states and transitions (see `ss.internals.graph.Graph`) from what it was given, and make its members its attributes """
+    meta = {key:kwargs.pop(key) for key in ss.internals.modules.module_args if key in kwargs}
+    declared = (ss.State, ss.Transition, ss.outcome, ss.internals.expressions.Expr, ss.internals.transitions.FlowSum, ss.internals.dimensions.Transfer)
     timepars = {key:kwargs.pop(key) for key in ss.Timeline.time_args if key in kwargs and not isinstance(kwargs[key], declared)} # A transition can be called "stop"
     pars = sc.mergedicts(pars)
     for key in ['init_prev', 'init', 'init_n']: # The initial conditions can also be given in pars=, as the parameters are
@@ -209,14 +209,14 @@ def build(dis, args, members, pars, kwargs, names=None, strains=None):
             raise ValueError(errormsg)
     dis.set_metadata(**meta)
     dis.t.update(**timepars)
-    holds_members = lambda leaf: any(v is m for v in ss.graph.inner_pars(leaf.raw) for m in members.values()) # A value holding the class's parameters, copied with them: by level (ss.by(sex=dict(female=p_f, male=p_m))), a distribution (ss.constant(dur_inc)), or one that varies in time
+    holds_members = lambda leaf: any(v is m for v in ss.internals.graph.inner_pars(leaf.raw) for m in members.values()) # A value holding the class's parameters, copied with them: by level (ss.by(sex=dict(female=p_f, male=p_m))), a distribution (ss.constant(dur_inc)), or one that varies in time
     def leaves(expr): # Including those inside a parameter that holds an expression, as a dwell time written as an expression is held (e.g. dur=d*ss.days(1), with d = ss.par(ss.lognormal(log_mean=..., log_std=...)))
         for leaf in expr.leaves:
             yield leaf
-            if isinstance(leaf, ss.par) and isinstance(leaf.raw, ss.expressions.Expr):
+            if isinstance(leaf, ss.par) and isinstance(leaf.raw, ss.internals.expressions.Expr):
                 yield from leaves(leaf.raw)
-    holds_expr = lambda leaf: isinstance(leaf.raw, ss.expressions.Expr) and any(inner is m for inner in leaves(leaf.raw) for m in members.values()) # One holding the class's parameters, copied with them
-    memo = {id(leaf):leaf for val in members.values() if isinstance(val, ss.Transition) for expr in [val.rate, val.dur, getattr(val, 'p_die', None), getattr(val, 'p_stay', None), getattr(val, 'noise', None)] + sc.tolist(getattr(val, 'p', None)) if isinstance(expr, ss.expressions.Expr) for leaf in leaves(expr) if isinstance(leaf, ss.par) and not any(leaf is m for m in members.values()) and not holds_members(leaf) and not holds_expr(leaf)}
+    holds_expr = lambda leaf: isinstance(leaf.raw, ss.internals.expressions.Expr) and any(inner is m for inner in leaves(leaf.raw) for m in members.values()) # One holding the class's parameters, copied with them
+    memo = {id(leaf):leaf for val in members.values() if isinstance(val, ss.Transition) for expr in [val.rate, val.dur, getattr(val, 'p_die', None), getattr(val, 'p_stay', None), getattr(val, 'noise', None)] + sc.tolist(getattr(val, 'p', None)) if isinstance(expr, ss.internals.expressions.Expr) for leaf in leaves(expr) if isinstance(leaf, ss.par) and not any(leaf is m for m in members.values()) and not holds_members(leaf) and not holds_expr(leaf)}
     members = sc.dcp(members, memo=memo) # Copy class members (together, so they still refer to each other) so instances do not share them; a parameter defined outside the class (rate = ss.par(...) at module level) stays shared, as in the operator form, so it keeps its name
     for tr in [val for val in members.values() if isinstance(val, ss.Transition)]: # A sibling as an event (vax = ss.Transition(R, V, when=recovery)) is the copy
         rebind_conditions(tr, memo)
@@ -224,18 +224,18 @@ def build(dis, args, members, pars, kwargs, names=None, strains=None):
     args = [rebind_member(v, memo) for v in args]
     if isinstance(strains, ss.Strains): # An outcome for each strain carried, set on the copies, so that the class's own transitions are left as they were for the next instance
         ss.strains.prepare(strains, [(x.name, x) for x in args + sc.tolist(kwargs.get('transitions'))] + list(kwargs.items()) + list(members.items()))
-    init, init_n = [{k:ss.expressions.rebind(v, memo) for k,v in d.items()} if isinstance(d, dict) else d for d in [init, init_n]] # Likewise a starting value, e.g. init=dict(S=1 - (A - age)/(k*age + A)) with the class's parameters
+    init, init_n = [{k:ss.internals.expressions.rebind(v, memo) for k,v in d.items()} if isinstance(d, dict) else d for d in [init, init_n]] # Likewise a starting value, e.g. init=dict(S=1 - (A - age)/(k*age + A)) with the class's parameters
     for key in [key for key,val in kwargs.items() if isinstance(val, ss.par) and isinstance(members.get(key), ss.par)]: # e.g. ss.SIS(beta=ss.par(0.1, bounds=[0.05, 1])): the class's parameter, which its transitions use, takes the value and bounds
         members[key].merge(kwargs.pop(key))
     check_par_members(dis, args, members, kwargs)
     for key,val in kwargs.items(): # By keyword, an expression is a result, so one with a value for each person cannot be: it would be dropped (in the class body, it can be a helper that other members use)
-        if isinstance(val, ss.expressions.Expr) and not isinstance(val, (ss.par, ss.State, ss.expressions.attr, ss.Transition, ss.outcome)) and ss.expressions.per_person_in(val):
+        if isinstance(val, ss.internals.expressions.Expr) and not isinstance(val, (ss.par, ss.State, ss.internals.expressions.attr, ss.Transition, ss.outcome)) and ss.internals.expressions.per_person_in(val):
             errormsg = (f'{key}={val} was given to "{dis.name}" as a result, but it has a value for each person (it reads a property of people, a clock, or a value by person), so it cannot be one. '
                         f'For a fraction of the people in some states, write e.g. {key}=(E + I).frac')
             raise ValueError(errormsg)
     members = sc.mergedicts(members, kwargs)
     args, members = reuse(args, members, names)
-    dis.graph = ss.graph.Graph(dis, args, members, init_prev=init_prev, init=init, init_n=init_n, default_state=default_state, names=names, seed_n=seed_n)
+    dis.graph = ss.internals.graph.Graph(dis, args, members, init_prev=init_prev, init=init, init_n=init_n, default_state=default_state, names=names, seed_n=seed_n)
     for name,obj in list(dis.graph.states.items()) + list(dis.graph.transitions.items()) + list(dis.graph.attrs.items()):
         dis.setattribute(name, obj) # e.g. sir.S, sir.infection, hiv.cd4
     for tr in list(dis.graph.transitions.values()) + list(dis.graph.transfers.values()):
@@ -252,6 +252,6 @@ def build(dis, args, members, pars, kwargs, names=None, strains=None):
         modifier.own(dis, name)
     for key in sc.mergedicts(pars):
         if key not in dis.pars:
-            raise sc.KeyNotFoundError(f'"{dis.name}" has no parameter named "{key}". Its parameters are {sc.strjoin(dis.pars.keys())}{ss.expressions.did_you_mean(key, dis.pars.keys())}{ss.v3_deprecations.hint(keys=key, call=f"ss.{type(dis).__name__}")}')
+            raise sc.KeyNotFoundError(f'"{dis.name}" has no parameter named "{key}". Its parameters are {sc.strjoin(dis.pars.keys())}{ss.internals.expressions.did_you_mean(key, dis.pars.keys())}{ss.internals.v3_deprecations.hint(keys=key, call=f"ss.{type(dis).__name__}")}')
     dis.pars.update(pars) # A declared parameter keeps its bounds and name: see ss.Pars
     return

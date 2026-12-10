@@ -13,7 +13,7 @@ Weibull), so the draw is monotone in u, which suits common random numbers; other
 by a rejection sampler (BTPE, PTRS, Marsaglia and Tsang) that takes its own uniforms from a
 stream seeded by the bits of u, so the same u still gives the same draw. The uniforms
 themselves are counter-based: `uniform(key, i)` is a SplitMix64 hash of a key and an index,
-the hash of `ss.dists.hash_uniforms()` (which calls `key()` and `crn_uniform()`, as
+the hash of `ss.internals.dists.hash_uniforms()` (which calls `key()` and `crn_uniform()`, as
 the passes over agents and the kernels do), so a stream does not depend on how the work is
 split. Other distributions are drawn by SciPy.
 
@@ -133,22 +133,22 @@ def mix(z):
 
 @jit(inline='always')
 def mid_uniform(z):
-    """ A uniform in (0, 1) from the top 53 bits of z, in the middle of its step, so never 0 or 1 (as the agent engine's events draw them); `uniform()` takes the bottom of the step instead (0 being raised to half a step), as `ss.dists.hash_uniforms()` does, and the two must stay as they are """
+    """ A uniform in (0, 1) from the top 53 bits of z, in the middle of its step, so never 0 or 1 (as the agent engine's events draw them); `uniform()` takes the bottom of the step instead (0 being raised to half a step), as `ss.internals.dists.hash_uniforms()` does, and the two must stay as they are """
     return (float(z >> U11) + 0.5)*INV53
 
 @jit()
 def key(seed, ind):
-    """ The key of a stream of uniforms, from a seed and the index of a call (as `ss.dists.hash_uniforms()`), as an int64 with the same bits (so Python can pass it back) """
+    """ The key of a stream of uniforms, from a seed and the index of a call (as `ss.internals.dists.hash_uniforms()`), as an int64 with the same bits (so Python can pass it back) """
     return I64(mix((U64(seed) ^ (U64(ind)*GOLDEN)) + GOLDEN))
 
 @jit(inline='always')
 def uniform(k, i):
-    """ Uniform i in (0, 1) of the stream with key k (as `ss.dists.hash_uniforms()` gives for slot i) """
+    """ Uniform i in (0, 1) of the stream with key k (as `ss.internals.dists.hash_uniforms()` gives for slot i) """
     return max(mix((U64(i) + U64(k))*GOLDEN) >> U11, 0.5)*INV53
 
 @jit(inline='always')
 def crn_uniform(k, slot, shift, scale):
-    """ Uniform `slot` in (0, 1) of the stream with key k, from the hash's top bits: (shift, scale) are (11, 2^-53) for a float64, as `uniform()`, or (40, 2^-24) for a float32, so every value is exact at that width (as `ss.dists.hash_uniforms()` gives for an agent's slot) """
+    """ Uniform `slot` in (0, 1) of the stream with key k, from the hash's top bits: (shift, scale) are (11, 2^-53) for a float64, as `uniform()`, or (40, 2^-24) for a float32, so every value is exact at that width (as `ss.internals.dists.hash_uniforms()` gives for an agent's slot) """
     return max(mix((U64(slot) + U64(k))*GOLDEN) >> shift, 0.5)*scale
 
 def crn_bits(dtype):

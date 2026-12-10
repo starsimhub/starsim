@@ -1,16 +1,10 @@
 """
 Data by place: ages, populations, birth and death rates, contact matrices, and administrative units
 
-    ss.data.age('Kenya')                    # The age_data of ss.People: counts by 5-year age group ('world' needs no download)
-    ss.data.population('Kenya', year=2020)  # By age and sex (also for a US state, e.g. 'United States:Massachusetts')
-    ss.data.rates('Kenya', 'deaths')        # Birth, death, fertility, or net migration rates, by year
-    ss.data.contacts('Kenya', layer='home') # A contact matrix by age
-    ss.data.geography('Kenya', level=1)     # Administrative units, with populations and positions
-
-These are tables. The model objects that take a place by name read them from here:
-`ss.population('Kenya')`, `ss.geo.geography('Kenya', level=1)`, `ss.contacts('Kenya')`,
-`ss.Births(birth_rate='Kenya')`, `ss.Deaths(death_rate='Kenya')`, and `ss.Pregnancy(fertility_rate='Kenya')`. The data comes from
-`starsim_data` (https://github.com/starsimhub/starsim_data), which bundles what is
+The model objects that take a place by name read their tables from here: `ss.population('Kenya')`,
+`ss.contacts('Kenya')`, `ss.geo.geography('Kenya', level=1)`, `ss.Births(birth_rate='Kenya')`,
+`ss.Deaths(death_rate='Kenya')`, and `ss.Pregnancy(fertility_rate='Kenya')`; those are the way in, and this module is
+internal. The data comes from `starsim_data` (https://github.com/starsimhub/starsim_data), which bundles what is
 small and common and fetches the rest on demand. Each lookup returns the data with a
 record of where it came from (`ref`; for a table, in `.attrs['ref']`), which `sim.describe()` shows.
 
@@ -106,7 +100,7 @@ def age(place='world', year=None):
 
     Examples:
         ```python
-        ppl = ss.People(10_000, age_data=ss.data.age('Kenya', year=2020))
+        ppl = ss.People(10_000, age_data=ss.internals.data.age('Kenya', year=2020))
         ```
     """
     if place == 'world':
@@ -141,7 +135,7 @@ def younger_than(ages, counts):
 
     Example:
         ```python
-        frac = ss.data.younger_than(ss.data.world.ages, ss.data.world.counts)
+        frac = ss.internals.data.younger_than(ss.internals.data.world.ages, ss.internals.data.world.counts)
         frac(15) # The fraction of the world's people under 15
         ```
     """
@@ -155,7 +149,7 @@ def starsim_data():
     try:
         import starsim_data as ssd
     except ImportError as E:
-        errormsg = 'Data by place (ss.data, ss.population("Kenya"), ss.contacts("Kenya")) comes from the starsim_data package: pip install starsim_data'
+        errormsg = 'Data by place (ss.internals.data, ss.population("Kenya"), ss.contacts("Kenya")) comes from the starsim_data package: pip install starsim_data'
         raise ImportError(errormsg) from E
     return ssd
 
@@ -309,7 +303,7 @@ def population(place, year=None, revision=None):
 
     Examples:
         ```python
-        pop = ss.data.population('Kenya', year=2024)
+        pop = ss.internals.data.population('Kenya', year=2024)
         pop.loc['0-4'].sum() # Children under 5
         pop.attrs['ref']['study'] # The source
         ```
@@ -389,7 +383,7 @@ def contacts(place, study=None, layer='all'):
 
     Examples:
         ```python
-        school = ss.data.contacts('Kenya', layer='school')
+        school = ss.internals.data.contacts('Kenya', layer='school')
         school.loc['10-14', '10-14'] # Contacts a day of a child aged 10-14 at school with children aged 10-14
         mixing = ss.contacts(school) # The same as ss.contacts('Kenya', layer='school')
         ```

@@ -1,12 +1,12 @@
-cpu_performance: 0.9571322351375615
+cpu_performance: 0.9518301537937347
 parameters:
   dt:
-    python_class: <class 'starsim.time.years'>
+    python_class: <class 'starsim.internals.time.years'>
     value: 0.2
   dur:
-    python_class: <class 'starsim.time.years'>
+    python_class: <class 'starsim.internals.time.years'>
     value: 20
   n_agents: 10000
 time:
-  initialize: 0.049
-  run: 0.732
+  initialize: 0.019
+  run: 0.309

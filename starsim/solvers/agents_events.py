@@ -74,6 +74,8 @@ class Events(Agents):
                 no(f'"{name}" has a destination that keeps people where they are (ss.stay)')
             if getattr(tr, 'min_stay', None) is not None:
                 no(f'"{name}" has a minimum stay (min_stay=)')
+            if tr.capacity is not None:
+                no(f'"{name}" has a capacity (capacity=)')
             if any(not getattr(d, 'people', False) or d.name not in self.state_index for d in (tr.dest or [])):
                 no(f'"{name}" goes to something that is not a state of people of the module')
             if self.moves(tr):

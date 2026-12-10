@@ -70,7 +70,7 @@ The tests are in `tests/`, in two sets. The core tests (`tests/test_*.py`, about
 
 | Suite | What it guards |
 |---|---|
-| `devtests/test_contracts.py` | Properties every model and solver must have, over the corpus: people are conserved, competing exits and fixed delays behave the same under every solver (`test_exits`), the chain binomial, Gillespie and agents agree with the ODE on simple models, and random streams are independent. A failure here usually means a silent wrong answer somewhere else. |
+| `devtests/test_contracts.py` | Properties every model and solver must have, over the corpus: people are conserved, competing exits and fixed delays behave the same under every solver (`test_exits`), the chain binomial, Gillespie and agents agree with the ODE on every model of the corpus, and random streams are independent. A failure here usually means a silent wrong answer somewhere else. |
 | `devtests/test_contracts_inference.py` | The same for fitting: the JAX log-density equals the sim's log-likelihood, the particle filter matches direct runs, and each fitting method recovers known values from simulated data. |
 | `test_kernels.py`, `devtests/test_gradients.py` | The compartmental engine's paths agree with each other: a whole run with a stepped run, compiled kernels with plain Python, and JAX with the kernels. Gradients agree with finite differences. |
 | `test_kernels.py::test_exact_draws`, `test_jit` | The exact random draws match their distributions, and the same uniforms give the same draws compiled or not; `ss.jit` gives the same results as the code run as Python. |
@@ -91,7 +91,7 @@ Each path, when it is used, and the tests that check it against its reference (a
 | ODE in the kernels | `ode`, or `'auto'` choosing it | `test_transitions.py::test_solvers` (within 1e-4 of SciPy, and the analytic final size); `test_kernels.py::test_ode` (whole run equals stepped run to 1e-9) |
 | Kernels as plain Python, and in Rust | `ss.options.backend = 'python'`; Rust's when built | `test_kernel_sets.py` (equal to Numba's, bit for bit, every solver) |
 | ODE in JAX | `ss.options.backend = 'jax'`, gradients, fitting, many parameter sets | `devtests/test_gradients.py::test_jax_run` (equals the kernels to 1e-9), `test_kernel_sets.py::test_jax`; `test_gradient` (against finite differences) |
-| `binomial`, `gillespie` in the kernels | asked for by name | `devtests/test_contracts.py::test_solvers_agree` (means within 5% of the ODE, and people conserved), `test_exits`; `devtests/test_kernels.py::test_stochastic` (whole and stepped runs identical) |
+| `binomial`, `gillespie` in the kernels | asked for by name | `devtests/test_contracts.py::test_solvers_agree` (means as the ODE's, within standard errors and an allowance of order dt, over the whole corpus at two steps; and people conserved), `test_exits`; `devtests/test_kernels.py::test_stochastic` (whole and stepped runs identical) |
 | `tau` in the kernels | asked for by name | `devtests/test_contracts.py::test_exits`; `test_kernels.py::test_stages`; `devtests/test_contracts_inference.py::test_particle_filter` (against the ODE at a large population) |
 | Diseases tracked jointly | one refers to another's states | `devtests/test_contracts.py::test_joint_states`; `devtests/test_gradients.py::test_joint_states` |
 | A declared model as agents | `abm`, or `'auto'` choosing it | `devtests/test_contracts.py::test_solvers_agree`, `test_dwell_forms` |
@@ -177,9 +177,9 @@ The inner loops of Starsim are *kernels*: small compiled functions that step com
 | Numba | `solvers/numba/` (`compartmental.py`, `passes.py`, `agent_events.py`, `draws.py`), and small kernels in `internals/arrays.py`, `networks.py`, `internals/dists.py`, `distributions.py` and `people.py` | On first use, then cached on disk | The reference: every change starts here |
 | Rust | `solvers/rust/src/`, each file named after the Numba file (or section of `compartmental.py`) it copies, and loaded by `solvers/backends/rust.py` | Ahead of time, by `./build` or in the wheels | The default when it has been built; the same numbers as Numba's, bit for bit |
 | Plain Python | Numba's compartmental kernels, run without compiling them (chosen by `solvers/backends/compiling.py`) | Never | For runs too short to be worth compiling; the same numbers, bit for bit |
-| JAX | `internals/gradients.py` (`ss.gradients`) | Traced on first use in a session | Gradients, many ODE runs at once, and long ODE runs; the ODE only, and the same numbers up to rounding |
+| JAX | `internals/gradients.py` (`ss.internals.gradients`) | Traced on first use in a session | Gradients, many ODE runs at once, and long ODE runs; the ODE only, and the same numbers up to rounding |
 
-`ss.options.backend` (or the environment variable `STARSIM_BACKEND`) chooses the backend: `'auto'` (the default), `'rust'`, `'numba'`, `'python'`, or `'jax'`. The first four are sets of kernels; `'jax'` runs a whole ODE through `ss.gradients` (and everything else as `'auto'`). Its platform is set by `ss.options.jax_platform` (or `STARSIM_JAX_PLATFORM`): `'cpu'` by default, or `'auto'` for JAX's own choice. `ss.jit`, which compiles users' own code, has no Rust copy: it is Numba or JAX.
+`ss.options.backend` (or the environment variable `STARSIM_BACKEND`) chooses the backend: `'auto'` (the default), `'rust'`, `'numba'`, `'python'`, or `'jax'`. The first four are sets of kernels; `'jax'` runs a whole ODE through `ss.internals.gradients` (and everything else as `'auto'`). Its platform is set by `ss.options.jax_platform` (or `STARSIM_JAX_PLATFORM`): `'cpu'` by default, or `'auto'` for JAX's own choice. `ss.jit`, which compiles users' own code, has no Rust copy: it is Numba or JAX.
 
 ### Which changes touch the kernels
 
@@ -216,7 +216,7 @@ Numba's kernels are the reference, since they are the easiest to read and the pl
 
 1. Change the Numba code.
 2. Make the same change in the Rust copy, in `starsim/solvers/rust/src/`. Each Rust function is named after the Numba one, and its docstring names it. Rust follows Numba's arithmetic where the two differ, for example how a maximum treats a NaN: `starsim/solvers/rust/README.md` has the details.
-3. If the kernel is part of the ODE, make the same change in JAX (`ss.gradients`).
+3. If the kernel is part of the ODE, make the same change in JAX (`ss.internals.gradients`).
 4. Rebuild with `./build` in `starsim/solvers/rust`, and run the comparison:
 
 ```bash

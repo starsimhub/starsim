@@ -63,17 +63,13 @@ def test_streams(solver):
 
 # %% The solvers agree, and keep their people
 
-fine = dict(dt=ss.days(0.25), total_pop=10_000) # Agents and stepped solvers differ from the ODE by an amount of order dt, so compare at a fine step; and at a size that runs quickly event by event
 skip_solver = dict(screening=dict(gillespie='rounds of a delivery need a step'))
-loose = dict( # Wider tolerances, with the reason
-    sir         = 0.07, # Agents are about 3% above the ODE in S and below it in R, and the mean of 5 runs varies by about 2%
-    custom      = 0.10, # Few people are hospitalized, so the counts are noisy
-    ages        = 0.10, # Each of 5,000 agents is 20 people, so the few who start infected make the timing of the epidemic noisy
-    age_vaccine = 0.12, # And a force of infection near 0.7 per day, so the difference of order dt is about 6% even at a quarter-day step
-    patches     = 0.10,
-)
 closed = ['sir', 'seir', 'erlang', 'lognormal', 'ages', 'patches', 'vaccination', 'screening', 'flu_rsv', 'age_vaccine', 'patch_matrix'] # No births, deaths, or flows to ss.dead
-simple = ['sir', 'seir', 'erlang', 'branching', 'ages'] # The simplest models of the corpus; the others are checked only with -m slow
+n_seeds = 10 # Runs of each stochastic solver, so the standard error of their mean is a third of one run's spread
+z = 4 # Standard errors allowed: with the error estimated from 10 runs, about 3 comparisons in 1,000 would fail by chance on this alone, and far fewer with the allowances below
+whole_steps = 2 # Agents and the chain binomial take each step whole, as the ODE's discrete-time model does (`ss.solvers.ode(integrator='discrete')`), so differ from the ODE by an amount of order dt, as it does; by up to twice as much, since they date what happens within a step differently
+stochastic_gap = 0.02 # The mean of random runs differs from the ODE, their deterministic limit, through the randomness of the start and of extinctions: about 1/sqrt(n) for n agents (5,000 here), of the scale
+substep_gap = dict(binomial=0.05) # People who arrive in a compartment within a chain binomial's substep leave it from the next, a bias that its substeps keep to about 5% whatever the step (see `binomial_substeps()` in `ss.solvers.Compartmental`): e.g. 3% in an endemic SIS
 
 
 def people(sim):
@@ -81,23 +77,38 @@ def people(sim):
     return [sum(mod.results[state.name].values for state in mod.states.values() if state.people) for mod in sim.declared]
 
 
-@pytest.mark.parametrize('name', simple + [pytest.param(name, marks=pytest.mark.slow) for name in corpus.compartmental if name not in simple])
-def test_solvers_agree(name):
-    """ Every solver agrees with the ODE on the mean of each state, and a closed model keeps its population under every solver """
+def state_means(sim):
+    """ The mean over time of each state of each declared module """
+    return {f'{mod.name}.{key}':res.values.mean() for mod in sim.declared for key,res in mod.results.items() if key in mod.graph.states and isinstance(res, ss.Result) and np.ndim(res.values) == 1}
+
+
+@pytest.mark.parametrize('step', ['fine', 'typical'])
+@pytest.mark.parametrize('name', corpus.compartmental)
+def test_solvers_agree(name, step):
+    """
+    Every solver agrees with the ODE on the mean of each state, at the model's own step (typical) and a quarter of it
+    (fine), within standard errors plus an allowance of order dt measured on the model itself (the discrete-time model's difference from
+    the ODE at that step); and a closed model keeps its population under every solver
+    """
     make = corpus.models[name]
-    sims = {'ode': [make(solver='ode', **fine).run()]}
-    for solver in stochastic:
-        if solver not in skip_solver.get(name, {}):
-            sims[solver] = [make(solver=solver, rand_seed=seed, **fine).run() for seed in range(5 if solver == 'abm' else 3)] # Agents vary more between runs
-    means = lambda sim: {f'{mod.name}.{key}':res.values.mean() for mod in sim.declared for key,res in mod.results.items() if key in mod.graph.states and isinstance(res, ss.Result) and np.ndim(res.values) == 1}
-    ode = means(sims['ode'][0])
+    kw = dict(total_pop=10_000) # A size that runs quickly as agents
+    if step == 'fine':
+        kw['dt'] = make(solver='ode').init().t.dt/4
+    ode = state_means(make(solver='ode', **kw).run())
+    gap = {key:abs(val - ode[key]) for key,val in state_means(make(solver=ss.solvers.ode(integrator='discrete'), **kw).run()).items()}
     floor = 0.1*max(ode.values()) # A small state is compared with a tenth of the largest, so its noise does not fail it
-    for solver, runs in sims.items():
+    for solver in stochastic:
+        if solver in skip_solver.get(name, {}):
+            continue
+        sims = [make(solver=solver, rand_seed=seed, **kw).run() for seed in range(n_seeds)]
+        means = [state_means(sim) for sim in sims]
         for key,val in ode.items():
-            mean = np.mean([means(sim)[key] for sim in runs])
-            assert abs(mean - val) <= loose.get(name, 0.05)*max(val, floor), f'{name} under {solver}: {key} averages {mean:n}, against {val:n} for the ODE'
+            vals = np.array([m[key] for m in means])
+            se = vals.std(ddof=1)/np.sqrt(n_seeds)
+            allowed = z*se + whole_steps*gap[key] + (stochastic_gap + substep_gap.get(solver, 0))*max(abs(val), floor)
+            assert abs(vals.mean() - val) <= allowed, f'{name} under {solver} at dt={sims[0].t.dt}: {key} averages {vals.mean():n} (standard error {se:n}), against {val:n} for the ODE; allowed: {allowed:n}, of which {whole_steps*gap[key]:n} for the step'
         if name in closed:
-            for total in people(runs[0]):
+            for total in people(sims[0]):
                 assert np.allclose(total, total[0], rtol=1e-9), f'{name} under {solver}: the population goes from {total[0]:n} to {total[-1]:n}'
     return ode
 

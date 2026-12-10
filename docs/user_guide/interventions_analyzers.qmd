@@ -188,7 +188,7 @@ print(infections.mean(), infections.values.mean(), np.mean(infections.raw))
 
 ## Genomes and surveillance
 
-The library's `ssl.Genomes` gives each infection a pathogen genome, which evolves along the chains of transmission: each infection has its source's genome, with the substitutions along the branch between them, at a rate per site (by the Jukes–Cantor model, unless overridden). Only each genome's differences from a reference are kept. It is a [connector](interventions_connectors.qmd) rather than an analyzer, since a genome's fitness can change how much it transmits. Two samplers take samples as a surveillance system does: `ssl.CaseSampler` draws cases at given times (by default, from those infectious), and `ssl.EnvironmentalSampler` adds up what is shed into each catchment, such as a sewershed, and what it holds. Without `ssl.Genomes`, the samples have the strains instead, if the disease has them.
+The library's `ssl.Genomes` gives each infection a pathogen genome, which evolves along the chains of transmission: each infection has its source's genome, with the substitutions along the branch between them, at a rate per site (by the Jukes–Cantor model, unless overridden). Only the substitutions of each branch are kept, and a genome is read off by following the branches back to its seed, so the genomes cost little more than the infection log they follow. It is a [connector](interventions_connectors.qmd) rather than an analyzer, since a genome's fitness can change how much it transmits. Two samplers take samples as a surveillance system does: `ssl.CaseSampler` draws cases at given times (by default, from those infectious), and `ssl.EnvironmentalSampler` adds up what is shed into each catchment, such as a sewershed, and what it holds. Without `ssl.Genomes`, the samples have the strains instead, if the disease has them.
 
 ```{python}
 import starsim.library as ssl
@@ -203,6 +203,13 @@ print(cases.samples.head())
 print(wastewater.samples.sort_values('fraction').tail()) # The commonest haplotypes in the wastewater
 ```
 
+Each infection is a row of `to_df()`, with the length of its branch and the number of substitutions along it; `to_df(mutations=True)` adds the substitutions themselves, in the usual notation (`C241T`, the base `C` at site 241 becoming `T`), so that what evolved on each transmission can be read off directly:
+
+```{python}
+df = genomes.to_df(mutations=True)
+print(df[df.n_mutations > 0].head())
+```
+
 The sampled sequences, and the tree of the sampled infections (in years), are ready for phylogenetic tools:
 
 ```{python}
@@ -210,7 +217,7 @@ print(genomes.to_fasta(cases.samples)[:200])
 print(genomes.to_newick(cases.samples)[:200])
 ```
 
-Seeds start from the reference, or with strains, from the founding genome of their strain (`founders=`, a sequence or a FASTA file). With `fitness=`, a table of the fitness of each base at each site, each genome has a fitness, which multiplies the transmissibility of the agents who carry it (`genomes.rel_fitness`), so selection acts on the mutations. An infection whose source is not known (by a mixing pool, or with no network) is taken to be a seed, so use networks for chains of transmission. For catchments by place, give the shapes of the catchments (`catchments=sheds`) with agents at points (see [Places](populations_places.qmd#agents-at-points)).
+Seeds start from the reference, or with strains, from the founding genome of their strain (`founders=`, a sequence or a FASTA file). With `fitness=`, a table of the fitness of each base at each site (times `scale=`), each genome has a fitness, which multiplies the transmissibility of the agents who carry it (`genomes.rel_fitness`), so selection acts on the mutations. Fitness is the one way the genomes act back on the epidemic: without it, they are an output, and change nothing about the run. An infection whose source is not known (by a mixing pool, or with no network) is taken to be a seed, so use networks for chains of transmission. For catchments by place, give the shapes of the catchments (`catchments=sheds`) with agents at points (see [Places](populations_places.qmd#agents-at-points)).
 
 ## Pitfalls
 

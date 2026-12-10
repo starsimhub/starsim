@@ -1,6 +1,6 @@
 //! The bindings of the compartmental kernels, with the same arguments and results as the Numba functions in compartmental.py.
 //!
-//! The namedtuples are read as views of their arrays, in the order of their fields. An array a kernel writes to must be float64
+//! The namedtuples are read as views of their arrays, field by field by name (see `namedtuple!` in compartmental.rs). An array a kernel writes to must be float64
 //! with its last axis contiguous, as the engines make them; one it only reads may be of another type or layout, and is then
 //! converted for the call (kept in `Keep` until it returns), as Numba compiles a version for each.
 
@@ -11,7 +11,7 @@ use pyo3::types::PyTuple;
 use super::*;
 
 /// The arrays converted for a call
-type Keep<'py> = Vec<Bound<'py, PyAny>>;
+pub type Keep<'py> = Vec<Bound<'py, PyAny>>;
 
 /// An array's pointer, shape, and strides (in elements), converted if it is not of type T with a contiguous last axis (or refused, if the kernel writes to it)
 fn raw<'py, T: Element + Copy>(o: &Bound<'py, PyAny>, keep: &mut Keep<'py>, write: bool, ndim: usize) -> PyResult<(*mut T, [usize; 8], [usize; 8])> {
@@ -82,7 +82,7 @@ fn b2<'py>(o: &Bound<'py, PyAny>, k: &mut Keep<'py>, w: bool) -> PyResult<A2<u8>
 
 fn uint(o: &Bound<PyAny>) -> PyResult<usize> { Ok(o.extract::<i64>()?.max(0) as usize) }
 
-/// The items of a namedtuple, checked for their number
+/// The items of a tuple, checked for their number
 fn items<'py>(o: &Bound<'py, PyAny>, n: usize, what: &str) -> PyResult<Vec<Bound<'py, PyAny>>> {
     let t = o.cast::<PyTuple>()?;
     if t.len() != n {
@@ -91,50 +91,52 @@ fn items<'py>(o: &Bound<'py, PyAny>, n: usize, what: &str) -> PyResult<Vec<Bound
     Ok(t.iter().collect())
 }
 
-/// A program (`kernels.Program`)
-fn program<'py>(o: &Bound<'py, PyAny>, k: &mut Keep<'py>) -> PyResult<Program> {
-    let f = items(o, 59, "Program")?;
-    Ok(Program {
-        n_trans: uint(&f[0])?, src: a1(&f[1], k, false)?, named: b1(&f[2], k, false)?, index: a1(&f[3], k, false)?, record: a1(&f[4], k, false)?,
-        inflow: a2(&f[5], k, true)?, fixed: a2(&f[6], k, true)?, mult: a2(&f[7], k, true)?, depth: uint(&f[8])?, starts: a1(&f[9], k, false)?,
-        ops: a1(&f[10], k, false)?, args: a1(&f[11], k, false)?, consts: a2(&f[12], k, true)?, set_starts: a1(&f[13], k, false)?, set_comps: a1(&f[14], k, false)?, set_w: a1(&f[15], k, false)?,
-        people: a1(&f[16], k, false)?, has_det: f[17].is_truthy()?, det: b1(&f[18], k, false)?, places: a1(&f[19], k, false)?, n_places: uint(&f[20])?,
-        exp_set: a1(&f[21], k, false)?, exp_n: b1(&f[22], k, false)?, rel_trans: a2(&f[23], k, true)?, levels: a2(&f[24], k, false)?, sizes: a1(&f[25], k, false)?, block: a1(&f[26], k, false)?,
-        contacts: a3(&f[27], k, false)?, use_: b2(&f[28], k, false)?, mat: a3(&f[29], k, false)?, sh_pair: a2(&f[30], k, false)?, sh_val: a1(&f[31], k, true)?,
-        tgt_starts: a1(&f[32], k, false)?, tgt_comp: a1(&f[33], k, false)?, tgt_w: a2(&f[34], k, true)?, tgt_map: a1(&f[35], k, false)?, tgt_rec: a1(&f[36], k, false)?,
-        crd_starts: a1(&f[37], k, false)?, crd_index: a1(&f[38], k, false)?, crd_w: a2(&f[39], k, true)?, crd_parent: a1(&f[40], k, false)?, maps: a3(&f[41], k, false)?,
-        n_movers: uint(&f[42])?, mov_starts: a2(&f[43], k, false)?, mov_comps: a1(&f[44], k, false)?, mov_pair: a2(&f[45], k, false)?, mov_rate: a1(&f[46], k, true)?,
-        mov_base: a1(&f[47], k, false)?, mov_par: a1(&f[48], k, false)?, src_starts: a1(&f[49], k, false)?, src_flows: a1(&f[50], k, false)?, src_chain: a1(&f[51], k, false)?,
-        src_stage: a1(&f[52], k, false)?, src_last: a1(&f[53], k, false)?, local: f[54].is_truthy()?, pl_starts: a1(&f[55], k, false)?, pl_groups: a1(&f[56], k, false)?,
-        tgt_par: a1(&f[57], k, false)?, crd_par: a1(&f[58], k, false)?,
-    })
+/// A namedtuple's type, and where each field that a struct reads is in it (see `fields()`)
+static FOUND: std::sync::Mutex<Vec<(Py<PyAny>, Vec<usize>)>> = std::sync::Mutex::new(Vec::new());
+
+/// The fields of a namedtuple, by name, in the order of a struct's (see `namedtuple!`); where they are is found once for each type, and
+/// then taken by position, since a step reads some 50
+pub fn fields<'py>(o: &Bound<'py, PyAny>, what: &str, names: &[&str]) -> PyResult<Vec<Bound<'py, PyAny>>> {
+    let ty = o.get_type();
+    let t = o.cast::<PyTuple>()?;
+    let mut found = FOUND.lock().unwrap();
+    let pos = match found.iter().position(|(seen, _)| seen.bind(o.py()).is(&ty)) {
+        Some(i) => i,
+        None => {
+            let have: Vec<String> = ty.getattr("_fields")?.extract()?;
+            let pos = names.iter().map(|name| {
+                let name = name.trim_start_matches("r#"); // A keyword in Rust (r#use)
+                have.iter().position(|h| h == name).ok_or_else(|| PyTypeError::new_err(format!("the Rust kernels read the field {name} of {what}, which it does not have")))
+            }).collect::<PyResult<Vec<usize>>>()?;
+            if have.len() != names.len() {
+                let unread: Vec<&String> = have.iter().enumerate().filter(|(i, _)| !pos.contains(i)).map(|(_, h)| h).collect();
+                return Err(PyTypeError::new_err(format!("the Rust kernels do not read the fields {unread:?} of {what}: add them to `{what}` in starsim/solvers/rust/src/compartmental.rs")));
+            }
+            found.push((ty.into_any().unbind(), pos));
+            found.len() - 1
+        }
+    };
+    found[pos].1.iter().map(|&i| t.get_item(i)).collect()
 }
 
-/// A movement register (`kernels.Register`)
-fn register_of<'py>(o: &Bound<'py, PyAny>, k: &mut Keep<'py>) -> PyResult<Register> {
-    let f = items(o, 14, "Register")?;
-    Ok(Register {
-        starts: a1(&f[0], k, false)?, src: a1(&f[1], k, false)?, dst: a1(&f[2], k, false)?, n: a1(&f[3], k, false)?, sel: a1(&f[4], k, false)?,
-        sel_starts: a1(&f[5], k, false)?, sel_comps: a1(&f[6], k, false)?, sel_to: a1(&f[7], k, false)?, ent_starts: a1(&f[8], k, false)?,
-        ent_comps: a1(&f[9], k, false)?, ent_w: a2(&f[10], k, false)?, pg_starts: a1(&f[11], k, false)?, pg_groups: a1(&f[12], k, false)?, step: f[13].extract()?,
-    })
+/// A field of a namedtuple, as the struct's type: `write` for an array a kernel writes to (see `raw()`)
+pub trait Field<'py>: Sized {
+    fn read(o: &Bound<'py, PyAny>, k: &mut Keep<'py>, write: bool) -> PyResult<Self>;
 }
 
-/// The deliveries (`kernels.Shifts`)
-fn shifts<'py>(o: &Bound<'py, PyAny>, k: &mut Keep<'py>) -> PyResult<Shifts> {
-    let f = items(o, 8, "Shifts")?;
-    Ok(Shifts { due: b2(&f[0], k, false)?, sel: a3(&f[1], k, false)?, cov: a3(&f[2], k, false)?, to: a2(&f[3], k, false)?, rest: a2(&f[4], k, false)?, take: a2(&f[5], k, false)?, miss: a2(&f[6], k, false)?, land: a3(&f[7], k, false)? })
+impl<'py> Field<'py> for usize { fn read(o: &Bound<'py, PyAny>, _: &mut Keep<'py>, _: bool) -> PyResult<Self> { uint(o) } }
+impl<'py> Field<'py> for i64 { fn read(o: &Bound<'py, PyAny>, _: &mut Keep<'py>, _: bool) -> PyResult<Self> { o.extract() } }
+impl<'py> Field<'py> for bool { fn read(o: &Bound<'py, PyAny>, _: &mut Keep<'py>, _: bool) -> PyResult<Self> { o.is_truthy() } }
+impl<'py> Field<'py> for A1<u8> { fn read(o: &Bound<'py, PyAny>, k: &mut Keep<'py>, w: bool) -> PyResult<Self> { b1(o, k, w) } } // Booleans
+impl<'py> Field<'py> for A2<u8> { fn read(o: &Bound<'py, PyAny>, k: &mut Keep<'py>, w: bool) -> PyResult<Self> { b2(o, k, w) } }
+macro_rules! numeric_fields {
+    ($($t:ty),*) => {$(
+        impl<'py> Field<'py> for A1<$t> { fn read(o: &Bound<'py, PyAny>, k: &mut Keep<'py>, w: bool) -> PyResult<Self> { a1(o, k, w) } }
+        impl<'py> Field<'py> for A2<$t> { fn read(o: &Bound<'py, PyAny>, k: &mut Keep<'py>, w: bool) -> PyResult<Self> { a2(o, k, w) } }
+        impl<'py> Field<'py> for A3<$t> { fn read(o: &Bound<'py, PyAny>, k: &mut Keep<'py>, w: bool) -> PyResult<Self> { a3(o, k, w) } }
+    )*};
 }
-
-/// A tape (`kernels.Tape`)
-fn tape<'py>(o: &Bound<'py, PyAny>, k: &mut Keep<'py>) -> PyResult<Tape> {
-    let f = items(o, 12, "Tape")?;
-    Ok(Tape {
-        ops: a1(&f[0], k, false)?, a: a1(&f[1], k, false)?, b: a1(&f[2], k, false)?, const_grouped: b1(&f[3], k, false)?, set_starts: a1(&f[4], k, false)?,
-        state_starts: a1(&f[5], k, false)?, state_comps: a1(&f[6], k, false)?, places: a1(&f[7], k, false)?, n_places: uint(&f[8])?, local: f[9].is_truthy()?,
-        people: a1(&f[10], k, false)?, has_frac: f[11].is_truthy()?,
-    })
-}
+numeric_fields!(i64, f64);
 
 /// A Generator's bit generator, from its capsule (as Numba reaches it)
 fn gen_of(o: &Bound<PyAny>) -> PyResult<Rng> {
@@ -198,37 +200,37 @@ fn view3(a: &Bound<PyArrayDyn<f64>>) -> A3<f64> { let s = a.shape(); A3::new(a.d
 #[pyfunction]
 #[pyo3(name = "run")]
 #[allow(clippy::too_many_arguments)]
-fn py_run<'py>(py: Python<'py>, rng: &Bound<'py, PyAny>, y: &Bound<'py, PyAny>, p: &Bound<'py, PyAny>, dt: f64, npts: usize, solver: i64, n_sub: i64, fixed: &Bound<'py, PyAny>,
+fn py_run<'py>(py: Python<'py>, rng: &Bound<'py, PyAny>, y: &Bound<'py, PyAny>, latch: &Bound<'py, PyAny>, p: &Bound<'py, PyAny>, dt: f64, npts: usize, solver: i64, n_sub: i64, fixed: &Bound<'py, PyAny>,
             mult: &Bound<'py, PyAny>, consts: &Bound<'py, PyAny>, rel_trans: &Bound<'py, PyAny>, reg: &Bound<'py, PyAny>, sh: &Bound<'py, PyAny>, tally: &Bound<'py, PyAny>,
             start: usize) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>, Bound<'py, PyAny>, f64)> {
     blas(py)?;
     let mut k = Keep::new();
-    let (g, prog, t, r, s) = (gen_of(rng)?, program(p, &mut k)?, tables_of([fixed, mult, consts, rel_trans], &mut k)?, register_of(reg, &mut k)?, shifts(sh, &mut k)?);
+    let (g, prog, t, r, s) = (gen_of(rng)?, Program::bind(p, &mut k)?, tables_of([fixed, mult, consts, rel_trans], &mut k)?, Register::bind(reg, &mut k)?, Shifts::bind(sh, &mut k)?);
     let tl = nd::<4>(tally, &mut k, true)?;
     let (yo, yv) = copy2(py, a2(y, &mut k, false)?)?;
     let (nc, ng) = (yv.n0(), yv.n1());
     let n = npts.checked_sub(start).ok_or_else(|| pyo3::exceptions::PyValueError::new_err("negative dimensions not allowed (start is after npts)"))?;
     let stocks = zeros(py, [n, nc, ng])?;
     let flows = zeros(py, [n, prog.n_trans + prog.n_movers, ng])?;
-    let short = super::run(g, yv, &prog, dt, npts, solver, n_sub, &t, &r, &s, tl, start, view3(&stocks), view3(&flows));
+    let short = super::run(g, yv, a2(latch, &mut k, true)?, &prog, dt, npts, solver, n_sub, &t, &r, &s, tl, start, view3(&stocks), view3(&flows));
     Ok((yo.into_any(), stocks.into_any(), flows.into_any(), short))
 }
 
 #[pyfunction]
 #[pyo3(name = "run_many")]
-#[pyo3(signature = (rngs, ys, p, dt, start, npts, solver, n_sub, fixed, mult, consts, rel_trans, reg, sh, stocks, flows, stocks_g, flows_g, tally, tally_g, state_of, rows, grp_state, grp_flow))]
+#[pyo3(signature = (rngs, ys, latches, p, dt, start, npts, solver, n_sub, fixed, mult, consts, rel_trans, reg, sh, stocks, flows, stocks_g, flows_g, tally, tally_g, state_of, rows, grp_state, grp_flow))]
 #[allow(clippy::too_many_arguments)]
-fn py_run_many<'py>(py: Python<'py>, rngs: &Bound<'py, PyAny>, ys: &Bound<'py, PyAny>, p: &Bound<'py, PyAny>, dt: f64, start: usize, npts: usize, solver: i64, n_sub: i64,
+fn py_run_many<'py>(py: Python<'py>, rngs: &Bound<'py, PyAny>, ys: &Bound<'py, PyAny>, latches: &Bound<'py, PyAny>, p: &Bound<'py, PyAny>, dt: f64, start: usize, npts: usize, solver: i64, n_sub: i64,
                  fixed: &Bound<'py, PyAny>, mult: &Bound<'py, PyAny>, consts: &Bound<'py, PyAny>, rel_trans: &Bound<'py, PyAny>, reg: &Bound<'py, PyAny>, sh: &Bound<'py, PyAny>,
                  stocks: &Bound<'py, PyAny>, flows: &Bound<'py, PyAny>, stocks_g: &Bound<'py, PyAny>, flows_g: &Bound<'py, PyAny>, tally: &Bound<'py, PyAny>, tally_g: &Bound<'py, PyAny>,
                  state_of: &Bound<'py, PyAny>, rows: &Bound<'py, PyAny>, grp_state: &Bound<'py, PyAny>, grp_flow: &Bound<'py, PyAny>) -> PyResult<()> {
     blas(py)?;
     let mut k = Keep::new();
     let gs = gens_of(rngs, &mut k)?;
-    let (prog, t, r, s) = (program(p, &mut k)?, tables_of([fixed, mult, consts, rel_trans], &mut k)?, register_of(reg, &mut k)?, shifts(sh, &mut k)?);
+    let (prog, t, r, s) = (Program::bind(p, &mut k)?, tables_of([fixed, mult, consts, rel_trans], &mut k)?, Register::bind(reg, &mut k)?, Shifts::bind(sh, &mut k)?);
     let o = ManyOut { stocks: nd(stocks, &mut k, true)?, flows: nd(flows, &mut k, true)?, stocks_g: nd(stocks_g, &mut k, true)?, flows_g: nd(flows_g, &mut k, true)?,
                       tally: nd(tally, &mut k, true)?, tally_g: nd(tally_g, &mut k, true)? };
-    super::run_many(&gs, a3(ys, &mut k, true)?, &prog, dt, start, npts, solver, n_sub, &t, &r, &s, &o, a1(state_of, &mut k, false)?, a1(rows, &mut k, false)?,
+    super::run_many(&gs, a3(ys, &mut k, true)?, a3(latches, &mut k, true)?, &prog, dt, start, npts, solver, n_sub, &t, &r, &s, &o, a1(state_of, &mut k, false)?, a1(rows, &mut k, false)?,
                     a1(grp_state, &mut k, false)?, a1(grp_flow, &mut k, false)?);
     Ok(())
 }
@@ -243,26 +245,26 @@ fn advance_args<'a, 'py>(dt: f64, start: usize, end: usize, solver: i64, n_sub: 
 
 #[pyfunction]
 #[pyo3(name = "advance")]
-#[pyo3(signature = (rngs, p, ys, first, last, dt, start, end, solver, n_sub, fixed, mult, consts, rel_trans, sh_vals, reg, sh, state_of, stocks, flows, row0=0))]
+#[pyo3(signature = (rngs, p, ys, latches, first, last, dt, start, end, solver, n_sub, fixed, mult, consts, rel_trans, sh_vals, reg, sh, state_of, stocks, flows, row0=0))]
 #[allow(clippy::too_many_arguments)]
-fn py_advance<'py>(py: Python<'py>, rngs: &Bound<'py, PyAny>, p: &Bound<'py, PyAny>, ys: &Bound<'py, PyAny>, first: usize, last: usize, dt: f64, start: usize, end: usize, solver: i64,
+fn py_advance<'py>(py: Python<'py>, rngs: &Bound<'py, PyAny>, p: &Bound<'py, PyAny>, ys: &Bound<'py, PyAny>, latches: &Bound<'py, PyAny>, first: usize, last: usize, dt: f64, start: usize, end: usize, solver: i64,
                 n_sub: i64, fixed: &Bound<'py, PyAny>, mult: &Bound<'py, PyAny>, consts: &Bound<'py, PyAny>, rel_trans: &Bound<'py, PyAny>, sh_vals: &Bound<'py, PyAny>,
                 reg: &Bound<'py, PyAny>, sh: &Bound<'py, PyAny>, state_of: &Bound<'py, PyAny>, stocks: &Bound<'py, PyAny>, flows: &Bound<'py, PyAny>,
                 row0: i64) -> PyResult<()> {
     blas(py)?;
     let mut k = Keep::new();
     let gs = gens_of(rngs, &mut k)?;
-    let (prog, r, s) = (program(p, &mut k)?, register_of(reg, &mut k)?, shifts(sh, &mut k)?);
+    let (prog, r, s) = (Program::bind(p, &mut k)?, Register::bind(reg, &mut k)?, Shifts::bind(sh, &mut k)?);
     let a = advance_args(dt, start, end, solver, n_sub, [fixed, mult, consts, rel_trans], sh_vals, &r, &s, state_of, stocks, flows, row0, &mut k)?;
-    super::advance(&gs, &prog, a3(ys, &mut k, true)?, first, last, &a);
+    super::advance(&gs, &prog, a3(ys, &mut k, true)?, a3(latches, &mut k, true)?, first, last, &a);
     Ok(())
 }
 
 #[pyfunction]
 #[pyo3(name = "advance_threads")]
-#[pyo3(signature = (rngs, progs, ys, dt, start, end, solver, n_sub, fixed, mult, consts, rel_trans, sh_vals, reg, sh, state_of, stocks, flows, row0=0))]
+#[pyo3(signature = (rngs, progs, ys, latches, dt, start, end, solver, n_sub, fixed, mult, consts, rel_trans, sh_vals, reg, sh, state_of, stocks, flows, row0=0))]
 #[allow(clippy::too_many_arguments)]
-fn py_advance_threads<'py>(py: Python<'py>, rngs: &Bound<'py, PyAny>, progs: &Bound<'py, PyAny>, ys: &Bound<'py, PyAny>, dt: f64, start: usize, end: usize, solver: i64, n_sub: i64,
+fn py_advance_threads<'py>(py: Python<'py>, rngs: &Bound<'py, PyAny>, progs: &Bound<'py, PyAny>, ys: &Bound<'py, PyAny>, latches: &Bound<'py, PyAny>, dt: f64, start: usize, end: usize, solver: i64, n_sub: i64,
                         fixed: &Bound<'py, PyAny>, mult: &Bound<'py, PyAny>, consts: &Bound<'py, PyAny>, rel_trans: &Bound<'py, PyAny>, sh_vals: &Bound<'py, PyAny>,
                         reg: &Bound<'py, PyAny>, sh: &Bound<'py, PyAny>, state_of: &Bound<'py, PyAny>, stocks: &Bound<'py, PyAny>, flows: &Bound<'py, PyAny>,
                         row0: i64) -> PyResult<()> {
@@ -272,24 +274,24 @@ fn py_advance_threads<'py>(py: Python<'py>, rngs: &Bound<'py, PyAny>, progs: &Bo
     let mut ps = Vec::new();
     for i in 0..progs.len()? {
         let p = progs.get_item(i)?;
-        ps.push(program(&p, &mut k)?);
+        ps.push(Program::bind(&p, &mut k)?);
         k.push(p);
     }
-    let (r, s) = (register_of(reg, &mut k)?, shifts(sh, &mut k)?);
+    let (r, s) = (Register::bind(reg, &mut k)?, Shifts::bind(sh, &mut k)?);
     let a = advance_args(dt, start, end, solver, n_sub, [fixed, mult, consts, rel_trans], sh_vals, &r, &s, state_of, stocks, flows, row0, &mut k)?;
-    let y = a3(ys, &mut k, true)?;
-    py.detach(|| super::advance_threads(&gs, &ps, y, &a));
+    let (y, l) = (a3(ys, &mut k, true)?, a3(latches, &mut k, true)?);
+    py.detach(|| super::advance_threads(&gs, &ps, y, l, &a));
     Ok(())
 }
 
 #[pyfunction]
 #[pyo3(name = "one_step")]
 #[allow(clippy::too_many_arguments)]
-fn py_one_step<'py>(py: Python<'py>, rng: &Bound<'py, PyAny>, y: &Bound<'py, PyAny>, p: &Bound<'py, PyAny>, dt: f64, solver: i64, n_sub: i64, tables: &Bound<'py, PyAny>,
+fn py_one_step<'py>(py: Python<'py>, rng: &Bound<'py, PyAny>, y: &Bound<'py, PyAny>, latch: &Bound<'py, PyAny>, p: &Bound<'py, PyAny>, dt: f64, solver: i64, n_sub: i64, tables: &Bound<'py, PyAny>,
                  row: i64) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
     blas(py)?;
     let mut k = Keep::new();
-    let (g, prog) = (gen_of(rng)?, program(p, &mut k)?);
+    let (g, prog) = (gen_of(rng)?, Program::bind(p, &mut k)?);
     let ti = items(tables, 4, "tuple of tables")?;
     let t = tables_of([&ti[0], &ti[1], &ti[2], &ti[3]], &mut k)?;
     let (yo, yv) = copy2(py, a2(y, &mut k, false)?)?;
@@ -300,7 +302,7 @@ fn py_one_step<'py>(py: Python<'py>, rng: &Bound<'py, PyAny>, y: &Bound<'py, PyA
         super::set_movers(&prog);
         super::set_targets(&prog);
     }
-    step(g, yv, &prog, &w, dt, n_sub, solver, view2(&flows), row >= 0);
+    step(g, yv, a2(latch, &mut k, true)?, &prog, &w, dt, n_sub, solver, view2(&flows), row >= 0);
     Ok((yo.into_any(), flows.into_any()))
 }
 
@@ -308,7 +310,7 @@ fn py_one_step<'py>(py: Python<'py>, rng: &Bound<'py, PyAny>, y: &Bound<'py, PyA
 #[pyo3(name = "apply_events")]
 fn py_apply_events(rng: &Bound<PyAny>, y: &Bound<PyAny>, r: &Bound<PyAny>, ti: usize, whole: bool) -> PyResult<f64> {
     let mut k = Keep::new();
-    let (g, reg) = (gen_of(rng)?, register_of(r, &mut k)?);
+    let (g, reg) = (gen_of(rng)?, Register::bind(r, &mut k)?);
     Ok(apply_events(g, a2(y, &mut k, true)?, &reg, ti, whole))
 }
 
@@ -316,7 +318,7 @@ fn py_apply_events(rng: &Bound<PyAny>, y: &Bound<PyAny>, r: &Bound<PyAny>, ti: u
 #[pyo3(name = "apply_shifts")]
 fn py_apply_shifts(rng: &Bound<PyAny>, y: &Bound<PyAny>, sh: &Bound<PyAny>, ti: usize, whole: bool, tally: &Bound<PyAny>) -> PyResult<()> {
     let mut k = Keep::new();
-    let (g, s) = (gen_of(rng)?, shifts(sh, &mut k)?);
+    let (g, s) = (gen_of(rng)?, Shifts::bind(sh, &mut k)?);
     apply_shifts(g, a2(y, &mut k, true)?, &s, ti, whole, a3(tally, &mut k, true)?);
     Ok(())
 }
@@ -325,7 +327,7 @@ fn py_apply_shifts(rng: &Bound<PyAny>, y: &Bound<PyAny>, sh: &Bound<PyAny>, ti: 
 #[pyo3(name = "settle_places")]
 fn py_settle_places(y: &Bound<PyAny>, p: &Bound<PyAny>, dt: f64, flows: &Bound<PyAny>) -> PyResult<()> {
     let mut k = Keep::new();
-    let prog = program(p, &mut k)?;
+    let prog = Program::bind(p, &mut k)?;
     let y = a2(y, &mut k, true)?;
     let w = super::workspace(y.n0(), y.n1(), &prog);
     super::settle_places(y, &prog, &w, dt, a2(flows, &mut k, true)?);
@@ -336,7 +338,7 @@ fn py_settle_places(y: &Bound<PyAny>, p: &Bound<PyAny>, dt: f64, flows: &Bound<P
 #[pyo3(name = "evaluate")]
 fn py_evaluate(y: &Bound<PyAny>, t: &Bound<PyAny>, consts: &Bound<PyAny>, out: &Bound<PyAny>, grouped: &Bound<PyAny>) -> PyResult<()> {
     let mut k = Keep::new();
-    let tp = tape(t, &mut k)?;
+    let tp = Tape::bind(t, &mut k)?;
     super::evaluate(a2(y, &mut k, false)?, &tp, a2(consts, &mut k, false)?, a2(out, &mut k, true)?, b1(grouped, &mut k, true)?);
     Ok(())
 }

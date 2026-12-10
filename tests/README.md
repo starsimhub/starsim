@@ -20,6 +20,7 @@ Run a single file with `pytest test_sim.py`, and the tests with coverage with `.
 - `baseline.yaml`, `benchmark*.yaml`, `perf_guard.yaml`: the recorded results and timings that `test_baselines.py` checks against
 - `update_all`: update the baseline and every benchmark (e.g. before a release), by `update_benchmarks.py` and then the baseline; `update_baseline.py` updates the baseline and the quick benchmarks only; `quick_baseline` and `quick_benchmark` check them
 - `benchmark_*.py`, `profile_sim.py`: scripts for timing and profiling by hand
+- `check_weight.py`: installs Starsim with its required dependencies into a new environment, and fails if the packages, their size, or the time to import Starsim pass their budgets, or if `import starsim` imports a slow module that only some runs use (CI runs it)
 - `devtests/perfcount.py`: counts what code does on the CPU (instructions, flops, loads and stores, where the cycles went), which hardly depends on what else the machine is doing, and which functions and source lines the cycles were spent in; Linux only (perf)
 
 ## Downstream repositories

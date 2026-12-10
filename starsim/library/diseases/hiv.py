@@ -151,7 +151,7 @@ class ART(ss.Delivery):
     """
     def __init__(self, coverage=1.0, who=None, when=None, art_delay=ss.years(1), name=None, **kwargs):
         self.art_delay = art_delay
-        eligible = self.eligible if who is None else ss.conditions.Cond('&', who, self.eligible)
+        eligible = self.eligible if who is None else ss.internals.conditions.Cond('&', who, self.eligible)
         super().__init__(ARTDrug(name='art_drug'), who=eligible, when=when, coverage=coverage, disease='hiv', name=name, **kwargs)
         return
 

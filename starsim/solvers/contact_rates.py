@@ -6,10 +6,10 @@ It exists so that the networks of a model, usually written as code, can run with
 Used with: agents and compartments; declared and coded modules
 """
 import numpy as np
-import scipy.sparse as sps
 import sciris as sc
 import starsim as ss
 from .engine import convert
+sps = sc.lazyimport('scipy.sparse') # Imported when first used, since most runs never use it
 
 __all__ = ['ContactRates']
 
@@ -56,30 +56,117 @@ class ContactRates:
         self.init_movement()
         if self.time_frac is not None: # Movement acts on exposure to the states (beta*I), and to a count that a contact matrix acts on (see within_places()), not on another count in a rate, which is of the same place
             matrices = any(isinstance(net, ss.networks.MixingPools) for net in sim.pars.networks.values())
-            counts = [f'{leaf} in "{mod.name}.{tr.name}"' for mod in sim.declared for tr in mod.graph.acquisitions if isinstance(tr.rate, ss.expressions.Expr)
-                      for leaf in tr.rate.leaves if isinstance(leaf, ss.expressions.Count) and leaf.kind != 'total' and not (matrices and any(leaf is met for met in mod.graph.met_counts))]
+            counts = [f'{leaf} in "{mod.name}.{tr.name}"' for mod in sim.declared for tr in mod.graph.acquisitions if isinstance(tr.rate, ss.internals.expressions.Expr)
+                      for leaf in tr.rate.leaves if isinstance(leaf, ss.internals.expressions.Count) and leaf.kind != 'total' and not (matrices and any(leaf is met for met in mod.graph.met_counts))]
             if counts:
                 ss.note(f'the movement between the levels of "{strat.name}" ({strat.mobility.kind}) does not act on a count in a rate ({sc.strjoin(dict.fromkeys(counts))}), which is of the people (or amount) in the same place, so infection by it does not spread between places; '
                         f'write the rate with the state (e.g. beta*I), or move what is counted with ss.transfer(..., states=[...])', sim=sim)
         return
 
-    def init_movement(self):
-        """ The movement between places, from the current values of its parameters (again on a restart with new ones: see `ss.Sim.restart()`) """
-        if self.space is not None:
-            strat = self.sim.groups.strats[self.space]
-            mobility = strat.mobility
-            if mobility is not None and mobility.kind in ['commute', 'visit']:
-                self.time_frac = mobility.time_frac(strat)
+    def init_movement(self, amount=None):
+        """
+        The movement between places, from the current values of its parameters (again on a restart with new ones: see `ss.Sim.restart()`),
+        or with the amount of movement given (see `varying_amount()`)
+
+        Args:
+            amount (float): the fraction of time away (`away=`), or for migration the scale of its rates, if not the movement's own
+        """
+        self._varying_known = False # Worked out when first asked, once the modifiers are known (see varying_amount())
+        mobility = self.sim.groups.strats[self.space].mobility if self.space is not None else None
+        if mobility is not None:
+            amount = 1.0 if amount is None and self.amount_par() is not None and not sc.isnumber(self.amount_par().raw) else amount # Its value at a step is set in varying_amount()
+            if mobility.kind in ['commute', 'visit', 'force']:
+                self.time_frac = self.time_frac_at(amount)
                 self.present = mobility.kind == 'commute' # Visitors are exposed to the residents of a place, and do not expose anyone there
-            elif mobility is not None and mobility.kind == 'force':
-                self.time_frac = mobility.coupling(strat)
-            elif mobility is not None and mobility.data is not None:
+            elif mobility.data is not None:
                 self.register = mobility
-            elif mobility is not None:
-                self.migration = mobility.matrix(strat)
-                if sps.issparse(self.migration):
-                    self.migration = self.migration.toarray()
+            else:
+                self.migration = self.migration_at(amount)
         self.frac = self.time_frac # Sparse, since most pairs of places share no one
+        return
+
+    def amount_par(self):
+        """ The parameter that sets how much people move between places: `away=`, or for migration by a movement model, its `scale=` (see `ss.Graph.stratify()`), or None """
+        mobility = self.sim.groups.strats[self.space].mobility if self.space is not None else None
+        if mobility is None or mobility.data is not None:
+            return None
+        out = mobility.model.scale if mobility.kind == 'migrate' and mobility.model is not None else mobility.away if mobility.kind != 'migrate' else None
+        return out if isinstance(out, ss.par) else None
+
+    def varying_amount(self):
+        """
+        The parameter that sets how much people move between places (`amount_par()`), if it changes during the run (an `ss.timeseries`, or the
+        target of a modifier, e.g. `ss.modify('sir.pars.away', multiply=0.2, start='2020-03-15')` for a lockdown); else None
+
+        The movement is then worked out from it at each step: by the kernels in a compartmental run (`sh_par` and `mov_par` of the program),
+        and by `step_movement()` as agents. The time fraction between places is linear in it, as its `base` (with 1 added on the diagonal),
+        and so are the rates of migration.
+        """
+        if not self._varying_known:
+            par = self.amount_par()
+            owner = getattr(par, 'module', None)
+            pars = {} if self.space is None or self.sim.groups.strats[self.space].mobility is None else self.sim.groups.strats[self.space].mobility.fitted()
+            varies = lambda p: callable(p.raw) or bool(self.sim.modifiers.get((getattr(p.module, 'name', None), 'par', p.name)))
+            changing = [key for key,p in pars.items() if varies(p) and p is not par]
+            strat = self.sim.groups.strats[self.space] if self.space is not None else None
+            if changing:
+                amount = 'scale' if strat.mobility.kind == 'migrate' else 'away'
+                errormsg = f'{sc.strjoin(changing)} of the movement between the levels of "{strat.name}" changes during the run, which only its amount, {amount}=, can: give {amount}= as an ss.timeseries(), or change it with ss.modify()'
+                raise ss.CapabilityError(errormsg)
+            self._varying_known = True
+            self._varying = None
+            if par is not None and varies(par):
+                if owner is None or getattr(owner, 'engine', None) is None:
+                    errormsg = f'the movement between the levels of "{strat.name}" changes during the run, which a stratification of a declared disease can do (sir.stratify(patch=..., mobility=...)), not one given to the sim'
+                    raise ss.CapabilityError(errormsg)
+                self._varying = par
+                self.amount = None
+                if self.time_frac is not None: # The time fraction at an amount of 1, less one on the diagonal: see moved()
+                    one = self.time_frac_at(1.0)
+                    n = one.shape[0]
+                    coo = (one - sps.eye_array(n)).tocoo()
+                    base = sps.csr_array((np.append(coo.data, np.zeros(n)), (np.append(coo.row, np.arange(n)), np.append(coo.col, np.arange(n)))), shape=(n, n)) # Every place's own entry kept, as the kernels take it
+                    base.sort_indices()
+                    self.base = base
+                    self.diag = np.repeat(np.arange(n), np.diff(base.indptr)) == base.indices
+                else:
+                    self.base = np.asarray(self.migration_at(1.0))
+                self.step_movement()
+        return self._varying
+
+    def time_frac_at(self, amount):
+        """ The time fraction (or moving force) between places with an amount of movement """
+        strat = self.sim.groups.strats[self.space]
+        mobility = strat.mobility
+        return mobility.coupling(strat, away=amount) if mobility.kind == 'force' else mobility.time_frac(strat, away=amount)
+
+    def migration_at(self, amount):
+        """ The rates of migration between places with an amount of movement """
+        out = self.sim.groups.strats[self.space].mobility.matrix(self.sim.groups.strats[self.space], scale=amount)
+        return out.toarray() if sps.issparse(out) else out
+
+    def moved(self, amount):
+        """ The time fraction between places with an amount of movement (see `varying_amount()`), as the kernels work it out: `1 + base*amount` (at least 0) for a place's own, else `base*amount` """
+        out = self.base.copy()
+        vals = out.data*amount
+        out.data = np.where(self.diag, np.maximum(1 + vals, 0), vals)
+        return out
+
+    def step_movement(self):
+        """ At the start of each step (see `ss.Sim.start_step()`): the movement between places with the amount it has now, if it changes during the run (see `varying_amount()`) """
+        par = self.varying_amount()
+        if par is None:
+            return
+        engine = par.module.engine
+        raw = par.raw
+        value = engine.call(raw) if callable(raw) else engine.convert(raw)
+        value = float(np.mean(engine.modified(par, value)))
+        if value != self.amount:
+            self.amount = value
+            if self.time_frac is not None:
+                self.time_frac = self.frac = self.moved(value)
+            else:
+                self.migration = self.base*value
         return
 
     def spread(self, v, block=1, by_columns=False):
@@ -132,7 +219,7 @@ class ContactRates:
             for key in ['value', 'mean']:
                 if key in pars and (sc.isnumber(pars[key]) or isinstance(pars[key], ss.Rate)):
                     return float(convert(pars[key], unit))
-            return ss.transitions.dwell_stats(val, lambda x: convert(x, unit))[0]
+            return ss.internals.transitions.dwell_stats(val, lambda x: convert(x, unit))[0]
         return float(convert(val, unit))
 
     @staticmethod
@@ -185,7 +272,7 @@ class ContactRates:
             return [self.pool_term(net)]
         elif isinstance(net, ss.DegreeNet): # Lasting partnerships (ss.DegreeNet, ss.SexualNet): the partner-change model
             terms = self.partnerships(net)
-            what = f'"{net.name}" ({type(net).__name__}) uses the partner-change model: partnerships formed at {terms[0].partnership.formed:.3g} per person per {sim._unit_name}, each with the chance it transmits over its whole length, from people drawn from the population (Anderson and May\'s model: it counts at most one transmission in each partnership, from a partner in the source state when it forms, so it leaves out reinfection within a partnership and concurrency, and runs low when a curable infection passes within a partnership faster than it is cleared, or with concurrency; it runs high for a long infection in long partnerships, where infection stays within pairs)'
+            what = f'"{net.name}" ({type(net).__name__}) uses the partner-change model: partnerships formed at {terms[0].partnership.formed:.3g} per person per {sim._unit_name} with people drawn from the population, each with the chance it transmits over its whole length, plus the partners people have when infected and, for a curable infection, reinfection within a partnership. It does not follow who is partnered with whom: for an infection that confers immunity it is close to agents, but for a curable one in long partnerships it runs high with several partners at a time and low (up to 2 to 3 times) with one at a time, as it does wherever many people do not take part (e.g. before their debut)'
             ss.note(f'{what}; solver="abm" runs it as agents', sim=sim, approx=True)
             return terms
         elif isinstance(net, ss.Network):
@@ -248,7 +335,11 @@ class ContactRates:
         Lasting partnerships (`ss.DegreeNet`, `ss.SexualNet`) under the partner-change model: a matrix of the
         partnerships formed per unit time by one person in each cell (a side, by a level of a dimension) with people in each
         other, `φ_i·m_ij`, with `φ_i = n_i/D̄` (partners at a time over how long partnerships last), split by the side of the
-        partner, since the chance a partnership transmits differs by direction (see `Compartmental.partnership_chance()`)
+        partner, since the chance a partnership transmits differs by direction (see `Compartmental.partnership_infections()`)
+
+        Each term also has the partners someone has when infected, besides the one who infected them (`excess`), and the
+        time between new partnerships of someone who takes part (`gap`), as a mean over the cells of the partner's side:
+        `ss.solvers.Compartmental.partnership_infections()` adds these partnerships to those formed, for each disease.
 
         The sides of the network and the property of people it matches or counts partners by must be dimensions of the
         model. Partners are drawn from the population at random, in proportion to the partners each person has, within
@@ -302,17 +393,14 @@ class ContactRates:
         n = np.bincount(cells[inside], weights=sim.groups.group_split[inside], minlength=size) # The fraction of the population in each cell
         cell_side = np.repeat(np.arange(n_sides), n_lev)
         cell_lev = np.tile(np.arange(n_lev), n_sides)
-        mean = lambda v: self.mean(v, unit)
-        if sexual: # Among people who take part, after their debut (on ss.SexualNet): one partner each, or the target
+        values = [None] if p.get('n_contacts') is None else net._row_values() # The target for each level (n_contacts=ss.by(...)), side (a dict), or everyone; with none, at most one partner
+        row = cell_lev if by is not None else cell_side if len(values) > 1 else np.zeros(size, dtype=int)
+        k = np.array([1.0 if v is None else self.mean(v, unit) for v in values])[row] # Partners at a time, for someone who takes part
+        if sexual: # Among people who take part, after their debut (on ss.SexualNet)
             part = p.participation.pars.get('p', 1.0) if isinstance(p.get('participation'), ss.bernoulli) else 1.0
             debut = self.mean(p.debut, ss.years) if 'debut' in p else 0 # An age, in years
-            older = 1 - ss.data.younger_than(*ss.data.age_pyramid(sim))(debut)
-            per = [1.0] if p.get('n_contacts') is None else [mean(p.n_contacts[g]) for g in net.groups] if isinstance(p.n_contacts, dict) else [mean(p.n_contacts)] # One target, or one for each side
-            k = float(part)*older*np.array(per)[cell_side if len(per) > 1 else np.zeros(size, dtype=int)]
-        elif by is not None:
-            k = np.array([mean(v) for v in sc.tolist(by.values)])[cell_lev]
-        else:
-            k = np.full(size, mean(p.n_contacts))
+            older = 1 - ss.internals.data.younger_than(*ss.internals.data.age_pyramid(sim))(debut)
+            k = float(part)*older*k
         stubs = n*k # Partners at a time in each cell, per person in the population
 
         # Who partners whom: the fraction of the partners of each cell in each other cell
@@ -340,10 +428,18 @@ class ContactRates:
         dur = self.mean(p.dur, unit) if isinstance(p.dur, (ss.Dist, ss.TimePar)) else float(p.dur)
         durs = None
         if isinstance(p.dur, ss.Dist) and not isinstance(p.dur, ss.expon):
-            dist = ss.transitions.numeric_dist(p.dur, lambda v: convert(v, unit))
+            dist = ss.internals.transitions.numeric_dist(p.dur, lambda v: convert(v, unit))
             dist.init(force=True)
             durs = np.asarray(dist._ppf((np.arange(32) + 0.5)/32), dtype=float)
             durs = durs*dur/durs.mean()
+        # When someone is infected, the partners they have besides the one who infected them, E[k(k−1)]/E[k] of each row of the target, and the time between new partnerships for someone who takes part (see Compartmental.partnership_infections())
+        excess, gap = np.zeros(size), np.full(size, dur)
+        for r,v in enumerate(values):
+            if v is not None:
+                dist = ss.DegreeNet.degree_dist(v, p.concurrency if len(values) == 1 else None, p.max_contacts) # With several rows, one concurrency for everyone, which agents meet once the mix of rows is known: approximated by none
+                deg = np.arange(len(dist))
+                excess[row == r] = (dist @ (deg*(deg - 1)))/max(dist @ deg, 1e-300)
+                gap[row == r] = dur/max(dist @ deg, 1e-300)
         acts = p.get('acts')
         formed = k/dur # Partnerships formed per person per unit time, in each cell
         info = sc.obj(net=net, dur=dur, durs=durs, acts=None if acts is None else self.mean(acts, unit), group_side=np.where(inside, side, -1), formed=float(np.sum(n*formed)/max(n.sum(), 1e-300)))
@@ -351,7 +447,9 @@ class ContactRates:
         for s in range(n_sides): # One term for each side of the partner, whose direction to each cell is its own
             matrix = np.zeros((size + 1, size + 1))
             matrix[:size, :size] = formed[:, None]*mix*(cell_side[None, :] == s)
-            term = sc.obj(kind='matrix', cells=cells, matrix=matrix, name=net.name, dim=names.index(keys[0]) if keys else 0, partnership=info, src_side=s)
+            w = stubs*(cell_side == s) # Of the partners on this side, as a mean over its cells
+            w = w/w.sum() if w.sum() > 0 else w
+            term = sc.obj(kind='matrix', cells=cells, matrix=matrix, name=net.name, dim=names.index(keys[0]) if keys else 0, partnership=info, src_side=s, excess=float(w @ excess), gap=float(w @ gap))
             if np.any(matrix):
                 terms.append(term)
         return terms or [term]
@@ -450,10 +548,10 @@ class ContactRates:
 
     def age_cdf(self, strat):
         """ The fraction of people younger than each age: from a named population (or, for a guessed age split, the world's), or from the age split, with ages uniform within each 5-year group or age group """
-        pyramid = ss.data.age_pyramid(self.sim, strat)
+        pyramid = ss.internals.data.age_pyramid(self.sim, strat)
         if pyramid is not None:
-            return ss.data.younger_than(*pyramid)
-        ends = np.append(strat.edges, max(100, strat.edges[-1] + 10)) # As in ss.dimensions.Strat: the last group ends at 100
+            return ss.internals.data.younger_than(*pyramid)
+        ends = np.append(strat.edges, max(100, strat.edges[-1] + 10)) # As in ss.internals.dimensions.Strat: the last group ends at 100
         below = np.append(0, np.cumsum(strat.fractions))
         return lambda x: np.interp(x, ends, below)
 
@@ -542,7 +640,7 @@ class ContactRates:
 
     def count_terms(self, terms=None):
         """
-        The contact matrices that act on a count in a rate (`I.n`, `I.frac`: see `ss.graph.Graph.met_counts`), of the terms given or the
+        The contact matrices that act on a count in a rate (`I.n`, `I.frac`: see `ss.internals.graph.Graph.met_counts`), of the terms given or the
         sim's; with none, a count is the number in the same place
 
         A matrix acts on what the rate says: `beta*I` is exposure to the fraction of each group (`beta·Σ_j C_ij·I_j/N_j`), `beta*I.n` to the

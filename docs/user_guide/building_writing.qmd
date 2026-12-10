@@ -184,7 +184,7 @@ sim.diseases.measles.Rt().plot()
 
 ## Where the parts of a sim go
 
-A sim runs a copy of each module it is given, so that the same disease can go into several sims (for example, one for each scenario) without one run changing another. After a sim is initialized (by `sim.init()`, or by `sim.run()`, which initializes it if needed), its copy of each module is in `sim.diseases`, `sim.networks`, and so on, by name (here `measles`, after its variable; see [Names](#names)).
+A sim runs a copy of each module it is given, so that the same disease can go into several sims (for example, one for each scenario) without one run changing another. After a sim is initialized (by `sim.init()`, or by `sim.run()`, which initializes it if needed), its copy of each module is in `sim.diseases`, `sim.networks`, and so on, by name (here `measles`, after its variable; see [Names](#names)). A sim made with `copy_inputs=False`, or a module made with `copy=False` (e.g. `ss.SIR(copy=False)`, which overrides the sim's), is run itself instead, so the object you hold is the one that ran: useful for a module that wraps an outside model or holds something that can't be copied (a lock, an open file, a connection). Only its first sim runs it: running that sim again, `sim.new()`, and a MultiSim run copies of it, and giving it to another sim raises an error (make it again instead).
 
 ```{python}
 sim = ss.Sim(measles, total_pop=100_000, stop=ss.days(50), verbose=0)

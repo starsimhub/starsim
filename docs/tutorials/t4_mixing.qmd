@@ -134,7 +134,7 @@ print('Peak number infectious, ODE:    ', ode.max(axis=0).round())
 ```
 :::
 
-The reproduction number at the start is now about 2.5 rather than 1.7, since the susceptible people are children, who have the most contacts:
+The "Explicit" tab is a check rather than the same model: it counts the same SEIR by hand in whole days, so its peaks are about 10% above the ODE's (a step of 0.1 day brings them closer). The reproduction number at the start is now about 2.5 rather than 1.7, since the susceptible people are children, who have the most contacts:
 
 ```{python}
 msim = ss.parallel([equal, sim])

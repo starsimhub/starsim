@@ -30,9 +30,9 @@ The name is the solver with its defaults: `solver='ode'` is the same as `solver=
 
 | Solver | Options | Example |
 |---|---|---|
-| `ss.solvers.ode()` | `integrator=` (`'rk4'`, the default; `'euler'`; or `'map'`, the discrete-time map, each step whole with 1 − exp(−rate·dt) of each compartment leaving it), `substeps=` (default: enough for accuracy, or 1 with `'map'`; with `'map'`, more substeps take each the same way, the exponential Euler method), `dwells=` (`'stages'`, the default, or `'exact'`: each dwell time as it is rather than as Erlang stages, an integro-differential model, for dwell times far from exponential and renewal-equation models; see [Branching and rescaling](running_branching.qmd#the-renewal-equation)) | `solver=ss.solvers.ode(integrator='euler', substeps=1)` |
+| `ss.solvers.ode()` | `integrator=` (`'rk4'`, the default; `'euler'`; or `'discrete'`, the discrete-time model, each step whole with 1 − exp(−rate·dt) of each compartment leaving it), `substeps=` (default: enough for accuracy, or 1 with `'discrete'`; with `'discrete'`, more substeps take each the same way, the exponential Euler method), `dwells=` (`'stages'`, the default, or `'exact'`: each dwell time as it is rather than as Erlang stages, an integro-differential model, for dwell times far from exponential and renewal-equation models; see [Branching and rescaling](running_branching.qmd#the-renewal-equation)) | `solver=ss.solvers.ode(integrator='euler', substeps=1)` |
 | `ss.solvers.binomial()` | `substeps=` (default: enough that at most about a tenth of a compartment leaves in one; 1 takes each step whole, as a model written in discrete time does) | `solver=ss.solvers.binomial(substeps=1)` |
-| `ss.solvers.abm()` | `stepping=`: `'midstep'` (the default: those who arrive in a state during a step face its rates for the rest of it, closest to the compartmental solvers), `'wholestep'` (rates over whole steps only, as code with `ss.bernoulli()` takes them: faster, a little less exact when `rate × dt` is large), or `'events'` (event by event within each step, a prototype, for networks where events are fast against a step) | `solver=ss.solvers.abm(stepping='events')` |
+| `ss.solvers.abm()` | `stepping=`: `'midstep'` (the default: those who arrive in a state during a step face its rates for the rest of it, closest to the compartmental solvers), `'wholestep'` (a discrete-time model, as a plain coded model would be written: everything read at the start of a step and taking effect at its end, stays in whole steps; on average `ss.solvers.ode(integrator='discrete')`, as a comparator), or `'events'` (event by event within each step, a prototype, for networks where events are fast against a step) | `solver=ss.solvers.abm(stepping='events')` |
 
 A declared module can also set its own way of running as agents (`ss.Disease(..., solver=ss.solvers.abm(stepping='events'))`). Once the sim is initialized, `sim.solver` is the solver that runs, with its options, and `sim.describe()` says how each module runs, and why.
 
@@ -220,7 +220,7 @@ A result that changes by more than a few percent when the step is halved depends
 
 ### Contacts between particular people
 
-A compartmental model assumes that everyone in a group mixes with everyone else in it at random. A contact network, in which each person has a few fixed contacts, breaks this: once someone's contacts are infected or immune, they have nobody left to infect, so the epidemic grows more slowly and infects fewer people than random mixing at the same number of contacts. Only agents run a network as written; a compartmental solver asked for by name approximates it with random mixing at the network's mean number of contacts (or, for partnerships, a partner-change model), and notes that it has done so.
+A compartmental model assumes that everyone in a group mixes with everyone else in it at random. A contact network, in which each person has a few fixed contacts, breaks this: once someone's contacts are infected or immune, they have nobody left to infect, so the epidemic grows more slowly and infects fewer people than random mixing at the same number of contacts. Only agents run a network as written; a compartmental solver asked for by name approximates it with random mixing at the network's mean number of contacts (or, for lasting partnerships, a partner-change model that counts the partners people have when infected), and notes that it has done so.
 
 Here is a less transmissible infection than measles, with β = 0.05 per contact per day and eight contacts each that never change (`dynamic=False`):
 
@@ -276,7 +276,7 @@ The properties of each solver, for looking up (`ss.solvers.solver_names` lists t
 | `'binomial'` | No | Whole steps, split into substeps | No | Yes, as for `'ode'` | No |
 | `'gillespie'` | No | Continuous, one event at a time (exact) | No | Yes, as for `'ode'` | No |
 | `'tau'` | No | Continuous, many events at a time (close to exact) | No | Yes, as for `'ode'` | No |
-| `'abm'`, `ss.solvers.abm(stepping='wholestep')` | No | Whole steps; by midsteps (the default), those who arrive during a step face its rates for the rest of it | `'abm'`, when anything in the model needs agents | No: a step at a time, with compiled passes over the agents | No |
+| `'abm'`, `ss.solvers.abm(stepping='wholestep')` | No | Whole steps; by midsteps (the default), those who arrive during a step face its rates for the rest of it; `'wholestep'` is a discrete-time model | `'abm'`, when anything in the model needs agents | No: a step at a time, with compiled passes over the agents | No |
 | `ss.solvers.abm(stepping='events')` | No | Continuous within each step; what is stepped (networks, interventions, other modules) is held for the step | No | No: one compiled pass of events each step | No. Not yet taken (each a `CapabilityError`): strains, movement between places, dimensions that only some states or people have, moves between levels, `ss.networks.MixingPools` with pools of their own, minimum stays, states that are not people. Triggers (`ss.on`) are taken at the end of the step of their event |
 
 ## Appendix: what needs agents
@@ -341,7 +341,9 @@ This appendix answers "will my model run as an ODE?", feature by feature, and th
 | Can I... | Compartments | Agents | More |
 |---|---|---|---|
 | Use a contact matrix? | Supported | Supported | `ss.contacts()` ([Age groups and contacts](building_stratification.qmd#age-groups-and-contacts)) |
-| Use a network (partnerships, households)? | Approximated: random mixing at the network's mean number of contacts, or for partnerships, a partner-change model (`ss.SexualNet` needs the model stratified by sex) | Supported | [Networks](populations_mixing.qmd) |
+| Use a network of contacts? | Approximated: random mixing at the network's mean number of contacts (`ss.RandomNet`, `ssl.StaticNet`) | Supported | [Networks](populations_mixing.qmd#which-solver-runs-it) |
+| Use lasting partnerships? | Approximated: a partner-change model, with the partners people have when infected and, for a curable infection, reinfection within a partnership; close to agents for an infection that confers immunity; for a curable one in long partnerships, since it does not follow who is partnered with whom, it runs high (by about a quarter) with several partners at a time, and low (up to 2 to 3 times) with one at a time or when many people do not take part (`ss.SexualNet` needs the model stratified by sex) | Supported | `ss.DegreeNet`, `ss.SexualNet` |
+| Use households or clusters? | Unsupported | Supported | `ssl.ClusterNet`, `ssl.HybridNet`, `ss.PrenatalNet` |
 | Have susceptibility differ by group? | Supported | Supported | `ss.by()` |
 | Have susceptibility differ person by person? | Approximated: it uses the mean | Supported | `rel_sus=` a distribution, e.g. `ss.SIR(rel_sus=ss.lognormal(mean=1, std=0.5))` ([Parameters](building_parameters.qmd#values-that-vary-between-people)) |
 

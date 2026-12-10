@@ -444,13 +444,13 @@ class Stepping:
     def reads_people(self, expr):
         """ Whether a rate reads each person's own properties (a value by people's properties, a property or attribute of people, or a function of the agents), so is worked out for each agent rather than each group """
         for leaf in expr.leaves:
-            if isinstance(leaf, (ss.expressions.Prop, ss.expressions.attr)):
+            if isinstance(leaf, (ss.internals.expressions.Prop, ss.internals.expressions.attr)):
                 return True
             if isinstance(leaf, ss.par):
                 raw = leaf.raw
                 if isinstance(raw, ss.by) and raw.on_people(self.sim):
                     return True
-                if callable(raw) and not isinstance(raw, (ss.Dist, ss.parameters.TimeValue, ss.TimePar)) and ss.utils.takes_uids(raw):
+                if callable(raw) and not isinstance(raw, (ss.Dist, ss.internals.parameters.TimeValue, ss.TimePar)) and ss.utils.takes_uids(raw):
                     return True
         return False
 
@@ -600,7 +600,7 @@ class Stepping:
         c.step_rates()
         tables, row = c.step_tables()
         kn = c.kernels()
-        c.y, flows = kn.one_step(c.kernel_rng, c.y, c.program, dt, ss.solvers.numba.compartmental.RK4, c.substeps(), tables, row)
+        c.y, flows = kn.one_step(c.kernel_rng, c.y, c.latch_on, c.program, dt, ss.solvers.numba.compartmental.RK4, c.substeps(), tables, row)
         flows = c.count_deaths(flows)
         grouped = self.sim.groups.n_groups > 1
         rows = list(c.tr_index.items()) + [(mv.name, c.n_trans + i) for i,mv in enumerate(c.movers) if mv.name is not None]

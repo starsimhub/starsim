@@ -150,7 +150,7 @@ def timepar_of(val):
 
 def no_dists():
     """ The classes of objects that never hold a distribution (or a time parameter), so are not searched for them """
-    return (ss.Timeline, ss.Result, ss.Results, ss.arrays.Watch, ss.solvers.Compartmental, np.dtype, type)
+    return (ss.Timeline, ss.Result, ss.Results, ss.internals.arrays.Watch, ss.solvers.Compartmental, np.dtype, type)
 
 
 def link_dists(obj, sim, module=None, overwrite=False, init=False, skip=None, **kwargs):
@@ -173,9 +173,9 @@ def sim_dists(sim):
     its graph, which also lists its own (`Graph.own_dists()`), nor in its states or transitions, whose distributions are its parameters';
     then the people's (`ss.People.own_dists()`), and any kept on the sim itself (e.g. a stratification's, or a network's in `contact_rates`)
     """
-    kinds = ss.simpars.module_kinds()
+    kinds = ss.internals.simpars.module_kinds()
     kept = {(kind, name):mod for kind in kinds for name,mod in getattr(sim, kind, {}).items()}
-    declared = (ss.transitions.Transition, ss.transitions.State, ss.solvers.engine.CountState) # A declared module's states and transitions, also kept on it, whose distributions are its parameters'
+    declared = (ss.internals.transitions.Transition, ss.internals.transitions.State, ss.solvers.engine.CountState) # A declared module's states and transitions, also kept on it, whose distributions are its parameters'
     skip = dict(keys=ss.utils.skipkeys(['module', 'owner', 'sim', 'engine', 'graph', '_before_init']), subclasses=(Dists, ss.People, ss.Sim) + declared + no_dists())
     others = [id(mod) for mod in kept.values()] # A module is found where the sim keeps it, not in another that refers to it (a product, kept only in its intervention, is found there)
     found = sc.objdict()
@@ -231,7 +231,7 @@ def seed_names(sim):
         return mod.default_name
 
     names = {}
-    for kind in ss.modules.module_types() + ['custom']:
+    for kind in ss.internals.modules.module_types() + ['custom']:
         counts = collections.Counter()
         for mod in (getattr(sim, kind, None) or {}).values():
             if getattr(mod, '_name_source', 'class') == 'given':
@@ -245,7 +245,7 @@ def seed_names(sim):
 
 def seed_paths(sim, dists):
     """ The paths of a sim's distributions, which seed them, with each module's name replaced by the one that seeds it (see `seed_names()`) """
-    kinds = ss.modules.module_types() + ['custom']
+    kinds = ss.internals.modules.module_types() + ['custom']
     names = seed_names(sim)
 
     def rename(path):
@@ -433,13 +433,13 @@ class Dist:
         distname (str): the name for this class of distribution (e.g. "uniform")
         name (str): the name for this particular distribution (e.g. "age_at_death")
         unit (str/`ss.TimePar`): if provided, convert the output of the distribution to a timepar (e.g. rate or duration); can also be inferred from distribution parameters (see examples below)
-        round (bool/str): if 'random', round each value up or down to an integer at random, in proportion to how close it is (so the mean is kept); if True or 'nearest', round to the nearest integer; if False, don't round (see `dist.rvs()`)
+        round (bool/str): if 'random', round each value up or down to an integer at random, in proportion to how close it is (so the mean is kept); if 'nearest', round to the nearest integer; if False, don't round (see `dist.rvs()`)
         seed (int): the user-chosen random seed (e.g. 3)
         offset (int/str): the seed offset, in place of the one from its path in the sim (e.g. `offset='hiv_art'`), so that its draws stay the same if it moves (e.g. to another module); it must be unique within the sim. If None (the default), the path in the sim is hashed for it
         strict (bool): if True, require initialization
         sim (Sim): usually determined on initialization; the sim to use as input to callable parameters
         module (Module): usually determined on initialization; the module to use as input to callable parameters
-        mock (int): if provided, initialize it in a small sim (of `mock` agents; see `ss.debugtools.mock_module()`), for testing and debugging
+        mock (int): if provided, initialize it in a small sim (of `mock` agents; see `ss.internals.debugtools.mock_module()`), for testing and debugging
         kwargs (dict): parameters of the distribution
 
     Examples:
@@ -464,10 +464,10 @@ class Dist:
     """
     def _expr(self, op, other, reverse=False):
         """ Arithmetic between distributions, or with an expression, is an expression of draws, e.g. `ss.uniform(0.5, 0.95)*ss.bernoulli(0.6)` in `ss.attr()` """
-        if not isinstance(other, (Dist, ss.expressions.Expr)) and not sc.isnumber(other):
+        if not isinstance(other, (Dist, ss.internals.expressions.Expr)) and not sc.isnumber(other):
             return NotImplemented
         a, b = (other, self) if reverse else (self, other)
-        return ss.expressions.BinOp(op, a, b)
+        return ss.internals.expressions.BinOp(op, a, b)
 
     def __mul__(self, other):      return self._expr('*', other)
     def __rmul__(self, other):     return self._expr('*', other, reverse=True)
@@ -477,7 +477,7 @@ class Dist:
     def __sub__(self, other):      return self._expr('-', other)
     def __rsub__(self, other):     return self._expr('-', other, reverse=True)
     def __neg__(self):             return self._expr('*', -1, reverse=True)
-    def __abs__(self):             return ss.expressions.Func('absolute', self) # E.g. abs(ss.normal(1, 0.2)) or np.abs() of it, in ss.attr()
+    def __abs__(self):             return ss.internals.expressions.Func('absolute', self) # E.g. abs(ss.normal(1, 0.2)) or np.abs() of it, in ss.attr()
 
     valid_pars = None # Parameters a distribution takes beyond those of its signature (e.g. 'group' for ss.histogram.by_group()), for check_kwargs()
     native = False # Whether it is drawn natively over all the agents at once, never one draw per slot through the inverse CDF (e.g. ss.choice(replace=False))
@@ -499,7 +499,7 @@ class Dist:
         self.distname = distname
         self.name = name
         self.pars = sc.obj({k:to_array(v) for k,v in kwargs.items()}) # The user-defined kwargs, with lists of numbers as arrays
-        self.unit = ss.time.get_unit_class('full', unit) # The timepar class -- can be None
+        self.unit = ss.internals.time.get_unit_class('full', unit) # The timepar class -- can be None
         self.round = self.validate_round(round) # Whether and how to round the values
         self.seed = seed # Usually determined once added to the container
         self.user_seed = seed # Stored separately so re-initializing doesn't add the offset twice
@@ -549,7 +549,7 @@ class Dist:
             if mock is True: # Convert from boolean to a reasonable int
                 mock = 100
             strict = False
-            self.module = ss.debugtools.mock_module(n_agents=mock)
+            self.module = ss.internals.debugtools.mock_module(n_agents=mock)
             self.sim = self.module.sim
             self.trace = 'mock_dist'
 
@@ -558,7 +558,7 @@ class Dist:
 
         return
 
-    def __rmatmul__(self, other): return ss.transitions.split_at(other, self) # A split with its driver, e.g. {D: p_death, R: None} @ ss.days(8)
+    def __rmatmul__(self, other): return ss.internals.transitions.split_at(other, self) # A split with its driver, e.g. {D: p_death, R: None} @ ss.days(8)
 
     def __repr__(self):
         """ Custom display to show state of object: as it was made, e.g. `ss.erlang(k=4, mean=ss.days(10))` """
@@ -814,7 +814,7 @@ class Dist:
             self.slots = slots
 
         # Initialize the distribution and finalize
-        if not any(isinstance(v, ss.by) for v in self.pars.values()): # A value for each group (ss.by) is resolved by the engine that uses the distribution: see ss.transitions.numeric_dist()
+        if not any(isinstance(v, ss.by) for v in self.pars.values()): # A value for each group (ss.by) is resolved by the engine that uses the distribution: see ss.internals.transitions.numeric_dist()
             self.process_dist()
             self.process_pars(call=False)
         none_dict = dict(trace=self.trace, sim=self.sim, slots=self.slots)
@@ -830,11 +830,11 @@ class Dist:
         return self
 
     def mock(self, trace='mock', **kwargs):
-        """ Initialize the distribution in a small sim (see `ss.debugtools.mock_module()`), for testing
+        """ Initialize the distribution in a small sim (see `ss.internals.debugtools.mock_module()`), for testing
 
         Args:
             trace (str): the "trace" of the distribution (normally, where it would be located in the sim)
-            **kwargs (dict): passed to `ss.debugtools.mock_module()` (e.g. dt)
+            **kwargs (dict): passed to `ss.internals.debugtools.mock_module()` (e.g. dt)
 
         Examples:
             ```python
@@ -842,7 +842,7 @@ class Dist:
             dist.rvs(10)
             ```
         """
-        mod = ss.debugtools.mock_module(**kwargs)
+        mod = ss.internals.debugtools.mock_module(**kwargs)
         self.init(trace=trace, module=mod, sim=mod.sim)
         return self
 
@@ -924,10 +924,10 @@ class Dist:
                         else:
                             errormsg = f'Could not find any slots in {self}. Did you remember to initialize the distribution with the sim?'
                         raise ValueError(errormsg)
-                    if isinstance(self.slots, ss.arrays.IndexArr) and isinstance(self.slots.shared, ss.arrays.UIDArr): # The usual case: the slots are still the UIDs (see ss.People.make_uids())
+                    if isinstance(self.slots, ss.internals.arrays.IndexArr) and isinstance(self.slots.shared, ss.internals.arrays.UIDArr): # The usual case: the slots are still the UIDs (see ss.People.make_uids())
                         slots = uids.view(np.ndarray)
                     else:
-                        slots = ss.Arr.__getitem__(self.slots, uids) if isinstance(self.slots, ss.arrays.IndexArr) else self.slots[uids] # The slots as stored (32-bit), rather than as UIDs
+                        slots = ss.Arr.__getitem__(self.slots, uids) if isinstance(self.slots, ss.internals.arrays.IndexArr) else self.slots[uids] # The slots as stored (32-bit), rather than as UIDs
                     size = len(slots) # One uniform each (a distribution drawn without its inverse draws for every slot up to the largest: see rvs())
             else:
                 slots = np.array([])
@@ -1018,7 +1018,7 @@ class Dist:
     def own_dt(self):
         """ One of the distribution's own time unit (e.g. `ss.days(1)`), or None if it has none: what it draws in outside a sim (durations divided by it, rates multiplied by it), rather than in steps of its module """
         unit = self.own_unit()
-        return None if unit is None else ss.time.get_dur_class(unit.base)(1)
+        return None if unit is None else ss.internals.time.get_dur_class(unit.base)(1)
 
     def step_dt(self):
         """ The time step that durations and rates are converted to: its module's, else its sim's, else (outside a sim) one of its own unit; not for the user """
@@ -1330,7 +1330,7 @@ class Dist:
 
         Args:
             n (int/tuple/arr): if an int or tuple, return this many random variates; if an array, treat as UIDs
-            round (bool/str): if 'random', round up or down at random based on how close the value is; if True or 'nearest', round to the nearest integer; if False, don't round; if None, use the value set when the distribution was created
+            round (bool/str): if 'random', round up or down at random based on how close the value is; if 'nearest', round to the nearest integer; if False, don't round; if None, use the value set when the distribution was created
             reset (bool): whether to automatically reset the random number distribution state after being called
             repeats (bool): whether the UIDs may repeat, so that each repeat gets a value of its own (still common random numbers)
         """
@@ -1478,13 +1478,8 @@ class Dist:
     @staticmethod
     def validate_round(round):
         """ Check that the rounding option is valid; not for the user """
-        if round is True: # The simplest rounding
-            return 'nearest'
-        if round == 'stochastic': # Starsim 3's spelling
-            errormsg = f"round='stochastic' is from Starsim 3: use round='random' to round each value up or down at random (keeping the mean). See {ss.v3_deprecations.guide} for help migrating from Starsim 3"
-            raise ValueError(errormsg)
-        if round not in [None, False, 'random', 'nearest']:
-            errormsg = f"Invalid rounding option {round!r}: must be True or 'nearest' (to the nearest integer), 'random' (up or down at random, keeping the mean), or False"
+        if round is True or round not in [None, False, 'random', 'nearest']: # True (1) is not 'nearest'
+            errormsg = f"Invalid rounding option {round!r}: must be round='nearest' (to the nearest integer), round='random' (up or down at random, keeping the mean, as round=True and 'stochastic' did in Starsim 3), or False"
             raise ValueError(errormsg)
         return round
 

@@ -46,7 +46,7 @@ def calendar_of(start, stop=None, unit=None):
     val = start if start is not None else stop
     if is_date(val):
         return 'dates'
-    elif sc.isnumber(val) and val >= ss.time.cal_year_threshold:
+    elif sc.isnumber(val) and val >= ss.internals.time.cal_year_threshold:
         unit = unit if isinstance(unit, str) or unit is None else getattr(unit, 'base', None) # e.g. 'day', or ss.days
         if start is None and unit is not None and unit.removesuffix('s') != 'year': # e.g. unit='day', stop=3650
             return None
@@ -81,11 +81,11 @@ def own_unit_and_calendar(start, stop, dur, dt, sim=None, given_unit=None):
     calendar = calendar_of(start, stop, given_unit)
     unit_base = getattr(sim, 'unit_base', None)
     if unit_base is not None: # The model's unit (see ss.solvers.build.init_unit())
-        unit = ss.time.get_dur_class(unit_base)
+        unit = ss.internals.time.get_dur_class(unit_base)
     else:
-        is_dur = lambda v: isinstance(v, ss.Duration) and not isinstance(v, ss.dates.datedur)
+        is_dur = lambda v: isinstance(v, ss.Duration) and not isinstance(v, ss.internals.dates.datedur)
         unit = next((type(v) for v in [start, stop, dur] if is_dur(v)), ss.years if calendar or not is_dur(dt) else type(dt))
-    if calendar is None and start is None and (stop is None or (isinstance(stop, ss.Duration) and ss.time.assume_cal_year(stop))) and unit is ss.years: # A model in years with no start starts in the year 2000 (and a stop of ss.years(2030) is that year)
+    if calendar is None and start is None and (stop is None or (isinstance(stop, ss.Duration) and ss.internals.time.assume_cal_year(stop))) and unit is ss.years: # A model in years with no start starts in the year 2000 (and a stop of ss.years(2030) is that year)
         calendar = 'years'
     if is_date(stop) or is_date(start): # A date, with a calendar from the start or the stop (calendar years and a date make the times dates)
         if calendar is None:
@@ -113,8 +113,8 @@ def own_time(val, key, start, calendar, unit):
         if key == 'start':
             return val
         elif calendar is None:
-            return unit(val.to_dur() if isinstance(val, ss.dates.datedur) else val)
-        elif ss.time.assume_cal_year(val): # A calendar year, as the times of a sim of calendar years are
+            return unit(val.to_dur() if isinstance(val, ss.internals.dates.datedur) else val)
+        elif ss.internals.time.assume_cal_year(val): # A calendar year, as the times of a sim of calendar years are
             return ss.years(val.years) if calendar == 'years' else ss.date(val.years)
         example = f'ss.{val!r}'
         date = (start if isinstance(start, ss.date) else ss.date(start.years)) + val if isinstance(start, (ss.date, ss.Duration)) else None
@@ -155,7 +155,7 @@ class Timeline:
     - `ti` (int): the current time point, which is also the current step: step `ti` runs from time point `ti` to the next, and its results go at `ti`
     - `npts` (int): the total number of time *points* in the timeline, which is also the number of steps (see note below)
     - `now()` (`ss.date`/float/str): the current time, time point `ti`, the start of the current step, based on tvec by default or a different vector if specified
-    - `calendar` (str): 'dates', 'years', or None (see `ss.timeline.calendar_of()`), and `unit`, the class of the sim's unit (e.g. `ss.days`)
+    - `calendar` (str): 'dates', 'years', or None (see `ss.internals.timeline.calendar_of()`), and `unit`, the class of the sim's unit (e.g. `ss.days`)
     - `dur` (`ss.Duration`): the length of the run, from its start to its stop
 
     Note: the time vectors include *both* the start and stop, and a step is taken from each, so each time point is a
@@ -280,7 +280,7 @@ class Timeline:
     def now(self, key=None):
         """
         Get the current simulation time: time point `ti`, the start of the current step, which is when the step
-        happens, what it reads its inputs at, and where its results go (see `ss.loop.Loop`)
+        happens, what it reads its inputs at, and where its results go (see `ss.internals.loop.Loop`)
 
         Args:
             key (str): which type of time to get: "tvec" (default), "time", "year", "date", or "str"
@@ -390,7 +390,7 @@ class Timeline:
             return self.dur_time(val, name)
         elif is_date(val) or sc.isnumber(val):
             if sc.isnumber(val):
-                ss.time.warn_ambiguous(val, name.removesuffix('='))
+                ss.internals.time.warn_ambiguous(val, name.removesuffix('='))
             if self.calendar is None:
                 if sc.isnumber(val):
                     return self.unit(val)
@@ -410,11 +410,11 @@ class Timeline:
             val (`ss.Duration`): the duration
             name (str): what the time is, for messages (e.g. 'until=')
         """
-        if ss.time.assume_cal_year(val) and self.calendar is not None: # A calendar year, as the times of a sim of calendar years are (e.g. sim.t.tvec[5])
+        if ss.internals.time.assume_cal_year(val) and self.calendar is not None: # A calendar year, as the times of a sim of calendar years are (e.g. sim.t.tvec[5])
             return ss.years(val.years) if self.calendar == 'years' else ss.date(val.years)
         if self.calendar is not None:
             return sc.ifelse(self.origin, self.start) + val # That long after the start, following the calendar for whole months and years
-        if isinstance(val, ss.dates.datedur):
+        if isinstance(val, ss.internals.dates.datedur):
             val = val.to_dur()
         return self.unit(val) if self.unit is not None else val
 
@@ -428,7 +428,7 @@ class Timeline:
         if sim is not None:
             dt = sc.ifelse(dt, sim.pars.dt if own else sim.t.dt)
         if isinstance(dt, str): # e.g. dt='year'
-            dt = ss.time.get_dur_class(dt)(1)
+            dt = ss.internals.time.get_dur_class(dt)(1)
         if own:
             start, stop, dur = given.start, given.stop, given.dur
             if sim is not None:
@@ -466,10 +466,10 @@ class Timeline:
             errormsg = f'dur={dur!r} is the length of the run: give a duration (e.g. dur=ss.years(10)) or a bare number in the sim\'s unit, not a {type(dur).__name__}; for when it ends, give stop='
             raise TypeError(errormsg)
         given_unit = getattr(getattr(sim, 'pars', None), 'unit', None) # unit= as given, which decides how a bare stop with no start is read
-        not_years = start is None and calendar_of(None, ss.time.cal_year_threshold, given_unit) is None # A bare stop with no start, and a unit other than years: never a year (unit='day', stop=1095)
+        not_years = start is None and calendar_of(None, ss.internals.time.cal_year_threshold, given_unit) is None # A bare stop with no start, and a unit other than years: never a year (unit='day', stop=1095)
         for key, val in dict(start=start, stop=stop).items():
             if not (key == 'stop' and not_years):
-                ss.time.warn_ambiguous(val, key)
+                ss.internals.time.warn_ambiguous(val, key)
         unit, calendar = own_unit_and_calendar(start, stop, dur, dt, sim, given_unit)
         dt = unit(dt) if sc.isnumber(dt) else sc.ifelse(dt, unit(1))
 
@@ -558,7 +558,7 @@ class Timeline:
         if isinstance(self.start, ss.date): # e.g. ss.Sim(start='2000-01-01'): tvec is the calendar-accurate date sequence (datevec returns this lazily)
             self.tvec = ss.date.arange(self.start, self.stop, self.dt, allow_zero=True)
             self.yearvec = self.tvec.years
-        elif isinstance(self.start, ss.Duration) and isinstance(self.dt, ss.dates.datedur): # A calendar step on durations (only if a datedur is given directly)
+        elif isinstance(self.start, ss.Duration) and isinstance(self.dt, ss.internals.dates.datedur): # A calendar step on durations (only if a datedur is given directly)
             self.tvec = ss.Duration.arange(self.start, self.stop, self.dt)
             self.yearvec = np.array([x.years for x in self.tvec])
         elif isinstance(self.start, ss.Duration): # Durations, e.g. self.dt = ss.years, ss.days
@@ -694,7 +694,7 @@ class schedule:
         out = f'ss.schedule({", ".join(what)})'
         if self.either is not None:
             out = f'({out} | {self.either!r})'
-        return out if self.cond is None else f'{out} & {ss.expressions.operand(self.cond, "&")}'
+        return out if self.cond is None else f'{out} & {ss.internals.expressions.operand(self.cond, "&")}'
 
     def __and__(self, other):
         """
@@ -723,19 +723,19 @@ class schedule:
         if isinstance(other, schedule):
             errormsg = f'A schedule cannot be joined to another schedule; give one schedule (how often, the times, or a function of the date, each with start= and stop=), joined if needed to a condition on the population, e.g. {example}'
             raise TypeError(errormsg)
-        if isinstance(other, ss.expressions.Expr) and not isinstance(other, (ss.conditions.Cond, ss.State)) and not (isinstance(other, ss.expressions.Func) and other.name in ['less', 'less_equal', 'greater', 'greater_equal']):
+        if isinstance(other, ss.internals.expressions.Expr) and not isinstance(other, (ss.internals.conditions.Cond, ss.State)) and not (isinstance(other, ss.internals.expressions.Func) and other.name in ['less', 'less_equal', 'greater', 'greater_equal']):
             errormsg = f'{self!r} was joined to {other!r}, a number rather than a condition; {op} comes before comparisons in Python, so put the condition in parentheses, e.g. {example}'
             raise TypeError(errormsg)
-        is_cond = isinstance(other, (ss.conditions.Cond, ss.expressions.Expr, ss.State, ss.Arr, ss.Transition, ss.Event, ss.Product))
-        event = isinstance(other, ss.on) or (is_cond and ss.conditions.has_event(ss.conditions.as_cond(other)))
-        population = not event and isinstance(other, (ss.conditions.Cond, ss.expressions.Expr, ss.State)) and ss.conditions.on_population(other)
+        is_cond = isinstance(other, (ss.internals.conditions.Cond, ss.internals.expressions.Expr, ss.State, ss.Arr, ss.Transition, ss.Event, ss.Product))
+        event = isinstance(other, ss.on) or (is_cond and ss.internals.conditions.has_event(ss.internals.conditions.as_cond(other)))
+        population = not event and isinstance(other, (ss.internals.conditions.Cond, ss.internals.expressions.Expr, ss.State)) and ss.internals.conditions.on_population(other)
         if op == '&':
             if not population:
                 what = 'an event, which goes in when= with start= and stop= for a window (e.g. when=screening.positive, start=2025), or joined with | for either' if event else 'a condition on people, which goes in who=' if is_cond else 'not a condition'
                 errormsg = f'A schedule is joined with & to a condition on the population (e.g. {example}); {other!r} is {what}'
                 raise TypeError(errormsg)
             out = copy.copy(self)
-            out.cond = ss.conditions.join('&', [self.cond, other])
+            out.cond = ss.internals.conditions.join('&', [self.cond, other])
             return out
         if not (population or event):
             what = 'a condition on people, which goes in who=' if is_cond else 'not a condition or an event'
@@ -820,12 +820,12 @@ class schedule:
         if ti is not None or self.sim is None:
             raise RuntimeError(f'{self} is joined to a condition, which is known only in a running sim at the current step: make it an attribute of a module, and call due() with no step')
         if self.either is not None: # Joined with |: also due while it holds
-            if isinstance(self.either, ss.on) or ss.conditions.has_event(ss.conditions.as_cond(self.either)):
+            if isinstance(self.either, ss.on) or ss.internals.conditions.has_event(ss.internals.conditions.as_cond(self.either)):
                 raise RuntimeError(f'{self} is joined to an event, which is for the when= of an event or delivery; in code, read the event itself')
             inside = self.window is None or self.window[self.t.ti]
-            out = max(out, int(inside and ss.conditions.holds(self.either, self.sim)))
+            out = max(out, int(inside and ss.internals.conditions.holds(self.either, self.sim)))
         if out and self.cond is not None: # Joined with &: due only while it holds
-            out *= ss.conditions.holds(self.cond, self.sim)
+            out *= ss.internals.conditions.holds(self.cond, self.sim)
         return int(out)
 
     @property

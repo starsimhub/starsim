@@ -68,6 +68,8 @@ class Moving:
 
     def move(self, tr, src, uids):
         """ Move agents out of a state along a transition """
+        if getattr(tr, "capacity", None) is not None and len(uids):
+            uids = self.admit(tr, uids)
         if not len(uids):
             return
         mod = self.mod
@@ -92,6 +94,23 @@ class Moving:
         self._moved.append((tr, src, uids))
         return
 
+    def admit(self, tr, uids):
+        """
+        Those of some agents that a transition with a capacity (`ss.Transition(capacity=)`) can take now, chosen at random: as many as fit in its
+        destination, with those it has taken already this step who have yet to arrive there; the others stay where they are
+        """
+        dest = self.mod[tr.dest[0].name].raw
+        ti, taken = self._admitted.get(tr.name, (self.ti, ss.uids()))
+        taken = taken if ti == self.ti else ss.uids()
+        held = self.n_of(ss.uids(np.flatnonzero(dest))) + self.n_of(taken[~dest[taken]]) # Those there already are not counted twice
+        free = float(np.mean(self.eval(tr.capacity)))/self.sim.current_scale - held # In agents, as held is
+        weights = self.sim.people.scale.raw[uids] if self.sim.people.scale.weighted else np.ones(len(uids))
+        if weights.sum() > free + 1e-9:
+            order = np.argsort(self.draw(f'capacity_{tr.name}', uids), kind='stable')
+            uids = ss.uids(np.sort(uids[order[np.cumsum(weights[order]) <= free + 1e-9]]))
+        self._admitted[tr.name] = (self.ti, taken + uids)
+        return uids
+
     def strained(self, tr):
         """ Whether a transition is an infection with strains, which is recorded under the strain acquired, as people leave (see `move()`) """
         return tr.contact and self.strain is not None
@@ -105,7 +124,8 @@ class Moving:
 
         Args:
             ti (int): the time of entry: the start of the step (`self.ti`, the loop's) for the transitions that are not contact-mediated, and its end
-                (`self.ti + 1`) for infections, which have happened by then (so an infected person transmits over their whole dwell time, as in the ODE)
+                (`self.ti + 1`) for infections, which have happened by then (so an infected person transmits over their whole dwell time, as in the ODE;
+                a stay in a state that does not transmit, a latent one, starts halfway through the step instead: see `enter()`)
         """
         mod = self.mod
         order, position, back = self.sweep()
@@ -197,7 +217,7 @@ class Moving:
         if tr._trigger is None or not tr._trigger.event:
             return set()
         event = tr._trigger.x
-        if ss.conditions.modname(event.module) not in [None, self.mod.name]:
+        if ss.internals.conditions.modname(event.module) not in [None, self.mod.name]:
             return set()
         spec = event.spec()
         if 'tr' in spec:
@@ -406,8 +426,8 @@ class Moving:
         new = ss.uids(uids[np.isnan(due.raw[uids])])
         if len(new):
             dur = self.draw(f'after_{tr.name}', new)
-            if not isinstance(ss.transitions.by_dist(getattr(self.delays[tr.name], 'raw', None)), ss.Dist): # A scalar: an exponential with that mean
-                dur = ss.dists.inverse('expon', dur, np.broadcast_to(np.asarray(self.eval_for(self.delays[tr.name], new), dtype=float), len(new)))
+            if not isinstance(ss.internals.transitions.by_dist(getattr(self.delays[tr.name], 'raw', None)), ss.Dist): # A scalar: an exponential with that mean
+                dur = ss.internals.dists.inverse('expon', dur, np.broadcast_to(np.asarray(self.eval_for(self.delays[tr.name], new), dtype=float), len(new)))
             due[new] = self.ti + self.whole_steps(new, dur) # As for a dwell time
             pending = np.sort(np.concatenate([pending, new])) # As np.union1d(), since none of the new ones is pending
         now = pending[due.raw[pending] <= self.ti]
@@ -431,7 +451,7 @@ class Moving:
     def new_events(self, tr):
         """ The agents an event trigger's event has happened to since it last looked """
         event = tr._trigger.x
-        name = ss.conditions.modname(event.module)
+        name = ss.internals.conditions.modname(event.module)
         if name not in [None, self.mod.name] and name not in {mod.name for mod in self.sim.declared}: # An event of a module that isn't in the sim (e.g. ss.ref('pregnancy.birth') with no ss.Pregnancy) never happens
             if tr.name not in self._absent:
                 self._absent.add(tr.name)
@@ -449,7 +469,7 @@ class Moving:
         """ Births driven by a flow (`ss.birth(when=)`): children for the people who went through the transition since this last looked, made by the module that owns the transition; then whatever moves at once, including the children's own exits due now (e.g. a `dur=0` split) """
         born = []
         for tr in self.graph.inflows:
-            if getattr(tr, 'birth_on', None) is None or not tr.people or ss.conditions.modname(tr.birth_on.module) not in [None, self.mod.name]: # Another module's transition: that module makes the children, who are placed here by this inflow's state (see into())
+            if getattr(tr, 'birth_on', None) is None or not tr.people or ss.internals.conditions.modname(tr.birth_on.module) not in [None, self.mod.name]: # Another module's transition: that module makes the children, who are placed here by this inflow's state (see into())
                 continue
             parents = self.fresh(('per', tr.name), tr.birth_on.name, unique=False) # Once for each time, e.g. twice for a parent whose dwell times rounded to no steps
             if not len(parents):
@@ -555,8 +575,8 @@ class Moving:
 
     def births_on(self, tr):
         """ The `ss.birth(when=)` of each declared module (this one's included) on the same transition as the inflow `tr`'s, as (module, inflow) """
-        per = (ss.conditions.modname(tr.birth_on.module) or self.mod.name, tr.birth_on.name)
-        return [(mod, other) for mod in self.sim.declared for other in mod.graph.inflows if getattr(other, 'birth_on', None) is not None and (ss.conditions.modname(other.birth_on.module) or mod.name, other.birth_on.name) == per]
+        per = (ss.internals.conditions.modname(tr.birth_on.module) or self.mod.name, tr.birth_on.name)
+        return [(mod, other) for mod in self.sim.declared for other in mod.graph.inflows if getattr(other, 'birth_on', None) is not None and (ss.internals.conditions.modname(other.birth_on.module) or mod.name, other.birth_on.name) == per]
 
     def fresh(self, key, tr, unique=True):
         """
@@ -580,7 +600,7 @@ class Moving:
     def record_event(self, name, uids):
         """ Record an event that is not a transition (e.g. a live birth, for the mother), so it can be read by ss.on() and conditions """
         if len(uids):
-            self.record(ss.conditions.Named(self.mod, name), ss.uids(uids), -1, -1)
+            self.record(ss.internals.conditions.Named(self.mod, name), ss.uids(uids), -1, -1)
         return
 
     @property
@@ -744,9 +764,12 @@ class Moving:
         """
         Dwell times (in a state, or before a delayed move or a transfer) as whole numbers of steps, rounded up or down at random in proportion
         by each agent's phase, as `ss.TimeArr.due()` rounds a time (see `ss.People.phase()`; 0.2 steps is 0 steps for 80% of agents and
-        1 step for 20%), so their mean is kept; a dwell of 0 (dur=0) stays 0, a move in the step people enter
+        1 step for 20%), so their mean is kept; a dwell of 0 (dur=0) stays 0, a move in the step people enter. With `stepping='wholestep'`,
+        rounded up instead, as a discrete-time model takes a stay: so a dwell drawn from a rate leaves with 1 − exp(−rate·dt) a step,
+        as the rate itself does (see `ss.solvers.abm()`)
         """
-        return np.floor(np.asarray(dur, dtype=float)/(dt or self.dt) + self.sim.people.phase(uids))
+        steps = np.asarray(dur, dtype=float)/(dt or self.dt)
+        return np.ceil(steps - 1e-9) if self.wholestep else np.floor(steps + self.sim.people.phase(uids)) # Not a step more for rounding error
 
     def step_key(self):
         return step_key(self.mod)
@@ -795,7 +818,7 @@ class Moving:
         key = (seed, tag, source)
         out = self._round_seeds.get(key)
         if out is None:
-            out = self._round_seeds[key] = ss.dists.str2int(f'{seed}:{tag}' if source is None else f'{seed}:{tag}:{source}')
+            out = self._round_seeds[key] = ss.internals.dists.str2int(f'{seed}:{tag}' if source is None else f'{seed}:{tag}:{source}')
         return out
 
     def draw(self, key, uids):
@@ -813,7 +836,7 @@ class Moving:
             if not len(uids):
                 return np.array([], dtype=dist.hash_dtype or ss.dtypes.float) # Uniforms, as below
             slots = self.sim.people.slot_raw()
-            rvs = ss.dists.hash_uniforms(self.round_seed(dist.seed), self.draw_ind(), uids if slots is None else slots[uids], dtype=dist.hash_dtype)
+            rvs = ss.internals.dists.hash_uniforms(self.round_seed(dist.seed), self.draw_ind(), uids if slots is None else slots[uids], dtype=dist.hash_dtype)
             if how == 'uniform':
                 return rvs
             elif how == 'expon':
@@ -885,10 +908,10 @@ class Moving:
         that `ti_X` reads as the step the move happened in (see `ss.TimeArr`), while `.raw` has the engine's time
         """
         arr = self.mod[f'ti_{name}']
-        if isinstance(arr, ss.arrays.Unkept):
+        if isinstance(arr, ss.internals.arrays.Unkept):
             return
         arr.raw[uids] = ti
-        arr.shift.raw[uids] = 0 if np.isnan(ti) else self.index_of(ti) - ti
+        arr.shift.raw[uids] = 0 if np.isnan(ti) else self.index_of(np.floor(ti)) - ti
         return
 
     def index_of(self, ti):
@@ -923,12 +946,17 @@ class Moving:
         scheduled exit, the other half in the step it is due), and each stay counts in transmission
         for as many steps as it lasts, to first order. Otherwise each would count for half a step
         less, as if R0 were R0·(1 - γ·dt/2). A state that is not a source (a latent state) is not
-        marked: there it would only make the stay half a step longer.
+        marked: there it would only make the stay half a step longer. Instead it is dated halfway
+        through the step (`ti - 0.5`), so its stay, both its dwell time and its competing rates (a
+        full step at the first draw), runs from when the infection happened on average: dated at
+        the step's end, every latent period would be half a step longer.
         """
         if not state.people or not len(uids):
             return
         mod = self.mod
         name = state.name
+        if self._infecting and name in self.midway: # Infected halfway through the step on average, so a stay that does not transmit starts there, as the competing rates out of it do (a full step at the first draw)
+            ti = ti - 0.5
         self.put(name, uids, True)
         self.stamp(name, uids, ti)
         if self.lefts and not np.isscalar(srcs): # Dated as leaving the states they came from, for their stays (see ss.BoolArr.stays)
@@ -1034,7 +1062,7 @@ class Moving:
         if entered is None:
             entered = mod[f'ti_{name}'].raw[new]
             if self.competing[name] and not self.wholestep:
-                late = entered < self.ti # NaN (undated) is not
+                late = entered <= self.ti - 1 # NaN (undated) is not, nor anyone infected in the last step (dated at its end, or for a latent state halfway through it)
                 if late.any():
                     missed = np.zeros(len(members), dtype=bool)
                     missed[np.flatnonzero(is_new)[late]] = True
@@ -1062,9 +1090,13 @@ class Moving:
             best[earlier] = dur[earlier]
             which[earlier] = i
 
+        frac = np.asarray(entered, dtype=float) % 1
+        if frac.any(): # Entered between steps (a latent state, by an infection: see enter()), which is rounded with the dwell time, as one time
+            best = best + frac*self.dt
+            entered = np.floor(entered)
         loops = self.loops_of[name]
         exit = mod[f'exit_{name}']
-        if not loops.any() and ti_exit.raw.dtype in (np.float32, np.float64) and exit.raw.dtype == which.dtype and exit.shared is None: # The usual case: in one pass over them
+        if not loops.any() and not self.wholestep and ti_exit.raw.dtype in (np.float32, np.float64) and exit.raw.dtype == which.dtype and exit.shared is None: # The usual case: in one pass over them
             people = self.sim.people
             slots = people.slot_raw()
             ss.solvers.numba.passes.set_exits(np.asarray(new), np.asarray(best, dtype=float), np.atleast_1d(np.asarray(entered, dtype=float)), no_groups if slots is None else slots,
@@ -1132,7 +1164,7 @@ class Moving:
             out |= {sim.groups.dim_index(tf.dim) for tf in mod.graph.transfers.values()}
         out |= {d for tr in self.graph.transitions.values() for d,level in self.moves(tr)}
         names = [strat.name for strat in sim.groups.strats]
-        out |= {names.index(dim) for iv in sim.interventions() for dim in list(ss.dimensions.delivery_moves(iv)) + list(ss.dimensions.delivery_moves(iv, 'increment')) if dim in names} # A delivery's move= or increment=
+        out |= {names.index(dim) for iv in sim.interventions() for dim in list(ss.internals.dimensions.delivery_moves(iv)) + list(ss.internals.dimensions.delivery_moves(iv, 'increment')) if dim in names} # A delivery's move= or increment=
         if getattr(sim.contact_rates, 'migration', None) is not None:
             out.add(sim.contact_rates.space)
         if getattr(sim, 'initialized', False):

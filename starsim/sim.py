@@ -30,19 +30,18 @@ def columns_json(df):
     return out
 
 
-class Sim(ss.modules.Base):
+class Sim(ss.internals.modules.Base):
     """
     The sim: a model, how to run it, and its results
 
     Every Starsim model, whatever its kind, is run with a sim. It gathers the people and the
     modules (`ss.Disease`, `ss.Network`, `ss.Intervention`, `ss.Demographics`, and others),
-    runs them step by step (see `ss.loop.Loop`), or all at once in one compiled call when
+    runs them step by step (see `ss.internals.loop.Loop`), or all at once in one compiled call when
     nothing needs to happen between the steps, and holds the results.
 
     Args:
-        model (Module/list/dict): the model: a module or a list of modules, of any kind, which are sorted by kind (a module of your own that is none of the kinds below, an `ss.Module` or a function of the sim, which becomes its `step()`, is kept in `sim.custom`); transitions, alone or in a list (or in `diseases=`), are one disease, named from its states (e.g. `sim.sir`).
-            Alternatively, the sim's settings as an `ss.SimPars` or a dict, which can include any of the other arguments
-        pars (dict/SimPars): the values of the model's parameters by name, e.g. `pars=dict(beta=0.1)` or `pars=fit.pars` (see `ss.par`). As in Starsim 3, it can also hold settings of the sim (e.g. `pars=dict(start=2000, dur=10, n_agents=1000, beta=0.1)`): a name is a setting if no parameter of the model has it, and a keyword given directly wins over the same setting here. A whole `ss.SimPars` is taken as if given in place of the model. A name that is neither raises a `KeyError` when the sim is initialized
+        model (Module/list): the model: a module or a list of modules, of any kind, which are sorted by kind (a module of your own that is none of the kinds below, an `ss.Module` or a function of the sim, which becomes its `step()`, is kept in `sim.custom`); transitions, alone or in a list (or in `diseases=`), are one disease, named from its states (e.g. `sim.sir`)
+        pars (dict): the values of the model's parameters by name, e.g. `pars=dict(beta=0.1)` or `pars=fit.pars` (see `ss.par`); only those: the settings of the sim below are keywords (a dict of them is `ss.Sim(sir, **settings)`). A name that is no parameter of the model raises a `KeyError` when the sim is initialized
         label (str): a name for the sim, shown in plots and printouts
         people (People): the people to use (by default, the sim makes them)
         demographics (str/Demographics/list/bool): births, deaths, and migration: declared (`ss.birth()`, `ss.death()`, which run under every solver), or modules (e.g. `ss.Births()`, `ss.Pregnancy()`), or a list; True for births and deaths at default rates
@@ -51,14 +50,12 @@ class Sim(ss.modules.Base):
         interventions (str/Intervention/list): as above, for interventions
         diseases (str/Disease/list): as above, for diseases
         analyzers (str/Analyzer/list): as above, for analyzers
-        modules (Module/list): modules of any kind, sorted by kind, as the model is
-        custom (Module/list): as above, for modules of your own of no standard kind (an `ss.Module`, or a function of the sim, which becomes its `step()`); kept in `sim.custom`
-        solver (str/Solver): how a declared model is run: 'auto' (the default: chosen from the model; `sim.solver_reason` says why), 'ode' (deterministic and fastest), 'binomial' (stochastic compartments, a chain binomial), 'gillespie' (stochastic and exact, event by event), 'tau' (tau-leaping, a faster approximation to Gillespie), or 'abm' (agents, for detail about individuals). A solver can take options, e.g. `ss.solvers.ode(integrator=, substeps=, dwells=)` (`dwells='exact'` keeps each dwell time as it is, rather than as a chain of stages), `ss.solvers.binomial(substeps=)`, or `ss.solvers.abm(stepping=, rescale=, keep_times=)` (e.g. `stepping='events'` for agents in continuous time, or `rescale=True` for dynamic rescaling, as in Covasim). How strict to be about approximations, common random numbers, and requiring compiled runs are `ss.options` (`approximations`, `crn`, `require_compiled`). A declared module can have its own way of running as agents, `ss.Disease(..., solver=ss.solvers.abm(stepping='wholestep'))`, which the sim's does not override. `sim.solver` is the one that runs, e.g. `isinstance(sim.solver, ss.solvers.abm)`
+        custom (Module/list): as above, for modules of your own of no standard kind (an `ss.Module`, or a function of the sim, which becomes its `step()`); kept in `sim.custom` (a module of a standard kind raises: give it by its kind, or as an argument)
+        solver (str/Solver): how a declared model is run: 'auto' (the default: chosen from the model; `sim.solver_reason` says why), 'ode' (deterministic and fastest), 'binomial' (stochastic compartments, a chain binomial), 'gillespie' (stochastic and exact, event by event), 'tau' (tau-leaping, a faster approximation to Gillespie), or 'abm' (agents, for detail about individuals). A solver can take options, e.g. `ss.solvers.ode(integrator=, substeps=, dwells=)` (`dwells='exact'` keeps each dwell time as it is, rather than as a chain of stages), `ss.solvers.binomial(substeps=)`, or `ss.solvers.abm(stepping=, rescale=, keep_times=)` (e.g. `stepping='events'` for agents in continuous time, `stepping='wholestep'` for a discrete-time model, or `rescale=True` for dynamic rescaling, as in Covasim). How strict to be about approximations, common random numbers, and requiring compiled runs are `ss.options` (`approximations`, `crn`, `require_compiled`). A declared module can have its own way of running as agents, `ss.Disease(..., solver=ss.solvers.abm(stepping='wholestep'))`, which the sim's does not override. `sim.solver` is the one that runs, e.g. `isinstance(sim.solver, ss.solvers.abm)`
         branching (bool): run the declared model as a branching process, under any solver: infection takes no one from the uninfected and gives no one back, so the susceptible side stays as it would with no infection. This is useful for the early growth or extinction of an outbreak, and for the size of chains of transmission; as agents, only the infected are made, so a large population costs little. See `sim.branching` for the size and outcome of each run, and `sim.run(until=)` to stop one
         unit (str): the unit of bare numbers in declared transitions, e.g. 'day'; if nothing in the model has a unit, time is in timesteps
         stratify (dict): stratify every module by properties of people, e.g. `dict(age=[0, 15, 65], risk={'low': 0.8, 'high': 0.2})`, as `sim.stratify()` takes them
         data (df): data to compare the results with: a dataframe (or dict, or the name of a file) with a column "time" and columns named "module.result", e.g. "hiv.infection"; it is plotted with the results, and is what `sim.fit()`, `sim.log_density()`, and `sim.gradient()` fit to
-        copy_inputs (bool): by default, the sim runs a copy of each module it is given, so the same modules can be given to several sims (read the ones that ran from the sim, e.g. `sim.sir`); if False, it runs the modules themselves, which saves a copy (and lets you read them directly after the run), but then the sim can't be run again or copied with `sim.new()`, and the modules can't be given to another sim
         n_agents (int/float): the number of agents, if the model runs as agents (default 10,000); more agents give less noisy results but run slower. Not for a compartmental run, which has no agents (give total_pop=; once it is initialized, its `sim.pars.n_agents` is None)
         total_pop (int/float): the number of people (default: one per agent); as agents, each stands for `total_pop/n_agents` of them (`sim.pop_scale`), and the results that count people are scaled up by it, so a large population can be modeled with fewer agents
         start (float/str/date): when the sim starts: a date (e.g. '2020-01-01') or a year (a number from 1800 on, e.g. 2000), which give it a calendar; any other number (or a duration) is a time in the sim's unit from 0 (default: 2000 for a model in years, else 0). With a calendar, every bare number given as a time (stop=, when=, the times of ss.schedule and ss.timeseries) is a year; without one, a time in the sim's unit from 0. A duration given as a time (when=ss.days(10), until=, the start= of a module) is that long after the start with a calendar, else a time from 0 (day 10; the same when the start is 0)
@@ -70,9 +67,10 @@ class Sim(ss.modules.Base):
         group_results (list): the results to keep by group (e.g. by age), by name, e.g. `['I', 'cases']` or `['sir.I']`; the others keep only their totals, which saves memory in a sim with many groups (default: all, at every few steps if every step would take more than about 100 MB)
         cross_deliveries (bool): whether results by group keep the dimensions that deliveries add (e.g. `has_vaccine`) crossed with every group, so that e.g. `res.I.select(age=0, has_vaccine=True)` works; by default (False), they are by the model's own groups, plus each such dimension on its own (`res.I.select(has_vaccine=True)`, `res.I.by('has_vaccine')`)
         verbose (int/float): how much to print: 0 nothing, 1 the solver, notes, and progress (default), 2 everything (e.g. each step); a fraction is as 1, with progress at each such fraction of the run (e.g. 0.1 for every 10%)
+        copy_inputs (bool): whether the sim runs a copy of each module it is given (the default), so the same modules can be given to several sims (read the ones that ran from the sim, e.g. `sim.diseases.sir`); if False, it runs the modules themselves, so the objects you hold are the ones that ran (e.g. for an object that can't be copied). A module's own `copy=` overrides it (e.g. `ss.SIR(copy=False)`); either way, a module that a sim has initialized can't be given to another sim
         kwargs (dict): the settings above, by name (they are kept in `sim.pars`, an `ss.SimPars`)
 
-    Modules can be given as arguments (sorted by kind), by kind (`diseases=`, `networks=`, `custom=`, etc.), or both: they are merged. A parameter of the model can be given by keyword too (`ss.Sim(sir, beta=0.1)`, as `pars=dict(beta=0.1)`), if no setting of the sim has its name.
+    Modules can be given as arguments (sorted by kind), by kind (`diseases=`, `networks=`, `custom=`, etc.), or both: they are merged. A parameter of the model can be given by keyword too (`ss.Sim(sir, beta=0.1)`, as `pars=dict(beta=0.1)`), if no setting of the sim has its name; a setting is never given in `pars=`.
 
     Examples:
         ```python
@@ -93,12 +91,13 @@ class Sim(ss.modules.Base):
 
     # What one step of making or running a sim leaves for a later one; declared here, with their defaults, so that each is set in one place
     _before_init = None # The copy of the sim made before it was initialized, which sim.new() and a rerun start from (see ss.utils.outermost)
-    _no_new = None # Why sim.new() can't copy the sim, if it can't (e.g. made with copy_inputs=False)
+    _copy_inputs = True # Whether it runs copies of the modules given to it (see copy_inputs= and ss.internals.simpars.copy_given())
+    _no_new = None # Why sim.new() can't copy the sim, if it can't (e.g. it holds something that can't be copied)
     _in_init = False # Whether init() is running (see ss.utils.outermost)
     _held = None # The notes said while initializing, held for the line that starts the run (a list, while init() runs)
     _quiet = False # Whether init() leaves the start line unsaid (as for sim.describe()), for the run to say
     _unsaid = None # The notes of an initialization by sim.describe(), said when the sim is run
-    _valued = False # Whether arithmetic on a parameter is on its value (see ss.expressions.has_values()): from when the values are set in init()
+    _valued = False # Whether arithmetic on a parameter is on its value (see ss.internals.expressions.has_values()): from when the values are set in init()
     _data_source = None # The ss.SimData the data were loaded from, to drop the columns that match no result once the results exist (see _load_data())
     _restarted = None # How sim.restart() left the sim for the next run: 'same' (the same values) or 'new' (new values), or None if it wasn't restarted
     _kernels_known = False # Whether the sim has been restarted and run in one call to the kernels, so a number in place of a number can be restarted without asking again
@@ -117,42 +116,41 @@ class Sim(ss.modules.Base):
         names = ss.utils.caller_names(1) # The variables of the code that made the sim, which name the modules (see _name_modules())
         given = dict(label=label, people=people, demographics=demographics, connectors=connectors, networks=networks, diseases=diseases,
                      interventions=interventions, analyzers=analyzers, custom=custom, data=data)
-        inputs = ss.simpars.sort_inputs(models, kwargs, pars, given, names) # The modules by kind, the settings, and the values of the model's parameters
+        inputs = ss.internals.simpars.sort_inputs(models, kwargs, pars, given, names) # The modules by kind, the settings, and the values of the model's parameters
         mods = inputs.mods
         self._name_modules(names, *mods.values())
         mods['interventions'] = self._order_steps(mods['interventions'])
         self._par_values = inputs.par_values # Values of model parameters by name, e.g. pars=dict(beta=0.1) or pars=fit.pars
         self.pars = ss.SimPars() # Make default parameters
         args = {key:val for key,val in dict(label=label, people=people, **mods).items() if val is not None} # Remove None inputs
-        input_pars = ss.simpars.copy_given(args, inputs.settings, copy_inputs=copy_inputs)
-        if not copy_inputs: # Nothing to start again from, since the modules given are the ones that run
-            self._no_new = 'This sim was made with copy_inputs=False, so it runs the modules it was given themselves, and can\'t be run again or copied with sim.new(): make it again instead (with new modules)'
+        self._copy_inputs = copy_inputs # Also for the modules given to sim.new()
+        input_pars = ss.internals.simpars.copy_given(args, inputs.settings, copy_inputs=copy_inputs)
         self.pars.update(input_pars)  # Update the parameters
         self.given = [key for key,val in input_pars.items() if val is not None] # Which parameters were supplied, as opposed to defaults
         self.notes = [] # Notes on what was assumed or approximated when the sim was built
         self.solver = None # Set in init()
-        self.groups = ss.dimensions.Groups(self) # The groups of people by the stratifications, worked out in init()
+        self.groups = ss.internals.dimensions.Groups(self) # The groups of people by the stratifications, worked out in init()
 
         # Set attributes; see also sim.init() for more
         self.created = sc.now()  # The datetime the sim was created
         self.version = ss.__version__ # The Starsim version
-        self.metadata = ss.debugtools.metadata()
-        self.dists = ss.dists.Dists(obj=self) # Initialize the random number generator container
-        self.loop = ss.loop.Loop(self) # Initialize the integration loop
+        self.metadata = ss.internals.debugtools.metadata()
+        self.dists = ss.internals.dists.Dists(obj=self) # Initialize the random number generator container
+        self.loop = ss.internals.loop.Loop(self) # Initialize the integration loop
         self.results = ss.Results(module='Sim')  # For storing results
         self.data = data # For storing input data
         self.initialized = False  # Whether initialization is complete
         self.complete = False  # Whether a simulation has completed running
         self.results_ready = False  # Whether results are ready
         self.elapsed = None # The time required to run
-        self.progress = None # How far a run has got, shown as it goes (see ss.progress.Progress)
+        self.progress = None # How far a run has got, shown as it goes (see ss.internals.progress.Progress)
         self.filename = None # Store the filename, if saved
         self.diagnostics = None # Store diagnostics results
         return
 
     def _settings(self):
         """ The sim settings, not the modules or people, for `init()` to find those set since the sim was made (which count as given) """
-        skip = ss.simpars.module_kinds() + ['modules', 'people']
+        skip = ss.internals.simpars.module_kinds() + ['modules', 'people']
         return {key:val for key,val in self.pars.items() if key not in skip}
 
     @staticmethod
@@ -210,12 +208,12 @@ class Sim(ss.modules.Base):
         """ The modules that `sim.<name>` looks in: the sim's own once it has them (from early in `init()`, so e.g. one module's `init_post()` can read `sim.<name>` of another), else those it was given """
         if self._modules_moved:
             return self.modules
-        return ss.simpars.given_modules(self.__dict__.get('pars'))
+        return ss.internals.simpars.given_modules(self.__dict__.get('pars'))
 
     def __getattr__(self, attr):
         """ A module by its name, or its default name if no module is called that (see `ss.utils.find_module()`), e.g. `sim.sir` for `sim.diseases.sir` """
         mods = []
-        kinds = ss.simpars.module_kinds()
+        kinds = ss.internals.simpars.module_kinds()
         if not attr.startswith('_') and 'pars' in self.__dict__ and attr not in kinds and attr not in self._attrs: # Not the module types, which init() sets, nor the sim's own attributes (e.g. imported, set only for an import), whatever a module is called
             mods = self._named_modules()
             if (mod := ss.utils.find_module(mods, attr)) is not None:
@@ -223,7 +221,7 @@ class Sim(ss.modules.Base):
         if not self.__dict__.get('initialized') and attr in kinds + ['people']: # Made by init(), from what was given
             given = f'; until then, what was given is sim.pars.{attr}' if attr != 'people' else ''
             raise AttributeError(f'sim.{attr} is made when the sim is initialized, by sim.init() (or sim.run()){given}')
-        ss.v3_deprecations.check_attr(type(self), attr)
+        ss.internals.v3_deprecations.check_attr(type(self), attr)
         if sum(mod.default_name == attr for mod in mods) > 1: # The default name of several: say which they are
             ss.utils.find_module(mods, attr, error=AttributeError)
         raise AttributeError(f"'{type(self).__name__}' object has no attribute '{attr}'")
@@ -245,7 +243,7 @@ class Sim(ss.modules.Base):
             parts = [f'{self.label}; ' if self.label else '', f'n={n:n}', f' ({agents:n} agents)' if agents != n else '']
             t = self.t if self.initialized else pars
             parts.append(f'; {t.start}—{t.stop}')
-            for kind in ss.modules.module_map():
+            for kind in ss.internals.modules.module_map():
                 mods = self.__dict__.get(kind, pars.get(kind)) # The sim's modules once it is initialized, else those given
                 if isinstance(mods, dict) and len(mods):
                     parts.append(f'; {kind}={sc.strjoin(mods.keys())}')
@@ -275,7 +273,7 @@ class Sim(ss.modules.Base):
         Every module of the sim, of every kind, as a list, in the order they are initialized
 
         The modules of no standard kind (`sim.custom`) come after the others they may read, and before the
-        analyzers; their `step()` still runs first (see `ss.loop.Loop`).
+        analyzers; their `step()` still runs first (see `ss.internals.loop.Loop`).
         """
         return list(itertools.chain(self.demographics(), self.connectors(), self.networks(), self.interventions(),
                                     self.products(), self.diseases(), self.custom(), self.analyzers()))
@@ -306,7 +304,7 @@ class Sim(ss.modules.Base):
         ss.networks.resolve_routes(self) # A beta by route that names a network by its kind, e.g. dict(random=...) for one called after its variable
         np.random.seed(self.pars.rand_seed) # Reset the seed before the population is created -- shouldn't matter if only using Dist objects
         ss.solvers.choose_solver(self) # Build the declared model, and choose the unit and the solver
-        ss.transitions.check_values(self) # Its parameters, now that pars= is applied
+        ss.internals.transitions.check_values(self) # Its parameters, now that pars= is applied
         self._init_time()
         if 'aging' not in self.given and not self.pars.aging and any(strat.kind == 'age' and strat.edges is not None for strat in self.groups.strats):
             long = self.t.dt_year*(self.t.npts - 1) >= 1 # Only then does it matter much
@@ -317,6 +315,7 @@ class Sim(ss.modules.Base):
         self._init_modules_pre()
         self.groups.check_used() # A stratification that nothing uses
         ss.connectors.check_applied(self) # Nothing accepted, then ignored
+        ss.solvers.note_unread(self) # A test whose outcomes nothing reads
 
         # Final initializations -- this is "post"
         if self._rescaling:
@@ -324,7 +323,7 @@ class Sim(ss.modules.Base):
         self._init_dists()
         self.people.init_vals() # Initialize the values in all the states and networks
         ss.solvers.init_group_values(self) # The people's levels of each dimension, or each group's age and sex
-        self._valued = True # From here, arithmetic on a parameter is on its value (see ss.expressions.has_values())
+        self._valued = True # From here, arithmetic on a parameter is on its value (see ss.internals.expressions.has_values())
         self._init_modules_post() # Initialize the module values
         ss.solvers.settle_start(self) # The declared modules' people, once every module has its own
         self.init_results()
@@ -344,7 +343,7 @@ class Sim(ss.modules.Base):
         if self.verbose and quiet: # Initialized by sim.describe(): said when it is run
             self._unsaid = held
         elif self.verbose:
-            print('\n'.join(ss.progress.start_lines(self, held)))
+            print('\n'.join(ss.internals.progress.start_lines(self, held)))
         if self.diagnostics and self.diagnostics.states is not None: # Need not None since dict is empty at this point
             self.diagnostics.store_states(key='init')
         return self
@@ -371,18 +370,16 @@ class Sim(ss.modules.Base):
         if base is None:
             errormsg = self._no_new or 'sim.new() copies the sim as it was before it was initialized, and this one has no such copy; make it again instead'
             raise ValueError(errormsg)
-        if 'modules' in kwargs:
-            errormsg = 'sim.new() takes modules by kind (e.g. diseases=..., custom=...), not modules=; or make a new ss.Sim(), which sorts modules= by kind'
-            raise TypeError(errormsg)
+        ss.internals.v3_deprecations.check('Sim', '__init__', kwargs) # E.g. modules=
         data = kwargs.pop('data', self.data) # Not a sim parameter: taken from this sim, as it may be set once it is initialized
-        kinds = ss.simpars.module_kinds()
+        kinds = ss.internals.simpars.module_kinds()
         if any(key in kinds for key in kwargs): # Modules given here are named and ordered as ss.Sim() does
             self._name_modules(ss.utils.caller_names(1), *[kwargs.get(key) for key in kinds])
             if kwargs.get('interventions') is not None:
                 kwargs['interventions'] = self._order_steps(kwargs['interventions'])
-        pars = dict(ss.simpars.model_pars(kwargs, base.pars, pars) or {}) # A parameter of the model by keyword, as in ss.Sim()
+        pars = dict(ss.internals.simpars.model_pars(kwargs, base.pars, pars) or {}) # A parameter of the model by keyword, as in ss.Sim()
         kwargs |= {key:pars.pop(key) for key in list(pars) if key in base.pars.bounded()} # A sim setting given as ss.par (e.g. n_agents=ss.par(5000, bounds=...)) is a value by name too, as when fitting it
-        kwargs = ss.simpars.copy_given(kwargs) # And copied
+        kwargs = ss.internals.simpars.copy_given(kwargs, copy_inputs=self._copy_inputs) # And copied
         sim = self if inplace else object.__new__(type(base))
         state = sc.dcp(vars(base), memo={id(base):sim}) # What refers to the sim (e.g. its loop) refers to the new one
         vars(sim).clear()
@@ -429,7 +426,7 @@ class Sim(ss.modules.Base):
         By default, the fit finds the best values (a point estimate), by the method that suits the sim, and
         prints which and why:
 
-        - 'l-bfgs-b' for a deterministic sim, with gradients from JAX (see `ss.gradients`), or by finite differences for one that JAX cannot run
+        - 'l-bfgs-b' for a deterministic sim, with gradients from JAX (see `ss.internals.gradients`), or by finite differences for one that JAX cannot run
         - 'nelder-mead' for one whose likelihood or priors JAX does not cover (e.g. a likelihood given as a function), or with one or two fitted parameters (where it is faster than gradients)
         - 'optuna' for a stochastic sim, including an agent-based one
 
@@ -551,13 +548,14 @@ class Sim(ss.modules.Base):
         In a run that takes whole steps this covers everything that depends on the size
         of the step: turning rates into probabilities, the delay of a step between modules,
         and the order of the modules. In a stochastic run the change also includes the
-        difference between two runs.
+        difference between two runs. The chain-binomial solver's default substeps are the
+        same length whatever the step, so for it the rerun takes more substeps instead.
 
         Args:
-            factor (int): how many times smaller to make the timestep
+            factor (int): how many times smaller to make the timestep (or the substeps)
 
         Returns:
-            The report, as text that shows itself (`ss.display.Text`), with the table behind it (a dataframe) as `.table`
+            The report, as text that shows itself (`ss.internals.display.Text`), with the table behind it (a dataframe) as `.table`
 
         Examples:
             ```python
@@ -566,16 +564,16 @@ class Sim(ss.modules.Base):
             ss.Sim(sir, solver='binomial', unit='day', stop=100).check_dt()
             ```
         """
-        return ss.display.check_dt(self, factor=factor)
+        return ss.internals.display.check_dt(self, factor=factor)
 
     def what_modifies(self, target):
         """
-        Everything that modifies a quantity: each `ss.modify()`, and the efficacy of each product, as text that shows itself (`ss.display.Text`; `print()` it in a script)
+        Everything that modifies a quantity: each `ss.modify()`, and the efficacy of each product, as text that shows itself (`ss.internals.display.Text`; `print()` it in a script)
 
         Args:
             target (par/str): the quantity, as for `ss.modify()`: e.g. `sir.pars.beta`, `sir.rel_sus`, or `'sir.pars.beta'`
         """
-        return ss.display.what_modifies(self, target)
+        return ss.internals.display.what_modifies(self, target)
 
     def stratify(self, **kwargs):
         """
@@ -589,8 +587,8 @@ class Sim(ss.modules.Base):
         if self.initialized:
             errormsg = 'Cannot stratify a sim that has already been initialized; stratify it first'
             raise RuntimeError(errormsg)
-        ss.dimensions.check_replaced(kwargs)
-        current = ss.diseases.check_stratify(self.pars.stratify, 'ss.Sim') if self.pars.stratify is not None else {}
+        kwargs = ss.internals.dimensions.fold_options(kwargs)
+        current = ss.internals.dimensions.fold_options(ss.diseases.check_stratify(self.pars.stratify, 'ss.Sim')) if self.pars.stratify is not None else {}
         if kwargs and all(key in current and repr(current[key]) == repr(val) for key,val in kwargs.items()): # The same line run twice
             ss.note(f'the sim is already stratified by {sc.strjoin(kwargs)} in the same way, so this stratify() does nothing', sim=self)
             return self
@@ -625,10 +623,10 @@ class Sim(ss.modules.Base):
         """
         The resolved model: every state, transition, and default, with each guess marked; what runs where (and if a compartmental run is taken a step at a time, why); and what each rate and dwell time is per step
 
-        It is text that shows itself (`ss.display.Text`), as `equations()` is: in color at an interactive prompt in a terminal,
+        It is text that shows itself (`ss.internals.display.Text`), as `equations()` is: in color at an interactive prompt in a terminal,
         as tables in a notebook, and as plain text with `print(sim.describe())` (e.g. in a script) or `str()`.
         """
-        return ss.display.describe_sim(self)
+        return ss.internals.display.describe_sim(self)
 
     def diagram(self, kind='plot', **kwargs):
         """
@@ -649,14 +647,14 @@ class Sim(ss.modules.Base):
             errormsg = 'The sim has no declared diseases to draw (a module written as code has no diagram)'
             raise ValueError(errormsg)
         graphs = [mod.graph for mod in self.declared]
-        return ss.display.show_diagram(graphs, [mod.name for mod in self.declared], links=ss.display.diagram_links(self), sim=self, kind=kind, **kwargs)
+        return ss.internals.display.show_diagram(graphs, [mod.name for mod in self.declared], links=ss.internals.display.diagram_links(self), sim=self, kind=kind, **kwargs)
 
     def equations(self):
         """
-        The ODE systems of every declared disease, with symbolic parameter names, and how the diseases act on each other, as text that shows itself (`ss.display.Text`; `print()` it in a script); see `ss.Disease.equations()`
+        The ODE systems of every declared disease, with symbolic parameter names, and how the diseases act on each other, as text that shows itself (`ss.internals.display.Text`; `print()` it in a script); see `ss.Disease.equations()`
         """
         self._init_quietly()
-        return ss.display.sim_equations(self)
+        return ss.internals.display.sim_equations(self)
 
     def _compiled_reason(self):
         """ Why the sim is not run whole, in one compiled call, in a few words, or None if it is (`sim.describe()` says so) """
@@ -699,8 +697,8 @@ class Sim(ss.modules.Base):
             raise ss.AlreadyRunError(errormsg)
 
         # Figure out the type of module, and make sure the name is unique
-        key = key or ss.simpars.module_kind(module)
-        names = {mod.name:ss.simpars.module_kind(mod) for mod in self.modules}
+        key = key or ss.internals.simpars.module_kind(module)
+        names = {mod.name:ss.internals.simpars.module_kind(mod) for mod in self.modules}
         ss.SimPars.validate_name(module, key, names)
         if module.has_product:
             same = [p for p in self.products() if p is module.product or p.name == module.product.name]
@@ -825,19 +823,19 @@ class Sim(ss.modules.Base):
                 extra = [strat.people_arr() for strat in self.groups.strats if strat.kind != 'age']
                 kwargs['extra_states'] = sc.mergelists(kwargs.get('extra_states'), extra)
                 for strat in self.groups.strats: # Ages follow the split of the age groups, so every solver starts from the same population
-                    if strat.kind == 'age' and strat.edges is not None and 'age_data' not in kwargs and (ss.data.age_pyramid(self, strat) is None or strat.edges[0] > 0): # (Nobody is younger than the first group)
+                    if strat.kind == 'age' and strat.edges is not None and 'age_data' not in kwargs and (ss.internals.data.age_pyramid(self, strat) is None or strat.edges[0] > 0): # (Nobody is younger than the first group)
                         top = max(100, strat.edges[-1] + 10)
                         kwargs['age_data'] = np.column_stack([np.append(strat.edges, top), np.append(strat.fractions, 0)])
                     elif strat.female is not None and 'p_female' not in kwargs: # A sex dimension is people.female, so its split is the fraction of women
                         kwargs['p_female'] = strat.fractions[strat.female]
             if 'age_data' not in kwargs: # Otherwise the ages are a named population's, or the world's, as a guess (as is the split of age groups that are not given one)
-                kwargs['age_data'] = ss.data.to_age_data(*ss.data.age_pyramid(self))
+                kwargs['age_data'] = ss.internals.data.to_age_data(*ss.internals.data.age_pyramid(self))
             people = ss.People(n_agents=n_agents, **kwargs)  # This just assigns UIDs and length
         elif agents:
             self.groups.kept = {strat.name for strat in self.groups.strats if strat.kind != 'age' and strat.female is None and strat.attr in people.states} # People who come with a property keep it: it is binned into the levels, not drawn from the split
             for strat in self.groups.strats:
                 if strat.kind == 'age' and strat.edges is not None and strat.fractions_given and 'fractions' not in strat.guessed: # The people's ages are kept, so a split of the age groups that differs from them would hold only in a compartmental run
-                    counts = ss.data.pyramid_of(people, strat.edges)[1]
+                    counts = ss.internals.data.pyramid_of(people, strat.edges)[1]
                     split = counts/counts.sum()
                     if not np.allclose(split, strat.fractions, atol=0.02):
                         raise ValueError(f'"{strat.name}" is given the split {np.round(strat.fractions, 2).tolist()}, but the ages of the people given (ss.People(age_data=...)) give {np.round(split, 2).tolist()}, and agents keep their ages. '
@@ -874,7 +872,7 @@ class Sim(ss.modules.Base):
 
     def _move_modules(self):
         """ Move the modules from `sim.pars` to the sim (e.g. `sim.pars.diseases` to `sim.diseases`), leaving their parameters in `sim.pars` """
-        for attr in ss.simpars.module_kinds(): # 'custom' last (see _modules_moved)
+        for attr in ss.internals.simpars.module_kinds(): # 'custom' last (see _modules_moved)
             modules = self.pars.pop(attr) # Remove module type (e.g. 'diseases') from the parameters
             setattr(self, attr, modules) # Add the modules ndict to the sim
             modules.setattribute('_kind', 'modules of no standard kind' if attr == 'custom' else attr)
@@ -947,7 +945,7 @@ class Sim(ss.modules.Base):
             known = [f'{mod.name}.{key}' for mod in self.modules for key,res in mod.results.items() if isinstance(res, ss.Result)]
             for name in sc.tolist(self.pars.group_results):
                 if name not in known and not any(key.split('.', 1)[1] == name for key in known):
-                    errormsg = f'group_results= names "{name}", which is not a result of this sim; the closest are {sc.strjoin(ss.expressions.closest(name, known))}'
+                    errormsg = f'group_results= names "{name}", which is not a result of this sim; the closest are {sc.strjoin(ss.internals.expressions.closest(name, known))}'
                     raise sc.KeyNotFoundError(errormsg)
         return
 
@@ -1097,14 +1095,16 @@ class Sim(ss.modules.Base):
             errormsg = 'sim.set_diagnostics() was invoked, but nothing is being tracked'
             raise ValueError(errormsg)
         print('Enabling sim diagnostics ...') # Always print regardless of verbosity
-        self.diagnostics = ss.debugtools.Diagnostics(sim=self, rvs=rvs, states=states, detailed=detailed)
+        self.diagnostics = ss.internals.debugtools.Diagnostics(sim=self, rvs=rvs, states=states, detailed=detailed)
         return
 
     def start_step(self):
-        """ Start the step: only print progress, since everything else happens in the modules """
+        """ Start the step: print progress, and work out the movement between places if it changes during the run (see `ss.solvers.ContactRates.varying_amount()`); everything else happens in the modules """
         if self.complete:
             errormsg = 'Simulation already complete'
             raise ss.AlreadyRunError(errormsg)
+        if self.contact_rates.space is not None:
+            self.contact_rates.step_movement()
         if self.verbose or self.progress is not None:
             self.elapsed = self.timer.toc(output=True)
             t = self.t
@@ -1115,7 +1115,7 @@ class Sim(ss.modules.Base):
         return
 
     def advance(self):
-        """ Move the time to the step about to be taken, from the time point it starts at, where whatever it does is dated and recorded: for the sim, and the modules on its timeline, which share it (see `ss.loop.Loop`) """
+        """ Move the time to the step about to be taken, from the time point it starts at, where whatever it does is dated and recorded: for the sim, and the modules on its timeline, which share it (see `ss.internals.loop.Loop`) """
         self.t.ti += 1
         return
 
@@ -1178,8 +1178,10 @@ class Sim(ss.modules.Base):
             ```
         """
         if kwargs:
-            ss.v3_deprecations.check(ss.Sim, 'run', kwargs)
+            ss.internals.v3_deprecations.check(ss.Sim, 'run', kwargs)
             errormsg = f'sim.run() got an unexpected keyword argument "{next(iter(kwargs))}"; it takes until= and verbose='
+            if 'n_runs' in kwargs:
+                errormsg += f'. For several runs with different seeds, use ss.parallel(sim, n_runs={kwargs["n_runs"]})'
             raise TypeError(errormsg)
         return self._run(until=until, verbose=verbose)
 
@@ -1198,7 +1200,7 @@ class Sim(ss.modules.Base):
             self.restart()
 
         # Initialization steps
-        verbose = ss.parameters.check_verbose(verbose) if verbose is not None else None # For this run only
+        verbose = ss.internals.parameters.check_verbose(verbose) if verbose is not None else None # For this run only
         if not self.initialized: # Automatically initialize if not initialized
             if verbose is None:
                 self.init()
@@ -1219,12 +1221,12 @@ class Sim(ss.modules.Base):
                 self.verbose = verbose
             unsaid, self._unsaid = self._unsaid, None # The start line, if sim.describe() initialized the sim
             if unsaid is not None and self.verbose:
-                print('\n'.join(ss.progress.start_lines(self, unsaid)))
+                print('\n'.join(ss.internals.progress.start_lines(self, unsaid)))
             self.timer.start()
             started = time.perf_counter()
             self.stopped = None # The last time point with results, if a condition given as until= stopped the run
             if self.verbose: # Otherwise none, or how far it has got for a MultiSim's progress (see ss.run.single_run())
-                self.progress = ss.progress.Progress(self)
+                self.progress = ss.internals.progress.Progress(self)
 
             # Main simulation loop
             whole = self._runs_whole(until, profile)
@@ -1249,7 +1251,7 @@ class Sim(ss.modules.Base):
                 if self.pars.branching:
                     self._summarize_branching()
                 if self.progress is not None:
-                    self.progress.finish(ss.progress.end_line(self))
+                    self.progress.finish(ss.internals.progress.end_line(self))
             else: # Paused: the results given as expressions, so far
                 for mod in self.declared:
                     mod.engine.store_derived(mod.ti)
@@ -1278,8 +1280,8 @@ class Sim(ss.modules.Base):
 
     def _condition_holds(self, cond):
         """ Whether a condition given as `sim.run(until=)` holds now: an expression of the declared modules' states (`sir.I.n == 0`), or a function of the sim """
-        if isinstance(cond, ss.expressions.Expr):
-            names = {state.module.name for leaf in cond.leaves if isinstance(leaf, ss.expressions.Count) for state in leaf.states if state.module is not None}
+        if isinstance(cond, ss.internals.expressions.Expr):
+            names = {state.module.name for leaf in cond.leaves if isinstance(leaf, ss.internals.expressions.Count) for state in leaf.states if state.module is not None}
             if len(names) != 1:
                 errormsg = f'until={cond!r} needs the states of one declared module, not {len(names)}; for more, give a function of the sim, e.g. until=lambda sim: ...'
                 raise ValueError(errormsg)
@@ -1349,7 +1351,7 @@ class Sim(ss.modules.Base):
         """
         The derivative of results, or of a function of the run sim, with respect to parameters, at their current values
 
-        The ODE run is differentiated by JAX (see `ss.gradients`), so this needs JAX, a sim
+        The ODE run is differentiated by JAX (see `ss.internals.gradients`), so this needs JAX, a sim
         with `solver='ode'`, and one that runs whole, in one compiled call (see
         `sim.describe()`). The sim itself is not changed. A parameter with several values
         (a value for each level, `ss.by(patch=[...])`; an array; or a time series) has a
@@ -1374,11 +1376,11 @@ class Sim(ss.modules.Base):
             ```
         """
         sim = self.new(verbose=0).init()
-        return ss.gradients.of_results(sim, results=results, pars=pars)
+        return ss.internals.gradients.of_results(sim, results=results, pars=pars)
 
     def log_density(self, pars=None, likelihood=None):
         """
-        The log of the posterior density of the fitted parameters, as a function in JAX of their values, with its gradient by reverse mode; see `ss.gradients.LogDensity`
+        The log of the posterior density of the fitted parameters, as a function in JAX of their values, with its gradient by reverse mode; see `ss.internals.gradients.LogDensity`
 
         Needs JAX, a sim with `solver='ode'` that runs whole, in one compiled call, data, and a likelihood for every data series.
 
@@ -1392,7 +1394,7 @@ class Sim(ss.modules.Base):
             ld(ld.x0), ld.grad(ld.x0) # The value and its gradient at the current values
             ```
         """
-        return ss.gradients.LogDensity(self.new(verbose=0).init(), pars=pars, likelihood=likelihood)
+        return ss.internals.gradients.LogDensity(self.new(verbose=0).init(), pars=pars, likelihood=likelihood)
 
     def restart(self, pars=None, rand_seed=None):
         """
@@ -1400,7 +1402,7 @@ class Sim(ss.modules.Base):
 
         `sim.run()` does this itself for a finished sim; `restart()` is for running it again with other values or
         another seed (`sim.restart(pars=dict(beta=0.1), rand_seed=2).run()`), for stepping it yourself from the start
-        (`sim.restart().run(until=2010)`), or for a function that sets the values to try (as for `ss.gradients.Density`).
+        (`sim.restart().run(until=2010)`), or for a function that sets the values to try (as for `ss.internals.gradients.Density`).
         The values given are kept for later runs, until changed again.
 
         For a sim that is nothing but compartments (one that runs whole, in one compiled call: see `sim.describe()`), this makes
@@ -1428,17 +1430,17 @@ class Sim(ss.modules.Base):
                 base.pars.rand_seed = rand_seed
         if pars:
             moving = [p for mod in self.declared for strat in mod.graph.strats if strat.mobility is not None for p in strat.mobility.fitted().values()]
-            before = [float(p) for p in moving]
+            before = [repr(p.raw) for p in moving]
             self._par_values = sc.mergedicts(self._par_values, pars)
             if base is not None:
                 base._par_values = sc.mergedicts(base._par_values, pars)
             ss.solvers.set_par_values(self)
-            varies = lambda raw: isinstance(raw, ss.parameters.TimeValue) or (isinstance(raw, ss.by) and raw.varies)
+            varies = lambda raw: isinstance(raw, ss.internals.parameters.TimeValue) or (isinstance(raw, ss.by) and raw.varies)
             for mod in self.declared: # The kernels' program knows which values vary in time from when it was built
                 built = getattr(mod.engine, 'time_pars', None)
                 if built is not None and any(varies(p.raw) != any(p is q for q in built) for p in mod.graph.pars.values()):
                     return rebuild()
-            if any(float(p) != val for p,val in zip(moving, before)): # The movement between places, worked out again with the new values
+            if any(repr(p.raw) != val for p,val in zip(moving, before)): # The movement between places, worked out again with the new values
                 self.contact_rates.init_movement()
                 for mod in self.declared:
                     if not mod.engine.restart_movement():
@@ -1502,7 +1504,7 @@ class Sim(ss.modules.Base):
             for name in mod.graph.states:
                 res = mod.results.get(name)
                 if res is not None and not np.all(np.isfinite(res.values)):
-                    ss.transitions.check_values(self) # A parameter that is not a number, or negative, e.g. set by sim.restart(pars=...), is the likelier cause
+                    ss.internals.transitions.check_values(self) # A parameter that is not a number, or negative, e.g. set by sim.restart(pars=...), is the likelier cause
                     ti = int(np.flatnonzero(~np.isfinite(res.values))[0])
                     errormsg = (f'The number of people in "{name}" of "{mod.name}" is not a number from time point {ti} on. A rate too fast for the step can do this, '
                                 f'e.g. a count of people where a fraction was meant (I.n rather than I.frac); see sim.notes, or use a smaller dt')
@@ -1522,7 +1524,7 @@ class Sim(ss.modules.Base):
                 if res.scale: # Scale results; NB: disease-specific results are scaled in module.finalize() below
                     res._apply_scale(stock_scale if res.kind == 'stock' else scale)
                 vals = np.asarray(res.values, dtype=float)
-                if np.allclose(vals, vals[0]): # Results that never change, e.g. the number alive in a closed population, are not plotted by default
+                if np.all(np.abs(vals - vals[0]) <= 1e-8 + 1e-5*abs(vals[0])): # Results that never change, e.g. the number alive in a closed population, are not plotted by default (as np.allclose(), which is slow for a short run)
                     self.results[reskey].auto_plot = False
         self.results_ready = True # Results are ready to use
         return
@@ -1710,7 +1712,7 @@ class Sim(ss.modules.Base):
             **kwargs (dict): passed to `sc.profile()` (for 'line') or `sc.profile(kind='function')` (for 'function', e.g. `sort='selftime'` or `mintime=1e-3`)
 
         Returns:
-            For 'loop', the loop (`sim.loop`, with `to_df()` and `plot_cpu()`); for 'line', an `ss.debugtools.Profile`; for 'function', an `sc.cprofile`
+            For 'loop', the loop (`sim.loop`, with `to_df()` and `plot_cpu()`); for 'line', an `ss.internals.debugtools.Profile`; for 'function', an `sc.cprofile`
 
         Examples:
             ```python
@@ -1742,7 +1744,7 @@ class Sim(ss.modules.Base):
                 self.loop.plot_cpu()
             return self.loop
         if kind == 'line':
-            return ss.debugtools.Profile(self, follow=follow, plot=plot, **kwargs)
+            return ss.internals.debugtools.Profile(self, follow=follow, plot=plot, **kwargs)
         cprof = sc.profile(kind='function', **sc.mergedicts(dict(sort='cumtime', mintime=1e-3), kwargs))
         with cprof:
             self.run()
@@ -1897,7 +1899,7 @@ def demo(run=True, plot=True, summary=True, show=None, **kwargs):
     """
     defaults = dict(diseases=ss.SIR(beta=ss.perday(0.03)), networks='random') # beta per contact on the network, for an R0 of 3 (see ss.SIR); either is replaced if given
     pars = sc.mergedicts(defaults, kwargs)
-    sim = Sim(pars)
+    sim = Sim(**pars)
     if run:
         sc.heading('Running demo:')
         sim.run()

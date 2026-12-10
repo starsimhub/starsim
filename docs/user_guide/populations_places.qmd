@@ -13,26 +13,26 @@ How a population, its births, and its deaths are used is in [People and demograp
 
 ## Data by place
 
-The data by place comes from the package `starsim_data`: populations by age and sex, rates of birth, death, fertility, and migration, contact matrices, and administrative units (counties, provinces, and states). The common data is bundled; the rest is downloaded on first use and kept (see the [appendix](#appendix-the-data)). The model objects that use a place take its name, and `ss.data` gives the data itself:
+The data by place comes from the package `starsim_data`: populations by age and sex, rates of birth, death, fertility, and migration, contact matrices, and administrative units (counties, provinces, and states). The common data is bundled; the rest is downloaded on first use and kept (see the [appendix](#appendix-the-data)). The model objects that use a place take its name; the tables they read are in `ss.internals.data`, for a look at the data itself:
 
-| What | In a model | The data itself |
+| What | In a model | The table (internal) |
 |---|---|---|
-| Population by age and sex (UN World Population Prospects) | `ss.population('Kenya')` ([Ages and sex](populations_people.qmd#ages-and-sex)) | `ss.data.population('Kenya')`, `ss.data.age('Kenya')` |
-| Contact matrix by 5-year age group (Prem et al. 2021) | `ss.contacts('Kenya')` ([Contact matrices by setting](populations_mixing.qmd#contact-matrices-by-setting)) | `ss.data.contacts('Kenya')` |
-| Birth and death rates by year (and by age and sex, for deaths) | `ss.birth(rate='Kenya')`, `ss.death(rate='Kenya')` ([Rates from data](populations_people.qmd#rates-from-data)) | `ss.data.rates('Kenya', 'births')`, `ss.data.rates('Kenya', 'deaths')` |
-| Fertility rates by year and 5-year age group of the mother | `ss.Pregnancy(fertility_rate='Kenya')` | `ss.data.rates('Kenya', 'fertility')` |
-| Net migration rates by year (per 1,000 people a year) | `ss.migration(rate='Kenya')` ([Migration](populations_people.qmd#migration)) | `ss.data.rates('Kenya', 'migration')` |
-| Administrative units, with their populations and positions | `ss.geo.geography('Kenya', level=1)` ([below](#geographies)) | `ss.data.geography('Kenya', level=1)` |
+| Population by age and sex (UN World Population Prospects) | `ss.population('Kenya')` ([Ages and sex](populations_people.qmd#ages-and-sex)) | `ss.internals.data.population('Kenya')`, `ss.internals.data.age('Kenya')` |
+| Contact matrix by 5-year age group (Prem et al. 2021) | `ss.contacts('Kenya')` ([Contact matrices by setting](populations_mixing.qmd#contact-matrices-by-setting)) | `ss.internals.data.contacts('Kenya')` |
+| Birth and death rates by year (and by age and sex, for deaths) | `ss.birth(rate='Kenya')`, `ss.death(rate='Kenya')` ([Rates from data](populations_people.qmd#rates-from-data)) | `ss.internals.data.rates('Kenya', 'births')`, `ss.internals.data.rates('Kenya', 'deaths')` |
+| Fertility rates by year and 5-year age group of the mother | `ss.Pregnancy(fertility_rate='Kenya')` | `ss.internals.data.rates('Kenya', 'fertility')` |
+| Net migration rates by year (per 1,000 people a year) | `ss.migration(rate='Kenya')` ([Migration](populations_people.qmd#migration)) | `ss.internals.data.rates('Kenya', 'migration')` |
+| Administrative units, with their populations and positions | `ss.geo.geography('Kenya', level=1)` ([below](#geographies)) | `ss.internals.data.geography('Kenya', level=1)` |
 
 `ss.population()` takes a year (from 1950 to 2100), and `ss.contacts()` a study, e.g. `ss.contacts('Japan', study='mistry2021')`. A US state is named with its country, `ss.population('United States:Massachusetts')`. The data is given as tables, with age groups labeled as a stratification labels them (`'0-4'`, `'5-9'`, ...) and the source in `.attrs['ref']`, which `describe()` also shows:
 
 ```{python}
 import starsim as ss
 
-births = ss.data.rates('Kenya', 'births') # Crude birth rates per 1,000 people, by year
+births = ss.internals.data.rates('Kenya', 'births') # Crude birth rates per 1,000 people, by year
 print(births.head())
 
-pop = ss.data.population('Kenya', year=2024) # Women and men by 5-year age group
+pop = ss.internals.data.population('Kenya', year=2024) # Women and men by 5-year age group
 print('Population of Kenya in 2024:', round(pop.values.sum()))
 print('Source:', pop.attrs['ref']['study'])
 ```
@@ -53,13 +53,13 @@ ssd.plot('Kenya');
 
 ### Data of your own
 
-Data of your own takes the same forms. Ages are a table of counts or fractions by age group, for `ss.People(n_agents, age_data=...)`, and `ss.data.age()` gives a country's in that form, to change before use:
+Data of your own takes the same forms. Ages are a table of counts or fractions by age group, for `ss.People(n_agents, age_data=...)`, and `ss.internals.data.age()` gives a country's in that form, to change before use:
 
 ```{python}
-ppl = ss.People(10_000, age_data=ss.data.age('Kenya', year=2000))
+ppl = ss.People(10_000, age_data=ss.internals.data.age('Kenya', year=2000))
 ```
 
-`ss.data.age_split(edges, ages, counts)` gives the fraction of people in each of the model's age groups from data in other age groups, and `ss.data.age_labels(edges)` labels groups as Starsim does (`'0-14'`, `'15-64'`, `'65+'`). Birth and death rates are tables by year (see [Data of your own](populations_people.qmd#data-of-your-own)); a contact matrix is an array or a table by age group (see [The forms of a matrix](populations_mixing.qmd#the-forms-of-a-matrix)); and places are a table of names, populations, and positions (see [Geographies](#geographies)). Data on the disease itself (cases, deaths, prevalence) is given to the sim with `data=` (see [Fitting a model](calibration_fitting.qmd)).
+`ss.internals.data.age_split(edges, ages, counts)` gives the fraction of people in each of the model's age groups from data in other age groups, and `ss.internals.data.age_labels(edges)` labels groups as Starsim does (`'0-14'`, `'15-64'`, `'65+'`). Birth and death rates are tables by year (see [Data of your own](populations_people.qmd#data-of-your-own)); a contact matrix is an array or a table by age group (see [The forms of a matrix](populations_mixing.qmd#the-forms-of-a-matrix)); and places are a table of names, populations, and positions (see [Geographies](#geographies)). Data on the disease itself (cases, deaths, prevalence) is given to the sim with `data=` (see [Fitting a model](calibration_fitting.qmd)).
 
 ## Places
 
@@ -297,7 +297,7 @@ The agents' points are the network's states `x` and `y` (longitude and latitude,
 
 ## Further reading
 
-- The API reference: [ss.data](../api/data.qmd), [ss.geo](../api/geo.qmd)
+- The API reference: [ss.internals.data](../api/internals.data.qmd), [ss.geo](../api/geo.qmd)
 - [UN World Population Prospects](https://population.un.org/wpp/): the populations, birth rates, and death rates that come with Starsim
 - [epydemix: Populations](https://epydemix.readthedocs.io/en/latest/guide/populations.html): populations and contact matrices by place, for compartmental models
 - [flepiMoP: Model description](https://iddynamics.gitbook.io/flepimop/gempyor/model-description): metapopulation models of US states and counties, with mobility between them
@@ -333,7 +333,7 @@ datasets = ssd.list_datasets(detailed=True)
 datasets[['dataset', 'description', 'access', 'locations']]
 ```
 
-The contact matrices (`prem2021`, `prem2017`, `prem`, `mistry2021`, and, for US states, `mistry2021_us`) are the `study=` of `ss.contacts()` and `ss.data.contacts()`. Those of Prem et al. are by 5-year age group, from 0-4 to 75+; those of Mistry et al. by single year of age, from 0 to 84+. Each has the settings `'home'`, `'school'`, `'work'`, and `'community'` (`layer=`), and their sum, `'all'`. The administrative units at level 2 and below are not in a dataset of their own: `ss.geo.geography(place, level=2)` downloads the boundaries (from geoBoundaries or UN OCHA) and the populations. `indicators` and `life_table` are the UN's other tables, which `ssd.download(place, which='life_table')` gives.
+The contact matrices (`prem2021`, `prem2017`, `prem`, `mistry2021`, and, for US states, `mistry2021_us`) are the `study=` of `ss.contacts()` and `ss.internals.data.contacts()`. Those of Prem et al. are by 5-year age group, from 0-4 to 75+; those of Mistry et al. by single year of age, from 0 to 84+. Each has the settings `'home'`, `'school'`, `'work'`, and `'community'` (`layer=`), and their sum, `'all'`. The administrative units at level 2 and below are not in a dataset of their own: `ss.geo.geography(place, level=2)` downloads the boundaries (from geoBoundaries or UN OCHA) and the populations. `indicators` and `life_table` are the UN's other tables, which `ssd.download(place, which='life_table')` gives.
 
 ### Every place and its data
 

@@ -147,8 +147,8 @@ class Strat:
                 self.guessed['fractions'] = f'normalized, since it summed to {fractions.sum():n}'
                 fractions = fractions/fractions.sum()
         elif self.kind == 'age' and self.edges is not None: # As the people of a declared model, unless the sim has a named population
-            world = ss.data.world
-            fractions = ss.data.age_split(self.edges, world.ages, world.counts)
+            world = ss.internals.data.world
+            fractions = ss.internals.data.age_split(self.edges, world.ages, world.counts)
             self.guessed['fractions'] = world.guess
         elif all(isinstance(v, (bool, np.bool_)) for v in self.labels): # e.g. vaccinated=[False, True]
             fractions = self.first()
@@ -348,10 +348,10 @@ class Transfer:
             return f'transfer({self.name}: {self.dim} {self.increment:+d})'
         return f'transfer({self.name}: {self.dim} {self.src or "*"} -> {" | ".join(map(str, self.dsts))})'
 
-    def __or__(self, other): return ss.conditions.as_cond(self) | other # As an event: the people who moved this step
-    def __ror__(self, other): return other | ss.conditions.as_cond(self)
-    def __and__(self, other): return ss.conditions.as_cond(self) & other
-    def __rand__(self, other): return other & ss.conditions.as_cond(self)
+    def __or__(self, other): return ss.internals.conditions.as_cond(self) | other # As an event: the people who moved this step
+    def __ror__(self, other): return other | ss.internals.conditions.as_cond(self)
+    def __and__(self, other): return ss.internals.conditions.as_cond(self) & other
+    def __rand__(self, other): return other & ss.internals.conditions.as_cond(self)
 
 
 def transfer(move=None, rate=None, dur=None, p=None, states=None, name=None, label=None, increment=None, **kwargs):
@@ -400,7 +400,7 @@ def transfer_stages(sim, mod, tf, strat):
     People enter its first stage when they reach a level the transfer moves them from (or one of its states), go up a stage at k
     over its mean, and move from the last; the k stages match its mean and standard deviation, as for a dwell time (see `ss.solvers.Engine.init_dwells()`).
     """
-    trans = ss.transitions
+    trans = ss.internals.transitions
     raw = trans.by_dist(getattr(tf.dur, 'raw', None))
     if not isinstance(raw, ss.Dist) or isinstance(raw, ss.expon) or trans.varying_pars(raw): # Values by group stay at the rate of their mean, with a note
         return None
@@ -481,7 +481,7 @@ def who_dims(who, name=None):
     """
     if isinstance(who, dict): # Positions or labels by dimension, as made inside Starsim (e.g. for the stages of a transfer)
         return {dim:[('isin', tuple(sc.tolist(spec)))] for dim,spec in who.items()}
-    Cond = ss.conditions.Cond
+    Cond = ss.internals.conditions.Cond
     out = {}
     example = 'e.g. ss.person.female, ss.person.age >= 15, ss.person.risk == "high", or ss.person.region.isin(["north", "east"]), joined with &'
     def prop(x):
@@ -501,7 +501,7 @@ def who_dims(who, name=None):
         if isinstance(cond, Cond) and cond.op == 'isin' and prop(cond.args[0]) is not None and not negate:
             out.setdefault(prop(cond.args[0]), []).append(('isin', tuple(cond.args[1])))
             return
-        if isinstance(cond, Cond) and cond.op in ss.conditions.comparisons and not negate:
+        if isinstance(cond, Cond) and cond.op in ss.internals.conditions.comparisons and not negate:
             a, b = cond.args
             flip = {'<':'>', '>':'<', '<=':'>=', '>=':'<=', '==':'==', '!=':'!='}
             if prop(a) is not None and not isinstance(b, Cond):
@@ -537,7 +537,7 @@ def who_levels(strat, spec, owner):
         elif isinstance(value, (bool, np.bool_)) and value not in strat.labels: # A dimension on its own: every level but the first
             mask &= (np.arange(strat.n) > 0) == value
         elif strat.edges is not None and sc.isnumber(value) and not isinstance(value, (bool, np.bool_)): # A binned dimension, compared with one of its edges
-            edge = ss.conditions.on_edge(strat, value)
+            edge = ss.internals.conditions.on_edge(strat, value)
             if edge is None or op in ['==', '!=']:
                 errormsg = f'The who= of "{owner}" compares "{strat.name}" with {value:n}, which {"is not an edge of its bins" if edge is None else "is a number, not a bin"} ({sc.strjoin(strat.labels)}); use an edge (e.g. ss.person.{strat.name} >= {strat.edges[-1]:n}) or a bin by its label'
                 raise ValueError(errormsg)
@@ -552,36 +552,45 @@ def who_levels(strat, spec, owner):
     return list(np.flatnonzero(mask))
 
 
-replaced_options = dict( # The options that stratify() took beside the dimensions, now in ss.levels() (or replaced), and how to tell the old use from a dimension of that name
-    fractions = lambda v, n: isinstance(v, by) or (n > 0 and isinstance(v, (list, tuple, np.ndarray)) and all(sc.isnumber(x) for x in v)), # Numbers beside another dimension, fractions or counts, are the old fractions=, not a dimension of their own
-    adjust = lambda v, n: isinstance(v, dict) and any(isinstance(x, (list, tuple, np.ndarray)) for x in v.values()),
-    kind = lambda v, n: isinstance(v, str),
-    where = lambda v, n: isinstance(v, dict) and not all(sc.isnumber(x) for x in v.values()),
-    states = lambda v, n: n > 0 and any(isinstance(x, ss.State) for x in sc.tolist(v)),
-    mobility = lambda v, n: isinstance(v, (Mobility, gravity, radiation, np.ndarray)),
-    rel_sus = lambda v, n: True, # Never a dimension: it is the disease's own, and a multiplier for each level goes in ss.levels()
-    rel_trans = lambda v, n: True,
+replaced_options = dict( # The options that stratify() took beside the dimensions and that are now spelled differently, and how to tell the old use from a dimension of that name
+    adjust = lambda v: isinstance(v, dict) and any(isinstance(x, (list, tuple, np.ndarray)) for x in v.values()),
+    where = lambda v: isinstance(v, dict) and not all(sc.isnumber(x) for x in v.values()),
 )
+level_options = ['states', 'who', 'kind', 'mobility', 'fractions', 'rel_sus', 'rel_trans'] # The options of ss.levels(), which stratify() also takes beside a single dimension; never names of dimensions
 
 
-def check_replaced(kwargs):
-    """ An error for an option that stratify() took beside the dimensions, now in `ss.levels()`; a dimension can have the name of one, so only a value of the old kind is an error """
+def fold_options(kwargs):
+    """
+    The arguments of `stratify()`, with the options of `ss.levels()` given beside a single dimension moved into it, so that
+    `stratify(patch=towns, mobility=ss.geo.gravity())` is `stratify(patch=ss.levels(towns, mobility=ss.geo.gravity()))`
+
+    Args:
+        kwargs (dict): the arguments of `stratify()`
+    """
     for key,old in replaced_options.items():
-        if key in kwargs and old(kwargs[key], len(kwargs) - 1):
+        if key in kwargs and old(kwargs[key]):
             dim = next((k for k in kwargs if k not in replaced_options), 'risk')
-            if key == 'adjust':
-                fix = f'a value by level, ss.by({dim}=[...]), in the rate (S >> I @ beta*ss.by({dim}=[1, 3])*I), or ss.modify(sir.infection, multiply=ss.by({dim}=[1, 3])) for a disease already written'
-            elif key == 'fractions':
-                fix = f'the levels as a dict of their fractions, e.g. {dim}={{"low": 0.8, "high": 0.2}}' + (f', or ss.levels([...], fractions=ss.by(table, dims=[..., {dim!r}])) for fractions that depend on other dimensions (the fraction of people at each combination of their levels)' if isinstance(kwargs[key], by) else '')
-            elif key == 'where':
-                fix = f'{dim}=ss.levels([...], who=<a condition on other dimensions>), e.g. who=ss.person.female'
-            elif key in ['rel_sus', 'rel_trans']:
-                fix = f'a multiplier for each level of a dimension, {dim}=ss.levels([...], {key}=[...]), e.g. vaccinated=ss.levels({{False: 0.1, True: 0.9}}, {key}=[1, 0.03])'
-            else:
-                fix = f'{dim}=ss.levels([...], {key}=...)'
-            errormsg = f'stratify() takes only dimensions; {key}= is given as {fix}'
+            fix = f'a value by level, ss.by({dim}=[...]), in the rate (S >> I @ beta*ss.by({dim}=[1, 3])*I), or ss.modify(sir.infection, multiply=ss.by({dim}=[1, 3])) for a disease already written' if key == 'adjust' else f'{dim}=ss.levels([...], who=<a condition on other dimensions>), e.g. who=ss.person.female'
+            errormsg = f'stratify() takes no {key}=; it is given as {fix}'
             raise TypeError(errormsg)
-    return
+    opts = {key:val for key,val in kwargs.items() if key in level_options}
+    if not opts:
+        return kwargs
+    dims = [key for key,val in kwargs.items() if key not in opts and not isinstance(val, Transfer)]
+    if len(dims) != 1: # An option's name can also be a dimension's (stratify(states=['low', 'high'])): levels as a list or a dict make one, and anything else is an option given where it cannot go
+        opts = {key:val for key,val in opts.items() if not isinstance(val, (list, tuple, dict, np.ndarray, range, levels, geography))}
+        if not opts:
+            return kwargs
+    example = f'{dims[0] if dims else "patch"}=ss.levels([...], {next(iter(opts))}=...)'
+    if len(dims) != 1:
+        errormsg = f'{sc.strjoin(opts)}= is an option of a single dimension, but this stratify() has {len(dims)} ({sc.strjoin(dims) or "none"}); give it in the ss.levels() of the dimension it is for, e.g. {example}'
+        raise ValueError(errormsg)
+    if isinstance(kwargs[dims[0]], levels):
+        errormsg = f'{sc.strjoin(opts)}= is given beside "{dims[0]}", which is already an ss.levels(); give every option in one place, e.g. {example}'
+        raise ValueError(errormsg)
+    out = {key:val for key,val in kwargs.items() if key not in opts}
+    out[dims[0]] = levels(kwargs[dims[0]], **opts)
+    return out
 
 
 place_names = ['patch', 'region', 'district', 'county', 'province', 'place', 'location'] # Names that suggest places, which a list of names alone does not make (see Strat)
@@ -618,8 +627,7 @@ def parse_stratify(kwargs, graphs, sim=False):
         graphs (list): the graphs of the modules it applies to (for a sim, all of them; it can be empty before they are known)
         sim (bool): whether it is the sim's stratification
     """
-    kwargs = dict(kwargs)
-    check_replaced(kwargs)
+    kwargs = fold_options(kwargs)
     misplaced = [key for key in kwargs if key in ['inplace', 'frame']]
     if misplaced:
         errormsg = f'{sc.strjoin(misplaced)} is not an option of {"sim.stratify() or ss.Sim(stratify=...)" if sim else "stratify() here"}, and cannot be the name of a dimension'
@@ -660,7 +668,7 @@ def parse_stratify(kwargs, graphs, sim=False):
 
 class Groups(sc.prettyobj):
     """
-    The groups of a sim: its stratifications (`ss.dimensions.Strat`), and how their levels combine into groups
+    The groups of a sim: its stratifications (`ss.internals.dimensions.Strat`), and how their levels combine into groups
 
     In a compartmental run, each group is a row of every compartment; as agents, each agent is in one group,
     which is worked out from their properties when needed (see `group_raw()`). Made when the sim is initialized,
@@ -798,9 +806,9 @@ class Groups(sc.prettyobj):
         named = getattr(sim, 'named_people', None)
         given = getattr(sim, 'given_pyramid', None)
         for strat in self.strats: # Age groups with no split of their own take that of a named population, or of the people given to a compartmental run
-            if (named is not None or given is not None) and strat.kind == 'age' and strat.edges is not None and strat.guessed.get('fractions') == ss.data.world.guess:
+            if (named is not None or given is not None) and strat.kind == 'age' and strat.edges is not None and strat.guessed.get('fractions') == ss.internals.data.world.guess:
                 ages, counts = (named.ages, named.counts) if named is not None else given
-                strat.fractions = ss.data.age_split(strat.edges, ages, counts)
+                strat.fractions = ss.internals.data.age_split(strat.edges, ages, counts)
                 strat.fractions_from = 'people'
                 strat.guessed.pop('fractions')
         pops = [strat for strat in self.strats if strat.geo is not None and strat.geo.populations is not None]
@@ -895,7 +903,7 @@ class Groups(sc.prettyobj):
         if age is None or sex is None or (self.strats[sex].fractions_given and 'fractions' not in self.strats[sex].guessed):
             return None
         edges = np.append(self.strats[age].edges, np.inf)
-        count = lambda counts: np.diff(ss.data.younger_than(named.ages, counts)(edges))*np.sum(counts)
+        count = lambda counts: np.diff(ss.internals.data.younger_than(named.ages, counts)(edges))*np.sum(counts)
         female, total = count(named.female), count(named.counts)
         share = np.divide(female, total, out=np.full(len(total), 0.5), where=total > 0)
         grid = np.zeros((len(share), 2))
@@ -927,7 +935,7 @@ class Groups(sc.prettyobj):
         sim = self.sim
         if not self.sim_strats or sim.declared:
             return
-        mods = [mod for key in ss.modules.module_types() + ['custom'] for mod in sim.pars[key].values() if isinstance(mod, ss.Module)]
+        mods = [mod for key in ss.internals.modules.module_types() + ['custom'] for mod in sim.pars[key].values() if isinstance(mod, ss.Module)]
         if any(getattr(res, 'strata', None) is not None for mod in sim.modules for res in mod.results.values()):
             return
         byvals = [val for mod in mods for val in [*mod.pars.values(), *vars(mod).values()] if isinstance(val, ss.by)] # Its parameters, and options such as a delivery's coverage

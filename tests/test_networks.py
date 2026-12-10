@@ -66,8 +66,8 @@ def test_randomsafe():
     births = ss.Births(birth_rate=ss.peryear(0.005))
     for method, similar in [(None, False), ('safe', True)]: # With a few births, ordinary random networks diverge; safe ones don't
         net = lambda: ss.RandomNet(method=method) if method else ss.RandomNet()
-        n1 = ss.Sim(pars, networks=net()).run().networks[0].to_edgelist()
-        n2 = ss.Sim(pars, networks=net(), demographics=births).run().networks[0].to_edgelist()
+        n1 = ss.Sim(**pars, networks=net()).run().networks[0].to_edgelist()
+        n2 = ss.Sim(**pars, networks=net(), demographics=births).run().networks[0].to_edgelist()
         assert (sc.similarity(n1, n2) > 0.5) == similar, f'method={method}: similarity {sc.similarity(n1, n2):%}'
 
 
@@ -207,8 +207,8 @@ def test_bare_units():
     sim = lambda net: ss.Sim(n_agents=200, diseases=ss.SIS(beta=ss.peract(0.05), dur_inf=ss.days(10)), networks=net, dt=ss.days(1), dur=ss.days(10), verbose=0)
     with warnings.catch_warnings():
         warnings.simplefilter('error') # Nothing to warn of: one rule
-        nets = [sim(net).init().networks[0] for net in [ss.SexualNet(dur=5), ss.SexualNet(dur=ss.days(5)), ss.DegreeNet(dur=5, acts=ss.perday(1))]]
-    assert all(net.mean_dur == 5 for net in nets) # Each 5 days at daily steps, ending at a constant rate, as for ss.DegreeNet
+        nets = [sim(net).init().networks[0] for net in [ss.DegreeNet(dur=5, acts=ss.perday(1)), ss.DegreeNet(dur=ss.days(5), acts=ss.perday(1))]]
+    assert all(net.mean_dur == 5 for net in nets) # Each 5 days at daily steps, ending at a constant rate
     s = ss.Sim(n_agents=200, diseases=ss.SIS(beta=ss.perday(0.05)), networks=ss.RandomNet(n_contacts=4, dur=5), dt=ss.days(1), dur=ss.days(10), verbose=0).init()
     net = s.networks[0]
     before = set(zip(net.p1.tolist(), net.p2.tolist()))
@@ -301,6 +301,8 @@ def test_beta_readings():
         ss.Sim(sis(ss.permonth(0.01)), networks=ss.SexualNet(), **kw).init()
     with pytest.raises(ValueError): # Every direction needs a value
         ss.Sim(sis(ss.peract(m2f=0.01)), networks=ss.SexualNet(), **kw).init()
+    with pytest.raises(ValueError, match='no network'): # A probability per act needs acts, under every solver
+        ss.Sim(sis(ss.peract(0.01)), **kw).init()
     for acts in [ss.freqperyear(80), ss.peryear(80)]: # A frequency is a number of acts per unit time, and a rate is taken as one
         net = ss.Sim(sis(ss.peract(0.01)), networks=ss.DegreeNet(dur=ss.years(1), acts=acts), **kw).init().networks[0]
         assert np.isclose(net.acts_per_step, 80*net.t.dt.years)
@@ -412,6 +414,25 @@ def test_network_saturation():
     assert abs(sparse - dense) < 0.08, f'agents ÷ ODE is {sparse:.3f} on the sparse network but {dense:.3f} on the dense one'
 
 
+def test_partner_change():
+    sc.heading('Testing the partner-change ODE against agents: lasting partnerships with concurrency, for a curable infection and an immunizing one')
+    def run(solver, beta, exit, dur, n_contacts, stop, dt, **kw):
+        S, I, R = ss.states('S I R')
+        d = ss.Disease(S >> I @ beta*I, exit(I, S, R), init=dict(I=0.02), name='d')
+        net = ss.DegreeNet(n_contacts=n_contacts, dur=dur, **kw)
+        return ss.Sim(d, net, n_agents=5000, total_pop=5000, stop=stop, dt=dt, unit='year', solver=solver, rand_seed=1, verbose=0).run().results.d
+
+    # A curable infection in partnerships of two years: reinfection within a partnership keeps it endemic, which the partner-change model alone missed (prevalence 0 against 0.25)
+    sis = lambda solver: run(solver, ss.perweek(0.1), lambda I, S, R: I >> S @ ss.months(6), ss.years(2), 0.8, ss.years(12), ss.weeks(2), concurrency=0.25).prevalence[-100:].mean()
+    ratio = sis('ode')/sis('abm')
+    assert 1.0 < ratio < 1.45, f'Expected the ODE somewhat above agents for a curable infection in long partnerships, not {ratio:.3f} times'
+
+    # An immunizing one, carried by the partners people have when infected (final size 0.004 as the partner-change model alone, against 0.47 as agents)
+    sir = lambda solver: run(solver, ss.perday(0.25), lambda I, S, R: I >> R @ ss.days(5), ss.days(10), 2, ss.days(200), ss.days(0.5)).R[-1]/5000
+    ode, abm = sir('ode'), sir('abm')
+    assert 0.3 < abm < 0.6 and np.isclose(ode, abm, rtol=0.15), f'Expected the ODE close to agents for an immunizing infection, not {ode:.3f} against {abm:.3f}'
+
+
 # %% Mixing pools and contact matrices
 
 def test_mixing_pools():
@@ -474,7 +495,7 @@ def test_matrix():
         ss.networks.MixingPools(source=groups, target=groups, n_contacts=np.vectorize(ss.poisson, otypes=[object])(matrix))
 
     # Through ss.contacts(), from a country's table of contacts a day, in a sim by week
-    sim = ss.Sim(ss.SIS(beta=ss.perday(0.02)), networks=ss.contacts(ss.poisson(ss.data.contacts('Kenya'))), n_agents=2000, unit='week', stop=4, verbose=0).run()
+    sim = ss.Sim(ss.SIS(beta=ss.perday(0.02)), networks=ss.contacts(ss.poisson(ss.internals.data.contacts('Kenya'))), n_agents=2000, unit='week', stop=4, verbose=0).run()
     assert sim.networks[0].contact_scale == 7
 
     # A matrix given by position alone is over the stratification with as many levels, as if given by name; with none or several, it is an error

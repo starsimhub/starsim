@@ -22,7 +22,7 @@ def test_dates():
     assert d + ss.weeks(52) == ss.date('2021-03-04')
     assert d + ss.years(1) == ss.date('2021-03-05')
     assert ss.date('2020-01-01') + 52*ss.years(1/52) == ss.date('2021-01-01')
-    dates = ss.date.arange('2020-01-31', '2020-05-31', ss.dates.datedur(months=1)) # The end of a month stays the end of a month
+    dates = ss.date.arange('2020-01-31', '2020-05-31', ss.internals.dates.datedur(months=1)) # The end of a month stays the end of a month
     assert [str(d) for d in dates] == ['2020-01-31', '2020-02-29', '2020-03-31', '2020-04-30', '2020-05-31']
     assert len(ss.date.arange('2020-03-01', '2020-01-01', ss.days(1))) == 0
     assert ss.date('2020-05') == ss.date('2020-05-01') and ss.date('2020') == ss.date(2020)
@@ -55,7 +55,7 @@ def test_dates():
 @sc.timer()
 def test_timepar_float():
     sc.heading('Test that timepars cannot be silently stripped of their units')
-    for val in [ss.peryear(1), ss.prob(0.5, 'year'), ss.years(1), ss.dates.datedur(weeks=1)]: # float() would give the numerator alone
+    for val in [ss.peryear(1), ss.prob(0.5, 'year'), ss.years(1), ss.internals.dates.datedur(weeks=1)]: # float() would give the numerator alone
         with pytest.raises(TypeError):
             float(val)
     with pytest.raises(TypeError):
@@ -75,7 +75,7 @@ def test_timepar_float():
 def test_conversion():
     sc.heading('Test resolving timepars against the timestep, linking them to a module, and converting probabilities')
     assert ss.years(100).to_dt(ss.months(3)) == 400
-    assert ss.dates.datedur(years=1).to_dt(ss.months(1)) == 12
+    assert ss.internals.dates.datedur(years=1).to_dt(ss.months(1)) == 12
     assert np.isclose(ss.freq(120, 'year').to_dt(ss.months(1)), 10)
     with pytest.raises(ValueError): # Unlinked timepars raise rather than guessing
         ss.years(100).to_dt()
@@ -83,11 +83,11 @@ def test_conversion():
     # A probability multiplied by a duration, and to() another unit, goes via the rate, exactly
     p = ss.prob(0.1, 'year')
     assert p*ss.years(0.5) == -np.expm1(np.log1p(-0.1) * ss.years(0.5)/ss.years(1))
-    assert p*ss.dates.datedur(months=1) == -np.expm1(np.log1p(-0.1)/12)
+    assert p*ss.internals.dates.datedur(months=1) == -np.expm1(np.log1p(-0.1)/12)
     p = ss.prob(0.5, 'year')
     expected = 1 - (1 - 0.5)**(1/12) # Not the linear 0.5/12
     assert np.isclose(p.to('month').value, expected) and np.isclose(p.to_prob(ss.months(1)), expected)
-    assert ss.prob(0.5, 'day').to(ss.time.probperyear).value == 1 # Scaling up stays a probability
+    assert ss.prob(0.5, 'day').to(ss.internals.time.probperyear).value == 1 # Scaling up stays a probability
     assert np.isclose(ss.prob(ss.peryear(0.5), 'month').value, 1 - np.exp(-0.5/12)) # Converting to or from a prob uses the underlying rate
     assert np.isclose(ss.peryear(0.5).to(ss.permonth).value, 0.5/12) # ss.per is linear
 
@@ -108,7 +108,7 @@ def test_arithmetic():
     """ The arithmetic of typed values, and the check of the slot a typed value lands in """
     sc.heading('Testing the arithmetic of typed values')
     ops = {'+':operator.add, '-':operator.sub, '*':operator.mul, '/':operator.truediv, 'to_events':lambda a, b: a.to_events(b)}
-    d, r, f, p = ss.days, ss.perday, ss.freqperday, ss.time.probperday
+    d, r, f, p = ss.days, ss.perday, ss.freqperday, ss.internals.time.probperday
     assert sum([d(1), d(2)]) == d(3) # sum() starts from 0
     rows = [ # Left, op, right, and the result: a value, or the code of the error
         (d(3), '+', ss.weeks(1), d(10)),  (d(10), '-', ss.weeks(1), d(3)), # Units are converted
@@ -136,7 +136,7 @@ def test_arithmetic():
             else:
                 assert np.isclose(out, expected), f'{row} gave {out}, not {expected}'
     ts = ss.timeseries({'2020-01-01': 1.0, '2020-03-01': 0.5})
-    assert isinstance(r(0.1) * ts, ss.expressions.Expr) # A rate times a time series is a rate that varies in time
+    assert isinstance(r(0.1) * ts, ss.internals.expressions.Expr) # A rate times a time series is a rate that varies in time
     out = ss.peryear(ts) # A time series in a type is one of values of that type
     assert isinstance(out, ss.timeseries) and [type(v) for v in out.values] == [ss.peryear]*2
 
@@ -174,20 +174,23 @@ def test_bare_units():
             ss.Sim(flu, n_agents=100, verbose=0, **run).init()
     assert ss.Sim(flu, stop=ss.days(200), unit='day', n_agents=100, verbose=0).init().unit == 'day'
 
-    # A bare number in place of a typed value is in its unit, unless unit= is given: in a declared and a coded disease, and in pars=
+    # A bare number in place of a typed value is in its unit, whatever unit= says (a module's units are its own): in a declared and a coded disease, and in pars=
     for unit in [None, 'day']:
         for make, default in [(ss.SIR, 'day'), (ssl.AgentSIR, 'year')]:
             sim = ss.Sim(make(beta=0.1, name='d'), networks='random', n_agents=100, start=2000, stop=2001, unit=unit, verbose=0).init()
             beta = sim.diseases.d.pars.beta
             beta = getattr(beta, 'raw', beta)
-            typed = beta if isinstance(beta, ss.Rate) else ss.per(beta, sim.unit)
-            assert np.isclose(typed.to(unit or default).value, 0.1), (make, unit, beta)
+            assert isinstance(beta, ss.Rate) and np.isclose(beta.to(default).value, 0.1), (make, unit, beta)
+            assert any('keep their own units' in note for note in sim.notes) == (unit == 'day' and default == 'year') # Said when unit= is not theirs
+    for demog in [ss.Births(birth_rate=0.002), ss.birth(rate='Kenya')]: # Data by place, and a module's bare number, stay per year with unit='day'
+        sim = ss.Sim(sir, demographics=demog, unit='day', start='2000-01-01', stop='2000-03-01', n_agents=1000, verbose=0).run()
+        assert sim.results.alive[-1] < 1020
     wane = ss.Disease(S >> I @ ss.perday(0.3)*I, I >> R @ ss.days(10), R >> S @ ss.par(ss.peryear(1), bounds=[0.1, 3], name='wane'), name='w')
     assert ss.Sim(wane, stop=ss.days(50), pars=dict(wane=1.5), verbose=0).init().diseases.w.pars.wane.raw == ss.peryear(1.5) # Per year, the unit of its value
-    mu = 1/(70*365) # A crude rate of deaths is per year without unit=, else in that unit: here births and deaths are both per day
+    mu = 1/(70*365) # A bare crude rate is per year whatever unit= says (as ss.Births' is), so the textbook rate per day warns, pointing to ss.perday()
     births = ss.Disease(S >> I @ ss.perday(0.3)*I, I >> R @ ss.days(7), ss.birth(S, rate=mu), ss.death(rate=mu), init=dict(I=1e-4), name='kr')
-    res = ss.Sim(births, total_pop=1e6, dur=2000, unit='day', solver='ode', verbose=0).run().results.kr
-    assert np.isclose((res.S + res.I + res.R)[-1], 1e6, rtol=1e-3)
+    with pytest.warns(RuntimeWarning, match='perday'):
+        ss.Sim(births, total_pop=1e6, dur=2000, unit='day', solver='ode', verbose=0).init()
 
     # A rate of zero needs no unit, with no warning that its unit was guessed
     with warnings.catch_warnings():
@@ -363,11 +366,11 @@ def test_time_regressions():
     # A failed addition leaves a date a date; an object array of dates minus a date is in days
     d = ss.date(2020)
     with pytest.raises(Exception):
-        d + ss.dates.datedur(years=10_000)
+        d + ss.internals.dates.datedur(years=10_000)
     assert type(d) is ss.date
     diffs = np.array([ss.date(2020), ss.date(2021)], dtype=object) - ss.date(2019)
     assert [x.value for x in diffs] == [365, 731]
-    assert abs(ss.dates.datedur(months=-1)) == ss.months(1)
+    assert abs(ss.internals.dates.datedur(months=-1)) == ss.months(1)
 
     # Outside the run, now() gives each key's own kind of time
     t = ss.Timeline(start='2020-01-01', stop='2020-12-31', dt=ss.weeks(1))
@@ -382,7 +385,7 @@ def test_time_regressions():
     # Rates: a probability times an array of numbers; equality with something that is not a rate; a rate times ss.by(patch=fn)
     assert np.allclose((ss.probperyear(0.1)*np.array([1, 2])).value, [0.1, 0.19])
     assert ss.peryear(1) != ss.days(1) and ss.peryear(1) == ss.permonth(1/12)
-    assert isinstance(ss.perday(1)*ss.by(patch=lambda sim: [1, 2]), ss.expressions.Expr)
+    assert isinstance(ss.perday(1)*ss.by(patch=lambda sim: [1, 2]), ss.internals.expressions.Expr)
     return
 
 

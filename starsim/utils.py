@@ -627,6 +627,12 @@ def same_value(a, b):
         return False
 
 
+def copy_error(E):
+    """ Why a deep copy failed, without sciris's wrapping and its advice to copy with die=False, which a sim can't take (e.g. "cannot pickle '_thread.lock' object") """
+    lines = [line for line in str(E).splitlines() if line.strip() and not line.startswith(('Could not perform deep copy', 'Use sc.dcp('))]
+    return '; '.join(lines) or f'{type(E).__name__}: {E}'
+
+
 class outermost:
     """
     The outermost call to a sim's init() (Sim's, or a subclass's that calls it) first keeps a copy of the sim as it is, which `sim.new()` copies
@@ -649,7 +655,7 @@ class outermost:
             try:
                 sim._before_init = sc.dcp(sim)
             except Exception as E: # Something in the sim cannot be copied: it still runs, but new() says why it cannot copy it
-                sim._no_new = f'sim.new() copies the sim as it was before it was initialized, but this {type(sim).__name__} could not be copied ({type(E).__name__}: {E}); make it again instead'
+                sim._no_new = f'sim.new() copies the sim as it was before it was initialized, but this {type(sim).__name__} could not be copied ({copy_error(E)}); make it again instead, and build anything that can\'t be copied (e.g. a lock, an open file, or a connection) in a module\'s init_post(), which each sim runs'
         sim._in_init = True
         try:
             return self.func(sim, *args, **kwargs)

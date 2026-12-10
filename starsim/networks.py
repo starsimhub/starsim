@@ -169,19 +169,11 @@ def route_beta(betas, route):
 
 def cond_str(cond):
     """ A condition over people, for messages: e.g. 'people.female' """
-    if isinstance(cond, ss.conditions.Cond) and cond.op == 'people':
+    if isinstance(cond, ss.internals.conditions.Cond) and cond.op == 'people':
         return f'people.{cond.args[0]}'
-    elif isinstance(cond, ss.conditions.Cond) and cond.op == '~' and isinstance(cond.args[0], ss.conditions.Cond) and cond.args[0].op == 'people':
+    elif isinstance(cond, ss.internals.conditions.Cond) and cond.op == '~' and isinstance(cond.args[0], ss.internals.conditions.Cond) and cond.args[0].op == 'people':
         return f'not people.{cond.args[0].args[0]}'
     return getattr(cond, '__name__', str(cond))
-
-
-def check_edges(edges):
-    """ The weight of each edge is `weight`; a column `beta` (Starsim 3's name for it) is an error, since a disease's beta is the disease's """
-    if edges is not None and 'beta' in edges:
-        errormsg = "the weight of each edge of a network is weight= (e.g. weight=np.ones(n)), not beta=; a disease's beta on a network is the disease's, by route (e.g. ss.SIS(beta=dict(mynet=0.05)))"
-        raise TypeError(errormsg)
-    return
 
 
 def people_mask(sim, cond):
@@ -193,8 +185,8 @@ def people_mask(sim, cond):
     """
     if isinstance(cond, str):
         strat = next((strat for strat in sim.groups.strats if cond in strat.labels), None)
-        cond = ss.conditions.Cond('dim', strat.name) == cond if strat is not None else ss.conditions.Cond('people', cond)
-    return np.asarray(ss.conditions.Selector(sim).select(cond), dtype=bool)
+        cond = ss.internals.conditions.Cond('dim', strat.name) == cond if strat is not None else ss.internals.conditions.Cond('people', cond)
+    return np.asarray(ss.internals.conditions.Selector(sim).select(cond), dtype=bool)
 
 
 def in_steps(net, dur):
@@ -280,9 +272,8 @@ class Network(Route):
         if 'one_way' in kwargs: # Whether it transmits only from p1 to p2
             self.one_way = kwargs.pop('one_way')
         edges = dict(edges) if edges is not None else {} # dict() also handles dataframes
-        check_edges(kwargs)
+        ss.internals.v3_deprecations.check(type(self), '__init__', list(kwargs) + list(edges)) # E.g. Starsim 3's beta= for the weight of each edge
         edges.update({k:kwargs.pop(k) for k in list(kwargs) if k in self.meta})
-        check_edges(edges)
         for key, value in edges.items():
             self.edges[key] = np.array(value, dtype=self.meta.get(key)) # Overwrite dtype if supplied, else keep original
         self.update_pars(pars, **kwargs)
@@ -471,7 +462,7 @@ class Network(Route):
 
     def agent_reasons(self, sim):
         """ An individual-level network that has an approximation; one with none is refused by the layout of the mixing (see `ss.solvers.ContactRates.init()`) """
-        return [ss.modules.Preference(f'{type(self).__name__} is an individual-level network')] if self.mean_contacts(sim)[0] is not None else []
+        return [ss.internals.modules.Preference(f'{type(self).__name__} is an individual-level network')] if self.mean_contacts(sim)[0] is not None else []
 
     def mean_contacts(self, sim):
         """
@@ -654,7 +645,7 @@ class Network(Route):
             kwargs (dict): the arrays of `edges`, by key
         """
         edges = sc.mergedicts(edges, kwargs)
-        check_edges(edges)
+        ss.internals.v3_deprecations.check(type(self), 'append', edges)
         for key in self.meta_keys():
             curr_arr = self.edges[key]
             if key in edges:
@@ -733,7 +724,7 @@ class Network(Route):
             net.from_df(df) # Replace the edges of an existing network
             ```
         """
-        check_edges(df)
+        ss.internals.v3_deprecations.check(type(self), 'from_df', df)
         if keys is None:
             keys = self.meta_keys()
         for key in keys:
@@ -1348,7 +1339,7 @@ class DegreeNet(DynamicNetwork):
 
     def agent_reasons(self, sim):
         """ Lasting partnerships are approximate in compartments, so `solver='auto'` keeps agents """
-        return [ss.modules.Preference(f'"{self.name}" ({type(self).__name__}) has lasting partnerships, which agents follow exactly')]
+        return [ss.internals.modules.Preference(f'"{self.name}" ({type(self).__name__}) has lasting partnerships, which agents follow exactly')]
 
     def set_between(self):
         """ The groups of `between` (or None), and from them the sides of the network """
@@ -1433,7 +1424,7 @@ class DegreeNet(DynamicNetwork):
         """ How many steps partnerships last on average, and if they end at a constant rate (`dur` not a distribution), that mean too """
         dur = self.pars.dur
         if isinstance(dur, ss.Dist):
-            mean = ss.transitions.dwell_stats(dur, lambda v: ss.solvers.convert(v, sim.unit_base))[0]
+            mean = ss.internals.transitions.dwell_stats(dur, lambda v: ss.solvers.convert(v, sim.unit_base))[0]
             self.mean_dur = None
             self.mean_steps = in_steps(self, mean)
             return
@@ -1482,7 +1473,7 @@ class DegreeNet(DynamicNetwork):
         if isinstance(n_contacts, ss.poisson):
             mean = pars['mean']
             k = np.arange(sc.ifelse(top, int(mean + 10*np.sqrt(mean) + 10)) + 1)
-            base = ss.dists.sps.poisson.pmf(k, mean)
+            base = ss.internals.dists.sps.poisson.pmf(k, mean)
         elif isinstance(n_contacts, ss.constant): # A whole number for everyone, or the two either side of it, as for a number rounded at random (0.7 is 1 for 70% of people)
             mean = float(pars['value'])
             lo = int(np.floor(mean))
@@ -1811,6 +1802,9 @@ class DegreeNet(DynamicNetwork):
         Returns:
             The table, as a dataframe
         """
+        if self.sim is None:
+            errormsg = f'net.check() runs the sim of "{self.name}" again, but it is in none' + (f': a sim runs a copy of each module it is given, so check that one, sim.networks.{self.name}.check() (or make the network with copy=False)' if self._given else '')
+            raise RuntimeError(errormsg)
         rows = []
         mixes = [] # With a number of partners for each level, the fraction of people at each level at the end of each run
         for i in range(n_runs):
@@ -1819,9 +1813,9 @@ class DegreeNet(DynamicNetwork):
             res = net.results
             half = len(res.mean_degree)//2
             row = dict(mean_degree=res.mean_degree[half:].mean(), concurrency=res.concurrency[half:].mean(), max_contacts=net.degrees(net.active(run.people).uids).max())
-            if 'formed' in res and net.mean_dur is not None and res.formed[half:].mean() > 0: # Little's law: partnerships = rate formed × how long they last
-                n_alive = len(run.people.alive.uids)
-                row['dur'] = res.mean_degree[half:].mean()*n_alive/2/res.formed[half:].mean()
+            if 'formed' in res and net.mean_dur is not None and res.formed[half:].mean() > 0: # Little's law: partnerships = rate formed × how long they last, over the people who can have partners (the mean degree is theirs)
+                n_active = len(net.active(run.people).uids)
+                row['dur'] = res.mean_degree[half:].mean()*n_active/2/res.formed[half:].mean()
             if net.by_level is not None:
                 uids = net.active(run.people).uids
                 level = net.rows(uids)
@@ -1895,7 +1889,7 @@ class SexualNet(DegreeNet):
 
     Args:
         between (str/tuple): who partnerships are between: `'mf'` (the default), a man and a woman, so its directions are `m2f` and `f2m` and a disease's beta on it is `ss.peract(m2f=..., f2m=...)`, or one value for both; `'mm'`, two men (men who have sex with men), with one beta; or a pair of groups, each the name of a boolean property of people or of a level of a stratification, e.g. `('fsw', 'client')`, whose directions are `fsw2client` and `client2fsw` (nobody can be in both)
-        dur (`ss.Dist`/`ss.Duration`/float): how long partnerships last, as for `ss.DegreeNet`: a single duration, e.g. `ss.months(6)`, is a mean, and partnerships end at a constant rate (an exponential); a bare number is in the sim's unit; give a distribution for any other spread, e.g. `ss.lognormal(mean=ss.months(6), std=ss.months(3))`, which can vary by age, year, and individual pair (default: `ss.lognormal(mean=ss.years(15), std=ss.years(1))`)
+        dur (`ss.Dist`/`ss.Duration`/float): how long partnerships last: a distribution, e.g. `ss.lognormal(mean=ss.months(6), std=ss.months(3))`, which can vary by age, year, and individual pair (default: `ss.years(15)`): a single duration is a mean, and partnerships end at a constant rate, as for `ss.DegreeNet`; a distribution, e.g. `ss.lognormal(mean=ss.months(6), std=ss.months(3))`, can vary by age, year, and individual pair, and `ss.constant(ss.months(6))` ends them all at once
         debut (`ss.Dist`): the age at which people start taking part (default: normal, mean 16); its parameters can be functions, e.g. to vary it by sex or over time
         acts (`ss.freq`/`ss.Dist`): the number of acts per unit time in each partnership: a frequency (e.g. `ss.freqperweek(2)`, or `ss.freqperyear(80)`; a rate, `ss.peryear(80)`, is the same), or a distribution of them drawn once for each partnership (default: lognormal, mean 80 a year, standard deviation 30)
         participation (`ss.Dist`): whether each person takes part, drawn at their debut (default: 90% do); its parameters can be functions, e.g. to vary it by age or sex
@@ -1911,7 +1905,7 @@ class SexualNet(DegreeNet):
         net = ss.SexualNet() # Men and women, at most one partner at a time
         msm = ss.SexualNet(name='msm', between='mm', participation=0.1, dur=ss.lognormal(mean=ss.years(2), std=ss.years(1)))
         net = ss.SexualNet(n_contacts=ss.poisson(0.7), dur=ss.lognormal(mean=ss.years(2), std=ss.years(1)), concurrency=0.1, match=dict(risk=0.8))
-        sw = ss.SexualNet(name='sw', between=('fsw', 'client'), n_contacts=dict(fsw=5, client=0.5), dur=ss.months(1)) # With boolean attributes fsw and client
+        sw = ss.SexualNet(name='sw', between=('fsw', 'client'), n_contacts=dict(fsw=5, client=0.5), dur=ss.lognormal(mean=ss.months(1), std=ss.months(1))) # With boolean attributes fsw and client
         ```
     """
     def __init__(self, pars=None, between=_, dur=_, debut=_, acts=_, participation=_, n_contacts=_, concurrency=_, max_contacts=_, match=_, **kwargs):
@@ -1919,19 +1913,12 @@ class SexualNet(DegreeNet):
         self.define_pars(
             between = 'mf',
             n_contacts = None,
-            dur = ss.lognormal(mean=ss.years(15), std=ss.years(1)),  # Can vary by age, year, and individual pair
+            dur = ss.years(15), # A mean: partnerships end at a constant rate (a distribution can vary by age, year, and individual pair)
             acts = ss.lognormal(ss.freqperyear(80), ss.freqperyear(30)), # Acts per unit time, drawn once for each partnership
             debut = ss.normal(mean=16),
             participation = ss.bernoulli(p=0.9), # Drawn at debut
         )
-        given = dur if dur is not None else (pars or {}).get('dur')
-        single = isinstance(given, ss.Duration) or sc.isnumber(given)
-        if single: # A single duration (or a bare number, in the sim's unit) is a mean, and partnerships end at a constant rate, as for ss.DegreeNet: it replaces the default's distribution rather than setting its mean
-            pars = {k:v for k,v in (pars or {}).items() if k != 'dur'}
-            dur = None # So update_pars() does not read it from this frame
         self.update_pars(pars, **kwargs)
-        if single:
-            self.pars['dur'] = given
         self.set_between()
         self.meta.acts = ss_float # Acts in each partnership in a step: its acts per unit time times the step, a real number
         self.meta.condoms = ss_float # The fraction of acts with a condom, e.g. for ss.modify(..., frac=lambda net: net.edges.condoms, network=)

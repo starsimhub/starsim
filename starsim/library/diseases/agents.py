@@ -8,7 +8,8 @@ when run as agents, and they are starting points for a disease of your own writt
 code. Usually the declared form is preferable; these run only as agents.
 
 They schedule each move in whole steps as the agent engine for a declared disease does (see `ss.AgentDisease`): an
-infection in a step happens at its end, so `dur` steps after it is due at `self.ti + 1 + dur`, and is
+infection in a step transmits from the next, so `dur` steps of being infectious after it are due at `self.ti + 1 + dur`
+(and a latent period, from halfway through the step, at `self.ti + 0.5 + dur`), and are
 taken when `ss.TimeArr.due()`, at the start of a step, before transmission, rounding a time between steps up or
 down at random in proportion. So each case, seeds included, is infectious for `dur` steps on average, and with the
 same parameters these agree with `ss.SIR` and `ss.SEIR` run as agents at any step.
@@ -189,7 +190,7 @@ class AgentSEIR(AgentSIR):
         """ Agents are exposed first, and become infectious after the latent period """
         self.exposed[uids] = True
         self.ti_exposed[uids] = self.ti
-        self.ti_infectious[uids] = self.ti_exposed[uids] + 1 + self.pars.dur_exp.rvs(uids) # Exposed at the end of this step, so the latent period runs from the next
+        self.ti_infectious[uids] = self.ti_exposed[uids] + 0.5 + self.pars.dur_exp.rvs(uids) # Exposed halfway through this step on average, so the latent period runs from there (as the declared ss.SEIR's does)
         return
 
     def infectious_from(self, uids):

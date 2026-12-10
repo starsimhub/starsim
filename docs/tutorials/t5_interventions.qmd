@@ -125,7 +125,7 @@ msim_explicit.plot('measles.infection')
 ```
 :::
 
-After the campaign, the outbreak peaks within weeks, since those already infected still fall ill, then dies away. Like real campaigns, it reaches children whether or not they are immune, so most doses go to children already protected. Each delivery has its own results, such as doses delivered:
+The "Explicit" tab is not quite the same model: its vaccine is all or nothing (it moves the protected children from S to R), while the Python tab's is leaky, so the two are close but not the same. After the campaign, the outbreak peaks within weeks, since those already infected still fall ill, then dies away. Like real campaigns, it reaches children whether or not they are immune, so most doses go to children already protected. Each delivery has its own results, such as doses delivered:
 
 ```{python}
 print('Doses delivered:', round(msim.sims['Campaign'].results.campaign.delivered.sum()))
@@ -167,7 +167,7 @@ def gradual_by_hand(sim):
 ```
 :::
 
-Routine childhood immunization instead vaccinates each child at an age (`who=ss.at_age(ss.months(9))`; see [below](#vaccination-as-people-reach-an-age)).
+As in the campaign above, the "Explicit" tab's vaccine is all or nothing, so it is close to the leaky one but not the same model. Routine childhood immunization instead vaccinates each child at an age (`who=ss.at_age(ss.months(9))`; see [below](#vaccination-as-people-reach-an-age)).
 
 Some interventions change how the disease spreads rather than giving people anything: isolating cases, or keeping unvaccinated children home. [`ss.modify()`](../api/connectors.qmd) changes a parameter from a date (and, with `stop=`, until another), without overwriting it. Here, a response from 1 March cuts transmission by 30%.
 

@@ -82,7 +82,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
 
     A disease's own `solver=` is useful when one disease of a sim needs a different way of running as agents from the others:
 
-    - `ss.solvers.abm(stepping='wholestep')`: by steps, with rates applied over whole steps to those in the state at the start of the step, as code with `ss.bernoulli()` does; faster, and a little less exact when the step is coarse
+    - `ss.solvers.abm(stepping='wholestep')`: a discrete-time model, as code with `ss.bernoulli()` would usually be written: everything read at the start of a step takes effect at its end, and stays are whole steps; on average `ss.solvers.ode(integrator='discrete')`
     - `ss.solvers.abm(stepping='events')`: event by event, in continuous time
     - by default: the sim's, if it names a step; else the class's `suggested_solver` (e.g. `suggested_solver = ss.solvers.abm(stepping='wholestep')` in the class body); else `'midstep'` (see `ss.solvers.abm()` and `ss.solvers.agent_solver()`)
 
@@ -117,7 +117,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
                 self.anemic[self.pars.p_onset.filter()] = True
         ```
     """
-    graph = None # Its declared states and transitions (`ss.graph.Graph`); None for a disease written as code
+    graph = None # Its declared states and transitions (`ss.internals.graph.Graph`); None for a disease written as code
     engine = None # Runs the declared part (see ss.solvers.make_engine()); created when the sim is initialized
     infection_log = None # An InfectionLog, if an analyzer needs it (e.g. ss.infection_log; see ss.Analyzer)
     suggested_solver = None # How a declared module's class suggests it runs as agents, e.g. ss.solvers.abm(stepping='wholestep') (or the step, 'wholestep'): followed unless the sim's solver names a step, or the module has its own solver= (see ss.solvers.agent_solver())
@@ -133,23 +133,19 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         """ A class that declares states or transitions takes its transitions through its engine, which never calls the methods of ss.AgentDisease's transmission, so overriding one (e.g. set_prognoses() on a subclass of ss.SIS) would be silently ignored """
         super().__init_subclass__(**kwargs)
         overridden = [name for name in cls._infection_methods if name in vars(cls)]
-        if overridden and any(not isinstance(val, ss.par) for val in ss.transitions.class_members(cls).values()): # Parameters alone may be those of a disease written as code
+        if overridden and any(not isinstance(val, ss.par) for val in ss.internals.transitions.class_members(cls).values()): # Parameters alone may be those of a disease written as code
             base = next((f'ssl.Agent{b.__name__}' for b in cls.__mro__ if b.__module__ == __name__ and b.__name__ in ['SIR', 'SIS', 'SEIR']), None)
             base = f'is an ss.AgentDisease, as {base} is (import starsim.library as ssl)' if base else 'is an ss.AgentDisease'
             errormsg = (f'{cls.__name__} declares states or transitions and defines {sc.strjoin(overridden)}, which a declared transition never calls, so it would be silently ignored.\n'
                         f'     To write a declared transmission as code, override transmit(self, transition), which gives who is infected (see ss.Disease.transmit()); a disease written as code from the start {base}.\n'
-                        f'     If this was written for Starsim 3, see {ss.v3_deprecations.guide} for help migrating.')
+                        f'     If this was written for Starsim 3, see {ss.internals.v3_deprecations.guide} for help migrating.')
             raise ss.CapabilityError(errormsg)
-        rebound = [name for name in dict.fromkeys(k for base in cls.__mro__[1:] for k,v in vars(base).items() if isinstance(v, ss.par)) if name in vars(cls) and not isinstance(vars(cls)[name], (ss.par, ss.expressions.Expr))]
+        rebound = [name for name in dict.fromkeys(k for base in cls.__mro__[1:] for k,v in vars(base).items() if isinstance(v, ss.par)) if name in vars(cls) and not isinstance(vars(cls)[name], (ss.par, ss.internals.expressions.Expr))]
         if rebound: # A declared parameter rebound to something else (a method, a number) is dropped from the model, and its transitions keep the base class's parameter, so it would be silently ignored
             name = rebound[0]
             how = (f'give the parameter a function as its value instead, e.g. self.pars.update({name}=self.my_{name}) in __init__(), where my_{name}(sim, uids) returns the value for those agents' if callable(vars(cls)[name]) else
                    f'to change its default, give the value in __init__(), e.g. super().__init__(**({{"{name}": {vars(cls)[name]!r}}} | kwargs))')
             errormsg = f'{cls.__name__} defines {sc.strjoin(rebound)}, a parameter of {cls.__mro__[1].__name__}, as {"a method" if callable(vars(cls)[name]) else "a value"}, which its transitions never read; {how}'
-            raise ss.CapabilityError(errormsg)
-        infect = vars(cls).get('infect')
-        if infect is not None and len(inspect.signature(infect).parameters) == 1: # Starsim 3's transmission pass, infect(self), which is transmit() now: it would never be called
-            errormsg = f'{cls.__name__} defines infect(self), the transmission pass, which is called transmit() now (infect(uids) infects people from code); in ss.AgentDisease, which returns the UIDs of the new cases (see ss.AgentDisease.transmit())'
             raise ss.CapabilityError(errormsg)
         return
 
@@ -168,7 +164,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         if len(args) and (args[0] is None or isinstance(args[0], dict)): # Parameters can also be the first argument
             pars, args = args[0], args[1:]
         args = tuple(x for arg in args for x in (arg if isinstance(arg, (list, tuple)) else [arg])) # A list of transitions and outcomes is the same as giving them one by one
-        members = ss.transitions.class_members(type(self))
+        members = ss.internals.transitions.class_members(type(self))
         if isinstance(self, AgentDisease): # Written as code, so the parameters in its class body are its own (see ss.Module.define_class_parts())
             members = {key:val for key,val in members.items() if not isinstance(val, ss.par)}
         if members and all(isinstance(val, ss.modify) for val in members.values()):
@@ -185,7 +181,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             if given: # Built now, so a subclass's __init__() can use it (e.g. self.pars) after super().__init__()
                 self.build_graph()
             else: # Built once the subclass's __init__() has declared the rest
-                self.set_metadata(**{key:kwargs.pop(key) for key in ['name', 'label'] if key in kwargs})
+                self.set_metadata(**{key:kwargs.pop(key) for key in ss.internals.modules.module_args if key in kwargs})
         else: # Written as code: its own define_pars() and define_states() follow; or declared by define_states() and define_transitions()
             self.update_pars(pars, **kwargs)
         return
@@ -229,7 +225,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             raise ss.CapabilityError(errormsg)
         d = self.__dict__.get('_declared')
         if d is None: # The first declaration of a disease that called super().__init__() with none
-            d = self._declared = declaring.declaration(ss.transitions.class_members(type(self)))
+            d = self._declared = declaring.declaration(ss.internals.transitions.class_members(type(self)))
         names = names or {}
         kwargs = kwargs or {}
         for obj in args: # Positional members, named by name= or by the variable they were assigned to
@@ -317,7 +313,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             args (list): the results, as `ss.Result` objects or expressions
             kwargs (dict): the results of a declared disease, by name
         """
-        declared = (ss.expressions.Expr, ss.outcome, ss.transitions.FlowSum)
+        declared = (ss.internals.expressions.Expr, ss.outcome, ss.internals.transitions.FlowSum)
         if not kwargs and not any(isinstance(arg, declared) for arg in args):
             return super().define_results(*args)
         if self.graph is not None: # Too late to declare (its states are no longer expressions, so the check below would blame the wrong thing)
@@ -369,14 +365,15 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         or a dict of the fraction of the population in each level (if not given: from a named population or geography;
         for age groups, the world's ages; for a boolean dimension, or one that people are moved along, everyone at
         the first level; otherwise equal). `ss.levels()` adds the options that are needed less often: the states it
-        applies to (`states=`), the people it applies to (`who=`), its kind, and the movement between places.
+        applies to (`states=`), the people it applies to (`who=`), its kind, and the movement between places; with a single
+        dimension, these can also be given beside it, e.g. `stratify(patch=towns, mobility=ss.geo.gravity())`.
         A value by level, e.g. a rate, is `ss.by()`: `S >> I @ beta*ss.by(risk=[1, 3])*I`, or for a disease
         already written, `ss.modify(sir.infection, multiply=ss.by(risk=[1, 3]))`.
 
         Args:
             inplace (bool): if False, return a stratified copy and leave this disease unchanged
             kwargs (dict): each dimension and its levels, e.g. `age=[0, 15, 65]`, `risk={'low': 0.8, 'high': 0.2}`, or `severity=ss.levels(['mild', 'severe'], states=[I])`;
-                an `ss.transfer` passed as a keyword is added under that name
+                an `ss.transfer` passed as a keyword is added under that name; beside a single dimension, the options of `ss.levels()` (`mobility=`, `states=`, `who=`, ...)
 
         Examples:
             ```python
@@ -384,6 +381,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             sir.stratify(age=[0, 15, 65], risk={'low': 0.8, 'high': 0.2})
             sir.stratify(sex=['female', 'male'], parity=ss.levels(['0', '1-2', '3+'], who=ss.person.female)) # Only women have a parity
             sir.stratify(severity=ss.levels({'mild': 0.9, 'severe': 0.1}, states=[sir.I]))
+            sir.stratify(patch=towns, mobility=ss.geo.gravity(away=0.01)) # The same as patch=ss.levels(towns, mobility=...)
             ```
         """
         if self.graph is None:
@@ -393,8 +391,8 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         mod.graph.stratify(**kwargs)
         for strat in mod.graph.strats: # So a dimension can be used in a condition, e.g. who=~sir.vaccinated
             if not hasattr(mod, strat.name):
-                cond = ss.conditions.Cond('dim', strat.name)
-                cond.owner = mod # So a delivery whose condition reads it is for this disease (see ss.conditions.state_refs())
+                cond = ss.internals.conditions.Cond('dim', strat.name)
+                cond.owner = mod # So a delivery whose condition reads it is for this disease (see ss.internals.conditions.state_refs())
                 mod.setattribute(strat.name, cond)
         return mod
 
@@ -425,7 +423,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
     @property
     def transitions(self):
         """ The table of declared transitions; printing it also shows the matrix of sources by destinations; empty for a disease written as code """
-        return self.graph.transitions if self.graph is not None else ss.graph.TransitionTable()
+        return self.graph.transitions if self.graph is not None else ss.internals.graph.TransitionTable()
 
     @property
     def states(self):
@@ -439,14 +437,14 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
 
     def describe(self, out=None):
         """
-        The resolved model, with every guessed default marked, as text that shows itself (`ss.display.Text`), as `diagram()` is
+        The resolved model, with every guessed default marked, as text that shows itself (`ss.internals.display.Text`), as `diagram()` is
 
         Args:
-            out (`ss.display.Description`): if given, add the description to it and return it
+            out (`ss.internals.display.Description`): if given, add the description to it and return it
         """
-        desc = ss.display.Description() if out is None else out
+        desc = ss.internals.display.Description() if out is None else out
         if self.graph is not None:
-            ss.display.describe_graph(self.graph, self.sim, out=desc)
+            ss.internals.display.describe_graph(self.graph, self.sim, out=desc)
             if self.strains is not None:
                 self.strains.describe(self.graph, out=desc)
         else: # Written as code: its class, arrays, and parameters
@@ -457,12 +455,12 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
 
     def equations(self):
         """
-        The ODE system of the declared transitions, with symbolic parameter names, as text that shows itself (`ss.display.Text`; `print()` it in a script)
+        The ODE system of the declared transitions, with symbolic parameter names, as text that shows itself (`ss.internals.display.Text`; `print()` it in a script)
         """
         if self.graph is None:
             errormsg = f'"{self.name}" is written as code ({type(self).__name__}), so it has no declared states and transitions to write as equations; only a declared disease has them (describe() shows its arrays and parameters)'
             raise ValueError(errormsg)
-        return ss.display.Text('\n'.join(ss.display.equations(self.graph, self.engine)))
+        return ss.internals.display.Text('\n'.join(ss.internals.display.equations(self.graph, self.engine)))
 
     def diagram(self, kind='plot', **kwargs):
         """
@@ -473,7 +471,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         the fraction that takes it for a transition with `p=`. For every disease of a sim, and how they act on each other, see `sim.diagram()`.
 
         Args:
-            kind (str): 'plot' to draw it, or 'text' for the Mermaid text, which a notebook draws and `print()` shows (see `ss.display.Diagram`)
+            kind (str): 'plot' to draw it, or 'text' for the Mermaid text, which a notebook draws and `print()` shows (see `ss.internals.display.Diagram`)
             kwargs (dict): for a plot, passed to `ss.return_fig()` (e.g. `filename=`, `do_show=`)
 
         Example:
@@ -484,7 +482,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             print(sir.diagram('text'))
             ```
         """
-        return ss.display.show_diagram([self.graph], [self.name], kind=kind, **kwargs)
+        return ss.internals.display.show_diagram([self.graph], [self.name], kind=kind, **kwargs)
 
     def R0(self, matrix=False):
         """
@@ -505,7 +503,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         (a seasonal β) are taken at the start, so this is R0 at the start time. Interventions are left out, so a
         lockdown from the start (`interventions=ss.modify(...)`) does not lower it; modifiers given as connectors are part of
         the model, and count. For the reproduction number with them, see `Rt()`.
-        A sim runs a copy of the disease it is given, so the R0 of a sim's model is `sim.diseases.<name>.R0()`;
+        A sim runs a copy of the disease it is given (unless it is made with `copy=False`), so the R0 of a sim's model is `sim.diseases.<name>.R0()`;
         this matters where a count is a number rather than a fraction of the people (mosquitoes per person).
 
         This is the largest eigenvalue of the next-generation matrix. Where infection
@@ -524,12 +522,16 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             sir.R0() # 3.0
             ```
         """
-        if self.sim is not None and self.sim.initialized:
-            sim = ss.solvers.choose.model_ode(self.sim)
-            dis = sim.diseases[self.name]
-        else: # This disease alone, whatever the sim names it
-            sim = ss.Sim(sc.dcp(self), solver='ode', verbose=0).init()
-            dis = sim.diseases[0]
+        try:
+            if self.sim is not None and self.sim.initialized:
+                sim = ss.solvers.choose.model_ode(self.sim)
+                dis = sim.diseases[self.name]
+            else: # This disease alone, whatever the sim names it
+                sim = ss.Sim(sc.dcp(self), solver='ode', verbose=0).init()
+                dis = sim.diseases[0]
+        except ss.CapabilityError as e: # Whatever the sim's own solver, R0 needs the model as an ODE
+            reason = str(e).splitlines()[0].removeprefix('cannot run with solver="ode": ').rstrip('.')
+            raise ss.CapabilityError(f'R0() of "{self.name}" is worked out from the model laid out as an ODE, which this model cannot be ({reason}), whatever solver the sim runs with') from e
         ngm = self._ngm(dis.engine, 'R0')
         if matrix:
             return ngm
@@ -545,7 +547,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         The next-generation matrix of `R0()` or `Rt()` (see `ss.solvers.Compartmental.next_generation()`): from the declared rates of infection, so
         a `transmit()` of the disease's own is left out (with a note); an error for a disease that infects nobody, or whose rate of infection is a function
         """
-        is_func = lambda leaf: isinstance(leaf, ss.par) and callable(leaf.raw) and not isinstance(leaf.raw, (ss.Dist, ss.parameters.TimeValue, ss.TimePar))
+        is_func = lambda leaf: isinstance(leaf, ss.par) and callable(leaf.raw) and not isinstance(leaf.raw, (ss.Dist, ss.internals.parameters.TimeValue, ss.TimePar))
         funcs = [flow.tr.name for flow in engine.flows if getattr(flow.tr, 'acquisition', False) and flow.expr is not None and any(is_func(leaf) for leaf in flow.expr.leaves)]
         if funcs:
             errormsg = f'{what} of "{self.name}" cannot be worked out, since its rate of {funcs[0]} is a function, whose dependence on the people infected is not known; write it as an expression of the states, e.g. beta*I'
@@ -631,7 +633,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         unknown = [key for key in self.pars if key not in self.graph.pars and key not in self.code_pars] if self.graph is not None else [] # Added after the disease was made, so nothing reads it
         if unknown:
             hint = ' The starting values are given when the disease is made, e.g. ss.Disease(..., init=dict(I=0.01)) or init_n=dict(I=100), and cannot be set through pars.' if 'init' in unknown or 'init_n' in unknown else ''
-            raise sc.KeyNotFoundError(f'"{self.name}" has no parameter named {sc.strjoin(unknown)}, so nothing would read it. Its parameters are {sc.strjoin(self.graph.pars.keys())}{ss.expressions.did_you_mean(unknown[0], self.graph.pars.keys())}{hint}{ss.v3_deprecations.hint(keys=unknown, call=f"ss.{type(self).__name__}")}')
+            raise sc.KeyNotFoundError(f'"{self.name}" has no parameter named {sc.strjoin(unknown)}, so nothing would read it. Its parameters are {sc.strjoin(self.graph.pars.keys())}{ss.internals.expressions.did_you_mean(unknown[0], self.graph.pars.keys())}{hint}{ss.internals.v3_deprecations.hint(keys=unknown, call=f"ss.{type(self).__name__}")}')
         self.engine = ss.solvers.make_engine(self, sim)
         self.engine.define()
         self._init_memory(sim)
@@ -723,7 +725,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         self.check_not_given('add_callback()')
         if isinstance(event, ss.Transition):
             name = event.name
-        elif isinstance(event, ss.conditions.Event) and event.args[0] == 'tr': # E.g. preg.loss, several events
+        elif isinstance(event, ss.internals.conditions.Event) and event.args[0] == 'tr': # E.g. preg.loss, several events
             name = event.args[1].name
         elif isinstance(event, (str, tuple)):
             name = event
@@ -1028,7 +1030,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
                 who = who | part
         elif isinstance(who, str):
             who = self[who]
-        return ss.conditions.count_now(self.sim, who, self, by=by)
+        return ss.internals.conditions.count_now(self.sim, who, self, by=by)
 
     def current_state(self, states=None, uids=None):
         """
@@ -1048,8 +1050,8 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             ```
         """
         graph = self.graph
-        if self.engine is None and getattr(self, '_given', False):
-            raise RuntimeError(f'"{self.name}" was given to a sim, which runs a copy of each module it is given (so it can be given to other sims); read the one that ran from the sim, e.g. sim.{self.name}.current_state()')
+        if self.engine is None and self._given and self._copy:
+            raise RuntimeError(f'"{self.name}" was given to a sim, which runs a copy of each module it is given (so it can be given to other sims); read the one that ran from the sim, e.g. sim.{self.name}.current_state(), or make it with copy=False')
         if self.engine is None:
             raise RuntimeError(f'"{self.name}" has the state of each agent once the sim is initialized (sim.init())')
         if isinstance(self.sim, ss.utils.Shrunk):
@@ -1131,9 +1133,12 @@ class AgentDisease(Disease):
     `ss.PrenatalNet`) go to `set_congenital()` instead, which a disease with outcomes at birth overrides. Anything else
     is plain code on the arrays. The betas of the networks are `route_betas()`, which can be overridden too (e.g. by sex).
 
-    An infection in a step happens at its end, so a course scheduled from it starts at the next step: schedule a move
-    `dur` steps after it at `self.ti + 1 + dur`, in an `ss.TimeArr`, and take it when `due()`. The seeds are dated by the
-    step before the first (`self.ti` is -1 while they are set), so they have the same course.
+    An infection in a step is counted in transmission from the next step, so the infectious course scheduled from it starts
+    there: schedule a move `dur` steps after it at `self.ti + 1 + dur`, in an `ss.TimeArr`, and take it when `due()`. A latent
+    period, which does not transmit, starts halfway through the step, when the infection happened on average:
+    `self.ti + 0.5 + dur`. These make it match the same disease declared, and the ODE (`self.ti + dur` is not wrong, but
+    makes each infectious stay a step shorter: see the user guide on time). The seeds are dated by the step before the
+    first (`self.ti` is -1 while they are set), so they have the same course.
 
     A disease that can be written as states and transitions is shorter declared (see `ss.SIR`), and runs with every solver;
     strains (`ss.Strains`) are only for a declared disease.

@@ -7,7 +7,8 @@ later modules use earlier ones as they are imported.
 The public names are imported by name, so that this file is the list of what `ss.X` is. Each module's
 `__all__` says the same, and is what the API reference shows; the rest of a module is its helpers.
 The three packages differ, each for a reason: `internals/__init__.py` imports nothing, since its modules
-are attached here (`ss.time`, `ss.arrays`, ...); `solvers/__init__.py` imports everything, since the
+are imported here, in order, and reached as `ss.internals.time`, `ss.internals.arrays`, ... (only what users work
+with is at the top level); `solvers/__init__.py` imports everything, since the
 solvers' modules call each other's helpers as `ss.solvers.X`; and `library/__init__.py` re-exports its
 subpackages' classes, so that `ssl.Cholera` works as `ss.SIR` does.
 """
@@ -16,7 +17,7 @@ subpackages' classes, so that `ssl.Cholera` works as `ss.SIR` does.
 def _thread_env():
     """
     Ask for one BLAS thread (see ss.options.blas_threads) before Sciris imports NumPy, which starts them (if something else already has, the options limit them);
-    returns the fewest threads asked for in the environment before Starsim sets its own, which JAX keeps to too (see ss.gradients.jax()), or None
+    returns the fewest threads asked for in the environment before Starsim sets its own, which JAX keeps to too (see ss.internals.gradients.jax()), or None
     """
     import os
     asked = {key:os.getenv(key, '') for key in ['STARSIM_BLAS_THREADS', 'SCIRIS_NUM_THREADS', 'OMP_NUM_THREADS']}
@@ -37,6 +38,7 @@ from .settings import dtypes, options, style
 settings.thread_limit = _limit
 del _limit, _thread_env
 from .utils import ndict, warn, load, save, plot_args, show, return_fig
+from . import internals
 from .internals import errors, debugtools, v3_deprecations
 from .internals.errors import *
 
@@ -90,7 +92,7 @@ from .internals.expressions import par, mother, attr
 from .internals import transitions
 from .internals.transitions import (
     State, states, pars, unborn, dead, outside, stay, on,
-    Transition, move, birth, death, lifetable, immigration, emigration, migration, outcome, fixed_for_life,
+    Transition, move, birth, death, lifetable, immigration, emigration, migration, outcome,
 )
 from .internals import graph, display, progress, dimensions
 from .internals.dimensions import transfer, levels
@@ -103,12 +105,12 @@ from .demographics import Demographics, Births, Deaths, Pregnancy, preterm # Aft
 
 #%% Running: the loop, the sim, and many sims
 from .internals import loop
-from . import data # starsim_data is imported only when this is used
+from .internals import data # starsim_data is imported only when this is used
 from .internals import gradients # JAX is imported only when this is used
 from .solvers.backends import jit
 from .solvers.numba import draws # Draws, for ss.draws.uniform() and ss.draws.next_u() in compiled code (see ss.Dist.key() and ss.Dist.streams())
 from . import sim
-from .simpars import SimPars
+from .internals.simpars import SimPars
 from .sim import Sim, demo
 from .run import MultiSim, parallel
 
@@ -119,9 +121,18 @@ from .converters import import_from, export_to
 fitting = sc.lazyimport('starsim.internals.fitting') # Imported when first used, so that import starsim stays fast
 library = sc.lazyimport('starsim.library')
 
+# The machinery is reached as ss.internals.X (e.g. ss.internals.loop.Loop), so that the top level is what users work with
+_internals = ['debugtools', 'v3_deprecations', 'arrays', 'dists', 'time', 'dates', 'timeline', 'parameters', 'modules', 'conditions',
+              'expressions', 'transitions', 'graph', 'display', 'progress', 'dimensions', 'loop', 'data', 'gradients']
+for _name in _internals:
+    del globals()[_name]
+del _name, _internals
+
 def __getattr__(name):
-    """ A name of Starsim 3's says what replaces it """
-    hint = '' if name.startswith('__') else v3_deprecations.hint(names=name)
+    """ A module of Starsim 3's top level that is internal now says where it is; any other name of Starsim 3's says what replaces it """
+    if name in ['debugtools', 'arrays', 'time', 'timeline', 'parameters', 'modules', 'loop']:
+        raise AttributeError(f'module "starsim" has no attribute "{name}": it is internal, ss.internals.{name}')
+    hint = '' if name.startswith('__') else internals.v3_deprecations.hint(names=name)
     raise AttributeError(f'module "starsim" has no attribute "{name}"{hint}')
 
 # The backend: Rust if it has been built (or asked for by STARSIM_BACKEND), else Numba (see ss.options.backend)

@@ -63,7 +63,10 @@ class Sampler(ss.Analyzer):
             self.genomes.update() # Give this step's infections their genomes
             inf = self.genomes.infection.raw[uids]
             out['infection'] = inf
-            out['haplotype'] = np.where(inf >= 0, self.genomes.rows.haplotype[np.maximum(inf, 0)], -1) if len(inf) else np.array([], dtype=np.int64)
+            haps = np.full(len(inf), -1, dtype=np.int64)
+            has = inf >= 0
+            haps[has] = self.genomes.haplotype(inf[has]) # Numbered as they are sampled
+            out['haplotype'] = haps
         strains = getattr(self.dis, 'strains', None)
         if strains is not None:
             strat = next(s for s in self.sim.groups.strats if s.name == strains.name)

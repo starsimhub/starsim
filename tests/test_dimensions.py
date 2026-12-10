@@ -301,6 +301,24 @@ def test_init_prev_by_agent():
 
 
 @sc.timer()
+def test_mobility_varies():
+    sc.heading('Testing movement between places that changes in time: off by ss.modify(), and on from a date by a time series, as compartments and as agents')
+    def run(solver, away=0.01, off=False):
+        towns = ss.geo.geography(names=['A', 'B'], populations=[12_000, 8_000], x=[0, 20], y=[0, 0])
+        S, I, R = ss.states('S I R')
+        m = ss.Disease(S >> I @ 0.5*I, I >> R @ ss.days(8), init_n=dict(I=ss.by(patch=[10, 0])), name='m').stratify(patch=towns, mobility=ss.geo.gravity(away=away)) # The options of a single dimension beside it
+        mods = ss.modify('m.pars.away', multiply=0) if off else None
+        return ss.Sim(m, interventions=mods, stop=ss.days(60), solver=solver, n_agents=(5000 if solver == 'abm' else None), **kw).run().results.m.R.by('patch').values[-1]
+    for solver in ['ode', 'abm']:
+        assert run(solver)[1] > 0 and run(solver, off=True)[1] == 0, solver # Turned off, no one reaches B
+    late = run('ode', away=ss.timeseries({ss.days(0): 0.0, ss.days(40): 0.01}))
+    assert 0 < late[1] < run('ode')[1] # On only from day 40
+    with pytest.raises(ValueError): # The options go with a single dimension
+        ss.Disease(ss.State('S'), name='d').stratify(patch=['a', 'b'], risk=['lo', 'hi'], mobility=ss.geo.gravity(away=0.01))
+    return
+
+
+@sc.timer()
 def test_places_by_name():
     sc.heading('Testing starting values by place name, and the note for names that are not places')
     def make(init_n=None, init_prev=None, beta=0.3):

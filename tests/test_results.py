@@ -260,6 +260,8 @@ def test_compare_data():
     ss.results.warned_data.clear()
     with pytest.warns(RuntimeWarning, match='subtract one period'): # Weekly data labeled by the end of each week: the last week runs past the run
         ss.results.check_data(sim, pd.DataFrame({'cases': 1.0}, index=pd.Index(np.arange(7, 85, 7), name='time')))
+    with pytest.warns(RuntimeWarning, match='first row'): # Or the first row less than a period after the start
+        ss.results.check_data(sim, pd.DataFrame({'cases': 1.0}, index=pd.Index(np.arange(3, 78, 7), name='time')))
     with warnings.catch_warnings():
         warnings.simplefilter('error', RuntimeWarning)
         ss.results.check_data(sim, pd.DataFrame({'cases': 1.0}, index=pd.Index(np.arange(0, 78, 7), name='time')))
@@ -267,6 +269,9 @@ def test_compare_data():
     # Rows out of order are sorted, and dates read as one column; rows at one time, closer than a step, or with a period left out are said
     df = ss.results.validate_sim_data(dict(date=['15/01/2024', '08/01/2024', '22/01/2024'], cases=[2, 1, 3]))
     assert [str(d) for d in df.index] == ['2024-01-08', '2024-01-15', '2024-01-22'] and list(df.cases) == [1, 2, 3]
+    assert ss.results.validate_sim_data({'Week ending': ['19/01/2025', '26/01/2025'], 'cases': [1, 2]}).index.name == 'Week ending' # A column of dates is the time column, whatever its name
+    with pytest.raises(ValueError, match='no time column'):
+        ss.Sim(diseases=sis(), n_agents=small, start='2025-01-01', stop='2026-01-01', data=pd.DataFrame({'sis.infection': [1, 2]}), verbose=0).init()
     with pytest.raises(ValueError, match='day-first or month-first'):
         ss.results.validate_sim_data(dict(date=['01/02/2024', '01/03/2024'], cases=[1, 2]))
     with pytest.raises(ValueError, match='more than one row'):
@@ -275,6 +280,14 @@ def test_compare_data():
         ss.results.check_data(sim, pd.DataFrame({'cases': 1.0}, index=pd.Index(np.arange(0, 20, 0.5), name='time')), die=True)
     with pytest.warns(RuntimeWarning, match='NaN'):
         ss.results.check_data(sim, pd.DataFrame({'cases': 1.0}, index=pd.Index([0, 7, 14, 28, 35, 42, 49], name='time')))
+    class Plain(ss.Module): # A result with no kind, so a row a week could be a sum over it or a value at its start: a fit needs to be told
+        def init_results(self):
+            super().init_results()
+            self.define_results(ss.Result('cases'))
+    plain = ss.Sim(Plain(), unit='day', stop=28, verbose=0).init()
+    with pytest.raises(ValueError, match='FlowResult'):
+        ss.results.check_data(plain, pd.DataFrame({'cases': 1.0}, index=pd.Index([0, 7, 14], name='time')), die=True)
+    ss.results.check_data(plain, pd.DataFrame({'cases': 1.0}, index=pd.Index([0, 1, 2], name='time')), die=True) # A row a step: the same either way
     return compared
 
 

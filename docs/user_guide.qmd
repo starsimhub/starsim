@@ -8,7 +8,7 @@ authorship:
 
 # User guide
 
-Each page of the user guide covers one topic in full, to read through or to look up as you need it. To learn Starsim from the start, begin with the [tutorials](tutorials.qmd). For the exact arguments of a function, see the [API](api/index.qmd).
+Each page of the user guide covers one topic in full, to read through or to look up as you need it. To learn Starsim from the start, begin with the [tutorials](tutorials.qmd). For the exact arguments of a function, see the [API](api/index.qmd). Where an example has an "Explicit" tab, it is the same model as the first tab, with what Starsim fills in itself written out, unless the text says otherwise.
 
 ## Introduction
 

@@ -93,7 +93,7 @@ class BaseArr(np.lib.mixins.NDArrayOperatorsMixin):
         try:
             return object.__getattribute__(self, 'values').__getattribute__(attr) # Be explicit to avoid possible recursion
         except AttributeError:
-            ss.v3_deprecations.check_attr(type(self), attr) # One of Starsim 3's, e.g. count()
+            ss.internals.v3_deprecations.check_attr(type(self), attr) # One of Starsim 3's, e.g. count()
             raise
 
     def __setattr__(self, attr, value):
@@ -280,7 +280,7 @@ class Arr(BaseArr):
         raw (array): If provided, initialize the array with these raw values
         skip_init (bool): Whether to skip initialization with the People object (used for uid and slot states)
         people (`ss.People`): Optionally specify an initialized People object, used to construct temporary Arr instances
-        mock (int): if provided, initialize the array with the people of a small sim (of `mock` agents, unless `raw` is provided; see `ss.debugtools.mock_sim()`), for testing and debugging
+        mock (int): if provided, initialize the array with the people of a small sim (of `mock` agents, unless `raw` is provided; see `ss.internals.debugtools.mock_sim()`), for testing and debugging
         columns (int/list): if provided, create a 2D array with this many columns (e.g. one per variant), or a list of column names (e.g. `['wildtype', 'mutant']`)
         shared (bool/Arr): if True, the array takes no memory per agent until a value is set (other than by its default, which must be a scalar): until then every agent has the default, and `raw` is a read-only view of it; if an `Arr`, the same with that array's values (as `people.slot` reads `people.uid`)
 
@@ -368,7 +368,7 @@ class Arr(BaseArr):
         # With the people of a small sim, initialize the values
         if mock:
             n_agents = len(raw) if raw is not None else mock
-            self.people = ss.debugtools.mock_people(n_agents)
+            self.people = ss.internals.debugtools.mock_people(n_agents)
             if raw is None:
                 self.init_vals()
             else:
@@ -471,8 +471,8 @@ class Arr(BaseArr):
         Returns:
             A BoolArr with the result of the operation.
         """
-        if not self.initialized and not inplace: # Before the sim exists, this builds a lazy condition instead: see ss.conditions.Cond
-            return ss.conditions.lazy(op, self, other)
+        if not self.initialized and not inplace: # Before the sim exists, this builds a lazy condition instead: see ss.internals.conditions.Cond
+            return ss.internals.conditions.lazy(op, self, other)
         self_raw = self.raw # Always size N
         both_raw = True # Assume this by default
         if isinstance(other, Arr):
@@ -533,8 +533,8 @@ class Arr(BaseArr):
             active = disease.state.isin([State.MILD, State.SEVERE]).uids
             ```
         """
-        if not self.initialized: # Before the sim exists, this builds a lazy condition instead: see ss.conditions.Cond
-            return ss.conditions.from_arr(self).isin(sc.tolist(values))
+        if not self.initialized: # Before the sim exists, this builds a lazy condition instead: see ss.internals.conditions.Cond
+            return ss.internals.conditions.from_arr(self).isin(sc.tolist(values))
         values = np.atleast_1d(sc.toarray(values)) # Normalize scalars/lists/arrays to 1D (matches np.isin for other inputs)
         if values.dtype == object: # A set, dict, or generator is wrapped as a single object, which np.isin would silently treat as no-match; be louder
             errormsg = f'isin() expects a scalar or array-like object (list/tuple/array), not {values}'
@@ -554,9 +554,9 @@ class Arr(BaseArr):
     def _math(self, op, other=None, inplace=False, reverse=False):
         """ Helper function for numeric operations, on the raw arrays (an array of values for the active agents only is spread to their places) """
 
-        if not self.initialized and not inplace and op in ss.conditions.ops: # Before the sim exists, this builds a lazy condition instead, as a comparison does (or, with a typed value, an expression for a rate): see ss.conditions.Cond
-            arr = ss.conditions.from_arr(self)
-            return ss.conditions.Cond.arith(op, other, arr) if reverse else ss.conditions.Cond.arith(op, arr, other)
+        if not self.initialized and not inplace and op in ss.internals.conditions.ops: # Before the sim exists, this builds a lazy condition instead, as a comparison does (or, with a typed value, an expression for a rate): see ss.internals.conditions.Cond
+            arr = ss.internals.conditions.from_arr(self)
+            return ss.internals.conditions.Cond.arith(op, other, arr) if reverse else ss.internals.conditions.Cond.arith(op, arr, other)
         if isinstance(other, (ss.TimePar, ss.date)):
             return NotImplemented # Not implemented here, at least for now. But allow falling back to the other classes if they have an implementation
 
@@ -862,21 +862,18 @@ class Arr(BaseArr):
         dtype = next((dtype for base, dtype in [(BoolArr, ss_bool), (IndexArr, np.int32), (IntArr, ss_int), (FloatArr, ss_float)] if issubclass(cls, base)), self.dtype) # The dtype each kind of array is made with
         return self._derived(self.raw.astype(dtype, copy=copy), cls)
 
-    def true(self):
-        """ Efficiently convert truthy values to UIDs """
+    def false(self):
+        """ The UIDs of the active agents whose values are falsy (on a boolean array, the complement of `.uids`) """
+        return self._where(False)
+
+    def _where(self, value):
+        """ The UIDs of the active agents whose values are truthy (`value=True`, as `.uids`) or falsy """
         if self.ndim > 1: self._uids_error()
         auids = self.auids
         if auids.size >= numba_indexing: # Branchless Numba compaction wins above ~2k elements
-            return uids(nb_true_raw(auids.view(np.ndarray), self.raw, True))
-        return auids[self.values.astype(bool)]
-
-    def false(self):
-        """ Reverse of true(); return UIDs of falsy values """
-        if self.ndim > 1: self._uids_error()
-        auids = self.auids
-        if auids.size >= numba_indexing:
-            return uids(nb_true_raw(auids.view(np.ndarray), self.raw, False))
-        return auids[~self.values.astype(bool)]
+            return uids(nb_true_raw(auids.view(np.ndarray), self.raw, value))
+        vals = self.values.astype(bool)
+        return auids[vals if value else ~vals]
 
     def _uids_error(self):
         errormsg = f'Cannot convert 2D array "{self.name}" to UIDs; use e.g. arr.col(v).uids instead'
@@ -1221,7 +1218,7 @@ class BoolArr(Arr):
         sim = getattr(self.people, 'sim', None)
         if sim is None or not getattr(sim, 'initialized', False):
             return float(self.count_agents())
-        return ss.conditions.count_now(sim, self)
+        return ss.internals.conditions.count_now(sim, self)
 
     @property
     def frac(self):
@@ -1251,8 +1248,8 @@ class BoolArr(Arr):
             out = np.zeros_like(self.raw, dtype=bool)
             out[other] = self.raw[other]
             return self.asnew(out, cls=BoolArr, copy=False)
-        if isinstance(other, ss.conditions.Cond): # A condition, e.g. sir.I & (ss.person.age < 15), as a compartmental run's state takes it
-            return ss.conditions.as_cond(self) & other
+        if isinstance(other, ss.internals.conditions.Cond): # A condition, e.g. sir.I & (ss.person.age < 15), as a compartmental run's state takes it
+            return ss.internals.conditions.as_cond(self) & other
         return self._boolmath('&', other)
 
     def __or__(self, other):
@@ -1261,8 +1258,8 @@ class BoolArr(Arr):
             out = self.raw.copy()
             out[other] = True
             return self.asnew(out, cls=BoolArr, copy=False)
-        if isinstance(other, ss.conditions.Cond): # As for &
-            return ss.conditions.as_cond(self) | other
+        if isinstance(other, ss.internals.conditions.Cond): # As for &
+            return ss.internals.conditions.as_cond(self) | other
         return self._boolmath('|', other)
 
     def __xor__(self, other):
@@ -1276,7 +1273,7 @@ class BoolArr(Arr):
     def __invert__(self):
         """ Bitwise NOT """
         if not self.initialized:
-            return ss.conditions.lazy('~', self)
+            return ss.internals.conditions.lazy('~', self)
         return self.asnew(~self.raw, cls=BoolArr, copy=False)
 
     # For BoolArr instances implement true in-place operators that reuse the memory from the underlying array
@@ -1327,14 +1324,12 @@ class BoolArr(Arr):
 
     @property
     def uids(self):
-        """ Alias to Arr.true """
-        return self.true()
+        """ The UIDs of the active agents for whom it is True """
+        return self._where(True)
 
     def split(self):
-        """ Return UIDs of values that are true and false as separate arrays """
-        t_uids = self.true() # Could be made more performant by doing the loop once, but not heavily used
-        f_uids = self.false()
-        return t_uids, f_uids
+        """ The UIDs of the active agents for whom it is True, and of those for whom it is False """
+        return self._where(True), self._where(False)
 
 
 class BoolState(BoolArr):
@@ -1374,9 +1369,9 @@ class BoolState(BoolArr):
         `preg.P.time_in < ss.weeks(13)` compares like with like; NaN for anyone not in the state
         """
         engine = self._engine('time in state (.time_in)')
-        clock = ss.expressions.Clock([(engine.mod, self.name)])
+        clock = ss.internals.expressions.Clock([(engine.mod, self.name)])
         times = engine.clock_values(clock, uids(np.arange(len(self.raw)))) # The engine's own clock, as p= reads it
-        return ss.time.get_dur_class(engine.sim.unit)(times)
+        return ss.internals.time.get_dur_class(engine.sim.unit)(times)
 
     @property
     def stays(self):
@@ -1398,7 +1393,7 @@ class BoolState(BoolArr):
         left = engine.mod[f'ti_left_{self.name}'].raw.astype(float) if f'ti_left_{self.name}' in engine.mod.__dict__ else np.full(len(entered), np.nan) # When each last left it (see Agents.enter()); not kept for a state that leads to no other
         left[left < entered] = np.nan # Left an earlier stay: still in it, or died in it
         done = ~self.raw & np.isfinite(entered) & np.isfinite(left)
-        return ss.time.get_dur_class(engine.sim.unit)((left[done] - entered[done])*engine.dt)
+        return ss.internals.time.get_dur_class(engine.sim.unit)((left[done] - entered[done])*engine.dt)
 
     def _engine(self, what):
         """ The engine of the declared disease run as agents whose state this is, for `time_in` and `stays` """
@@ -1529,7 +1524,7 @@ class GroupAlive(BoolState):
     `people.alive` in a run without agents: one row per group of people, not one per person
 
     Counting it (`.sum()`, `.count_agents()`) counts agents, which a run without agents does not have, so these raise, as do
-    `.uids` and `.true()`, saying what to use instead: the number of people alive under every solver is `people.n` (or `people.alive.n`).
+    `.uids` and `.false()`, saying what to use instead: the number of people alive under every solver is `people.n` (or `people.alive.n`).
     """
     @property
     def n(self):
@@ -1545,7 +1540,6 @@ class GroupAlive(BoolState):
     def sum(self, *args, **kwargs): self.no_agents('sum()')
     def count_agents(self, *args, **kwargs): self.no_agents('count_agents()')
     def mean(self, *args, **kwargs): self.no_agents('mean()')
-    def true(self): self.no_agents('true()')
     def false(self): self.no_agents('false()')
 
     @property
@@ -1556,7 +1550,7 @@ class GroupAlive(BoolState):
 class Watch:
     """
     The link from a state to the engine that keeps count of who is in it (`BoolState.watch`), which is told of
-    every change to it (see `ss.solvers.Agents.wrote()`). It is never searched for distributions (see `ss.dists.no_dists()`),
+    every change to it (see `ss.solvers.Agents.wrote()`). It is never searched for distributions (see `ss.internals.dists.no_dists()`),
     so the link does not change where they are found, which gives each its random numbers.
     """
     __slots__ = ['engine']

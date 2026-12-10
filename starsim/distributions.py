@@ -1,17 +1,17 @@
 """
 The distributions to choose from: `ss.uniform`, `ss.normal`, `ss.poisson`, and so on, each a random-number-safe `ss.Dist`
 
-These exist so that a model can use any distribution for a parameter or a draw, with the same random numbers for the same agent across scenarios. How they work is in `ss.dists`. As agents, they are drawn for each agent; in a compartmental run, most are read for what they say about the group, such as their mean.
+These exist so that a model can use any distribution for a parameter or a draw, with the same random numbers for the same agent across scenarios. How they work is in `ss.internals.dists`. As agents, they are drawn for each agent; in a compartmental run, most are read for what they say about the group, such as their mean.
 
 Used with: agents and compartments; declared and coded modules
 """
 import inspect
 import numpy as np
 import numba as nb
-import scipy.special as sp_special
 import sciris as sc
 import starsim as ss
 from .internals.dists import Dist, every, inverse, positive, some, sps
+sp_special = sc.lazyimport('scipy.special') # Imported when first used, since only the normal distributions need it
 
 __all__ = ['random', 'uniform', 'normal', 'truncnorm', 'lognormal', 'expon', 'poisson', 'beta_dist', 'nbinom', 'binom', 'randint', 'weibull', 'gamma', 'erlang', 'constant', 'bernoulli', 'choose_n', 'choice', 'histogram', 'multi_random'] # The public names, shown in the API reference; the rest are helpers
 ss_int = ss.dtypes.int
@@ -49,7 +49,7 @@ def candidates(dist, uids):
     """ The UIDs to choose among, for `filter()`: by default, all active agents """
     if uids is None:
         return dist.sim.people.auids
-    elif isinstance(uids, (ss.BoolArr, ss.arrays.IndexArr)):
+    elif isinstance(uids, (ss.BoolArr, ss.internals.arrays.IndexArr)):
         return uids.uids
     return uids
 
@@ -383,7 +383,7 @@ class beta_dist(Dist):
                 super().__init__(distname='beta', dist='beta', mean=mean, std=std, **kwargs)
                 self.given = ('beta_dist', given)
                 return
-            mean, std = ss.dists.to_array(mean), ss.dists.to_array(std)
+            mean, std = ss.internals.dists.to_array(mean), ss.internals.dists.to_array(std)
             a, b = self.shape_pars(mean, std**2, force=force)
         a = sc.ifelse(a, 1.0)
         b = sc.ifelse(b, 1.0)
@@ -612,11 +612,11 @@ class gamma(Dist):
                 errormsg = f'ss.gamma() is given by shape and scale, or by mean and std, not by {sc.strjoin([k for k,v in dict(shape=shape, scale=scale, mean=mean, std=std).items() if v is not None])}'
                 raise ValueError(errormsg)
             given = dict(mean=mean, std=std) | (dict(loc=loc) if loc else {})
-            if callable(mean) or callable(std): # Functions of the agents: converted at each draw, once they are called (see sync_pars())
+            if any(callable(v) or isinstance(v, ss.internals.expressions.Expr) for v in [mean, std]): # Functions of the agents, converted at each draw once they are called (see sync_pars()); or parameters (e.g. ss.par(ss.days(5), bounds=[1, 40])), converted once they have values
                 super().__init__(distname='gamma', dist='gamma', mean=mean, std=std, loc=loc, **kwargs)
                 self.given = ('gamma', given)
                 return
-            shape, scale = self.shape_scale(ss.dists.to_array(mean), ss.dists.to_array(std), loc)
+            shape, scale = self.shape_scale(ss.internals.dists.to_array(mean), ss.internals.dists.to_array(std), loc)
         shape = sc.ifelse(shape, 1.0)
         scale = sc.ifelse(scale, 1.0)
         super().__init__(distname='gamma', dist='gamma', shape=shape, scale=scale, loc=loc, **kwargs)
@@ -637,6 +637,8 @@ class gamma(Dist):
         p = self._pars
         if 'mean' in p:
             if has_function(p): # Only before a draw (e.g. at initialization), which calls them for the agents drawn for first
+                return {}
+            elif any(isinstance(v, ss.internals.expressions.Expr) for v in p.values()): # Parameters, which a declared model draws from a copy with their values (see ss.internals.transitions.numeric_dist())
                 return {}
             p.shape, p.scale = self.shape_scale(p.pop('mean'), p.pop('std'), p.loc)
         return super().sync_pars()
@@ -739,24 +741,24 @@ class bernoulli(Dist):
         """ The inverse of the CDF: False up to 1 - p, True above it (the draws use `rands < p` instead, which is the same distribution) """
         return self.to_scipy().ppf(q).astype(bool)
 
-    def filter(self, uids=None, both=False):
-        """ The agents for whom it is True, or with both=True, those for whom it is True and those for whom it is False
+    def filter(self, uids=None):
+        """ The agents for whom it is True (`split()` gives those for whom it is False too)
 
         Args:
             uids (array): the agents to choose among (default: all active agents)
-            both (bool): if True, return the UIDs for both True and False
+        """
+        uids = candidates(self, uids)
+        return uids[self.rvs(uids)]
+
+    def split(self, uids=None):
+        """ The agents for whom it is True, and those for whom it is False
+
+        Args:
+            uids (array): the agents to choose among (default: all active agents)
         """
         uids = candidates(self, uids)
         bools = self.rvs(uids)
-        return (uids[bools], uids[~bools]) if both else uids[bools]
-
-    def split(self, uids=None):
-        """ Alias to filter(uids, both=True)
-
-        Args:
-            uids (array): the agents to choose among (default: all active agents)
-        """
-        return self.filter(uids=uids, both=True)
+        return uids[bools], uids[~bools]
 
 
 class choose_n(Dist):
@@ -810,26 +812,24 @@ class choose_n(Dist):
         chosen[self._choose(n)] = True
         return chosen
 
-    def filter(self, uids=None, both=False):
-        """ Return the chosen UIDs (sorted), i.e. min(n, len(uids)) of them; if both=True, also return the UIDs not chosen (as ss.bernoulli.filter())
+    def filter(self, uids=None):
+        """ Return the chosen UIDs (sorted), i.e. min(n, len(uids)) of them (`split()` gives those not chosen too)
 
         Args:
             uids (array): the agents to choose among (default: all active agents)
-            both (bool): if True, also return the UIDs not chosen
         """
         uids = candidates(self, uids)
-        chosen = ss.uids(np.sort(uids[self._choose(uids)]))
-        if both:
-            return chosen, ss.uids(uids).remove(chosen)
-        return chosen
+        return ss.uids(np.sort(uids[self._choose(uids)]))
 
     def split(self, uids=None):
-        """ Alias to filter(uids, both=True)
+        """ The chosen UIDs (sorted), and those not chosen
 
         Args:
             uids (array): the agents to choose among (default: all active agents)
         """
-        return self.filter(uids=uids, both=True)
+        uids = candidates(self, uids)
+        chosen = self.filter(uids)
+        return chosen, ss.uids(uids).remove(chosen)
 
     def _choose(self, n):
         """ Return the indices of the chosen agents (n can be UIDs or a size); see filter() """
@@ -1004,7 +1004,7 @@ class histogram(Dist):
         pdf = pdf/np.sum(pdf*widths)
         super().__init__(distname='histogram', **kwargs)
         self.cdf_bins = (np.hstack([0.0, np.cumsum(pdf*widths)]), bins.astype(float)) # For ppf()
-        self.hist = (values, bins, density) # As given (not in pars): for copies, see ss.transitions.numeric_dist()
+        self.hist = (values, bins, density) # As given (not in pars): for copies, see ss.internals.transitions.numeric_dist()
         self.parts = None # One histogram for each group, see by_group()
         return # Draws by UID are one uniform per slot through the inverse CDF (ppf()), so the same in every scenario
 

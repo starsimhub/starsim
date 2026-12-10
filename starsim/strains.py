@@ -160,7 +160,7 @@ class Strain:
     def cond(self):
         """ The people who carry the strain (by the level of the disease's strain dimension they are at) """
         st = self.strains
-        return ss.conditions.Cond('dim', st.name).isin([label for label,s in zip(st.labels, st.sets) if self.index in s])
+        return ss.internals.conditions.Cond('dim', st.name).isin([label for label,s in zip(st.labels, st.sets) if self.index in s])
 
     def __and__(self, other):  return self.cond & as_cond(other)
     def __rand__(self, other): return as_cond(other) & self.cond
@@ -422,7 +422,7 @@ class Strains:
         return None
 
     def _strat(self):
-        """ The strain dimension that runs the strains (see `ss.dimensions.Strat`) """
+        """ The strain dimension that runs the strains (see `ss.internals.dimensions.Strat`) """
         n = len(self.sets)
         split = np.zeros(n)
         if self.fraction_sets is not None:
@@ -438,14 +438,14 @@ class Strains:
         if self.transmit == 'each' and self.max_strains > 1: # Each strain at its own rate: a set is as infectious as all of its strains
             rel = self.values.rel_trans if 'rel_trans' in self.values else np.ones(len(self.names))
             adjust['rel_trans'] = np.array([rel[list(s)].sum() for s in self.sets])
-        strat = ss.dimensions.Strat(self.name, list(self.labels), fractions=split, adjust=adjust, kind='strain')
+        strat = ss.internals.dimensions.Strat(self.name, list(self.labels), fractions=split, adjust=adjust, kind='strain')
         if self.fractions is None and self.fraction_sets is None:
             strat.guessed['fractions'] = 'equal between the strains'
         strat.strains = self
         return strat
 
     def describe(self, graph, out):
-        """ The strains of a disease, as rows of its description (`out`, an `ss.display.Description`): how they are run, their values, and the protection between them """
+        """ The strains of a disease, as rows of its description (`out`, an `ss.internals.display.Description`): how they are run, their values, and the protection between them """
         sets = f'sets of up to {self.max_strains} carried at once ({sc.strjoin(self.labels)}), a new strain replacing the oldest once full' if self.max_strains > 1 else 'one carried at a time'
         carriers = self._carriers(graph)
         out.add('strains', f'{sc.strjoin(self.names)} ("{self.name}"): one course; {sets}; carried in {sc.strjoin(carriers)}')
@@ -510,7 +510,7 @@ def attach(dis, strains):
         strat.init_carriage(strains)
     graph.strats.append(strat)
     if not hasattr(dis, strains.name): # So the strains can be used in a condition, e.g. who=tb.strain == 'RIF'
-        dis.setattribute(strains.name, ss.conditions.Cond('dim', strains.name))
+        dis.setattribute(strains.name, ss.internals.conditions.Cond('dim', strains.name))
     dis.strains = strains
     return
 
@@ -569,7 +569,7 @@ def prepare(strains, trs):
                         Q[l, strains.level_of(left)] += np.prod([1 - c[j] if j in left else c[j] for j in s])
                 Q[l] = Q[l]/Q[l].sum() if Q[l].sum() > 0 else np.eye(L)[l]
             tr.per_given = dict(p=given)
-            tr.p = [ss.expressions.as_expr(ss.by(**{strains.name:none.tolist()})), None]
+            tr.p = [ss.internals.expressions.as_expr(ss.by(**{strains.name:none.tolist()})), None]
             named = isinstance(given, str) and name in strains.values # Values by the transition's name multiply its rate when the chances are named values; with a number, they multiply the chances instead
             tr.level_mult = strains._level_values(name) if named else None # No multiplier of its rate, so one with no rate (when=) can still take it
         tr.move = sc.obj({strains.name:('matrix', tuple(map(tuple, Q.tolist())))})
@@ -580,7 +580,7 @@ def refuse_by_strain(strat, tr, val, what):
     """ A value by strain in a transmission (its rate, or a modifier's amount on it) would be read for the people it infects, who carry no strain yet, so it would change nothing: refused """
     if strat is None or not tr.contact:
         return
-    for part in ss.expressions.nodes(val):
+    for part in ss.internals.expressions.nodes(val):
         by = part.value if isinstance(part, ss.par) else part
         if isinstance(by, ss.by) and strat.name in by.dims:
             raise ValueError(f'{what} is by "{strat.name}", but a transmission is worked out for the people it infects, who carry no strain yet, so it would apply to none.\n'

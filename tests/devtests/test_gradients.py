@@ -137,7 +137,7 @@ def test_parallel_pars():
             msim = ss.parallel(sim, pars=dict(beta=betas*2))
         n_I = msim.results.sir.I.values[:3]
         assert (msim.sims[0].diseases.sir.engine.jax_run is not None) == bool(jax)
-        assert msim.run_pars.beta.tolist() == betas*2
+        assert msim.runs.beta.tolist() == betas*2
         assert np.allclose(n_I, singles, rtol=1e-9), f'runs (jax={jax}) differ from single runs'
     return msim
 
@@ -173,18 +173,20 @@ def test_several_values():
     assert ld.names == ['beta[a]', 'beta[b]', 'beta[c]']
     fd = [(ld(ld.x0 + 1e-6*e) - ld(ld.x0 - 1e-6*e))/2e-6 for e in np.eye(3)]
     assert np.allclose(ld.grad(ld.x0), fd, rtol=1e-5)
+    jax = ss.internals.gradients.jax()
+    assert np.allclose(jax.grad(ld.fn)(ld.x0), fd, rtol=1e-4) and jax.hessian(ld.fn)(ld.x0).shape == (3, 3) # Composes with JAX's own functions, which it turns 64-bit
     x = ld.x0*1.1
     out = {}
     for name,rmin,ckpt in [('forward', np.inf, np.inf), ('reverse', 0, np.inf), ('checkpointed', 0, 0)]:
-        reverse_min, checkpoint_bytes = ss.fitting.reverse_min, ss.gradients.checkpoint_bytes
-        ss.fitting.reverse_min, ss.gradients.checkpoint_bytes = rmin, ckpt
+        reverse_min, checkpoint_bytes = ss.fitting.reverse_min, ss.internals.gradients.checkpoint_bytes
+        ss.fitting.reverse_min, ss.internals.gradients.checkpoint_bytes = rmin, ckpt
         try:
             problem = ss.fitting.Problem(sim, likelihood=dict(infection=ss.poisson()), verbose=0)
             out[name] = problem.with_gradient(x)
             if name == 'reverse': # With more substeps than at the start: taken again with more
                 out['more'] = problem.with_gradient(x*2)
         finally:
-            ss.fitting.reverse_min, ss.gradients.checkpoint_bytes = reverse_min, checkpoint_bytes
+            ss.fitting.reverse_min, ss.internals.gradients.checkpoint_bytes = reverse_min, checkpoint_bytes
     for name in ['reverse', 'checkpointed']:
         assert np.isclose(out[name][0], out['forward'][0], rtol=1e-10) and np.allclose(out[name][1], out['forward'][1], rtol=1e-8), name
     assert np.isclose(out['more'][0], problem.objective(x*2), rtol=1e-8)

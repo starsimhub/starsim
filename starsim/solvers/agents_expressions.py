@@ -40,7 +40,7 @@ class Expressions:
 
     def eval(self, expr):
         """
-        Evaluate an expression, as `ss.expressions.evaluate()` does, from a function of it made the first time it is
+        Evaluate an expression, as `ss.internals.expressions.evaluate()` does, from a function of it made the first time it is
         evaluated (see `compile()`), so that each step does only the arithmetic and reads the values
         """
         entry = self.compiled.get(id(expr))
@@ -53,7 +53,7 @@ class Expressions:
     def compile(self, expr):
         """
         An expression as a function of no arguments that evaluates it for the agents being evaluated, with what to do at each
-        part decided once, rather than at each step. It gives the same numbers as `ss.expressions.evaluate()`, and:
+        part decided once, rather than at each step. It gives the same numbers as `ss.internals.expressions.evaluate()`, and:
 
         - a part that has one value for each group (made of numbers, values in time, values by the sim's dimensions, and counts:
           see `groupwise()`) is worked out for the groups, and then taken for each agent from their group, which is much less
@@ -63,7 +63,7 @@ class Expressions:
         - a part evaluated again for the same agents while `self._memo` is kept (e.g. the factor that the terms of a transmission share)
           is taken from it.
         """
-        E = ss.expressions
+        E = ss.internals.expressions
         if not isinstance(expr, (E.BinOp, E.Func)):
             return self.compile_leaf(expr)
         if self.gated(expr): # Only a product can be
@@ -74,7 +74,7 @@ class Expressions:
 
     def compile_op(self, expr, compile=None):
         """ Arithmetic or a NumPy function of the parts of an expression, each made with `compile` (by default `compile()`) """
-        E = ss.expressions
+        E = ss.internals.expressions
         compile = compile or self.compile
         if isinstance(expr, E.Func):
             args = [compile(arg) for arg in expr.args]
@@ -98,22 +98,22 @@ class Expressions:
 
     def compile_leaf(self, expr):
         """ A part of an expression with no arithmetic in it: a parameter, a count, a property of people, ... """
-        E = ss.expressions
+        E = ss.internals.expressions
         if isinstance(expr, E.par):
             return lambda: self.value(expr)
         elif isinstance(expr, E.Count):
             return lambda: self.count_expr(expr)
-        elif isinstance(expr, ss.transitions.State):
+        elif isinstance(expr, ss.internals.transitions.State):
             return lambda: self.exposure(expr)
         elif isinstance(expr, E.Prop):
             return lambda: self.prop(expr.cond)
-        elif isinstance(expr, ss.conditions.Cond):
+        elif isinstance(expr, ss.internals.conditions.Cond):
             return lambda: self.prop(expr)
         elif isinstance(expr, E.Clock):
             return lambda: self.clock(expr)
         elif isinstance(expr, E.attr):
             return lambda: self.attr(expr)
-        return lambda: ss.expressions.evaluate(expr, self) # Anything else (a fraction of a row, a mother's value) as it evaluates itself
+        return lambda: ss.internals.expressions.evaluate(expr, self) # Anything else (a fraction of a row, a mother's value) as it evaluates itself
 
     def memoized(self, expr, func):
         """ A part of an expression, as a function, whose value is kept in `self._memo`, while it is kept, for the same agents and the same route and strain """
@@ -136,14 +136,14 @@ class Expressions:
         the sim's dimensions (`ss.by`, not read from each person), and counts and exposures of this module's own states. Not a property of
         people, an attribute, a clock, a function (which may give a value for each agent), or a parameter spread across people.
         """
-        E = ss.expressions
+        E = ss.internals.expressions
         if isinstance(expr, E.BinOp):
             return self.groupwise(expr.a) and self.groupwise(expr.b)
         elif isinstance(expr, E.Func):
             return all(self.groupwise(arg) for arg in expr.args)
         elif isinstance(expr, E.Count):
             return not self.split_states(expr.states)[1] # Another module's states are counted by its engine
-        elif isinstance(expr, ss.transitions.State):
+        elif isinstance(expr, ss.internals.transitions.State):
             return True
         elif isinstance(expr, E.par):
             raw = expr.raw
@@ -153,7 +153,7 @@ class Expressions:
                 return self.groupwise(raw)
             elif isinstance(raw, ss.by):
                 return type(raw) is ss.by and not raw.on_people(self.sim) and self.derived_strat(raw) is None
-            elif isinstance(raw, ss.parameters.TimeValue):
+            elif isinstance(raw, ss.internals.parameters.TimeValue):
                 return True
             return not callable(raw)
         return False
@@ -164,10 +164,10 @@ class Expressions:
         agent being evaluated from their group: the same numbers, since each agent's is the same arithmetic on the same values. Worked out
         for the agents instead where a group's value is not what an agent's is (on a route, while drawing, or with modifiers of its parameters)
         """
-        E = ss.expressions
+        E = ss.internals.expressions
         plain = self.memoized(expr, self.compile_op(expr, compile=self.compile_plain))
         leaves = expr.leaves
-        if not any(isinstance(leaf, (E.Count, ss.transitions.State)) or (isinstance(leaf, E.par) and isinstance(leaf.raw, ss.by)) for leaf in leaves):
+        if not any(isinstance(leaf, (E.Count, ss.internals.transitions.State)) or (isinstance(leaf, E.par) and isinstance(leaf.raw, ss.by)) for leaf in leaves):
             return plain # Numbers for everyone, so nothing is gained
         names = [leaf.name for leaf in leaves if isinstance(leaf, E.par) and leaf.name and not leaf.literal]
         modname = self.mod.name
@@ -188,7 +188,7 @@ class Expressions:
 
     def compile_plain(self, expr):
         """ As `compile()`, for the parts inside a part worked out by group (see `compile_grouped()`), which are made as they are """
-        E = ss.expressions
+        E = ss.internals.expressions
         if isinstance(expr, (E.BinOp, E.Func)):
             return self.compile_op(expr, compile=self.compile_plain)
         return self.compile_leaf(expr)
@@ -199,21 +199,21 @@ class Expressions:
         conds = [f for f in factors if self.is_condition(f)]
         if not conds:
             return False
-        funcs = [leaf for f in factors if not self.is_condition(f) for leaf in f.leaves if isinstance(leaf, ss.expressions.par) and callable(leaf.raw) and not isinstance(leaf.raw, (ss.parameters.TimeValue, ss.Dist))]
+        funcs = [leaf for f in factors if not self.is_condition(f) for leaf in f.leaves if isinstance(leaf, ss.internals.expressions.par) and callable(leaf.raw) and not isinstance(leaf.raw, (ss.internals.parameters.TimeValue, ss.Dist))]
         return bool(funcs)
 
     @staticmethod
     def product_factors(expr):
         """ The factors of a product, in order (e.g. `[a, b, c]` for `a*b*c`) """
-        if isinstance(expr, ss.expressions.BinOp) and expr.op == '*':
+        if isinstance(expr, ss.internals.expressions.BinOp) and expr.op == '*':
             return Expressions.product_factors(expr.a) + Expressions.product_factors(expr.b)
         return [expr]
 
     @staticmethod
     def is_condition(expr):
         """ Whether a part of an expression is a condition, which is 1 or 0 for each person (not a property, e.g. `ss.person.age`, which is its value) """
-        cond = expr.cond if isinstance(expr, ss.expressions.Prop) else expr
-        return isinstance(cond, ss.conditions.Cond) and (cond.op in ss.conditions.comparisons or cond.op in ['&', '|', '~', 'isin', 'state'])
+        cond = expr.cond if isinstance(expr, ss.internals.expressions.Prop) else expr
+        return isinstance(cond, ss.internals.conditions.Cond) and (cond.op in ss.internals.conditions.comparisons or cond.op in ['&', '|', '~', 'isin', 'state'])
 
     def compile_gated(self, expr):
         """
@@ -245,7 +245,7 @@ class Expressions:
 
     def engine_of(self, module, what):
         """ The engine of a module that something (`what`, as said if it is not in the sim) belongs to: this one, or another declared module's, by its name (else its default name) """
-        name = ss.conditions.modname(module)
+        name = ss.internals.conditions.modname(module)
         engine = self if name in [None, self.mod.name] else getattr(ss.utils.find_module(self.sim.declared, name), 'engine', None)
         if engine is None:
             errormsg = f'{what} belongs to the module "{name}", which is not in the sim'
@@ -267,11 +267,11 @@ class Expressions:
         if who.any():
             moms = ss.uids(parent[who])
             x = expr.x
-            if isinstance(x, ss.conditions.Cond): # A value (e.g. ss.person.age) is read as it is, and a condition as 1/0
+            if isinstance(x, ss.internals.conditions.Cond): # A value (e.g. ss.person.age) is read as it is, and a condition as 1/0
                 vals = x.eval(self.selector)
                 numeric = isinstance(vals, np.ndarray) and vals.dtype != bool and vals.shape == self.selector.shape
                 vals = vals[moms] if numeric else self.selector.to_selection(vals, x)[moms]
-            elif callable(x) and not isinstance(x, ss.expressions.Expr):
+            elif callable(x) and not isinstance(x, ss.internals.expressions.Expr):
                 vals = self.selector.select(x)[moms]
             else:
                 vals = np.broadcast_to(np.asarray(self.eval_for(x, moms), dtype=float), len(moms))
@@ -291,7 +291,7 @@ class Expressions:
                 errormsg = f'{clock} was not known when the sim was built, so the time of entering the set was not kept; make it before the sim'
                 raise ValueError(errormsg)
             arr = mod[self.sets[key]]
-        if isinstance(arr, ss.arrays.Unkept):
+        if isinstance(arr, ss.internals.arrays.Unkept):
             errormsg = f'{clock} reads the time of entering {names[0]}, which was not kept since no clock of it was known when the sim was built; make the clock before the sim, or make the sim with ss.Sim(..., solver=ss.solvers.abm(keep_times=True))'
             raise ValueError(errormsg)
         start = np.asarray(arr.raw[uids], dtype=float)
@@ -375,7 +375,7 @@ class Expressions:
         if isinstance(value, ss.Dist):
             return np.asarray(self.draw(self.attr_dists[id(value)], uids), dtype=float)
         with self.evaluating(drawing=True):
-            return self.values_for(ss.expressions.as_expr(value), uids)
+            return self.values_for(ss.internals.expressions.as_expr(value), uids)
 
     def draw_traits(self, uids):
         """ The traits of agents who have just been made (or placed at the start), and their derived attributes from them """
@@ -502,7 +502,7 @@ class Expressions:
             for tr,src,dst in paths.get(state.name, []):
                 self.new_round(tr.name) # One for each transition, as each can set an attribute again
                 arr = mod[f'ti_{src}']
-                kept = not isinstance(arr, ss.arrays.Unkept) # Not kept if nothing reads the time of entering it, which then this cannot either
+                kept = not isinstance(arr, ss.internals.arrays.Unkept) # Not kept if nothing reads the time of entering it, which then this cannot either
                 if kept:
                     before = np.asarray(arr.raw[uids]).copy()
                     arr[uids] = 0

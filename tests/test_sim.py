@@ -2,6 +2,7 @@
 Test the sim: making it, its modules and their names, settings, saving, and the loop that runs it
 """
 import gc
+import threading
 import weakref
 import pytest
 import warnings
@@ -21,14 +22,12 @@ def test_api():
     """ The ways of making the same sim give the same sim, with simple or complex inputs """
     s1 = ss.demo(plot=False)
     s2 = ss.Sim(diseases=dict(type='sir', beta=0.03), networks='random').run() # Strings, as a dict of parameters
-    s3 = ss.Sim(dict(diseases=ss.SIR(beta=ss.perday(0.03)), networks=ss.RandomNet())).run() # Objects (a module's name seeds its random numbers, so the network is not held in a variable, which would name it)
-    assert ss.debugtools.check_sims_match(s1, s2, s3), 'Sims should match'
+    s3 = ss.Sim(ss.SIR(beta=ss.perday(0.03)), ss.RandomNet()).run() # Objects, sorted by kind (a module's name seeds its random numbers, so the network is not held in a variable, which would name it)
+    assert ss.internals.debugtools.check_sims_match(s1, s2, s3), 'Sims should match'
     kw = dict(n_agents=n_agents, networks='random')
     s4 = ss.Sim(diseases=dict(type='sir', dur_inf=10), **kw).run() # A scalar duration is in the unit of its default, days
     s5 = ss.Sim(diseases=dict(type='sir', dur_inf=ss.days(10)), **kw).run()
-    assert ss.debugtools.check_sims_match(s4, s5), 'Sims should match'
-    sim = ss.Sim(dict(diseases='sir', networks='random', n_agents=100), diseases=ss.SIS(), verbose=0).init() # A keyword wins over a dict of parameters
-    assert list(sim.diseases.keys()) == ['sis']
+    assert ss.internals.debugtools.check_sims_match(s4, s5), 'Sims should match'
 
     def jump_age(sim):
         if sim.ti == 20:
@@ -43,18 +42,22 @@ def test_api():
         demographics = [ss.Births(birth_rate=ss.peryear(0.02)), dict(type='deaths', death_rate=ss.peryear(0.02))],
         interventions = jump_age,
     )
-    s1 = ss.Sim(pars1).run()
-    s2 = ss.Sim(ss.SimPars(n_agents=1000, verbose=0, stop=2020, dt=ss.months(1)),
+    s1 = ss.Sim(**pars1).run()
+    s2 = ss.Sim(n_agents=1000, verbose=0, stop=2020, dt=ss.months(1),
         networks = ss.ndict(ss.RandomNet(name='random1', n_contacts=6), ss.RandomNet(name='random2', n_contacts=4)),
         diseases = ss.ndict(ss.SIR(dur_inf=ss.expon(mean=ss.years(6.0))), ss.SIS(beta=ss.prob(0.07, 'year'), init_prev=0.1)),
         demographics = ss.ndict(ss.Births(birth_rate=ss.peryear(0.02)), ss.Deaths(death_rate=ss.peryear(0.02))),
         interventions = ss.ndict(ss.Intervention.from_func(jump_age, name='jump')), # The same, named
     ).run()
-    assert ss.debugtools.check_sims_match(s1, s2), 'Sims should match'
+    assert ss.internals.debugtools.check_sims_match(s1, s2), 'Sims should match'
 
     sir = ss.SIR()
-    s4 = ss.Sim(sir, networks='random', pars=dict(start=2000, dur=2, n_agents=200, verbose=0, beta=0.2), n_agents=300) # Settings and the model's parameters in pars=, told apart by name; a keyword wins
+    s4 = ss.Sim(sir, networks='random', pars=dict(beta=0.2), start=2000, dur=2, n_agents=300, verbose=0) # The model's parameters in pars=, the settings by keyword
     assert s4.pars.n_agents == 300 and s4.pars.dur == 2 and s4._par_values == dict(beta=0.2)
+    with pytest.raises(KeyError, match='setting of the sim'): # Never a setting in pars=
+        ss.Sim(sir, networks='random', pars=dict(n_agents=200), verbose=0).init()
+    with pytest.raises(TypeError, match='no standard kind'): # custom= is for modules of no standard kind
+        ss.Sim(custom=[sir, ss.RandomNet()]).init()
     assert ss.Sim(sir, beta=0.1)._par_values == dict(beta=0.1) # A parameter of the model as a keyword, as in pars=
     assert len(ss.Sim(n_agents=100, networks=[['random', 'sexual'], 'prenatal'], demographics='pregnancy', verbose=0).init().networks) == 3 # One level of nested lists
     return s1
@@ -169,7 +172,12 @@ def test_pars():
         sir = ssl.AgentSIR(init_prev=0.05, dur_inf=6, p_death=0)
     assert isinstance(sir.pars.init_prev, ss.bernoulli) and sir.pars.init_prev.pars.p == 0.05
     assert isinstance(sir.pars.dur_inf, ss.lognormal) and sir.pars.dur_inf.pars.mean == ss.years(6) # In the unit of the default
-    assert ss.SexualNet(dur=ss.days(15)).pars.dur == ss.days(15) and isinstance(ss.RandomNet(n_contacts=dict(type='poisson', mean=4)).pars.n_contacts, ss.poisson)
+    sir.pars.init_prev = 0.01 # Set directly, as by update(): its probability
+    assert isinstance(sir.pars.init_prev, ss.bernoulli) and sir.pars.init_prev.pars.p == 0.01
+    net = ss.SexualNet(dur=ss.days(15)) # A single duration replaces the default's, as set directly
+    net.pars.dur = ss.days(20)
+    assert net.pars.dur == ss.days(20) and isinstance(ss.SexualNet(dur=ss.lognormal(mean=ss.years(2), std=ss.years(1))).pars.dur, ss.lognormal)
+    assert isinstance(ss.RandomNet(n_contacts=dict(type='poisson', mean=4)).pars.n_contacts, ss.poisson)
     sir.pars.dur_inf.set(mean=8) # Keeps the standard deviation, and the unit
     assert sir.pars.dur_inf.pars.mean == ss.years(8)
 
@@ -283,13 +291,15 @@ def test_module_order():
     sim.loop.insert(sim.networks.net, label='first.step') # Moved to just after the first module's step
     sim.run()
     assert log[:3] == ['first', 'net', 'last'] and len(sim.custom) == 2 and len(sim.networks) == 1 # Still found by kind
-    sim = ss.Sim(Mark(name='a'), custom=[Mark(name='b'), ss.SIR()], n_agents=100, verbose=0).init() # custom= keeps them where they are given
-    assert list(sim.custom.keys()) == ['a', 'b', 'sir'] and not len(sim.diseases)
+    sim = ss.Sim(Mark(name='a'), custom=[Mark(name='b')], n_agents=100, verbose=0).init()
+    assert list(sim.custom.keys()) == ['a', 'b']
+    with pytest.raises(TypeError, match='no standard kind'): # A disease given as custom= would run as no disease
+        ss.Sim(custom=ss.SIR(), verbose=0).init()
     return sim
 
 
 def test_given_modules():
-    """ Modules given to a sim are copied, or not (copy_inputs=False), and sorted by kind when the sim is made; sim.<name> while initializing """
+    """ Modules given to a sim are copied, or run themselves (copy=False), and sorted by kind when the sim is made; sim.<name> while initializing """
     class Status(ss.Module):
         def __init__(self, **kwargs):
             super().__init__(**kwargs)
@@ -308,9 +318,35 @@ def test_given_modules():
     assert sim.reader.other is sim.status
     with pytest.raises(ValueError): # The one given is not the one that ran
         (mod.status == 0).uids
-    mod = Status(name='status')
-    sim = ss.Sim(mod, n_agents=10, start=2000, stop=2002, verbose=0, copy_inputs=False).run()
+    mod = Status(name='status', copy=False)
+    sim = ss.Sim(mod, n_agents=10, start=2000, stop=2002, verbose=0).run()
     assert sim.status is mod and len((mod.status == 0).uids) == 10
+    runs_itself = lambda copy, copy_inputs: (mod := Status(name='status', copy=copy)) is ss.Sim(mod, n_agents=10, copy_inputs=copy_inputs, verbose=0).init().status
+    assert runs_itself(None, copy_inputs=False) # As the sim says
+    assert runs_itself(False, copy_inputs=True) # The module's own copy= overrides the sim's
+    assert not runs_itself(True, copy_inputs=False)
+
+    # With copy=False, only the first sim runs it: a rerun or sim.new() runs a copy, and another sim raises, as for any module a sim has initialized
+    kw = dict(networks=ss.RandomNet(), n_agents=500, stop=ss.days(30), verbose=0)
+    sir = ss.SIR(beta=0.02, copy=False)
+    s1 = ss.Sim(sir, **kw).run()
+    assert s1.diseases.sir is sir and np.array_equal(s1.new().run().results.sir.I, sir.results.I)
+    for used in [sir, s1.networks[0]]:
+        with pytest.raises(ValueError, match='make it again'):
+            ss.Sim(used, **kw)
+
+    class Ext(ss.Module): # An object that can't be copied: built in init_post(), or the module is run itself, once
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.lock = threading.Lock()
+        def step(self):
+            pass
+    with pytest.raises(ValueError, match='init_post'):
+        ss.Sim(Ext(), n_agents=10, verbose=0)
+    ext = Ext(copy=False)
+    ss.Sim(ext, n_agents=10, verbose=0).run()
+    with pytest.raises(ValueError, match='make it again'):
+        ss.Sim(ext, n_agents=10, verbose=0)
 
     sim = ss.Sim(ss.SIR(), [ss.RandomNet(), Status(name='status')], diseases=ss.SIS(), n_agents=10, verbose=0) # After those given by keyword
     assert [d.name for d in sim.pars.diseases] == ['sis', 'sir'] and len(sim.pars.networks) == 1 and len(sim.pars.modules) == 1
@@ -378,12 +414,12 @@ def test_module_names():
 
 #%% Solvers and what a run says
 
-def test_ode_map():
-    """ The ODE's map integrator: each step whole, 1 - exp(-rate*dt) of each compartment leaving it, shared by rate, the rates as at the start of the step; compiled """
+def test_ode_discrete():
+    """ The ODE's discrete-time model: each step whole, 1 - exp(-rate*dt) of each compartment leaving it, shared by rate, the rates as at the start of the step; compiled """
     S, I, R, D = ss.states(4)
     beta, gamma, mu, dt = 0.4, 0.1, 0.02, 2.0
     dis = ss.Disease(S >> I @ ss.perday(beta)*I.frac, I >> R @ ss.perday(gamma), I >> D @ ss.perday(mu), init=dict(S=0.99, I=0.01), name='x')
-    sim = ss.Sim(dis, total_pop=1.0, unit='day', dt=ss.days(dt), stop=ss.days(60), verbose=0, solver=ss.solvers.ode(integrator='map'))
+    sim = ss.Sim(dis, total_pop=1.0, unit='day', dt=ss.days(dt), stop=ss.days(60), verbose=0, solver=ss.solvers.ode(integrator='discrete'))
     sim.init()
     assert sim._compiled_reason() is None and sim.solver.substeps == 1
     sim.run()
@@ -396,11 +432,21 @@ def test_ode_map():
         expect.append(s)
     assert np.allclose(sim.results.x.S.values, expect, rtol=1e-12, atol=0)
     assert np.isclose(sim.results.x.D.values[-1], d, rtol=1e-12)
-    run = lambda step, n: ss.Sim(dis, total_pop=1.0, unit='day', dt=ss.days(step), stop=ss.days(60), verbose=0, solver=ss.solvers.ode(integrator='map', substeps=n)).run().results.x.S.values
-    assert np.allclose(run(dt, 2), run(dt/2, 1)[::2], rtol=1e-12, atol=0) # With substeps, each substep is taken as the map (exponential Euler)
+    run = lambda step, n: ss.Sim(dis, total_pop=1.0, unit='day', dt=ss.days(step), stop=ss.days(60), verbose=0, solver=ss.solvers.ode(integrator='discrete', substeps=n)).run().results.x.S.values
+    assert np.allclose(run(dt, 2), run(dt/2, 1)[::2], rtol=1e-12, atol=0) # With substeps, each substep is taken this way (exponential Euler)
     ode = ss.Sim(dis, total_pop=1.0, unit='day', dt=ss.days(dt), stop=ss.days(60), verbose=0, solver='ode').run().results.x.S.values
     assert np.abs(run(dt, 50) - ode).max() < 0.1*np.abs(run(dt, 1) - ode).max() # More substeps approach the ODE
     return sim
+
+
+def test_abm_discrete():
+    """ Agents as a discrete-time model, `ss.solvers.abm(stepping='wholestep')`, are on average the ODE's, `ss.solvers.ode(integrator='discrete')`, whose final size differs from the continuous-time ODE's by 6% here """
+    S, E, I, R = ss.states('S E I R')
+    dis = ss.Disease(S >> E @ ss.perday(0.4)*I.frac, E >> I @ ss.days(4), I >> R @ ss.perday(0.2), init=dict(S=0.99, I=0.01), name='x')
+    final = lambda solver, **kw: ss.Sim(dis, unit='day', stop=150, verbose=0, solver=solver, **kw).run().results.x.R.values[-1]
+    ode = final(ss.solvers.ode(integrator='discrete'), total_pop=1.0)
+    assert abs(final(ss.solvers.abm(stepping='wholestep'), n_agents=20_000)/20_000/ode - 1) < 0.02
+    return
 
 
 
@@ -417,7 +463,7 @@ def test_solver_options():
     for make_solver in [lambda: ss.solvers.gillespie(substeps=2), lambda: ss.solvers.tau(foo=1)]: # An option a solver has none of is not dropped
         with pytest.raises(TypeError):
             make_solver()
-    assert ss.solvers.ode(integrator='map').substeps == 1 and ss.solvers.ode(integrator='map', substeps=3).substeps == 3 # The map takes each step whole unless given substeps
+    assert ss.solvers.ode(integrator='discrete').substeps == 1 and ss.solvers.ode(integrator='discrete', substeps=3).substeps == 3 # The discrete-time model takes each step whole unless given substeps
     named = ss.solvers.abm(stepping='midstep') # A step named as the default still overrides a module's suggested step, so it is not the same as abm()
     assert named != ss.solvers.abm() and repr(named) == "ss.solvers.abm(stepping='midstep')" and ss.solvers.abm(stepping='events') == ss.solvers.abm(stepping='events')
     agents = ss.Sim(make(), solver='abm', n_agents=500, total_pop=5000, unit='day', stop=5, verbose=0).init()
@@ -436,7 +482,7 @@ def test_engine_rules():
             return ['the clinic keeps a list of names']
     class Survey(ss.Analyzer):
         def agent_reasons(self, sim):
-            return [ss.modules.Preference('the survey samples people')]
+            return [ss.internals.modules.Preference('the survey samples people')]
     kw = dict(diseases=ss.SIR(), stop=2002, verbose=0)
     sim = ss.Sim(interventions=Clinic(), **kw).init()
     assert isinstance(sim.solver, ss.solvers.abm) and sim.solver_reason == 'the clinic keeps a list of names'
@@ -501,12 +547,12 @@ def test_notes():
 def test_loop():
     """ A manual run matches an automatic one, and a run split in two; every module sees the step's time index; insertions run once per step; profiling """
     pars = dict(dur=ss.years(5), dt=ss.weeks(1), n_agents=100, diseases='sis', networks='random', rand_seed=1, verbose=0)
-    s1 = ss.Sim(pars).run()
-    s2 = ss.Sim(pars).init()
+    s1 = ss.Sim(**pars).run()
+    s2 = ss.Sim(**pars).init()
     while s2.loop.index < len(s2.loop):
         s2.run_one_step()
     s2.finalize()
-    s3 = ss.Sim(pars)
+    s3 = ss.Sim(**pars)
     s3.run(until=1)
     s3.run()
     assert s1.summarize().equals(s2.summarize()) and s1.summarize().equals(s3.summarize())
@@ -523,11 +569,11 @@ def test_loop():
     assert seen.intv == [0, 1, 2, 3, 4] and set(seen.rate) == {0, 1, 2, 3, 4} and sim.ti == 4
 
     calls = []
-    sim = ss.Sim(pars).init()
+    sim = ss.Sim(**pars).init()
     sim.loop.insert(lambda sim: calls.append(sim.ti), label='sim.finish_step', before=True)
     sim.run()
     assert len(calls) == sim.t.npts
-    prof = ss.Sim(pars).perf_profile(kind='loop', plot=False) # As on the user guide page on profiling
+    prof = ss.Sim(**pars).perf_profile(kind='loop', plot=False) # As on the user guide page on profiling
     assert len(prof.sim.loop.cpu_time)
     prof.sim.loop.plot_cpu()
     plt.close('all')
@@ -544,16 +590,16 @@ def test_memory_cleanup():
         gc.collect()
         return ref() is None
 
-    s1 = ss.Sim(pars).run()
-    s2 = ss.Sim(pars)
+    s1 = ss.Sim(**pars).run()
+    s2 = ss.Sim(**pars)
     s2.run(until=1)
     assert all(getattr(dist, '_callable_args', None) is None for dist in s2.dists.dists.values())
     s2.run()
     assert s1.summarize().equals(s2.summarize()), 'Callable cache regeneration changed results'
-    assert collectable(lambda: ss.Sim(pars).run(until=1)), 'Partially run sim was not collectable'
-    assert collectable(lambda: ss.Sim(pars).run()), 'Completed sim was not collectable'
+    assert collectable(lambda: ss.Sim(**pars).run(until=1)), 'Partially run sim was not collectable'
+    assert collectable(lambda: ss.Sim(**pars).run()), 'Completed sim was not collectable'
 
-    sim = ss.Sim(pars).init()
+    sim = ss.Sim(**pars).init()
     def fail_after_cache(sim): # The cleanup runs even when the loop raises
         dist = next(iter(sim.dists.dists.values()))
         dist._callable_args = {'sim': sim}

@@ -214,7 +214,7 @@ def test_space():
 
     # The radiation model has no parameters: of the people who travel from a place, the share who go to each other place comes from the populations of the places nearer than it
     line = ss.geo.geography(names=['a', 'b', 'c', 'd'], populations=[4e4, 1e4, 2e4, 3e4], x=[0, 10, 30, 70], y=[0, 0, 0, 0])
-    M = ss.geo.radiation().matrix(ss.dimensions.Strat('patch', line))
+    M = ss.geo.radiation().matrix(ss.internals.dimensions.Strat('patch', line))
     assert np.allclose(M[0], np.array([0, 4/20, 8/35, 12/70])/(1 - 4/10)) and np.allclose(M.sum(axis=1), 1) # m·n/((m + s)(m + n + s)), for the finite population (with no ties in distance, each row sums to 1)
 
     return peaks

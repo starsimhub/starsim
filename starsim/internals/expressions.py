@@ -59,15 +59,15 @@ def as_expr(obj):
     """ Convert an object to an expression: anything that is not one becomes an anonymous parameter """
     if isinstance(obj, Expr):
         return obj
-    elif isinstance(obj, ss.conditions.Cond): # A property of people (ss.person.age), or a condition, which is 1 or 0 for each person
+    elif isinstance(obj, ss.internals.conditions.Cond): # A property of people (ss.person.age), or a condition, which is 1 or 0 for each person
         states = states_of(obj)
         if states is not None: # A set of states, Ia | Is, in a rate is the same as Ia + Is: exposure to the people in either
             return total(states)
         return Prop(obj)
-    elif isinstance(obj, ss.transitions.Transition) and obj.source is None: # e.g. S >> I + R @ 0.1, where @ binds before +
+    elif isinstance(obj, ss.internals.transitions.Transition) and obj.source is None: # e.g. S >> I + R @ 0.1, where @ binds before +
         errormsg = f'"@" binds before "+", so the destination of a transition is not a sum: several destinations are a dict of each and its fraction, e.g. ss.Transition(I, {{R: 0.9, D: 0.1}}, dur=10)'
         raise TypeError(errormsg)
-    elif isinstance(obj, ss.transitions.Transition):
+    elif isinstance(obj, ss.internals.transitions.Transition):
         errormsg = f'A transition ({obj}) cannot be used inside a rate; did you mean one of its states?'
         raise TypeError(errormsg)
     elif obj is None or isinstance(obj, (int, float, complex, str, tuple, np.generic)): # A number cannot be told apart from an equal one, so each use is its own
@@ -82,8 +82,8 @@ _wrapped = weakref.WeakValueDictionary() # The parameter each object has been wr
 
 def states_of(cond):
     """ The states a condition joins with |, e.g. [Ia, Is] for Ia | Is, which means the same as Ia + Is in a rate or a count; None if it is anything else """
-    if isinstance(cond, ss.conditions.Cond) and cond.op == '|':
-        return ss.conditions.state_objects(cond)
+    if isinstance(cond, ss.internals.conditions.Cond) and cond.op == '|':
+        return ss.internals.conditions.state_objects(cond)
     return None
 
 
@@ -128,7 +128,7 @@ def run_values(inputs):
         for i,(x,v) in enumerate(zip(inputs, vals)):
             if isinstance(x, par) and isinstance(x.raw, ss.TimePar) and sc.isnumber(v):
                 unit = x.module.sim.unit_base # E.g. 'year'
-                vals[i] = (ss.time.get_dur_class(unit) if x.raw.timepar_type == 'dur' else ss.time.get_rate_class(f'per{unit}'))(v) # A rate's current value is per unit (see ss.Module._value())
+                vals[i] = (ss.internals.time.get_dur_class(unit) if x.raw.timepar_type == 'dur' else ss.internals.time.get_rate_class(f'per{unit}'))(v) # A rate's current value is per unit (see ss.Module._value())
     return vals
 
 
@@ -185,19 +185,19 @@ class Expr:
     def __radd__(self, other):     return binop('+', other, self)
     def __sub__(self, other):      return binop('-', self, other)
     def __rsub__(self, other):     return binop('-', other, self)
-    def __mul__(self, other):      return NotImplemented if isinstance(other, (ss.transitions.Transition, ss.transitions.outcome, ss.transitions.FlowSum)) else binop('*', self, other) # A parameter times a flow is a fraction of the flow, e.g. rho * infection
+    def __mul__(self, other):      return NotImplemented if isinstance(other, (ss.internals.transitions.Transition, ss.internals.transitions.outcome, ss.internals.transitions.FlowSum)) else binop('*', self, other) # A parameter times a flow is a fraction of the flow, e.g. rho * infection
     def __rmul__(self, other):     return binop('*', other, self)
     def __truediv__(self, other):  return binop('/', self, other)
     def __rtruediv__(self, other): return binop('/', other, self)
     def __pow__(self, other):      return binop('**', self, other)
     def __rpow__(self, other):     return binop('**', other, self)
     def __neg__(self):             return binop('*', -1, self)
-    def __and__(self, other):      return NotImplemented if ss.conditions.defers(other) else ss.conditions.Cond('&', self, other) # As a condition, e.g. hiv.on_art & (hiv.on_art.time_in >= ss.months(6))
-    def __rand__(self, other):     return NotImplemented if ss.conditions.defers(other) else ss.conditions.Cond('&', other, self)
-    def __or__(self, other):       return NotImplemented if ss.conditions.defers(other) else ss.conditions.Cond('|', self, other)
-    def __ror__(self, other):      return NotImplemented if ss.conditions.defers(other) else ss.conditions.Cond('|', other, self)
-    def __invert__(self):          return ss.conditions.Cond('~', self)
-    def __rmatmul__(self, other):    return ss.transitions.split_at(other, self) # A split with its driver, e.g. {D: p_death, R: None} @ ss.days(8)
+    def __and__(self, other):      return NotImplemented if ss.internals.conditions.defers(other) else ss.internals.conditions.Cond('&', self, other) # As a condition, e.g. hiv.on_art & (hiv.on_art.time_in >= ss.months(6))
+    def __rand__(self, other):     return NotImplemented if ss.internals.conditions.defers(other) else ss.internals.conditions.Cond('&', other, self)
+    def __or__(self, other):       return NotImplemented if ss.internals.conditions.defers(other) else ss.internals.conditions.Cond('|', self, other)
+    def __ror__(self, other):      return NotImplemented if ss.internals.conditions.defers(other) else ss.internals.conditions.Cond('|', other, self)
+    def __invert__(self):          return ss.internals.conditions.Cond('~', self)
+    def __rmatmul__(self, other):    return ss.internals.transitions.split_at(other, self) # A split with its driver, e.g. {D: p_death, R: None} @ ss.days(8)
     def __lt__(self, other):       return compare('less', self, other) # Comparisons are 1 or 0, e.g. a capacity: rate * (Q.n < 20)
     def __le__(self, other):       return compare('less_equal', self, other)
     def __gt__(self, other):       return compare('greater', self, other)
@@ -206,7 +206,7 @@ class Expr:
     def __bool__(self):
         """ An expression of parameters that hold numbers has a value now, e.g. `if cov_a + cov_b > 1:` in `__init__()`; one of states has none until the model runs """
         if all(isinstance(leaf, par) and sc.isnumber(leaf.raw) for leaf in self.leaves):
-            return bool(ss.parameters.const_value(self))
+            return bool(ss.internals.parameters.const_value(self))
         errormsg = f'Cannot use the expression "{self}" where Python needs a single True or False; it has no value until the model runs'
         raise TypeError(errormsg)
 
@@ -242,7 +242,7 @@ class Expr:
             errormsg = f'".n" needs a sum of states such as (S + I + R), each with a weight per person if any (e.g. (ss.by(biting=w)*I).n), and ".frac" and ".total" a plain sum; not "{self}"'
             raise TypeError(errormsg)
         for state,coef in weighted.items():
-            if not state.people or any(isinstance(leaf, (ss.transitions.State, Count, Clock, Flow, Stock)) for leaf in coef.leaves):
+            if not state.people or any(isinstance(leaf, (ss.internals.transitions.State, Count, Clock, Flow, Stock)) for leaf in coef.leaves):
                 errormsg = f'the weight of {state.name} in "{self}.n" is {coef}; a weighted count is of people, each counted by a value of theirs (a number, an ss.by, or a property of people), not by states or counts'
                 raise TypeError(errormsg)
         return list(terms.keys()), weighted or None
@@ -359,7 +359,7 @@ class par(Nameable, Expr):
 
     @value.setter
     def value(self, value):
-        """ A new value; one written in terms of this parameter (`sir.pars.beta = sir.pars.beta*2`) is in terms of its current value; a bare number in place of a typed value keeps its unit (`unit_of`), unless the sim is given `unit=` (see `ss.solvers.build.bare_units()`) """
+        """ A new value; one written in terms of this parameter (`sir.pars.beta = sir.pars.beta*2`) is in terms of its current value; a bare number in place of a typed value keeps its unit (`unit_of`), whatever the sim's `unit=` (see `ss.solvers.build.bare_units()`) """
         if isinstance(value, Expr) and any(node is self for node in nodes(value)):
             value = folded(substitute(value, {id(self):par.inline(self.value)}))
         old = self.__dict__.get('_value')
@@ -400,7 +400,7 @@ class par(Nameable, Expr):
 def value_str(val):
     """ String representation of a parameter value """
     if isinstance(val, float): return f'{val:n}'
-    elif isinstance(val, ss.parameters.TimeValue): return repr(val)
+    elif isinstance(val, ss.internals.parameters.TimeValue): return repr(val)
     elif callable(val) and not isinstance(val, ss.Dist): return getattr(val, '__name__', 'function').replace('<lambda>', 'a lambda function')
     elif isinstance(val, ss.TimePar): return repr(val)
     elif isinstance(val, ss.by) and val.given: return f'by({", ".join(f"{k}={rounded(v)}" for k,v in val.given.items())})' # A value for each level, each to six figures as a number is
@@ -470,7 +470,7 @@ def transform(obj, fn):
         parts = obj.args
     elif isinstance(obj, Prop):
         parts = [obj.cond]
-    elif isinstance(obj, ss.conditions.Cond) and obj.op not in ss.conditions.leaves:
+    elif isinstance(obj, ss.internals.conditions.Cond) and obj.op not in ss.internals.conditions.leaves:
         parts = obj.args
     else:
         return obj
@@ -495,7 +495,7 @@ def mapped(expr, func):
 
 def as_stocks(expr):
     """ A result with each bare state in it read as the number in that state, by group (see `Stock`) """
-    return mapped(expr, lambda e: Stock(e) if isinstance(e, ss.transitions.State) else e)
+    return mapped(expr, lambda e: Stock(e) if isinstance(e, ss.internals.transitions.State) else e)
 
 
 def count_power(expr, kinds=('n', 'total')):
@@ -533,7 +533,7 @@ class Prop(Expr):
 
     def leaves_of(self, op):
         """ The leaves of its condition of one kind, e.g. 'people' """
-        return [c for c in nodes(self.cond) if isinstance(c, ss.conditions.Cond) and c.op == op]
+        return [c for c in nodes(self.cond) if isinstance(c, ss.internals.conditions.Cond) and c.op == op]
 
     @property
     def names(self):
@@ -543,7 +543,7 @@ class Prop(Expr):
     @property
     def arrays(self):
         """ The arrays of modules written as code that it reads, e.g. ['hiv.cd4'] """
-        return [f'{ss.conditions.modname(c.args[0])}.{c.args[1]}' for c in self.leaves_of('array')]
+        return [f'{ss.internals.conditions.modname(c.args[0])}.{c.args[1]}' for c in self.leaves_of('array')]
 
 
 class Flow(Expr):
@@ -580,7 +580,7 @@ def substitute(expr, subs):
 def unheld(expr):
     """ A rate with each parameter that holds an expression of states or counts (`ss.par(beta*I)`) replaced by that expression, since that is what it is: worked out as the rate is, under every solver, rather than as a value """
     def fn(e):
-        if isinstance(e, par) and isinstance(e.value, Expr) and any(isinstance(part, (ss.transitions.State, Count, HeldFrac)) for part in nodes(e.value)):
+        if isinstance(e, par) and isinstance(e.value, Expr) and any(isinstance(part, (ss.internals.transitions.State, Count, HeldFrac)) for part in nodes(e.value)):
             if e.bounds is not None or e.prior is not None:
                 errormsg = f'The parameter {e.name or ""} holds the rate {e.value}, which reads the model\'s states, so it cannot be fitted as a value; give the bounds or prior to the parameters inside it instead, e.g. beta = ss.par(0.3, bounds=[0.1, 1]) in ss.par(beta*I)'
                 raise ValueError(errormsg)
@@ -599,11 +599,11 @@ class Func(Expr):
 
     It exists so that NumPy functions keep working on expressions.
     """
-    names = dict(exp=1, log=1, sqrt=1, absolute=1, sin=1, cos=1, expit=1, minimum=2, maximum=2, less=2, less_equal=2, greater=2, greater_equal=2) # The functions, and how many arguments each takes (expit is SciPy's, from scipy.special)
+    names = dict(exp=1, log=1, sqrt=1, absolute=1, sin=1, cos=1, expit=1, minimum=2, maximum=2, less=2, less_equal=2, greater=2, greater_equal=2, latch=2) # The functions, and how many arguments each takes (expit is SciPy's, from scipy.special; latch(on, off) is 1 from when `on` holds until `off` does, made from a modifier's until=: see ss.solvers.Compartmental.inline_modifiers())
 
     def __init__(self, name, *args):
         if self.names.get(name) != len(args):
-            errormsg = f'np.{name}() cannot be used in a rate; the functions that can are {sc.strjoin(f"np.{k}()" for k in self.names if k != "expit")}, np.clip(), and SciPy\'s expit()'
+            errormsg = f'np.{name}() cannot be used in a rate; the functions that can are {sc.strjoin(f"np.{k}()" for k in self.names if k not in ["expit", "latch"])}, np.clip(), and SciPy\'s expit()'
             raise TypeError(errormsg)
         self.name = name
         self.args = [as_expr(arg) for arg in args]
@@ -665,7 +665,7 @@ class HeldFrac(Shared, Expr):
         times = [(i + 0.5)*b.plateau/k for i in range(k)] + ([b.plateau + b.decay] if b.decay is not None else [])
         if ss.utils.takes_uids(self.weight, names=('t', 'self', 'sim', 'uids'), positions={1:('t',), 3:('t', 'sim', 'uids')}):
             raise ss.CapabilityError(f'{self.name} counts each holder by a function of uids, which exist only per agent; with solver="{sim.solver}", give a function of t (and sim) alone')
-        unit = ss.time.get_dur_class(sim.unit_base)
+        unit = ss.internals.time.get_dur_class(sim.unit_base)
         vals = []
         for t in times: # Each level's time, relative to the boxcar's own waning
             w = np.ravel(np.asarray(ss.utils.call_fn(self.weight, names=('t', 'self', 'sim', 'uids'), positions={1:('t',), 3:('t', 'sim', 'uids')}, t=unit(np.array([t.to(sim.unit_base).value])), sim=sim), dtype=float))[0]
@@ -746,7 +746,7 @@ class mother(Shared, Expr):
         if isinstance(x, mother):
             errormsg = 'ss.mother(ss.mother(...)) is not supported: an unborn agent has no unborn mother'
             raise ValueError(errormsg)
-        self.x = ss.conditions.as_cond(x) if isinstance(x, ss.transitions.State) else x # A state means being in it, not exposure to it
+        self.x = ss.internals.conditions.as_cond(x) if isinstance(x, ss.internals.transitions.State) else x # A state means being in it, not exposure to it
         self.include_born = include_born
         return
 
@@ -762,16 +762,16 @@ def nodes(obj, seen=None):
     seen.add(id(obj))
     yield obj
     if isinstance(obj, par):
-        parts = [obj.value] if isinstance(obj.value, (Expr, ss.conditions.Cond)) else []
+        parts = [obj.value] if isinstance(obj.value, (Expr, ss.internals.conditions.Cond)) else []
     elif isinstance(obj, attr): # What a derived one is worked out from (one set at an event has the value it had then)
         parts = ([expr for names,expr in obj.cases] if obj.cases is not None else [obj.value]) if obj.kind == 'derived' else []
     elif isinstance(obj, Prop): # A condition in a rate
         parts = [obj.cond]
     elif isinstance(obj, Expr):
         parts = [leaf for leaf in obj.leaves if leaf is not obj] + list(getattr(obj, 'args', [])) + [getattr(obj, key, None) for key in ['a', 'b']] # E.g. a clock inside a comparison (Func)
-    elif isinstance(obj, ss.transitions.on):
+    elif isinstance(obj, ss.internals.transitions.on):
         parts = [obj.x]
-    elif isinstance(obj, ss.conditions.Cond) and obj.op not in ss.conditions.leaves:
+    elif isinstance(obj, ss.internals.conditions.Cond) and obj.op not in ss.internals.conditions.leaves:
         parts = obj.args
     elif isinstance(obj, (list, tuple)):
         parts = obj
@@ -823,7 +823,7 @@ class attr(Nameable, Expr):
         ```
     """
     def __init__(self, value, when=None, combine='last', init=None, name=None, label=None, **kwargs):
-        ss.transitions.check_kwargs(kwargs, 'ss.attr()', ['value', 'when', 'combine', 'init', 'name', 'label'], renamed=dict(on='ss.attr() takes no on=; use when=, the event(s) that set it'))
+        ss.internals.transitions.check_kwargs(kwargs, 'ss.attr()', ['value', 'when', 'combine', 'init', 'name', 'label'], renamed=dict(on='ss.attr() takes no on=; use when=, the event(s) that set it'))
         if isinstance(when, ss.on):
             if when.delay is not None:
                 errormsg = f'when= of an attribute is the event(s) that set it, at once; it takes no delay ({when})'
@@ -832,8 +832,8 @@ class attr(Nameable, Expr):
         if not (callable(combine) or combine in combines):
             errormsg = f'combine= is one of {sc.strjoin(combines)}, or a function of (old, new); not {combine!r}'
             raise ValueError(errormsg)
-        self.value = ss.transitions.by_dist(value) # A distribution for each group, e.g. ss.by(urban={False: h0, True: h1}), is one distribution
-        self.by_event = None # For a dict by event: (events, value) for each, set in ss.graph.Graph.resolve_attrs()
+        self.value = ss.internals.transitions.by_dist(value) # A distribution for each group, e.g. ss.by(urban={False: h0, True: h1}), is one distribution
+        self.by_event = None # For a dict by event: (events, value) for each, set in ss.internals.graph.Graph.resolve_attrs()
         if isinstance(value, dict) and value and all(is_event(key) for key in value):
             if when is not None:
                 errormsg = f'The attribute {name or ""} is a dict by event, whose keys are the events that set it, so it takes no when='
@@ -845,7 +845,7 @@ class attr(Nameable, Expr):
         self.name = name
         self.label = label
         self.module = None # Set by the graph
-        self.events = [] # The events that set it, as ss.conditions.Event: see ss.graph.Graph.resolve_attrs()
+        self.events = [] # The events that set it, as ss.internals.conditions.Event: see ss.internals.graph.Graph.resolve_attrs()
         self.cases = None # For a derived attribute: (state names, expression) for each case
         if self.kind == 'derived' and (combine != 'last' or init is not None):
             errormsg = f'A derived attribute ({self.label_name}) is worked out when it is read, so takes no combine= or init=; give it when= to record it at an event'
@@ -872,7 +872,7 @@ class attr(Nameable, Expr):
     @property
     def init_value(self):
         """ The distribution or expression the value before any event is drawn from or worked out from for each person, if it is one """
-        return self.init if isinstance(self.init, (ss.Dist, Expr, ss.conditions.Cond)) else None
+        return self.init if isinstance(self.init, (ss.Dist, Expr, ss.internals.conditions.Cond)) else None
 
     def combined(self, old, new):
         """ A new value combined with the one held """
@@ -894,9 +894,9 @@ class attr(Nameable, Expr):
 
 def is_event(key):
     """ Whether a key of a dict given to `ss.attr()` is an event (a transition, `tr.to(B)`, `X.enter`, `X.exit`, or several joined with |) rather than a state """
-    if isinstance(key, (ss.transitions.Transition, ss.conditions.Event)):
+    if isinstance(key, (ss.internals.transitions.Transition, ss.internals.conditions.Event)):
         return True
-    return isinstance(key, ss.conditions.Cond) and key.op == '|' and all(is_event(arg) for arg in key.args)
+    return isinstance(key, ss.internals.conditions.Cond) and key.op == '|' and all(is_event(arg) for arg in key.args)
 
 
 def dists_in(expr):
@@ -910,11 +910,11 @@ def dists_in(expr):
 
 def events_in(on):
     """ The events of an attribute's when=: a transition, a branch (`tr.to(B)`), `X.enter` or `X.exit`, or several joined with `|` """
-    if isinstance(on, ss.transitions.Transition):
-        return [ss.conditions.Event('tr', on)]
-    elif isinstance(on, ss.conditions.Event):
+    if isinstance(on, ss.internals.transitions.Transition):
+        return [ss.internals.conditions.Event('tr', on)]
+    elif isinstance(on, ss.internals.conditions.Event):
         return [on]
-    elif isinstance(on, ss.conditions.Cond) and on.op == '|':
+    elif isinstance(on, ss.internals.conditions.Cond) and on.op == '|':
         return [e for arg in on.args for e in events_in(arg)]
     elif isinstance(on, (list, tuple)):
         return [e for item in on for e in events_in(item)]
@@ -925,10 +925,10 @@ def events_in(on):
 def rebind(expr, memo):
     """ The expression with the states, transitions, and parameters it reads replaced by their copies in `memo`, e.g. `SIR(n=SIR.I + SIR.R)` reads the instance's copies of the class's states; other parameters are kept, not copied """
     def fn(e):
-        if isinstance(e, (ss.transitions.State, ss.transitions.Transition, par)):
+        if isinstance(e, (ss.internals.transitions.State, ss.internals.transitions.Transition, par)):
             return memo.get(id(e), e)
-        elif isinstance(e, ss.conditions.Event): # As ss.conditions.rebind()
-            return ss.conditions.rebind(e, memo)
+        elif isinstance(e, ss.internals.conditions.Event): # As ss.internals.conditions.rebind()
+            return ss.internals.conditions.rebind(e, memo)
         elif not isinstance(e, (Count, Flow, Clock)):
             return e
         new = sc.cp(e) # Always a copy, since these are compared by identity
@@ -965,9 +965,9 @@ class BinOp(Expr):
 
     def __rshift__(self, other):
         """ A sum of states as the sources of one transition, e.g. S + I + R >> D @ mu """
-        if isinstance(other, ss.transitions.Transition):
+        if isinstance(other, ss.internals.transitions.Transition):
             return other.copy()._set_source(self._sum_states())
-        return ss.transitions.Transition(source=self._sum_states(), dest=other)
+        return ss.internals.transitions.Transition(source=self._sum_states(), dest=other)
 
     @property
     def leaves(self):
@@ -981,7 +981,7 @@ def op_of(x):
     """ The operator of a part of an expression or a condition, for its brackets (see `join_binop()`); None for a leaf or a function """
     if isinstance(x, Prop):
         x = x.cond
-    if isinstance(x, BinOp) or (isinstance(x, ss.conditions.Cond) and x.op in precedence):
+    if isinstance(x, BinOp) or (isinstance(x, ss.internals.conditions.Cond) and x.op in precedence):
         return x.op
     elif isinstance(x, Func) and x.name in comparisons:
         return comparisons[x.name]
@@ -1018,7 +1018,7 @@ def linear(expr, die=True):
     """
     def split(expr):
         """ As linear(), with None for an expression that is not linear """
-        if isinstance(expr, ss.transitions.State):
+        if isinstance(expr, ss.internals.transitions.State):
             return None, {expr: par.inline(1)}
         elif isinstance(expr, BinOp):
             a, b = split(expr.a), split(expr.b)
@@ -1078,7 +1078,7 @@ def factors(expr):
 
 def as_counts(expr):
     """ The expression with each bare state replaced by the number in it, e.g. `beta*I` becomes `beta*I.n` """
-    return mapped(expr, lambda e: e.n if isinstance(e, ss.transitions.State) else e)
+    return mapped(expr, lambda e: e.n if isinstance(e, ss.internals.transitions.State) else e)
 
 
 def product(num, den):
@@ -1093,7 +1093,7 @@ def product(num, den):
 
 def counted_in(expr):
     """ The states of people whose number an expression is, each counted once, unweighted, or None: [I] for `I` or `I.n`, and [S, I, R] for `S + I + R`, `(S + I + R).n`, or `S.n + I.n + R.n` """
-    if isinstance(expr, ss.transitions.State):
+    if isinstance(expr, ss.internals.transitions.State):
         return [expr] if expr.people else None
     elif isinstance(expr, Count):
         return expr.states if expr.kind == 'n' and not expr.weighted and all(st.people for st in expr.states) else None
@@ -1183,8 +1183,10 @@ def evaluate(expr, ctx):
         args = [evaluate(arg, ctx) for arg in expr.args]
         if expr.name == 'expit': # The logistic function, 1/(1 + exp(-x)), which NumPy does not have
             return 1/(1 + xp.exp(-args[0]))
+        elif expr.name == 'latch': # Whether it is on: from the engine, which remembers it
+            return ctx.latch(expr, *args)
         return 1.0*getattr(xp, expr.name)(*args) # A comparison is 1 or 0
-    elif isinstance(expr, (Prop, ss.conditions.Cond)): # A condition is 1 or 0 for each person, as in a rate: its leaves are evaluated as who= evaluates them (see ss.conditions.Selector.leaf())
+    elif isinstance(expr, (Prop, ss.internals.conditions.Cond)): # A condition is 1 or 0 for each person, as in a rate: its leaves are evaluated as who= evaluates them (see ss.internals.conditions.Selector.leaf())
         return ctx.prop(expr.cond if isinstance(expr, Prop) else expr)
     elif isinstance(expr, par):
         return ctx.value(expr)
@@ -1192,7 +1194,7 @@ def evaluate(expr, ctx):
         if hasattr(ctx, 'count_expr'): # An engine, which counts another disease's states through that disease
             return ctx.count_expr(expr)
         return ctx.local_count(expr.states) if expr.kind == 'n' else ctx.total_count(expr.states) if expr.kind == 'total' else ctx.local_frac(expr.states)
-    elif isinstance(expr, ss.transitions.State):
+    elif isinstance(expr, ss.internals.transitions.State):
         return ctx.exposure(expr)
     elif isinstance(expr, Stock):
         return ctx.stock(expr.state)
@@ -1213,9 +1215,9 @@ def evaluate(expr, ctx):
 def value_dimension(val):
     """
     The time dimension of a value: -1 for a rate, 1 for a duration, 0 for a number made by
-    multiplying a rate by a duration (`ss.time.dimless`), and None for anything untyped
+    multiplying a rate by a duration (`ss.internals.time.dimless`), and None for anything untyped
     """
-    if isinstance(val, ss.time.dimless):
+    if isinstance(val, ss.internals.time.dimless):
         return 0
     elif isinstance(val, ss.Duration):
         return 1
@@ -1225,9 +1227,9 @@ def value_dimension(val):
         if val.unit is not None:
             return 1 if issubclass(val.unit, ss.Duration) else -1
         items = val.pars.values()
-    elif isinstance(val, ss.parameters.TimeValue):
+    elif isinstance(val, ss.internals.parameters.TimeValue):
         items = val.typed
-    elif isinstance(val, ss.parameters.by):
+    elif isinstance(val, ss.internals.parameters.by):
         items = val.items
     else:
         return None
@@ -1252,13 +1254,22 @@ def dimension(expr):
         elif expr.op == '*':
             return (a or 0) + (b or 0)
         elif expr.op == '/':
-            return (a or 0) - (b or 0)
+            if a is None and b == 1 and is_clock(expr.a): # A time in the sim's unit over a duration, e.g. recovery.since/ss.days(60); alone, it is read as a bare number is
+                a = 1
+            return None if a == b else (a or 0) - (b or 0) # A ratio of two values of one kind (e.g. two durations) is a plain number
         elif b is None and isinstance(expr.b, par) and sc.isnumber(expr.b.raw): # A power, e.g. a rate squared
             return a*expr.b.raw
+        elif not a and not b: # A plain number to a plain power, e.g. 0.5**(recovery.since/ss.days(60))
+            return None
         return np.nan
     elif isinstance(expr, Func) and expr.name in ['minimum', 'maximum']:
         return dimension(BinOp('+', *expr.args))
     return None # A state, a count, or a function of them (a comparison is 1 or 0)
+
+
+def is_clock(expr):
+    """ Whether an expression is a time in the sim's unit kept for each person: the time in a state (`I.time_in`), or since an event (`recovery.since`) """
+    return isinstance(expr, Clock) and expr.kind == 'time_in' or isinstance(expr, Prop) and isinstance(expr.cond, ss.internals.conditions.Cond) and expr.cond.op == 'memory' and expr.cond.args[-1] == 'since'
 
 
 def format_expr(expr, values=False, bare=None, mul='*', exact=False, unit=None):
@@ -1302,18 +1313,18 @@ def format_expr(expr, values=False, bare=None, mul='*', exact=False, unit=None):
                 return e.name
             raw = e.raw
             if values == 'number' and isinstance(raw, ss.seasonal):
-                return ss.display.seasonal_str(raw, value_str(float(getattr(raw.mean, 'value', raw.mean))))
+                return ss.internals.display.seasonal_str(raw, value_str(float(getattr(raw.mean, 'value', raw.mean))))
             if values == 'number' and isinstance(raw, ss.timeseries):
-                return ss.display.timeseries_str(raw)
+                return ss.internals.display.timeseries_str(raw)
             if values == 'number' and unit is not None and isinstance(raw, ss.Rate) and raw.unit is not None and type(raw.unit).base.removesuffix('s') != unit:
-                return ss.display.quantity_str(raw, 'rate', unit)
+                return ss.internals.display.quantity_str(raw, 'rate', unit)
             text = value_str(raw.value if isinstance(raw, ss.TimePar) and values == 'number' else raw)
             if exact and isinstance(raw, float) and float(text) != raw: # E.g. 1 + 1e-9, which is "1" to six figures
                 text = repr(float(raw))
             elif exact and isinstance(raw, ss.by):
                 text = repr(raw)
             return text
-        elif isinstance(e, ss.transitions.State):
+        elif isinstance(e, ss.internals.transitions.State):
             return e.label_name if bare is None else bare(e)
         elif isinstance(e, Stock):
             return fmt(e.state)

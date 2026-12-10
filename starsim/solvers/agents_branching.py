@@ -143,7 +143,7 @@ class Branching:
     def held_rel_sus(self):
         """ The mean susceptibility of the uninfected: of a trait that varies between people, its mean """
         a = next((a for a in self.traits if a.name == 'rel_sus'), None)
-        return 1.0 if a is None else ss.transitions.dwell_stats(a.value, self.convert)[0]
+        return 1.0 if a is None else ss.internals.transitions.dwell_stats(a.value, self.convert)[0]
 
     def transmit_held(self, tr, src):
         """

@@ -165,7 +165,7 @@ class Function:
         return self.py_func(*args, **kwargs)
 
     def call_jax(self, args, kwargs):
-        jax = ss.gradients.jax()
+        jax = ss.internals.gradients.jax()
         if self.jax_func is None:
             self.jax_func = compiling.timed_first(jax.jit(with_jnp(self.py_func)), f'{self.py_func.__qualname__}()', 'JAX', 0.2, 5)
         try:
@@ -193,7 +193,7 @@ def typeof_function(val, c):
 
 def with_jnp(func):
     """ A copy of the function in which the NumPy module it uses is jax.numpy, for JAX to trace (see `Function.call_jax()`) """
-    jnp = ss.gradients.jax().numpy
+    jnp = ss.internals.gradients.jax().numpy
     g = {k:(jnp if v is np else v) for k,v in func.__globals__.items()}
     new = type(func)(func.__code__, g, func.__name__, func.__defaults__, func.__closure__)
     new.__kwdefaults__ = func.__kwdefaults__

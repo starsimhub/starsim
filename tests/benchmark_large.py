@@ -38,7 +38,7 @@ def run_benchmark(repeats=default_repeats):
     times = []
     print(f'Benchmarking {repeats} runs of a {pars.n_agents:,}-agent, {pars.stop.value:n}-year sim ...')
     for r in range(repeats):
-        sim = ss.Sim(pars)
+        sim = ss.Sim(**pars)
         t0 = sc.tic()
         sim.run()
         t = sc.toc(t0, output=True)

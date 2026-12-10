@@ -111,7 +111,7 @@ The settings can also be collected in a dict and passed together, which is handy
 pars = dict(total_pop=100_000, start='2025-01-01', stop='2025-03-01', verbose=0)
 
 town = ss.Sim(measles, **pars)
-city = ss.Sim(pars, diseases=measles, total_pop=1_000_000) # The same settings, with one changed
+city = ss.Sim(measles, **pars | dict(total_pop=1_000_000)) # The same settings, with one changed
 ```
 
 A dict given as the first argument is read as settings, and a keyword given as well overrides the same setting in the dict, as `total_pop` does for `city`. In such a dict, a module from Starsim's library can be given by name (`diseases='sir'`, with its default parameters) or as a dict of its parameters with its name as `type` (`diseases=dict(type='sir', beta=ss.perday(0.1))`, the same as `diseases=ss.SIR(beta=ss.perday(0.1))`), a shorthand found in many existing scripts.
@@ -289,10 +289,10 @@ Every keyword of `ss.Sim()`, by what it is for; `sim.pars` (an `ss.SimPars`) hol
 | Setting | Default | What it is |
 |---|---|---|
 | **The model** | | |
-| first argument | | The model: a module, transitions, or a list of them (modules of any kind, sorted by kind); or a dict of settings |
+| first argument | | The model: a module, transitions, or a list of them (modules of any kind, sorted by kind) |
 | `diseases`, `networks`, `demographics`, `interventions`, `analyzers`, `connectors` | none | Modules of each kind: a module, a name (`'sir'`), a dict with `type`, or a list. `networks` default to everyone mixing with everyone ([Mixing](populations_mixing.qmd)); `demographics=True` gives births and deaths at 20 and 10 per 1,000 people per year |
-| `custom` | none | Modules of your own of no standard kind (kept in `sim.custom`) |
-| `pars` | none | Values of the model's parameters by name, e.g. `pars=dict(beta=0.1)` or `pars=fit.pars` (or as keywords, `ss.Sim(sir, beta=0.1)`, if no setting has the name); it can hold settings too (`pars=dict(start=2000, beta=0.1)`), told apart by name, or be a whole `ss.SimPars` |
+| `custom` | none | Modules of your own of no standard kind (kept in `sim.custom`); a module of a standard kind is given by its kind, or as an argument |
+| `pars` | none | Values of the model's parameters by name, e.g. `pars=dict(beta=0.1)` or `pars=fit.pars` (or as keywords, `ss.Sim(sir, beta=0.1)`, if no setting has the name); only those: a setting is a keyword (a dict of them is `ss.Sim(sir, **settings)`) |
 | `data` | none | Data to plot with the results and to fit to, with a `time` column and columns named like `measles.infection` |
 | `people` | none | An `ss.People` to use, rather than making one (see [People and demographics](populations_people.qmd)) |
 | **The population** | | |

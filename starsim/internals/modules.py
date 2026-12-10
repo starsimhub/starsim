@@ -1,5 +1,5 @@
 """
-The base classes of the parts of a sim: `ss.modules.Base` and `ss.Module`, which diseases, networks, interventions, and the rest inherit from
+The base classes of the parts of a sim: `ss.internals.modules.Base` and `ss.Module`, which diseases, networks, interventions, and the rest inherit from
 
 They exist so that every part of a model has the same parameters, timeline, results, and place in the integration loop.
 
@@ -13,7 +13,7 @@ import sciris as sc
 import starsim as ss
 
 
-module_args = ['name', 'label']  # Define allowable module arguments
+module_args = ['name', 'label', 'copy']  # Define allowable module arguments
 
 custom_modules = []  # Allow the user to register custom modules
 
@@ -107,7 +107,7 @@ def find_modules(key=None, flat=False, verbose=False):
 
 def class_parts(cls):
     """
-    The parameters (`ss.par`), and the arrays (`ss.FloatArr`, `ss.BoolArr`, ...) and distributions (`ss.bernoulli`, ...), declared in the body of a module's class and its bases, by name, in the order defined
+    The parameters (`ss.par`), and the arrays (`ss.FloatArr`, `ss.BoolArr`, ...), distributions (`ss.bernoulli`, ...), and results (`ss.FlowResult`, ...), declared in the body of a module's class and its bases, by name, in the order defined
 
     A name rebound to something else in a subclass is dropped. Each instance gets its own copy of each (see `ss.Module.define_class_parts()`).
 
@@ -122,7 +122,7 @@ def class_parts(cls):
             others.pop(key, None)
             if isinstance(val, ss.par):
                 pars[key] = val
-            elif isinstance(val, (ss.Arr, ss.Dist)):
+            elif isinstance(val, (ss.Arr, ss.Dist, ss.Result)):
                 others[key] = val
     return pars, others
 
@@ -244,14 +244,15 @@ class Module(Base):
 
     # Defaults of attributes set later, defined on the class so they exist from the start of __init__() (e.g. __setattr__() reads _lock_attrs)
     _lock_attrs = False # Whether the locked attributes (_locked_attrs) can't be set directly: True once __init__() is done
-    _given = False # Whether it was given to a sim, which runs its own copy: see ss.simpars.copy_given() and check_not_given()
+    _copy = None # Whether a sim given it runs a copy of it, rather than the module itself (copy=False); None for the sim's copy_inputs=, which sets it once given: see ss.internals.simpars.copy_given()
+    _given = False # Whether it was given to a sim: see ss.internals.simpars.copy_given() and check_not_given()
     _name_source = 'class' # Where its name came from: 'class' (the default, see default_name), 'variable' (the variable it was assigned to; see ss.Sim._name_modules()), or 'given' (name=, or a key)
     _class_pars = None # The names of the parameters declared in its class body: see define_class_parts()
     _effects = None # For a module written as code, what reads the modifiers of its parameters: see current_value()
     default_dt = None # The step the module's class suits (dt = ss.weeks(1) in its body), used only if the sim is given no dt= (see ss.solvers.build.init_unit())
 
     def __init_subclass__(cls, **kwargs):
-        """ A module that defines `update_results()` is one written for Starsim 3 or an early v4: say how to split it, rather than never call it; a `dt` in the class body is its default step """
+        """ A module that defines a method of Starsim 3's that is never called (e.g. `update_results()`) says what replaces it; a `dt` in the class body is its default step """
         super().__init_subclass__(**kwargs)
         if 'dt' in cls.__dict__ and not isinstance(cls.__dict__['dt'], property): # dt = ss.weeks(1): a default, which the sim's dt= overrides; dt= given to the module is its own step, which wins
             dt = cls.__dict__['dt']
@@ -259,30 +260,24 @@ class Module(Base):
                 raise TypeError(f'{cls.__name__}.dt is the step its class suits, a duration (e.g. dt = ss.weeks(1)), not {dt!r}')
             cls.default_dt = dt
             delattr(cls, 'dt') # So that module.dt is still its current step
-        if 'update_results' in cls.__dict__:
-            errormsg = (f'{cls.__name__} defines update_results(), which Starsim no longer calls: split it into record_states(), for the results that are the state at '
-                        f'the start of the step (e.g. a count of a state), and record_events(), for those about what happened in the step (e.g. new infections); see ss.loop.Loop, and https://docs.starsim.org/v3v4 for help migrating from Starsim 3')
-            raise TypeError(errormsg)
-        renamed = {k: v for k, v in dict(record_stocks='record_states', record_flows='record_events').items() if k in cls.__dict__}
-        if renamed:
-            raise TypeError(f'{cls.__name__} defines {sc.strjoin(f"{k}()" for k in renamed)}, which Starsim no longer calls: rename to {sc.strjoin(f"{v}()" for v in renamed.values())}')
+        ss.internals.v3_deprecations.check_methods(cls)
         for name in ['start_step', 'finalize', 'finalize_results']: # The base methods that, if not called, give wrong results without an error
             func = cls.__dict__.get(name)
             if inspect.isfunction(func) and name not in func.__code__.co_names and not (name == 'start_step' and getattr(cls.__mro__[1], name) is Module.start_step): # Calls super().name() or Base.name(self); Module's own start_step() does nothing
                 ss.warn(f'{cls.__name__}.{name}() does not call super().{name}(), which it must, else the results will be wrong')
         return
 
-    def __init__(self, name=None, label=None, pars=None, **kwargs):
+    def __init__(self, name=None, label=None, copy=None, pars=None, **kwargs):
         # Housekeeping
         self._locked_attrs = ['pars', 't', 'sim', 'dists', 'results'] # Define key attributes that shouldn't be overwritten
-        self.setattribute('_serial', next(Module._serials)) # Which module this is, kept by its copies (e.g. the sim's), so what was made of the module given is found for the sim's (see ss.expressions.Clock.sets_of())
+        self.setattribute('_serial', next(Module._serials)) # Which module this is, kept by its copies (e.g. the sim's), so what was made of the module given is found for the sim's (see ss.internals.expressions.Clock.sets_of())
 
         # Handle parameters
         self.pars = ss.Pars() # Usually populated via self.define_pars()
         self._name_where = None # For a name from a variable, the function whose variable it is (see name_origin())
         self._implicit = False # Whether it was made or named by the sim (from the transitions it was given, or its states), so its results are at the top of the sim's (e.g. sim.results.I) even beside other diseases
         self._assigned, self._assigned_in = ss.utils.assigned_name(self) # The variable it was first assigned to, e.g. campaign = ss.vaccinate(...), and the function it is in
-        self.set_metadata(name, label) # Usually reset as part of self.update_pars()
+        self.set_metadata(name, label, copy) # Usually reset as part of self.update_pars()
         class_pars, class_arrs = class_parts(type(self))
         if isinstance(self, ss.Disease) and not isinstance(self, ss.AgentDisease): # A disease's parameters are part of what it declares, if it declares states and transitions: see ss.Disease.build_graph()
             class_pars = {}
@@ -292,7 +287,7 @@ class Module(Base):
         if unknown:
             valid = list(class_pars) + module_args + ss.Timeline.time_args
             how = '' if class_pars else '; parameters defined in __init__() are given to update_pars(), after define_pars()' # The usual slip without parameters in the class body: super().__init__(**kwargs)
-            errormsg = (f'{type(self).__name__}() got {"an unexpected keyword" if len(unknown) == 1 else "unexpected keywords"} {sc.strjoin(f"{key}=" for key in unknown)}{ss.expressions.did_you_mean(unknown[0], list(class_pars))}\n'
+            errormsg = (f'{type(self).__name__}() got {"an unexpected keyword" if len(unknown) == 1 else "unexpected keywords"} {sc.strjoin(f"{key}=" for key in unknown)}{ss.internals.expressions.did_you_mean(unknown[0], list(class_pars))}\n'
                         f'     Valid keywords are {sc.strjoin(valid)}{how} (see the migrate-starsim3 skill for keywords that have changed)')
             raise TypeError(errormsg)
         self.t = ss.Timeline(**kwargs, name=self.name, init=False) # Initialized in init_pre(), so the sim's dt is used if not supplied
@@ -315,14 +310,14 @@ class Module(Base):
 
     def define_class_parts(self, pars, arrs, given=None):
         """
-        Define the parameters, arrays, and distributions declared in the class body (see `class_parts()`), each instance with its own copy, and apply the values given
+        Define the parameters, arrays, distributions, and results declared in the class body (see `class_parts()`), each instance with its own copy, and apply the values given
 
         Each parameter is also an attribute (`mod.half_life`), the instance's own `ss.par`, which holds its value, as for a
         declared disease; setting it (`mod.half_life = 3`) sets the parameter. The module's code reads the value from `self.pars`.
 
         Args:
             pars (dict): the parameters (`ss.par`), by name
-            arrs (dict): the arrays (`ss.Arr`) and distributions (`ss.Dist`), by name
+            arrs (dict): the arrays (`ss.Arr`), distributions (`ss.Dist`), and results (`ss.Result`), by name
             given (dict): the values given for the parameters, by name
         """
         if pars:
@@ -335,12 +330,18 @@ class Module(Base):
             if isinstance(arr, ss.Dist): # Its own copy, found by the sim with the module's other distributions
                 self.setattribute(key, sc.dcp(arr))
                 continue
+            what = 'result' if isinstance(arr, ss.Result) else 'array'
             if arr.name not in [None, key]:
-                errormsg = f'The array "{key}" of {type(self).__name__} is named "{arr.name}"; an array in a class body takes the name it is assigned to, so leave out the name'
+                errormsg = f'The {what} "{key}" of {type(self).__name__} is named "{arr.name}"; a{"n" if what == "array" else ""} {what} in a class body takes the name it is assigned to, so leave out the name'
                 raise ValueError(errormsg)
             arr = sc.dcp(arr)
             arr.name = key
-            states.append(arr)
+            if what == 'result': # Added once the sim's timeline is known (see define_results())
+                if arr.kind is None: # Its kind from its name, as if named when made (e.g. new_cases is a flow)
+                    arr._set_kind(arr._get_kind(key))
+                self.define_results(arr)
+            else:
+                states.append(arr)
         if states:
             self.define_states(*states, overwrite=True) # Replacing only the class's own, which every instance copies
         return
@@ -398,10 +399,10 @@ class Module(Base):
 
     def check_not_given(self, action):
         """ Raise if this module was given to a sim, which runs its own copy, so that `action` on this one would never be seen """
-        if self._given:
-            kind = ss.simpars.module_kind(self)
+        if self._given and self._copy:
+            kind = ss.internals.simpars.module_kind(self)
             errormsg = (f'{action} on "{self.name}", which was given to a sim: the sim runs its own copy, so it would never be used. '
-                        f'Do it before making the sim, or on the sim\'s copy, sim.{kind}.{self.name}, after sim.init()')
+                        f'Do it before making the sim, or on the sim\'s copy, sim.{kind}.{self.name}, after sim.init(); or make the module with copy=False')
             raise RuntimeError(errormsg)
         return
 
@@ -422,7 +423,7 @@ class Module(Base):
         label = self.label # e.g. 'My SIR'
         class_name = self.__class__.__name__ # e.g. 'SIR'
         graph = getattr(self, 'graph', None)
-        states = graph.states if isinstance(graph, ss.graph.Graph) else self.state_dict # Its declared states (S, I, R), or the arrays of one written as code
+        states = graph.states if isinstance(graph, ss.internals.graph.Graph) else self.state_dict # Its declared states (S, I, R), or the arrays of one written as code
         if len(self.pars) <= self._brief_max: # A few, so list them all
             pars = f'pars={sc.strjoin(self.pars.keys())}'
         else: # Many, so count them and list those changed from the defaults (the full list is in disp())
@@ -451,14 +452,17 @@ class Module(Base):
         out = f'"{self.name}" ({type(self)})'
         return out
 
-    def set_metadata(self, name=None, label=None):
+    def set_metadata(self, name=None, label=None, copy=None):
         """
         Set metadata for the module
 
         Args:
             name (str): the name of the module; if None, the one it has, else the lowercase name of its class
             label (str): the label of the module; if None, its name
+            copy (bool): whether a sim given the module runs a copy of it, so the module stays as made and can go into several sims; with `copy=False`, the first sim given it runs the module itself, so the module is the one that ran (a rerun or `sim.new()` of that sim runs a copy, and another sim given it raises: make it again). If None (the default), as the sim's `copy_inputs=` says (by default, a copy)
         """
+        if copy is not None:
+            self.setattribute('_copy', bool(copy))
         # Validation
         for key,val in dict(name=name, label=label).items():
             if val is not None:
@@ -601,7 +605,7 @@ class Module(Base):
 
     def _value(self, p):
         """
-        The current value of a parameter, as arithmetic on it reads it once the sim is initialized (see `ss.expressions.run_value()`)
+        The current value of a parameter, as arithmetic on it reads it once the sim is initialized (see `ss.internals.expressions.run_value()`)
 
         In the sim's unit: a typed value as a number (a duration in its units, a rate per unit), a value that varies in time
         at the current time, a value by level of one dimension as one value for each level (of several, one for each group of
@@ -616,9 +620,9 @@ class Module(Base):
             return raw
         engine = getattr(self, 'engine', None)
         if engine is not None: # A declared parameter: as the engine reads it, with its modifiers, unless a value by level with none
-            if not isinstance(raw, (ss.by, ss.parameters.by_func)) or self.sim.modifiers.get((self.name, 'par', p.name)):
+            if not isinstance(raw, (ss.by, ss.internals.parameters.by_func)) or self.sim.modifiers.get((self.name, 'par', p.name)):
                 return engine.value(p)
-        return ss.parameters.number_now(raw, self.sim, cache=self._converted)
+        return ss.internals.parameters.number_now(raw, self.sim, cache=self._converted)
 
     def current_value(self, key, uids=None):
         """
@@ -661,7 +665,7 @@ class Module(Base):
         if isinstance(pars, ss.Pars): # E.g. a package's full set of defaults for the module: those given as ss.par keep their bounds
             pars = pars.with_bounded()
         pars = sc.mergedicts(pars, kwargs)
-        ss.v3_deprecations.check(type(self), '__init__', [key for key in pars if key not in self.pars]) # A keyword of Starsim 3's that it no longer takes, saying what replaces it
+        ss.internals.v3_deprecations.check(type(self), '__init__', [key for key in pars if key not in self.pars]) # A keyword of Starsim 3's that it no longer takes, saying what replaces it
 
         # Pull out the named arguments of this module's nearest __init__ (found by identity, so a wrapper or an overriding update_pars() doesn't hide it)
         frame = ss.utils.getframe(1)
@@ -690,10 +694,10 @@ class Module(Base):
         if len(remaining):
             remaining = sorted(remaining)
             valid = list(self.pars.keys()) + module_args + ss.Timeline.time_args
-            errormsg = f'{len(remaining)} unrecognized argument{"s" if len(remaining) > 1 else ""} for {self.name}: {sc.strjoin(remaining)}{ss.expressions.did_you_mean(remaining[0], list(self.pars.keys()))}\n     Valid arguments are: {sc.strjoin(valid)}'
+            errormsg = f'{len(remaining)} unrecognized argument{"s" if len(remaining) > 1 else ""} for {self.name}: {sc.strjoin(remaining)}{ss.internals.expressions.did_you_mean(remaining[0], list(self.pars.keys()))}\n     Valid arguments are: {sc.strjoin(valid)}'
             if type(self) is ss.Network:
                 errormsg += '; its edges are given as p1=, p2=, weight=, or edges=dict(...) for any columns'
-            errormsg += ss.v3_deprecations.hint(keys=remaining, call=f"ss.{type(self).__name__}")
+            errormsg += ss.internals.v3_deprecations.hint(keys=remaining, call=f"ss.{type(self).__name__}")
             raise ValueError(errormsg)
         return
 
@@ -835,12 +839,14 @@ class Module(Base):
                 msg = f'"{self.name}": Another result named "{result.name}" already exists because a result was automatically created for the state "{result.name}" (the number in it).'
                 raise ValueError(msg)
             self.results += result
+            if isinstance(getattr(type(self), result.name, None), ss.Result): # One in the class body is self.<name> too, as an array there is
+                self.setattribute(result.name, self.results[result.name])
         return
 
     def agent_reasons(self, sim):
         """
         What needs agents in this module, from what it is rather than by running it, for choosing the solver (see `ss.solvers.rules`):
-        each a sentence, which stops a compartmental solver that was asked for, or a `ss.modules.Preference`, which does not
+        each a sentence, which stops a compartmental solver that was asked for, or a `ss.internals.modules.Preference`, which does not
 
         Here, for a module written as code: `compartmental = True` or `False` on it (or its class) says whether it works on
         groups; without it, keeping a value for each person (`define_states()`) needs agents. A subclass can say more.
@@ -900,7 +906,7 @@ class Module(Base):
         Args:
             force (bool): whether to relink parameters that are already linked
         """
-        timepars = list(sc.search(self.pars, type=ss.TimePar, skip=dict(keys=ss.utils.skipkeys(['sim', 'module', 'owner']), subclasses=ss.dists.no_dists())).values()) # Those of its parameters, including within their distributions
+        timepars = list(sc.search(self.pars, type=ss.TimePar, skip=dict(keys=ss.utils.skipkeys(['sim', 'module', 'owner']), subclasses=ss.internals.dists.no_dists())).values()) # Those of its parameters, including within their distributions
         timepars += [val for val in self.__dict__.values() if isinstance(val, ss.TimePar)] # And those set on it directly
 
         # Initialize them with the parent module
@@ -1029,7 +1035,7 @@ class Module(Base):
         """
         Record the results that are the state at the start of the step (stocks), at its index; by default, the count of each state
 
-        Called at the start of every step, before any module's step (see `ss.loop.Loop`), so the results at a time point
+        Called at the start of every step, before any module's step (see `ss.internals.loop.Loop`), so the results at a time point
         are the state there: e.g. `self.results.n_on_art[self.ti] = self.on_art.sum()`. A result about what happens
         in the step (a flow, or one that needs a flow) goes in `record_events()` instead.
 
@@ -1053,7 +1059,7 @@ class Module(Base):
         """
         Record the results about what happened in the step (flows), at its index: e.g. `self.results.doses[self.ti] = self.n_doses`
 
-        Called at the end of every step, after every module's step and the deaths (see `ss.loop.Loop`). The state then is
+        Called at the end of every step, after every module's step and the deaths (see `ss.internals.loop.Loop`). The state then is
         that of the next time point, so a result that also needs a stock reads it from its result, recorded at the
         start of the step (e.g. `self.sim.results.alive[self.ti]`), or is worked out over the whole run in
         `finalize_results()`.
@@ -1128,7 +1134,7 @@ class Module(Base):
             ```
         """
         if not len(self.results): # E.g. a module given to a sim, which runs a copy of it
-            errormsg = f'"{self.name}" has no results: a sim runs a copy of each module it is given, so plot the one in the sim, e.g. sim.{self.name}.plot()'
+            errormsg = f'"{self.name}" has no results: a sim runs a copy of each module it is given (unless it is made with copy=False), so plot the one in the sim, e.g. sim.{self.name}.plot()'
             raise ValueError(errormsg)
         results = {k:res for k,res in self.results.items() if isinstance(res, ss.Result)}
         graph = getattr(self, 'graph', None)

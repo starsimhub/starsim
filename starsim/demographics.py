@@ -112,7 +112,7 @@ def rate_per_of(per, rates, name):
         unit = getattr(getattr(rates, 'raw', rates), 'base', None) # E.g. per day, as a bare number is with unit='day'
         hint = 'If it is per 1,000 people, give rate_per=1000; if per person is meant, give rate_per=1.'
         if unit not in [None, 'years']:
-            hint += f' It is a rate per {unit[:-1]} (a bare number is in the unit= of the sim): if it is per year, give a typed rate, ss.peryear(...).'
+            hint += f' It is a rate per {unit[:-1]}: if it is per year, give ss.peryear(...).'
         errormsg = f'The {name} is {size:.4g} per person per year{" (the median)" if many else ""}, more than 1, which is far too high for a rate per person. {hint}'
         raise ValueError(errormsg)
     return 1
@@ -160,9 +160,6 @@ def bare_rate(rate, name, rate_per=None):
 
 def say_bare(note, sim):
     """ Say the note from `bare_rate()`, if any: kept in `sim.notes`, and printed at `verbose=2` """
-    unit = sim.pars.unit
-    if note is not None and unit is not None and unit.removesuffix('s') != 'year': # In the unit given instead (see ss.solvers.build.bare_units())
-        note = note.removesuffix(' per year') + f' per {unit.removesuffix("s")}, the unit given'
     if note is not None:
         ss.note(note, sim=sim, verbose=None if sim.pars.verbose >= 2 else 0)
     return
@@ -263,7 +260,7 @@ def birth_series(rate, columns=None, rate_per=None):
     named = isinstance(rate, str)
     if named:
         rate_per = named_rate_per(rate_per, 1000, 'the UN crude birth rates of a place')
-        rate = ss.data.rates(rate, 'births')
+        rate = ss.internals.data.rates(rate, 'births')
     data = ss.utils.standardize_data(data=rate, metadata=metadata).xs(0, level='age')
     rows, years, _ = yearly_rows(rate_rows(data)) if named else rate_rows(data)
     return ss.timeseries({float(y):float(rows[y]) for y in years}), rate_per
@@ -368,7 +365,7 @@ class Births(Demographics):
     def __init__(self, pars=None, birth_rate=_, rel_birth=_, min_age=_, max_age=_, rate_per=_, columns=None, **kwargs):
         self.named_data = isinstance(birth_rate, str) # A named place's UN rates, which are every ten years: see note_sparse()
         if self.named_data: # A named place: its UN crude birth rates, per 1,000
-            birth_rate = ss.data.rates(birth_rate, 'births')
+            birth_rate = ss.internals.data.rates(birth_rate, 'births')
             rate_per = named_rate_per(rate_per, 1000, 'the UN crude birth rates of a place')
         super().__init__()
         self.define_pars(
@@ -560,7 +557,7 @@ class Deaths(Demographics):
     def __init__(self, pars=None, rel_death=_, death_rate=_, rate_per=_, columns=None, lifetable=None, **kwargs):
         self.named_data = isinstance(death_rate, str) # A named place's UN rates, which are every ten years: see note_sparse()
         if self.named_data: # A named place: its UN death rates by year, sex, and age, per person
-            death_rate = ss.data.rates(death_rate, 'deaths')
+            death_rate = ss.internals.data.rates(death_rate, 'deaths')
             rate_per = named_rate_per(rate_per, 1, 'The UN death rates of a place')
         if lifetable is not None: # The death rate of each age band of each table, by year and sex, per person
             if death_rate is not _:
@@ -904,25 +901,23 @@ class Pregnancy(Demographics, ss.Disease):
     @classmethod
     def _split_given(cls, pars, kwargs):
         """ The parameters given (in `pars=` and by keyword), taken out of `kwargs`, which keeps those of the module itself (its name, timeline, and a declared parameter given as an `ss.par`) """
-        declared = [k for k,v in ss.transitions.class_members(cls).items() if isinstance(v, ss.par)]
-        own = lambda k: k in ss.Timeline.keywords + ['label', 'strains'] or (k in declared and isinstance(kwargs[k], ss.par))
+        declared = [k for k,v in ss.internals.transitions.class_members(cls).items() if isinstance(v, ss.par)]
+        own = lambda k: k in ss.Timeline.keywords + ss.internals.modules.module_args + ['strains'] or (k in declared and isinstance(kwargs[k], ss.par))
         return sc.mergedicts(pars, {k:kwargs.pop(k) for k in list(kwargs) if not own(k)})
 
     def _check_given(self, given):
-        """ Check the parameters given (Starsim 3's, `p_maternal_death`, `preterm`, and unknown names); a number given as `p_maternal_death` becomes an `ss.bernoulli` """
-        ss.v3_deprecations.check(type(self), '__init__', given)
+        """ Check the parameters given (Starsim 3's, `p_maternal_death`, `preterm`, and unknown names) """
+        ss.internals.v3_deprecations.check(type(self), '__init__', given)
         p_md = given.get('p_maternal_death')
         if p_md is not None and not (isinstance(p_md, ss.bernoulli) or (sc.isnumber(p_md) and 0 <= p_md <= 1)):
             errormsg = f'p_maternal_death= of ss.Pregnancy() is the chance of a maternal death at delivery, a probability (e.g. 0.001) or an ss.bernoulli; not {p_md!r}. For a hazard while pregnant, give maternal_death_rate= (e.g. ss.peryear(0.002))'
             raise TypeError(errormsg)
-        if sc.isnumber(p_md): # Held as a bernoulli, so it can be set later as Starsim 3's was: preg.pars.p_maternal_death.set(p=...)
-            given['p_maternal_death'] = ss.bernoulli(p=p_md)
         if 'preterm' in given and not isinstance(given['preterm'], preterm):
             errormsg = f'preterm= of ss.Pregnancy() is an ss.preterm(threshold=, very_threshold=, rel=, by_age=), not {type(given["preterm"]).__name__}'
             raise TypeError(errormsg)
         unknown = [k for k in given if k not in self.pars]
         if unknown:
-            raise sc.KeyNotFoundError(f'"{self.name}" has no parameter named {sc.strjoin(unknown)}. Its parameters are {sc.strjoin(self.pars.keys())}{ss.expressions.did_you_mean(unknown[0], self.pars.keys())}{ss.v3_deprecations.hint(keys=unknown, call=f"ss.{type(self).__name__}")}')
+            raise sc.KeyNotFoundError(f'"{self.name}" has no parameter named {sc.strjoin(unknown)}. Its parameters are {sc.strjoin(self.pars.keys())}{ss.internals.expressions.did_you_mean(unknown[0], self.pars.keys())}{ss.internals.v3_deprecations.hint(keys=unknown, call=f"ss.{type(self).__name__}")}')
         return
 
     def _fertility(self, given):
@@ -933,7 +928,7 @@ class Pregnancy(Demographics, ss.Disease):
         fertility = given.pop('fertility_rate', ss.peryear(0.1)) # 100 per 1,000 women per year
         defaults = dict(year='Time', age='AgeGrp', value='ASFR')
         if isinstance(fertility, str): # A named place: its UN age-specific fertility rates, per 1,000 women, by year and 5-year age group
-            fertility = ss.data.rates(fertility, 'fertility')
+            fertility = ss.internals.data.rates(fertility, 'fertility')
             defaults = dict(year='Time', age='AgeGrpStart', value='ASFR')
             given['rate_per'] = named_rate_per(given.get('rate_per'), 1000, 'The UN fertility rates of a place')
         check_rate_per(given.get('rate_per'), 'fertility_rate of ss.Pregnancy')
@@ -943,7 +938,7 @@ class Pregnancy(Demographics, ss.Disease):
     # Events the pregnancy records on the mother, besides its transitions (agents only)
     def _event(self, name):
         """ An event by name, as a condition: for the properties below (e.g. `preg.live_birth`), which are not transitions """
-        return ss.conditions.Event('tr', ss.conditions.Named(self, name))
+        return ss.internals.conditions.Event('tr', ss.internals.conditions.Named(self, name))
 
     @property
     def live_birth(self):
@@ -999,8 +994,6 @@ class Pregnancy(Demographics, ss.Disease):
         if pars.fertility_age not in ('delivery', 'conception'):
             errormsg = f'fertility_age of {self.name} must be "delivery" or "conception", not {pars.fertility_age!r}'
             raise ValueError(errormsg)
-        if sc.isnumber(pars.p_maternal_death): # Set to a number after the module was made (preg.pars.p_maternal_death = 0.002): a bernoulli, as one given when it is made is
-            pars.p_maternal_death = ss.bernoulli(p=pars.p_maternal_death)
         if self.fertility_data is not None:
             self.fertility_rate_data = self.standardize_fertility_data()
             pars.rate_per = rate_per_of(pars.rate_per, self.fertility_rate_data, 'fertility_rate of ss.Pregnancy')
@@ -1009,7 +1002,7 @@ class Pregnancy(Demographics, ss.Disease):
         if 'parity' in [strat.name for strat in sim.groups.strats] and self.graph.transitions.delivery.increment is None: # Parity as a counter: up one at each delivery
             self.graph.transitions.delivery.increment = dict(parity=1)
         dist = self.graph.pars.dur_pregnancy.raw
-        self.mean_dur_pregnancy = ss.transitions.dwell_stats(dist, lambda v: ss.solvers.convert(v, 'year'))[0]
+        self.mean_dur_pregnancy = ss.internals.transitions.dwell_stats(dist, lambda v: ss.solvers.convert(v, 'year'))[0]
         super().init_pre(sim)
         self._init_fetus()
         if self.abm and self.t.dt_year > 28/365.25 and (infants_die or self._newborns_die(sim)): # Children face half their birth step's rates, and are a step old at the next, so neonatal deaths are counted only in that half step
@@ -1031,9 +1024,9 @@ class Pregnancy(Demographics, ss.Disease):
     def _gate_infant(self):
         """ Infant mortality is `infant_death_rate` for the children (age 0 to 1, not fetuses); when it is 0, ages are not read (which is faster, and lets a compartmental run have no age group ending at 1). Returns whether it is not 0 """
         rate = self.graph.pars.infant_death_rate
-        unborn = [node for node in ss.expressions.nodes(rate.raw) if isinstance(node, ss.expressions.mother) and not node.include_born]
+        unborn = [node for node in ss.internals.expressions.nodes(rate.raw) if isinstance(node, ss.internals.expressions.mother) and not node.include_born]
         if unborn: # Read on the mothers of the children, who are born, so it needs no fetuses as agents
-            rate.value = ss.expressions.substitute(rate.raw, {id(node):ss.expressions.mother(node.x, include_born=True) for node in unborn})
+            rate.value = ss.internals.expressions.substitute(rate.raw, {id(node):ss.internals.expressions.mother(node.x, include_born=True) for node in unborn})
         zero = isinstance(rate.raw, ss.TimePar) and not np.any(np.asarray(rate.raw.value) > 0)
         self.graph.transitions.infant_mortality.rate = rate if zero else rate*((ss.person.age >= 0) & (ss.person.age < 1))
         return not zero
@@ -1100,7 +1093,7 @@ class Pregnancy(Demographics, ss.Disease):
         g = self.graph
         trs = g.transitions
         convert = lambda v: ss.solvers.convert(v, 'year')
-        dur = ss.transitions.dwell_stats(g.pars.dur_pregnancy.raw, convert)[0]
+        dur = ss.internals.transitions.dwell_stats(g.pars.dur_pregnancy.raw, convert)[0]
         early = float(np.clip(convert(g.pars.loss_threshold.raw)/dur, 0, 1))
         trs.miscarriage.rate = g.pars.loss_rate*early
         trs.stillbirth.rate = g.pars.loss_rate*(1 - early)
@@ -1138,11 +1131,11 @@ class Pregnancy(Demographics, ss.Disease):
             reasons += [f'{name} is a prenatal network' for name,net in nets.items() if isinstance(net, ss.PrenatalNet)]
             for mod in sim.declared:
                 for name,tr in mod.graph.transitions.items():
-                    if ss.expressions.mothers_in([tr.rate, tr.dur, getattr(tr, '_who_now', None), tr._trigger] + sc.tolist(tr.p)):
+                    if ss.internals.expressions.mothers_in([tr.rate, tr.dur, getattr(tr, '_who_now', None), tr._trigger] + sc.tolist(tr.p)):
                         reasons.append(f'ss.mother in {mod.name}.{name}')
             for key in ['interventions', 'connectors']:
                 for mod in sim.pars[key].values():
-                    if ss.expressions.mothers_in([v for k,v in vars(mod).items() if k not in ['sim', 'pars']]):
+                    if ss.internals.expressions.mothers_in([v for k,v in vars(mod).items() if k not in ['sim', 'pars']]):
                         reasons.append(f'ss.mother in {mod.name}')
         self.fetal_agents = bool(reasons) if self.fetal_agents == 'auto' else bool(self.fetal_agents)
         if self.fetal_agents and not self.abm:

@@ -389,6 +389,8 @@ def test_sim_births_deaths():
     res = ss.Sim(diseases=ss.SIS(), networks='random', demographics=ss.death(rate=0), n_agents=500, verbose=0).run().results # A death rate of zero has deaths, all zero
     assert 'death' in res and res.death.sum() == 0 and 'birth' not in res
     assert np.isclose(sims.ode.results.alive[-1], 2000 + sims.ode.results.birth[:-1].sum() - sims.ode.results.death[:-1].sum())
+    alive = ss.Sim(ss.SIR(), *declared(), total_pop=2000, solver='ode', **kw).run().results.alive # Given beside the disease, as if in demographics=
+    assert np.allclose(alive, sims.ode.results.alive)
     S, E, I = ss.states('S E I') # Arrivals split between states keep every destination
     admit = ss.immigration({S: 0.99, E: 0.01}, n=ss.perday(100), name='admit')
     d = ss.Disease(infection=S >> E @ 0.0*I, onset=E >> I @ ss.days(1000), init=dict(I=0), name='d')
@@ -499,9 +501,9 @@ def test_rate_tables():
     rows, years, _ = ss.demographics.rate_rows(preg.standardize_fertility_data())
     assert np.allclose(rows[years[sc.findnearest(years, 2005.4)]][1:3], [0.2, 0.3]) # Interpolated (by age group from 15, after the one below it), and read at the nearest year
 
-    # A chance of maternal death at delivery set to a number after the module is made works as one given when it is made
+    # A chance of maternal death at delivery set after the module is made works as one given when it is made
     preg = ss.Pregnancy(fertility_rate=ss.peryear(0.2), burnin=False)
-    preg.pars.p_maternal_death = 0.5
+    preg.pars.p_maternal_death.set(p=0.5)
     sim = ss.Sim(demographics=preg, n_agents=2000, start=2000, stop=2002, dt=ss.months(1), verbose=0).run()
     assert sim.results.pregnancy.maternal_death.sum() > 0
     return
@@ -552,7 +554,7 @@ def test_births_by_age():
 
 def test_sex_by_age():
     sc.heading('A named population is female by its fraction at each age, under both solvers, and children are born female by its fraction at birth, unless the birth says otherwise')
-    pop = ss.data.population('India', year=1950)
+    pop = ss.internals.data.population('India', year=1950)
     female, total = pop.female.values, (pop.female + pop.male).values
     old = female[14:].sum()/total[14:].sum() # Aged 70 and over, about half female (against 48.6% overall)
     demog = lambda p_female=None: [ss.birth(rate=ss.peryear(0.04), p_female=p_female), ss.death(rate=ss.peryear(0.01))]

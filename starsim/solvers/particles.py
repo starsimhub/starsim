@@ -57,6 +57,7 @@ class Particles(sc.prettyobj):
         for c,state in enumerate(state_of):
             self.stocks[:, 0, state] += y0[c] if by_group else y0[c].sum()
         self.ys = np.ascontiguousarray(np.repeat(y0[None], n, axis=0))
+        self.latches = np.zeros((n,) + engine.latch_on.shape) # Each run's latches (a modifier's until=), off at the start
         self.rngs = kernel_list([np.random.Generator(bits) for bits in rng.bit_generator.spawn(n)]) # The random numbers of each run (of each place among the runs, which a run drawn again takes over)
         self.n_threads = min(ss.options.threads or 1, n) # Unless asked for, one: each step of a run is short, so threads' start and wait outweigh the work (test_pmcmc on 160 cores: 15 s with one, 55 s with 8, 68 s with 160)
         self.progs = None # With threads, a copy of the program for each thread, since a step changes the parts of it that vary in time, and the threads would contend for the counts of references to shared arrays
@@ -86,15 +87,16 @@ class Particles(sc.prettyobj):
             if self.n_threads > 1:
                 self.progs = nb.typed.List(self.progs)
         if self.n_threads > 1:
-            kn.advance_threads(self.rngs, self.progs, self.ys, self.dt, self.done, end, *rest)
+            kn.advance_threads(self.rngs, self.progs, self.ys, self.latches, self.dt, self.done, end, *rest)
         else:
-            kn.advance(self.rngs, self.program, self.ys, 0, len(self.ys), self.dt, self.done, end, *rest)
+            kn.advance(self.rngs, self.program, self.ys, self.latches, 0, len(self.ys), self.dt, self.done, end, *rest)
         self.done = end
         return
 
     def select(self, picks, keep=0):
         """ Keep the runs picked, each as often as it is picked, with their stocks and flows from time point `keep` on (those before it are left as they were) """
         self.ys = self.ys[picks]
+        self.latches = self.latches[picks]
         if keep < self.done:
             self.stocks[:, keep:self.done] = self.stocks[picks, keep:self.done]
             self.flows[:, keep:self.done] = self.flows[picks, keep:self.done]

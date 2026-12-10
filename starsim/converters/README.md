@@ -35,7 +35,7 @@ Some frameworks can't be installed alongside Starsim, so their models are first 
 
 ## Exporting
 
-`export.py` writes a sim's declared diseases as SBML or odin (`ss.export_to()`, with the formats in `ss.converters.exporters`), listing what the format can't carry, and a MultiSim's runs as a submission to a forecast hub (`ss.converters.to_hub()`).
+`export.py` writes a sim's declared diseases as SBML, odin, or a plain Python script that gives the sim's numbers (`ss.export_to()`, with the formats in `ss.converters.exporters`), listing what the format can't carry (for the Python script, an error), and a MultiSim's runs as a submission to a forecast hub (`ss.converters.to_hub()`).
 
 ## Migrating
 

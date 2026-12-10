@@ -7,7 +7,7 @@ authorship:
   note: Written by AI
 ---
 
-A model written for another framework can be read into Starsim, and a Starsim model can be written out in formats other tools read. Importing is useful for checking a model against its original, for running it in ways the original can't (as agents, or fitted with gradients), or for building on it in Starsim. Each framework in [the formats](#the-formats) has a page on the lingua_franca site (for example [odin](https://starsim.org/lingua_franca/models/odin/) and [EpiModel](https://starsim.org/lingua_franca/models/epimodel/)) that shows a model from it written both ways, and how closely the results agree; [Comparison with other frameworks](https://starsim.org/lingua_franca/models/comparison.html) compares them all. For Starsim 3 code, see the [migration guide](../migration/v3_v4.md).
+A model written for another framework can be read into Starsim, and a Starsim model can be written out in formats other tools read. Importing is useful for checking a model against its original, for running it in ways the original can't (as agents, or fitted with gradients), or for building on it in Starsim. These can be used on their own, for a model you keep in its own framework: read it in, check it with `describe()` and `equations()`, run or fit it, and write it back out, in its own format or as a plain Python script that doesn't need Starsim ([below](#plain-python)). Each framework in [the formats](#the-formats) has a page on the lingua_franca site (for example [odin](https://starsim.org/lingua_franca/models/odin/) and [EpiModel](https://starsim.org/lingua_franca/models/epimodel/)) that shows a model from it written both ways, and how closely the results agree; [Comparison with other frameworks](https://starsim.org/lingua_franca/models/comparison.html) compares them all. For Starsim 3 code, see the [migration guide](../migration/v3_v4.md).
 
 ## Importing a model
 
@@ -69,6 +69,12 @@ sim.plot()
 
 ```{python}
 sim.describe()
+```
+
+`sim.equations()` writes the model as the equations Starsim read from it, to compare with the original's:
+
+```{python}
+sim.equations()
 ```
 
 Here the importer guessed the names of the transitions (such as `S_to_E`, since odin doesn't name flows) and the total population `N`. The solver is an ODE, as odin uses, so that the results can be checked against odin's. Matching results is a validation check, not a proof that two models are the same: two models can agree on one trajectory and differ at other parameter values, starting conditions, or solvers. So compare their structure as well (each one's `describe()`), and their results in more than one setting where it matters. Here is the import against the same model written in Starsim (see [T3 – Building a disease](../tutorials/t3_disease.qmd)):
@@ -190,6 +196,7 @@ A Starsim model is written as Python, and that code is the model: it is what is 
 |---|---|---|---|
 | The code | the script itself; for an import, `sim.imported.code` | the model, as Python | yes, by running it |
 | The model as JSON | `ss.export_to(sim, 'json')` | the declared model as plain data, stratifications and all | yes, with `ss.import_from()` |
+| The model as plain Python | `ss.export_to(sim, 'python')` | the compartmental form, as a NumPy script with no Starsim that gives the sim's numbers | no: it is code to run and edit |
 | Results as JSON | `sim.to_json()` | parameters, summary, and results, for use elsewhere | no |
 | A saved sim | `ss.save('run.sim', sim)` | the sim itself (a pickle), including partway through a run | yes, with `ss.load()` |
 | Another framework's format | `ss.export_to(sim, 'odin')` | the compartmental form of the declared diseases | yes, with `ss.import_from()` |
@@ -212,6 +219,21 @@ print('Infections, after a round trip through SBML:', round(again.results.measle
 ```
 
 A sim made in Starsim is not written back out as Starsim code: its code is the script that made it. Only an import is written as code.
+
+### Plain Python
+
+`ss.export_to(sim, 'python')` writes the compartmental form as a plain Python script, with NumPy (and SciPy if Starsim chooses the ODE's substeps) and no Starsim: the model as code you could have written by hand, to take with you or to check Starsim against. The script has the parameters and the initial numbers, `flows(t, y, pars)` (each flow per unit of time) and `deriv(t, y, pars)` (the ODE's right-hand side), and `run()`, which steps the model as the sim's solver does and returns the sim's results by name:
+
+```{python}
+import runpy
+py_file = os.path.join(folder, 'measles_plain.py')
+ss.export_to(sim, 'python', filename=py_file)
+plain = runpy.run_path(py_file)['run']() # Or, in a terminal: python measles_plain.py
+print('Infections, in Starsim:', round(sim.results.measles.S_to_E.values.sum()))
+print('Infections, in plain Python:', round(plain['S_to_E'].sum()))
+```
+
+An ODE gives the sim's numbers: to rounding with fixed substeps (e.g. `ss.solvers.ode(substeps=4)`, or `integrator='euler'`), and to about a millionth when Starsim chooses them. A chain binomial (`solver='binomial'`) gives draws from about the same distribution. Since the script is meant to give the sim's numbers, what it would leave out or change (an intervention, a stratification, a module written as code) is an error that names it, not a warning; `ss.export_to(sim, 'python', die=False)` writes the rest, and lists what it left out in the warning.
 
 ### Starsim's JSON form
 

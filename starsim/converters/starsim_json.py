@@ -99,7 +99,7 @@ class Writer:
             return {str(k):v(x) for k,x in val.items()}
         elif isinstance(val, ss.by) and val.given is not None and val.array is None and val.table is None:
             return {'by': v(val.given)}
-        elif isinstance(val, ss.expressions.Expr):
+        elif isinstance(val, ss.internals.expressions.Expr):
             return self.expr(val, pars)
         return drop_prefixes(code_value(val, pars=pars))
 
@@ -172,7 +172,7 @@ class Writer:
         g = mod.graph
         pars = g.pars
         out = sc.objdict(name=mod.name)
-        if getattr(mod, '_name_source', None) == 'variable': # Named from its variable, which the code written from this assigns it to, so its random numbers stay the same (see ss.dists.seed_names())
+        if getattr(mod, '_name_source', None) == 'variable': # Named from its variable, which the code written from this assigns it to, so its random numbers stay the same (see ss.internals.dists.seed_names())
             out.named_by = 'variable'
         if g.pars:
             out.pars = {name:self.par(p, pars) for name,p in pars.items() if p is not g.init_prev}
@@ -191,7 +191,7 @@ class Writer:
             fold = lambda text: text
         for key in ['init', 'init_n']:
             vals = {**{k:getattr(st, key) for k,st in g.states.items() if getattr(st, key) is not None}, **getattr(g, key)}
-            bad = [k for k,v in vals.items() if callable(v) and not isinstance(v, ss.expressions.Expr)]
+            bad = [k for k,v in vals.items() if callable(v) and not isinstance(v, ss.internals.expressions.Expr)]
             for k in bad:
                 self.lost.append(f'not exported: the initial value of "{mod.name}.{k}", a function')
             vals = {k:fold(self.value(v, pars)) for k,v in vals.items() if k not in bad}

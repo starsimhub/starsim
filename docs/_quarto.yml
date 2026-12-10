@@ -215,7 +215,6 @@ website:
           contents:
             - api/analyzers.qmd
             - api/connectors.qmd
-            - api/data.qmd
             - api/demographics.qmd
             - api/diseases.qmd
             - api/distributions.qmd
@@ -243,6 +242,8 @@ website:
               text: conditions
             - href: api/internals.dates.qmd
               text: dates
+            - href: api/internals.data.qmd
+              text: data
             - href: api/internals.debugtools.qmd
               text: debugtools
             - href: api/internals.dimensions.qmd
@@ -341,7 +342,6 @@ quartodoc:
     - contents: # No title/desc here: the page already shows an "API" heading from the top-level title above (issue #1330)
         - analyzers
         - connectors
-        - data
         - demographics
         - diseases
         - distributions
@@ -374,6 +374,7 @@ quartodoc:
         - internals.by
         - internals.conditions
         - internals.dates
+        - internals.data
         - internals.debugtools
         - internals.dimensions
         - internals.display

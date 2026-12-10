@@ -12,7 +12,7 @@ TimePar  # All time parameters
 │   ├── weeks
 │   ├── months
 │   ├── years
-│   └── datedur  # Calendar durations, used inside Starsim (ss.dates.datedur); whole ss.months() and ss.years() added to a date follow the calendar
+│   └── datedur  # Calendar durations, used inside Starsim (ss.internals.dates.datedur); whole ss.months() and ss.years() added to a date follow the calendar
 └── Rate  # All rates, units of *per* (e.g. per time or per event)
     ├── per  # Probability rates over time (e.g., death rate per year)
     │   ├── perday
@@ -182,11 +182,11 @@ class TimePar:
                 elif getattr(other, '_is_expr', False) or getattr(other, '_is_cond', False): # As does an expression, or a property of people
                     return NotImplemented
                 elif isinstance(other, ss.by) and other.varies: # A value that varies in time (ss.by(age=[school, 1, 1])) cannot hold a rate times it, so this is an expression, as it is written in a rate
-                    return getattr(ss.expressions.as_expr(self), func.__name__)(other)
+                    return getattr(ss.internals.expressions.as_expr(self), func.__name__)(other)
                 elif isinstance(other, ss.by):
                     return other.map(lambda v: func(self, v))
-                elif isinstance(other, (types.FunctionType, ft.partial, ss.parameters.by_func)): # A function of the sim, including ss.by(patch=fn)
-                    return getattr(ss.expressions.as_expr(other), swap)(self)
+                elif isinstance(other, (types.FunctionType, ft.partial, ss.internals.parameters.by_func)): # A function of the sim, including ss.by(patch=fn)
+                    return getattr(ss.internals.expressions.as_expr(other), swap)(self)
                 return func(self, other)
             return ft.wraps(func)(wrapper)
 
@@ -268,7 +268,7 @@ class TimePar:
             value = inputs[0].value
             return getattr(ufunc, method)(value, **kwargs)
 
-        if len(inputs) != 2: # Only 1- and 2-input ufuncs are supported; 1-input handled above
+        if len(inputs) != 2 or any(isinstance(arg, ss.internals.expressions.Expr) for arg in inputs): # Only 1- and 2-input ufuncs are supported (1-input handled above); with an expression, e.g. np.minimum(ss.perday(0.05), x), the expression's ufunc makes one, whichever argument comes first
             return NotImplemented
 
         arg1,arg2 = inputs # Expect self,other as order of inputs, but can change
@@ -477,7 +477,7 @@ class Duration(TimePar):
                 else:
                     errormsg = f'Cannot change the base of `ss.Duration` from {self.base} to {base}. To reinterpret the value in the new base, construct it directly, e.g. ss.{base}({value}); to convert it, use e.g. ss.{self.base}({value}).to({base!r}).'
                     raise AttributeError(errormsg)
-        elif isinstance(value, (ss.expressions.Expr, ss.by, ss.Dist)): # E.g. ss.days(ss.par(10)), ss.days(ss.by(age=[...])), or ss.days(ss.normal(10, 2))
+        elif isinstance(value, (ss.internals.expressions.Expr, ss.by, ss.Dist)): # E.g. ss.days(ss.par(10)), ss.days(ss.by(age=[...])), or ss.days(ss.normal(10, 2))
             cls = type(self).__name__
             errormsg = f'ss.{cls}() takes a number or an array, not {type(value).__name__}; put the type inside instead, e.g. ss.par(ss.{cls}(10), bounds=[ss.{cls}(5), ss.{cls}(20)]), ss.by(age=[ss.{cls}(5), ss.{cls}(10)]), or ss.normal(ss.{cls}(10), ss.{cls}(2))'
             raise TypeError(errormsg)
@@ -545,7 +545,7 @@ class Duration(TimePar):
         else:
             return self._new(self.value + other)
 
-    def __rmatmul__(self, other): return ss.transitions.split_at(other, self) # A split with its driver, e.g. {D: p_death, R: None} @ ss.days(8)
+    def __rmatmul__(self, other): return ss.internals.transitions.split_at(other, self) # A split with its driver, e.g. {D: p_death, R: None} @ ss.days(8)
 
     def __radd__(self, other):
         if sc.isnumber(other) and other == 0: # For sum(), which starts from 0
@@ -716,7 +716,7 @@ class Rate(TimePar):
             value = np.array(value)
 
         if not (sc.isnumber(value) or isinstance(value, np.ndarray)) and value is not None:
-            if isinstance(value, (ss.expressions.Expr, ss.by, ss.parameters.TimeValue, ss.Dist)): # E.g. ss.perday(ss.par(2.4)), ss.days(ss.by(age=[...])), or ss.perday(ss.poisson(2))
+            if isinstance(value, (ss.internals.expressions.Expr, ss.by, ss.internals.parameters.TimeValue, ss.Dist)): # E.g. ss.perday(ss.par(2.4)), ss.days(ss.by(age=[...])), or ss.perday(ss.poisson(2))
                 cls = type(self).__name__
                 errormsg = f'ss.{cls}() takes a number or an array, not {type(value).__name__}; put the type inside instead, e.g. ss.par(ss.{cls}(2.4), bounds=[ss.{cls}(1), ss.{cls}(5)]) or ss.by(age=[ss.{cls}(1), ss.{cls}(2)]), or multiply by it, e.g. ss.{cls}(1) * trend for a trend in time'
             else:
@@ -828,7 +828,7 @@ class Rate(TimePar):
         """
         Multiplication, shared by the subclasses: times a number, a rate is a rate; times a duration,
         it is a number (a probability for `ss.per` and `ss.prob`, a count for `ss.freq`), which
-        remembers where it came from (see `ss.time.dimless`)
+        remembers where it came from (see `ss.internals.time.dimless`)
         """
         if isinstance(other, Rate):
             wrong_dimension(self, '*', other)
@@ -1203,7 +1203,7 @@ class peract:
     @property
     def pars(self):
         """ The parameters in its values, so they can be fitted """
-        leaves = [leaf for val in self.values if isinstance(val, ss.expressions.Expr) for leaf in val.leaves if isinstance(leaf, ss.par) and not leaf.literal]
+        leaves = [leaf for val in self.values if isinstance(val, ss.internals.expressions.Expr) for leaf in val.leaves if isinstance(leaf, ss.par) and not leaf.literal]
         return list({id(leaf):leaf for leaf in leaves}.values())
 
     @staticmethod
@@ -1251,8 +1251,8 @@ class peract:
 
     def __repr__(self):
         if self.value is not None:
-            return f'ss.peract({ss.expressions.value_str(self.value)})'
-        return f'ss.peract({", ".join(f"{k}={ss.expressions.value_str(v)}" for k,v in self.directions.items())})'
+            return f'ss.peract({ss.internals.expressions.value_str(self.value)})'
+        return f'ss.peract({", ".join(f"{k}={ss.internals.expressions.value_str(v)}" for k,v in self.directions.items())})'
 
     def __eq__(self, other):
         return isinstance(other, peract) and self.value == other.value and self.directions == other.directions

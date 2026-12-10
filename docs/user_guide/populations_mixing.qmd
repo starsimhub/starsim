@@ -93,7 +93,8 @@ A model whose mixing has a compartmental form (no route, a mixing pool, or a con
 | `ss.networks.MixingPools(...)`, `ss.contacts(...)` | exact | exact |
 | `ss.RandomNet(n_contacts=c)` | exact | homogeneous mixing with `c` contacts per unit time |
 | `ssl.StaticNet(graph=...)` | exact | homogeneous mixing with the graph's mean number of contacts |
-| `ss.DegreeNet()`, `ss.SexualNet()`, and other partnership networks | exact | the partner-change model (partnerships formed at a rate, each with the chance it transmits over its whole length), which needs the model stratified by sex for `ss.SexualNet` |
+| `ss.DegreeNet()`, `ss.SexualNet()`, and other partnership networks | exact | the partner-change model (partnerships formed at a rate, each with the chance it transmits over its whole length, plus the partners people have when infected, and reinfection within a partnership for a curable infection), which needs the model stratified by sex for `ss.SexualNet` |
+| `ssl.ClusterNet`, `ssl.HybridNet`, `ss.PrenatalNet`, and other networks with no mean number of contacts | exact | none: a compartmental solver raises an error |
 
 The approximations are rough where the network matters most; see [Solvers and backends](running_solvers.qmd#contacts-between-particular-people). Contact tracing, partner notification, and the transmission tree need a network, and so agents.
 
@@ -254,14 +255,14 @@ msim = ss.parallel(scenarios)
 msim.plot('flu.I')
 ```
 
-Each layer's matrix is also a table by age group (`ss.data.contacts('Kenya', layer='school')`), which `ss.contacts()` also takes, e.g. after changing it.
+Each layer's matrix is also a table by age group (`ss.internals.data.contacts('Kenya', layer='school')`), which `ss.contacts()` also takes, e.g. after changing it.
 
 ### Contact matrices as agents
 
 Everything above runs as agents too: given `n_agents`, the matrix works as a set of mixing pools, one for each pair of groups (`ss.networks.MixingPools`), not as a network of particular contacts. Everyone in an age group then has the mean number of contacts; for contacts that differ between people, give a distribution whose parameters are the matrix, here a lognormal with a standard deviation of half the mean:
 
 ```{python}
-C = ss.data.contacts('Kenya') # The mean contacts a day, by 5-year age group
+C = ss.internals.data.contacts('Kenya') # The mean contacts a day, by 5-year age group
 mixing = ss.contacts(ss.lognormal(mean=C, std=C*0.5))
 
 S, I, R = ss.states('S I R')
@@ -299,7 +300,7 @@ The same β applies on every layer unless it is given by route. `ssl.HybridNet` 
 
 ### Sexual networks
 
-`ss.SexualNet` is a network of partnerships between two groups of people: by default a man and a woman, or two men (`between='mm'`), or any two groups by name, such as female sex workers and their clients (`between=('fsw', 'client')`). A partnership lasts `dur` (a duration is a mean; a distribution gives any other spread), and has `acts` sex acts per unit time, for a probability of transmission per act.
+`ss.SexualNet` is a network of partnerships between two groups of people: by default a man and a woman, or two men (`between='mm'`), or any two groups by name, such as female sex workers and their clients (`between=('fsw', 'client')`). A partnership lasts `dur` (a distribution; a single duration sets the mean of the default one, as for any parameter that is a distribution), and has `acts` sex acts per unit time, for a probability of transmission per act.
 
 By default, people with no partner are paired on every step, so nobody has more than one partner at a time. With `n_contacts=`, the mean number of partners at a time is a target instead, and so are `concurrency=` (the fraction with two or more), `max_contacts=`, and `match=` (the fraction of partnerships within the same level of a property, e.g. `match=dict(risk=0.8)`). `net.check()` runs the sim again and compares the network it makes with each target. With a number of partners for each level of a property (`n_contacts=ss.by(risk=[0.6, 2])`), `concurrency=` is the fraction over everyone, so the levels with more partners have more of it.
 

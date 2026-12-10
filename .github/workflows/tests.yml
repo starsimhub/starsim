@@ -30,6 +30,24 @@ jobs:
           path: starsim/solvers/backends/_rs.abi3.so
           retention-days: 1
 
+  weight:
+    name: Install size and import time
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v7
+      - uses: actions/setup-python@master
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: 0.13.0
+      - name: Check the install size and import time # Against the budgets in tests/check_weight.py
+        working-directory: ./tests
+        run: python check_weight.py
+
   install_and_test:
     name: Tests
     needs: rust

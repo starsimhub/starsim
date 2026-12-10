@@ -60,7 +60,7 @@ When reporting a problem, for example as an issue at [github.com/starsimhub/star
 - the versions of Starsim, Python, and the main libraries, which this prints:
 
 ```{python}
-ss.debugtools.metadata().versions
+ss.internals.debugtools.metadata().versions
 ```
 
 ## Contributing code

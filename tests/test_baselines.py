@@ -34,7 +34,7 @@ def make_sim(**kwargs):
     diseases = [dict(type='sir', beta=dict(random=ss.peryear(0.1), sexual=ss.peract(0.02)), dur_inf=ss.years(6)), # A probability per act on ss.SexualNet, about the default rate's chance in a step of 0.2 years
                 dict(type='sis', beta=dict(random=ss.peryear(0.05), sexual=ss.peract(0.01)), dur_inf=ss.years(10))] # Durations in years (Starsim 3's defaults), as the rest of the sim
     networks = ['random', 'sexual']
-    return ss.Sim(pars | kwargs, networks=networks, diseases=diseases, demographics=True)
+    return ss.Sim(**(pars | kwargs), networks=networks, diseases=diseases, demographics=True)
 
 
 def save_baseline():
@@ -50,7 +50,7 @@ def test_baseline():
     """ Compare the current default sim against the saved baseline """
     old = sc.loadyaml(baseline_filename)
     new = make_sim().run()
-    ss.debugtools.diff_sims(old, new, die=True)
+    ss.internals.debugtools.diff_sims(old, new, die=True)
     return new
 
 

@@ -104,6 +104,8 @@ print('Log-density:', density(density.x0))
 print('Its gradient:', density.grad(density.x0))
 ```
 
+`density.fn` can also go into a model of your own, e.g. in NumPyro as `numpyro.factor('sim', density.fn(jnp.stack([beta, dur])))`, with priors of its own (so the parameters need no `prior=` too); building it turns on JAX's 64-bit numbers, which it needs. The log-densities of several sims add, for a model fitted to several data sets at once, sharing some parameters.
+
 The same log-density is what L-BFGS-B and NUTS use in a fit with a likelihood. Initial numbers, branching fractions, and inflows that depend on fitted parameters need to be linear in them; if not, building the log-density is an error that names them, and `require_jax=False` takes the gradients with Python in the loop instead.
 
 ## Fitting with gradients

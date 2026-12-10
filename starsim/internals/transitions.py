@@ -7,10 +7,10 @@ them. A transition can be written with operators or in full, which build the sam
     S >> I @ 0.3 * I                                # Operators
     ss.Transition(S, I, rate=0.3 * I)               # In full
 
-The `ss.graph.Graph` class (in `internals/graph.py`) collects the states and transitions of one module, names
-them, fills in defaults (recording each guess), and checks them. The expressions are in `ss.expressions`,
-the values that vary (`ss.by`, `ss.timeseries`, `ss.seasonal`) in `ss.parameters`, how a model is shown in
-`ss.display`, and its stratifications in `ss.dimensions`.
+The `ss.internals.graph.Graph` class (in `internals/graph.py`) collects the states and transitions of one module, names
+them, fills in defaults (recording each guess), and checks them. The expressions are in `ss.internals.expressions`,
+the values that vary (`ss.by`, `ss.timeseries`, `ss.seasonal`) in `ss.internals.parameters`, how a model is shown in
+`ss.internals.display`, and its stratifications in `ss.internals.dimensions`.
 
 Used with: agents and compartments; declared modules
 """
@@ -18,7 +18,6 @@ import re
 import copy
 import math
 import inspect
-import functools
 import itertools
 import numpy as np
 import pandas as pd
@@ -28,7 +27,7 @@ from .expressions import as_expr, BinOp, dists_in, did_you_mean, dimension, Expr
 from .parameters import by, TimeValue
 
 __all__ = ['pars', 'State', 'states', 'unborn', 'dead', 'outside',
-           'Transition', 'move', 'birth', 'death', 'lifetable', 'immigration', 'emigration', 'migration', 'outcome', 'fixed_for_life']
+           'Transition', 'move', 'birth', 'death', 'lifetable', 'immigration', 'emigration', 'migration', 'outcome']
 
 
 #%% States
@@ -82,13 +81,13 @@ class State(Nameable, Endpoint, Expr):
         self.name = name
         self.init = init
         self.init_n = init_n
-        self.declared_init = (init, init_n) # As declared, before a disease's init= or init_n= (see ss.graph.Graph), so a copy for another disease starts from these
-        self.init_from_module = False # Whether init= or init_n= was given on the module, not the state (see ss.graph.Graph.resolve_states())
+        self.declared_init = (init, init_n) # As declared, before a disease's init= or init_n= (see ss.internals.graph.Graph), so a copy for another disease starts from these
+        self.init_from_module = False # Whether init= or init_n= was given on the module, not the state (see ss.internals.graph.Graph.resolve_states())
         self.people = people is not False
-        self.people_given = people is not None # Said explicitly, so not checked (see ss.graph.Graph.check_counts())
+        self.people_given = people is not None # Said explicitly, so not checked (see ss.internals.graph.Graph.check_counts())
         self.infected_given = bool(infected) # Whether the model says the people in it are infected
-        self.infected = self.infected_given # Whether they are, as the disease works out (see ss.graph.Graph.resolve_derived()): the states counted in the results infected and prevalence
-        self.infectious = False # Whether it is a source of infection: in the rate of a transmission (see ss.graph.Graph.resolve_transitions())
+        self.infected = self.infected_given # Whether they are, as the disease works out (see ss.internals.graph.Graph.resolve_derived()): the states counted in the results infected and prevalence
+        self.infectious = False # Whether it is a source of infection: in the rate of a transmission (see ss.internals.graph.Graph.resolve_transitions())
         for key,val in dict(rel_sus=rel_sus, rel_trans=rel_trans).items():
             if isinstance(val.raw if isinstance(val, par) else val, by): # The engines take one number for everyone in a state
                 errormsg = f'{key}= of a state is one value for everyone in it, not {val}; for a value for each group, modify the disease\'s, e.g. ss.modify(disease.{key}, multiply=ss.by(risk=[2.0, 0.5]))'
@@ -116,37 +115,37 @@ class State(Nameable, Endpoint, Expr):
     @property
     def time_in(self):
         """ Time since this person last entered the state, in the sim's unit (NaN outside it) """
-        return ss.expressions.Clock([self])
+        return ss.internals.expressions.Clock([self])
 
     @property
     def progress(self):
         """ The fraction of the scheduled dwell time in this state that has elapsed, from 0 to 1 (NaN outside it) """
-        return ss.expressions.Clock([self], kind='progress')
+        return ss.internals.expressions.Clock([self], kind='progress')
 
     @property
     def enter(self):
         """ The event of entering this state: for `when=` (or `ss.on()`), or `.uids` """
-        return ss.conditions.Event('enter', [self])
+        return ss.internals.conditions.Event('enter', [self])
 
     @property
     def exit(self):
         """ The event of leaving this state """
-        return ss.conditions.Event('exit', [self])
+        return ss.internals.conditions.Event('exit', [self])
 
     def __or__(self, other): # As a condition: the people in either state, e.g. who=sir.I | sir.R; as sources, the same as a sum: (S | I) >> D is S + I >> D
-        return ss.conditions.as_cond(self) | other
+        return ss.internals.conditions.as_cond(self) | other
 
     def __ror__(self, other):
-        return other | ss.conditions.as_cond(self)
+        return other | ss.internals.conditions.as_cond(self)
 
     def __and__(self, other): # As a condition: the people in this state, e.g. who=sir.I & ~sir.diagnosed
-        return ss.conditions.as_cond(self) & other
+        return ss.internals.conditions.as_cond(self) & other
 
     def __rand__(self, other):
-        return other & ss.conditions.as_cond(self)
+        return other & ss.internals.conditions.as_cond(self)
 
     def __invert__(self):
-        return ~ss.conditions.as_cond(self)
+        return ~ss.internals.conditions.as_cond(self)
 
 
 def states(arg=None, infected=False, include_sum=False, **kwargs):
@@ -369,43 +368,14 @@ def level_pair(value, what):
     return sc.tolist(src), (dst[0] if isinstance(dst, list) and len(dst) == 1 else dst)
 
 
-def fixed_for_life(func):
-    """
-    Mark a function of the agents as giving each person a value that stays the same for life, so a run as agents works it out once for each person rather than at each step
-
-    For a `p=`, `who=`, or `rate=` that reads only what never changes for a person once they are in the sim: their sex,
-    or an array whose value is given at birth (e.g. `ss.FloatArr('stable', default=ss.choice([1, 3], p=[0.4, 0.6]))`). The
-    value is worked out as each person is first needed, and kept: one read before its array is set would be kept for life.
-
-    Args:
-        func (callable): a function of any of `self`, `sim`, and `uids`, by name (see `ss.utils.fn_args()`): without `uids` (e.g. `fn(sim)`), giving a value for everyone; with them (`fn(sim, uids)`), for those agents
-
-    Returns:
-        A copy of the function, marked (the function given is not changed)
-
-    Example:
-        ```python
-        recover = ss.Transition(C3, C1, dur=ss.weeks(8), who=ss.fixed_for_life(lambda sim: sim.diseases.bv.stable == 1))
-        ```
-    """
-    out = functools.partial(func)
-    out.fixed_for_life = True
-    return out
-
-
-def is_fixed_for_life(func):
-    """ Whether a function is marked with `ss.fixed_for_life()` """
-    return bool(getattr(func, 'fixed_for_life', False)) and callable(func)
-
-
 def check_who(who, what):
     """ who= says who something applies to, so an event (which triggers) goes in when= instead; a string is a path, as ss.ref() """
     who = ss.ref(who) if isinstance(who, str) else who
-    ss.conditions.check_not_time(who, what)
-    if ss.conditions.has_event(ss.conditions.as_cond(who)):
+    ss.internals.conditions.check_not_time(who, what)
+    if ss.internals.conditions.has_event(ss.internals.conditions.as_cond(who)):
         errormsg = f'who= of {what} says who it applies to, a condition (e.g. who=ss.person.age > 30); {who} is an event (or has one), which triggers it, so give the event as when=, and any condition in who= (e.g. when=preg.delivery, who=ss.person.age < 20)'
         raise TypeError(errormsg)
-    ss.conditions.check_who_people(who, what)
+    ss.internals.conditions.check_who_people(who, what)
     return who
 
 
@@ -446,10 +416,10 @@ class on(Shared):
             delay = x.delay if delay is None else delay
             x = x.x
         elif isinstance(x, Transition):
-            x = ss.conditions.Event('tr', x)
+            x = ss.internals.conditions.Event('tr', x)
         elif isinstance(x, (State, ss.Arr)):
-            x = ss.conditions.as_cond(x)
-        elif not (isinstance(x, (ss.conditions.Cond, Expr)) or callable(x)):
+            x = ss.internals.conditions.as_cond(x)
+        elif not (isinstance(x, (ss.internals.conditions.Cond, Expr)) or callable(x)):
             errormsg = f'ss.on() takes a condition, an event, or a function of the sim, not {x} ({type(x).__name__})'
             raise TypeError(errormsg)
         self.x = x
@@ -459,13 +429,13 @@ class on(Shared):
     @property
     def event(self):
         """ Whether it is an event (edge-triggered) rather than a condition (level-triggered) """
-        return isinstance(self.x, ss.conditions.Event)
+        return isinstance(self.x, ss.internals.conditions.Event)
 
     @property
     def outcome(self):
         """ Whether it is an outcome of a delivery or a product (e.g. `drug.failed`), which moves the people it happened to as it happens (see `ss.solvers.deliveries.trigger_moves()`) """
         x = self.x
-        return isinstance(x, ss.conditions.Cond) and any(leaf.op == 'event' and isinstance(leaf.args[0], ss.products.EventSource) for leaf in ss.conditions.event_leaves(x))
+        return isinstance(x, ss.internals.conditions.Cond) and any(leaf.op == 'event' and isinstance(leaf.args[0], ss.products.EventSource) for leaf in ss.internals.conditions.event_leaves(x))
 
     def __and__(self, other):
         """ Joined to a condition with &, the same as joining it inside: `ss.on(screening.positive, delay=ss.months(3)) & (sir.I.n > 1000)` is `ss.on(screening.positive & (sir.I.n > 1000), delay=ss.months(3))` """
@@ -474,7 +444,7 @@ class on(Shared):
         if isinstance(other, on):
             errormsg = f'{self!r} cannot be joined to {other!r}; join events and conditions inside one ss.on(), e.g. ss.on(screening.positive & (sir.I.n > 1000), delay=ss.months(3))'
             raise TypeError(errormsg)
-        return on(ss.conditions.as_cond(self.x) & other, delay=self.delay)
+        return on(ss.internals.conditions.as_cond(self.x) & other, delay=self.delay)
 
     __rand__ = __and__
 
@@ -485,11 +455,11 @@ class on(Shared):
         if isinstance(other, on):
             errormsg = f'{self!r} cannot be joined to {other!r}; join events and conditions inside one ss.on(), e.g. ss.on(a.positive | b.positive, delay=ss.months(3))'
             raise TypeError(errormsg)
-        if self.delay is not None and ss.conditions.has_event(ss.conditions.as_cond(other)): # Joined inside, the other event would wait for this one's delay too
+        if self.delay is not None and ss.internals.conditions.has_event(ss.internals.conditions.as_cond(other)): # Joined inside, the other event would wait for this one's delay too
             errormsg = (f'{self!r} cannot be joined to the event {other!r} with |, since the other event would wait for the delay too; if both wait for it, put them in one ss.on() '
                         f'(e.g. ss.on(a.positive | b.positive, delay=...)); if only one does, give each its own event or delivery')
             raise TypeError(errormsg)
-        return on(ss.conditions.as_cond(self.x) | other, delay=self.delay)
+        return on(ss.internals.conditions.as_cond(self.x) | other, delay=self.delay)
 
     __ror__ = __or__
 
@@ -522,6 +492,7 @@ class Transition(Nameable):
             (`increment=dict(parity=2)` for twins, `dict(doses=-1)`); a counter is a dimension with integer levels, whose last level is open-ended
         min_stay (dur): a minimum stay: nobody leaves by this transition until they have been in its source state this long (a rate applies from then on, and a dwell time starts then)
         noise (float/par): random variation of the rate from step to step (see below), for data that vary more than chance alone explains; sigma, which can be fitted (`noise=ss.par(0.1, bounds=[0, 0.3])`)
+        capacity (float/par): the most people its destination can hold, e.g. hospital beds: it moves people only while there is room, so it never takes the number in the destination past it, under every solver (those it cannot take stay where they are, and its rate applies to them again at the next step; if the capacity falls, those already there stay); a number, a parameter, or a time series (`ss.timeseries`), for a transition at a rate into one state. It is a total over the whole population; `when=H.n < 30` instead only stops the transition while the destination is full, which one step's flow can overshoot
         acquisition (bool): whether it is an acquisition of the disease, which `rel_sus`, a product's efficacy against acquisition, and `ss.treat` act on. If not given: a
             contact-mediated transition is, and so is one from a source of a contact-mediated transition into one of its destinations (an importation, `S >> I @ import_rate`), and
             any other transition out of the disease's first state if none out of it is contact-mediated (an infection by a bite rate or an EIR)
@@ -550,7 +521,7 @@ class Transition(Nameable):
         cure      = ss.Transition(I, S, rate=0) # A rate of 0: only treatment moves people along it
         recovery  = ss.Transition(I, R, dur=ss.days(10))
         maturing  = ss.Transition(J, A, rate=ss.perday(1), who=ss.person.age > 1) # Only adults
-        admission = ss.Transition(I, H, rate=ss.perday(0.1), when=H.n < 20) # Only while there are beds
+        admission = ss.Transition(I, H, rate=ss.perday(0.1), capacity=20) # Only while there are beds: H never holds more than 20
         failure   = ss.Transition(Tx, I, rate=ss.peryear(0.1), move=DS >> (DS, RIF)) # Treatment fails, and in people carrying DS, it acquires resistance (DS, RIF = strains)
         twins     = ss.Transition(P, PP, dur=ss.months(9), p=0.02, increment=dict(parity=2)) # Parity goes up by 2
         weaning   = ss.Transition(NB, W, rate=ss.perday(0.5), min_stay=ss.days(21)) # At least 21 days old first, as EMULSION's duration
@@ -559,22 +530,22 @@ class Transition(Nameable):
         importation = ss.Transition(S, I, rate=ss.perday(1e-4)) # An infection from outside, alongside one by contact (into its destination, so also an acquisition)
         ```
     """
-    def __init__(self, source=None, dest=None, rate=None, dur=None, p=notgiven, stages=None, name=None, label=None, who=None, when=None, move=None, increment=None, min_stay=None, noise=None, acquisition=None, per_strain=False):
+    def __init__(self, source=None, dest=None, rate=None, dur=None, p=notgiven, stages=None, name=None, label=None, who=None, when=None, move=None, increment=None, min_stay=None, noise=None, capacity=None, acquisition=None, per_strain=False):
 
-        # The fields, as given and as worked out when the module is built (see ss.graph.Graph)
+        # The fields, as given and as worked out when the module is built (see ss.internals.graph.Graph)
         self.name = name
         self.label = label
         self.module = None # The module it is part of, once built
         self.source = None
         self.dest = None
         self.rest = p is None # Whether it takes the rest of what the branches out of its source leave over (p=None, as given)
-        self.p_rest = None # What the rest is, once its module is built (see ss.graph.Graph.resolve_transitions())
+        self.p_rest = None # What the rest is, once its module is built (see ss.internals.graph.Graph.resolve_transitions())
         self._given = (source, dest) # As given, for a transition made again with the keywords after @ (I >> R @ dict(dur=ss.days(8), p=None))
-        self.flow_given = None # A rate written as the whole flow (e.g. beta*S*I/N), which the graph divides by the source (see ss.expressions.per_person())
-        self.const = None # The rate as a constant and a term for each state it reads (see ss.expressions.linear()), set with the rate when the module is built
+        self.flow_given = None # A rate written as the whole flow (e.g. beta*S*I/N), which the graph divides by the source (see ss.internals.expressions.per_person())
+        self.const = None # The rate as a constant and a term for each state it reads (see ss.internals.expressions.linear()), set with the rate when the module is built
         self.terms = None
         self.contact = False # Whether the rate reads states (contact-mediated), once built
-        self.people = True # Whether it moves people, rather than counts, once built (see ss.graph.Graph.resolve_people_flows())
+        self.people = True # Whether it moves people, rather than counts, once built (see ss.internals.graph.Graph.resolve_people_flows())
         self.per_person = None # For a rate per person by level, the rate as written (see ss.solvers.Engine.per_level())
         self.by_level = None
         self.undriven = False # A rate of 0 as written (@ 0), and no duration or p=: only products, deliveries, or code move people along it (see Graph.resolve_transitions())
@@ -620,11 +591,15 @@ class Transition(Nameable):
         self.stages = stages
         self._who_now = where # Who it applies to: the sim adds a modifier that sets the rate to 0 for everyone else
         self.acquisition_given = acquisition # Whether it is an acquisition of the disease, if given
-        self.acquisition = acquisition # Whether it is, as worked out when the module is built: see ss.graph.Graph.resolve_acquisition()
+        self.acquisition = acquisition # Whether it is, as worked out when the module is built: see ss.internals.graph.Graph.resolve_acquisition()
         self.min_stay = min_stay # A minimum stay in the source state before this transition can happen
         self.noise = None if noise is None else as_expr(noise) # Sigma of gamma white noise on the rate, drawn each step by the chain binomial (see ss.solvers.Compartmental.flatten_rates())
         if self.noise is not None and not isinstance(self.noise, ss.par): # The kernels take sigma as one value (see ss.solvers.numba.compartmental.NOISE)
             errormsg = f'noise= takes sigma as a number or a parameter (e.g. noise=ss.par(0.1, bounds=[0, 0.3])), not an expression ({self.noise}); to fit a function of sigma, fit sigma itself'
+            raise ValueError(errormsg)
+        self.capacity = None if capacity is None else as_expr(capacity) # The most people its destination can hold, which the kernels (and agents) hold it to at each step (see ss.solvers.numba.compartmental.cap_flows())
+        if self.capacity is not None and (not isinstance(self.capacity, ss.par) or rate is None):
+            errormsg = f'capacity= is the most people the destination of a transition at a rate can hold, as a number, a parameter, or a time series (e.g. capacity=30, or capacity=ss.par(30, name="beds")); not {"an expression" if rate is not None else "for a transition with no rate (" + ("dur=" if dur is not None else "when=") + ")"}'
             raise ValueError(errormsg)
 
         # Changes of level and of strains
@@ -648,23 +623,27 @@ class Transition(Nameable):
         self._check_dimensions()
         return
 
+    def exprs(self):
+        """ Its expressions that the engines evaluate: the rate, dwell, noise, capacity, and branch chances. Not `p_die` and `p_stay` (the chances of the `ss.dead` and `ss.stay` branches, kept apart from `p`), which the two callers that need every expression (`Graph.exprs_with_pars()` and `ss.internals.declaring.rebind_member()`) add themselves """
+        return [self.rate, self.dur, self.noise, self.capacity] + sc.tolist(self.p)
+
     def _parse_when(self, when, rate, dur):
         """ What when= decides, as (trigger, delay, where): the event or condition that moves people, the time after an event, and who it applies to (who=, and any condition joined to the event or on the population) """
         where = self.who
         trigger, delay = None, None
-        if when is not None and not isinstance(when, on) and (rate is not None or dur is not None) and ss.conditions.on_population(when): # With a rate or dwell time, a condition on the population says when it applies (sir.I.n > 1000): the rate is 0 while it does not hold
-            return None, None, ss.conditions.join('&', [where, ss.conditions.as_cond(when)])
+        if when is not None and not isinstance(when, on) and (rate is not None or dur is not None) and ss.internals.conditions.on_population(when): # With a rate or dwell time, a condition on the population says when it applies (sir.I.n > 1000): the rate is 0 while it does not hold
+            return None, None, ss.internals.conditions.join('&', [where, ss.internals.conditions.as_cond(when)])
         if when is None:
             return trigger, delay, where
         if isinstance(when, on):
             trigger, delay = when.x, when.delay
         else:
             trigger = ss.ref(when) if isinstance(when, str) else when # A path stands for whatever is there: see ss.solvers.resolve_paths()
-        trigger = ss.conditions.path_events(trigger) # A path is taken for a transition until the sim says otherwise
-        if ss.conditions.has_event(ss.conditions.as_cond(trigger)):
-            trigger, cond = ss.conditions.split_where(trigger) # An event, among those who meet a condition joined to it with &
+        trigger = ss.internals.conditions.path_events(trigger) # A path is taken for a transition until the sim says otherwise
+        if ss.internals.conditions.has_event(ss.internals.conditions.as_cond(trigger)):
+            trigger, cond = ss.internals.conditions.split_where(trigger) # An event, among those who meet a condition joined to it with &
             if cond is not None:
-                where = cond if where is None else ss.conditions.as_cond(where) & ss.conditions.as_cond(cond)
+                where = cond if where is None else ss.internals.conditions.as_cond(where) & ss.internals.conditions.as_cond(cond)
             if dur is not None:
                 errormsg = f'when= of a transition is what moves people, so it takes no dur=; for a time after the event, use when=ss.on({trigger}, delay={dur})'
                 raise ValueError(errormsg)
@@ -711,8 +690,8 @@ class Transition(Nameable):
                 srcs, level = level_pair(level, f'move= of a transition ({dim}=...)')
             if srcs is not None:
                 self.move_from[dim] = srcs
-                at = ss.conditions.Cond('dim', dim) == srcs[0] if len(srcs) == 1 else ss.conditions.Cond('dim', dim).isin(srcs) # Only people at a level they move from
-                self._who_now = at if self._who_now is None else ss.conditions.as_cond(self._who_now) & at
+                at = ss.internals.conditions.Cond('dim', dim) == srcs[0] if len(srcs) == 1 else ss.internals.conditions.Cond('dim', dim).isin(srcs) # Only people at a level they move from
+                self._who_now = at if self._who_now is None else ss.internals.conditions.as_cond(self._who_now) & at
             self.move[dim] = level
         return
 
@@ -759,7 +738,7 @@ class Transition(Nameable):
             npi = ss.modify(sir.pars.beta, multiply=0.6, who=sir.infection.incidence(over=ss.days(7), by='patch') > 200e-5, until=ss.days(14))
             ```
         """
-        return ss.conditions.Cond('incidence', self, over, by) # The transition itself, since it may be named and given its module later
+        return ss.internals.conditions.Cond('incidence', self, over, by) # The transition itself, since it may be named and given its module later
 
     def hazard(self, uids):
         """
@@ -791,27 +770,27 @@ class Transition(Nameable):
         Args:
             dst (State): the state the branch leads to
         """
-        return ss.conditions.Event('to', self, dst)
+        return ss.internals.conditions.Event('to', self, dst)
 
     @property
     def uids(self):
         """ The agents who went through this transition, from the moment they moved until the same point in the next step """
-        return ss.conditions.Event('tr', self).uids
+        return ss.internals.conditions.Event('tr', self).uids
 
     @property
     def ever(self):
         """ Whether each person has gone through this transition, as a condition (agents only), e.g. `who=~tb.diagnosis.ever` """
-        return ss.conditions.Event('tr', self).ever
+        return ss.internals.conditions.Event('tr', self).ever
 
     @property
     def n_times(self):
         """ How many times each person has gone through this transition (agents only), e.g. `who=tb.relapse.n_times >= 2` """
-        return ss.conditions.Event('tr', self).n_times
+        return ss.internals.conditions.Event('tr', self).n_times
 
     @property
     def since(self):
         """ The time since each person last went through this transition (infinite if never; agents only), e.g. `who=tb.diagnosis.since <= ss.years(2)` """
-        return ss.conditions.Event('tr', self).since
+        return ss.internals.conditions.Event('tr', self).since
 
     @property
     def _split(self):
@@ -923,7 +902,7 @@ class Transition(Nameable):
             if dim is None or dim == want:
                 continue
             raw = expr.raw if isinstance(expr, par) else None
-            given = f'{raw.src[0]!r} * {raw.src[1]!r} = {raw:n}' if isinstance(raw, ss.time.dimless) and raw.src else format_expr(expr, values=True)
+            given = f'{raw.src[0]!r} * {raw.src[1]!r} = {raw:n}' if isinstance(raw, ss.internals.time.dimless) and raw.src else format_expr(expr, values=True)
             word = words.get(dim, 'a sum of values with different time dimensions' if np.isnan(dim) else f'in units of time to the power {dim:n}')
             label = self.name or (self._arrow if self.source is not None else f'... {self._arrow}') # Before its source is known, e.g. R @ rate in I >> R @ rate
             raise TypeError(f'the {slot} of the transition "{label}" is {word}, not {words[want]}:\n       {slot} = {given}\n     {hints.get((slot, dim), "")}'.rstrip())
@@ -995,20 +974,20 @@ class Transition(Nameable):
 
     def __or__(self, other):
         if self.source is not None and not isinstance(other, State): # As events: the people who went through either, e.g. when=a.infection | b.infection
-            return ss.conditions.as_cond(self) | other
+            return ss.internals.conditions.as_cond(self) | other
         errormsg = 'Several sources are a set of states: write (S | I | R) >> D @ rate, or S + I + R >> D @ rate'
         raise TypeError(errormsg)
 
     def __ror__(self, other):
         if self.source is not None and not isinstance(other, State):
-            return other | ss.conditions.as_cond(self)
+            return other | ss.internals.conditions.as_cond(self)
         return self.__or__(other)
 
     def __and__(self, other): # As an event: the people who went through it, among those meeting a condition (or in another event too)
-        return ss.conditions.as_cond(self) & other
+        return ss.internals.conditions.as_cond(self) & other
 
     def __rand__(self, other):
-        return other & ss.conditions.as_cond(self)
+        return other & ss.internals.conditions.as_cond(self)
 
     def __getattr__(self, attr):
         """ The flow to one destination of a transition with several, e.g. `cin.X` for `cin = ss.Transition(C, [X, R], ...)`, in an outcome or a result """
@@ -1051,7 +1030,7 @@ class Transition(Nameable):
         for side,ends in [('source', self.source), ('destination', self.dest)]:
             for end in ends or []:
                 if not hasattr(end, 'label_name'): # Not built yet, so printing it is the first anyone hears of it
-                    return f'Transition(invalid: {ss.graph.bad_end(end, side)})'
+                    return f'Transition(invalid: {ss.internals.graph.bad_end(end, side)})'
         name = f'{self.name}: ' if self.name else ''
         driver = f' @ {self._driver_str}' if self._driver_str else ''
         return f'Transition({name}{self._arrow}{driver})'
@@ -1196,7 +1175,7 @@ def birth(state=None, rate=None, when=None, children=1, p_female=None, rate_per=
 
     Args:
         state (State): the state people are born into (default: the disease's first state; in `demographics=`, each disease's)
-        rate (any): the birth rate per person per unit time, e.g. `ss.peryear(0.03)`; it can differ by person, e.g. age-specific fertility rates `ss.peryear(ss.by(dict(age=..., sex=..., value=...)))`, when the births are the sum of everyone's rates; for the births of everyone (no `state`), it is read as `ss.Births` reads a rate: a bare number is per year (`0.03` is `ss.peryear(0.03)`), and a rate (or a time series of rates) is per person unless `rate_per` says otherwise; also a table of crude birth rates by year (a dataframe with columns `Year` and `CBR`, each rate holding until the next year), or a place by name, for its UN crude birth rates (e.g. `rate='Kenya'`); into a state, a bare number is in the model's unit, as any bare number in a disease
+        rate (any): the birth rate per person per unit time, e.g. `ss.peryear(0.03)`; it can differ by person, e.g. age-specific fertility rates `ss.peryear(ss.by(dict(age=..., sex=..., value=...)))`, when the births are the sum of everyone's rates; for the births of everyone (no `state`), it is read as `ss.Births` reads a rate: a bare number is per year (`0.03` is `ss.peryear(0.03)`), whatever the sim's `unit=`, and a rate (or a time series of rates) is per person unless `rate_per` says otherwise; also a table of crude birth rates by year (a dataframe with columns `Year` and `CBR`, each rate holding until the next year), or a place by name, for its UN crude birth rates (e.g. `rate='Kenya'`), which are per year whatever the sim's `unit=`; into a state, a bare number is in the model's unit, as any bare number in a disease
         when (Transition): instead of a rate, the transition whose flow drives the births
         children (int/Dist): the number of children each time: a number, or a distribution (drawn for each parent)
         p_female (float/Dist): the chance a child is female (default: as for anyone added)
@@ -1222,7 +1201,8 @@ def birth(state=None, rate=None, when=None, children=1, p_female=None, rate_per=
         n='ss.birth() takes children= for the number of children each time (e.g. children=2 for twins), not n=; n= is a number of people',
         birth_rate='ss.birth() takes rate=, not birth_rate= (which is the keyword of the class ss.Births)'))
     trigger = when.x if isinstance(when, ss.on) and when.delay is None else when
-    if isinstance(rate, (str, pd.DataFrame, pd.Series)): # A place by name, or a table of rates by year: crude birth rates by year
+    data = isinstance(rate, (str, pd.DataFrame, pd.Series))
+    if data: # A place by name, or a table of rates by year: crude birth rates by year, per year whatever the sim's unit= (see ss.solvers.build.bare_units())
         if state is not None or trigger is not None:
             errormsg = f'ss.birth(rate={rate if isinstance(rate, str) else "<table>"!r}) is the births of everyone, at crude birth rates by year; it takes no state or when='
             raise ValueError(errormsg)
@@ -1245,7 +1225,7 @@ def birth(state=None, rate=None, when=None, children=1, p_female=None, rate_per=
     if rel_birth is not None:
         rate = scale_rate(rate, rel_birth, 'rel_birth of ss.birth()')
     out = Transition(unborn, state, rate=rate, name=name, label=label)
-    out.rate_note = note
+    out.rate_note = None if data else note
     out.per_capita = trigger is None
     out.birth_on = None if trigger is None else BirthOn(trigger)
     out.n_born = children
@@ -1337,14 +1317,14 @@ class lifetable:
 
         Args:
             edges (array): the lower edge of each age group
-            ages (array): the lower edge of each group of `counts`, with people uniform within each (the last taken to end 5 years on; see `ss.data.younger_than()`)
+            ages (array): the lower edge of each group of `counts`, with people uniform within each (the last taken to end 5 years on; see `ss.internals.data.younger_than()`)
             counts (array): the number of people in each
         """
         edges = np.asarray(edges, dtype=float)
         if ages is not None:
             cuts = np.unique(np.r_[edges, self.edges, np.asarray(ages, dtype=float)]) # Within each piece, the table's rate is constant
             cuts = cuts[cuts >= edges[0]]
-            people = np.diff(ss.data.younger_than(ages, counts)(np.append(cuts, np.inf)))
+            people = np.diff(ss.internals.data.younger_than(ages, counts)(np.append(cuts, np.inf)))
             lo, band_rates, _ = self._cumulative # The rate of each band of the table, the last open, as agents die at (see draw())
             rates = band_rates[np.clip(np.searchsorted(lo, cuts, side='right') - 1, 0, None)]
             group = np.searchsorted(edges, cuts, side='right') - 1
@@ -1377,7 +1357,7 @@ def death(state=None, rate=None, dur=None, lifetable=None, rate_per=None, rel_de
 
     Args:
         state (State/list): the state people die from, or several (`[E, I]`); if not given, every state that is people
-        rate (any): the death rate per person per unit time; with no state (the deaths of everyone), it is read as `ss.Deaths` reads a rate: a bare number is per year (`0.01` is `ss.peryear(0.01)`), and a rate (or a time series of rates) is per person unless `rate_per` says otherwise; also a table of death rates by year, sex, and age (columns `Time`, `Sex`, `AgeGrpStart`, and `mx`, as UN data; see `columns`), or a place by name, for its UN rates (e.g. `rate='Kenya'`), both as `ss.Deaths`
+        rate (any): the death rate per person per unit time; with no state (the deaths of everyone), it is read as `ss.Deaths` reads a rate: a bare number is per year (`0.01` is `ss.peryear(0.01)`), whatever the sim's `unit=`, and a rate (or a time series of rates) is per person unless `rate_per` says otherwise; also a table of death rates by year, sex, and age (columns `Time`, `Sex`, `AgeGrpStart`, and `mx`, as UN data; see `columns`), or a place by name, for its UN rates (e.g. `rate='Kenya'`), both as `ss.Deaths`
         dur (any): the mean time to death (instead of `rate`)
         lifetable (`ss.lifetable`/dict): instead of a rate, a life table, as a death rate for each of its age bands, by each person's age; as agents, each person's age at death is drawn once from those rates, so they cannot be modified during a run (for that, give the rates by age: `rate=ss.by(age=...)`); in a compartmental run, which needs a stratification by age, it is a death rate for each age group of the model. A life table for each sex (`dict(female=..., male=...)`) or year (`{2000: ..., 2010: ...}`), or one with `rel_death`, is `ss.Deaths(lifetable=...)`, as agents
         rate_per (float): for the deaths of everyone, how many people the rate is per, e.g. 1000 for per 1,000; by default 1 (per person), with a warning if the rate is above 1 per year (see `ss.demographics.rate_per_of()`); not needed for a place
@@ -1466,7 +1446,7 @@ def migration(rate=None, rate_per=None, name=None):
     Since the rates are net, they say nothing about who migrates: as agents, those who leave are chosen at random.
 
     The rates are read as those of `ss.Births` and `ss.Deaths` are (see `ss.demographics.rate_per_of()`): a bare number is per
-    year, and a rate is per person unless `rate_per=` says otherwise (e.g. `rate_per=1000`), with a warning if it is above 1 per
+    year (whatever the sim's `unit=`), and a rate is per person unless `rate_per=` says otherwise (e.g. `rate_per=1000`), with a warning if it is above 1 per
     year (the median, for a time series) and `rate_per=` is not given. A place's UN rates are per 1,000, which is known.
 
     Args:
@@ -1488,7 +1468,7 @@ def migration(rate=None, rate_per=None, name=None):
     """
     named = isinstance(rate, str)
     if named: # The UN's crude net migration rates, per 1,000 people a year
-        data = ss.data.rates(rate, 'migration')
+        data = ss.internals.data.rates(rate, 'migration')
         rate = ss.timeseries(dict(zip(data.Time.values.tolist(), data.CNMR.values.tolist())), interpolation='linear')
         rate_per = ss.demographics.named_rate_per(rate_per, 1000, 'The UN net migration rates of a place')
     per_year = lambda v: float(v) if sc.isnumber(v) else v.to('year').value if isinstance(v, ss.Rate) and np.ndim(v.value) == 0 else None # A bare number is per year
@@ -1548,7 +1528,7 @@ class outcome(Nameable):
 
     Args:
         source (Transition/outcome/list): a transition, one branch of one (`cin.to(CA)`), another outcome, or a weighted sum of them, e.g. `0.5 * infection`
-        delay (any): the time from the source event to this one: a duration (exponential, as any duration is) or a distribution (e.g. `ss.constant(ss.days(5))` for a fixed delay)
+        delay (any): the time from the source event to this one: a duration (the mean of an exponential, as any duration is) or a distribution (e.g. `ss.constant(ss.days(5))` for a fixed delay); to fit it, a parameter (`ss.par(ss.days(5), bounds=[1, 40])`) or a distribution with one (`ss.gamma(mean=ss.par(ss.days(5), bounds=[1, 40]), std=ss.days(3))`)
         dur (any): how long each event counted stays in the outcome (e.g. a hospital stay), as a duration or a distribution; if given, also produces `n_<name>`: the number currently in it
         likelihood (`ss.Dist`/func): optional likelihood, for calibration: a distribution, or a function `fn(observed, model)` returning the log-likelihood of each value (see `ss.fitting.logpdf()`)
         name (str): the name; if not given, taken from the keyword or the variable it is assigned to
@@ -1599,7 +1579,7 @@ class outcome(Nameable):
     def source_str(self):
         """ The flows it is worked out from, as text, e.g. "rho * infection" """
         def flow_str(base, weight):
-            if isinstance(base, ss.conditions.Event) and base.args[0] == 'to': # One branch, written as it is given
+            if isinstance(base, ss.internals.conditions.Event) and base.args[0] == 'to': # One branch, written as it is given
                 kind, tr, dst = base.args
                 name = f'{tr.name}.to({getattr(dst, "name", dst)})'
             else:
@@ -1656,14 +1636,14 @@ def flow_key(base):
     """ The name of a flow an outcome is counted from: a transition or outcome by its name, a name as given, and one branch of a transition (`tr.to(B)`) as its flow to that destination, `'<transition>.<state>'` """
     if isinstance(base, str):
         return base
-    if isinstance(base, ss.conditions.Event):
+    if isinstance(base, ss.internals.conditions.Event):
         kind, tr, dst = base.args
         if kind == 'to':
             dst = getattr(dst, 'name', dst)
             return f'{tr.name}.{dst}' if len(tr.dest) > 1 or tr.stays else tr.name # One destination, with nobody staying, is the whole transition
         elif kind == 'tr':
             return tr.name
-    if isinstance(base, ss.conditions.Cond): # E.g. 0.5*cin.to(CA), which is arithmetic on a condition
+    if isinstance(base, ss.internals.conditions.Cond): # E.g. 0.5*cin.to(CA), which is arithmetic on a condition
         errormsg = f'An outcome is counted from transitions, their branches (tr.to(B)), and other outcomes, not from the condition {base}; for a fraction of a branch, use an outcome of it, e.g. 0.5*ss.outcome(cin.to(CA))'
         raise TypeError(errormsg)
     return base.name
@@ -1699,14 +1679,14 @@ def check_values(sim):
     """
     for mod in sim.declared:
         for name,p in mod.graph.pars.items():
-            if np.isnan(ss.parameters.numbers_in(p, f'the parameter "{name}" of "{mod.name}"')).any():
+            if np.isnan(ss.internals.parameters.numbers_in(p, f'the parameter "{name}" of "{mod.name}"')).any():
                 raise ValueError(f'the parameter "{name}" of "{mod.name}" is {value_str(p.raw)}, which is not a number; give it a value')
         for tr in mod.graph.transitions.values():
             for slot,word in [('rate', 'a rate'), ('dur', 'a dwell time')]:
-                num, den = ss.expressions.factors(getattr(tr, slot))
-                if not all(isinstance(f, (par, State, ss.expressions.Count)) for f in num + den): # A factor whose sign is unknown, e.g. -1*np.log(1 - p)
+                num, den = ss.internals.expressions.factors(getattr(tr, slot))
+                if not all(isinstance(f, (par, State, ss.internals.expressions.Count)) for f in num + den): # A factor whose sign is unknown, e.g. -1*np.log(1 - p)
                     continue
-                negative = [f for f in num + den if isinstance(f, par) and (ss.parameters.numbers_in(f, f'the parameter "{f.name}" of "{mod.name}"') < 0).any()]
+                negative = [f for f in num + den if isinstance(f, par) and (ss.internals.parameters.numbers_in(f, f'the parameter "{f.name}" of "{mod.name}"') < 0).any()]
                 if len(negative) % 2:
                     f = negative[0]
                     raise ValueError(f'the {slot} of the transition "{tr.name}" of "{mod.name}" has {f.name} = {value_str(f.raw)} as a factor, which is negative; {word} must be >= 0')
@@ -1825,6 +1805,8 @@ def dwell_stats(dist, convert):
         return np.nan, np.nan
     elif name == 'expon':
         mean = std = pars['mean']
+    elif name == 'gamma' and 'mean' in pars: # Given by its mean and standard deviation as parameters (see ss.gamma)
+        mean, std = pars['mean'], pars['std']
     elif name == 'gamma':
         mean = pars['shape']*pars['scale'] + pars.get('loc', 0)
         std = np.sqrt(pars['shape'])*pars['scale']
@@ -1883,7 +1865,7 @@ def numeric_pars(dist, convert, per_agent=None):
             pars[key] = val
         elif callable(val) and not isinstance(val, (ss.TimePar, ss.Dist)): # A function of the agents (as agents only), e.g. lambda self, sim, uids: sim.people.age[uids]/10, whose values are converted as they are drawn
             pars[key] = converted_func(val, dist.unit, convert)
-        elif isinstance(val, ss.conditions.Cond) or (isinstance(val, Expr) and not isinstance(val, par)): # A property of people, or an expression of them, e.g. mean=2*ss.person.age: read for each agent as it is drawn (as agents only)
+        elif isinstance(val, ss.internals.conditions.Cond) or (isinstance(val, Expr) and not isinstance(val, par)): # A property of people, or an expression of them, e.g. mean=2*ss.person.age: read for each agent as it is drawn (as agents only)
             pars[key] = converted_func(person_func(as_expr(val)), dist.unit, convert)
         else:
             if dist.unit is not None and sc.isnumber(val):
@@ -1960,13 +1942,24 @@ def by_dist(raw):
     return type(dists[0])(**pars)
 
 
+max_stages = 50 # The most Erlang stages a dwell time that is not exactly Erlang is approximated by
+
+
 def exact_stages(dist):
-    """ The number of Erlang stages a dwell time is exactly: the shape of a gamma distribution, if it is a whole number; else None """
+    """
+    The number of Erlang stages a dwell time is exactly: the shape of a gamma distribution, if it is a whole number; else None. A shape
+    worked out from a mean and standard deviation (`ss.gamma(mean=, std=)`) is exact only up to `max_stages`, since a whole number above
+    it is chance (e.g. a std of 0.5 days on a mean of 7, 196 stages), and many stages slow a run; a shape given as such is always exact
+    """
     shape = dist.pars.get('shape')
-    return int(shape) if isinstance(dist, ss.gamma) and sc.isnumber(shape) and shape == int(shape) else None
+    if not (isinstance(dist, ss.gamma) and sc.isnumber(shape) and shape == int(shape)):
+        return None
+    elif shape > max_stages and dist.given is not None and dist.given[0] == 'gamma': # Given by mean and std: limited as any other, with a note (see erlang_stages())
+        return None
+    return int(shape)
 
 
-def erlang_stages(mean, std, max_stages=50):
+def erlang_stages(mean, std, max_stages=max_stages):
     """ The number of Erlang stages that best matches a mean and standard deviation: k = round((mean/std)²), at least 1 """
     if std <= 0:
         return max_stages
@@ -1980,7 +1973,7 @@ def class_members(cls):
         for key,val in base.__dict__.items():
             declared = isinstance(val, (Expr, Transition, outcome, FlowSum, ss.modify)) # Including results that are sums or ratios of states, attributes, and modifiers
             if declared and key.startswith('_'): # A private intermediate (e.g. _h = g*(1 - np.exp(-C*I.frac))), which its transitions use but which is not a result or an attribute
-                if isinstance(val, Expr) and not isinstance(val, (State, ss.expressions.par, ss.expressions.attr)):
+                if isinstance(val, Expr) and not isinstance(val, (State, ss.internals.expressions.par, ss.internals.expressions.attr)):
                     members.pop(key, None)
                     continue
                 errormsg = (f'{cls.__name__} declares "{key}", a {type(val).__name__}, with a leading underscore, which marks a private intermediate expression; '
