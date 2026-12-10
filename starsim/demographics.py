@@ -901,7 +901,7 @@ class Pregnancy(Demographics, ss.Disease):
     @classmethod
     def _split_given(cls, pars, kwargs):
         """ The parameters given (in `pars=` and by keyword), taken out of `kwargs`, which keeps those of the module itself (its name, timeline, and a declared parameter given as an `ss.par`) """
-        declared = [k for k,v in ss.internals.transitions.class_members(cls).items() if isinstance(v, ss.par)]
+        declared = list(cls.class_pars())
         own = lambda k: k in ss.Timeline.keywords + ss.internals.modules.module_args + ['strains'] or (k in declared and isinstance(kwargs[k], ss.par))
         return sc.mergedicts(pars, {k:kwargs.pop(k) for k in list(kwargs) if not own(k)})
 

@@ -90,7 +90,7 @@ msim.plot('measles.infection')
 ## R
 
 ```r
-# A function makes each scenario's sim, with these settings
+# A function makes each scenario's sim, with these sim parameters
 make_sim <- function(...) {
   Sim(measles, networks = age_contacts, total_pop = 100000, start = "2025-01-01", stop = "2026-01-01", ...)
 }

@@ -50,7 +50,7 @@ def test_baseline():
     """ Compare the current default sim against the saved baseline """
     old = sc.loadyaml(baseline_filename)
     new = make_sim().run()
-    ss.internals.debugtools.diff_sims(old, new, die=True)
+    ss.diff_sims(old, new, die=True)
     return new
 
 

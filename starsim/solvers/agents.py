@@ -422,7 +422,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         return
 
     def par_mods(self, p):
-        """ The modifiers on a parameter of the model (none for a literal value, or one with no name) """
+        """ The modifiers on a module parameter (none for a literal value, or one with no name) """
         return self.sim.modifiers.get((self.mod.name, 'par', p.name), []) if p.name and not p.literal else []
 
     @property

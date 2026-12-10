@@ -23,11 +23,11 @@ def test_api():
     s1 = ss.demo(plot=False)
     s2 = ss.Sim(diseases=dict(type='sir', beta=0.03), networks='random').run() # Strings, as a dict of parameters
     s3 = ss.Sim(ss.SIR(beta=ss.perday(0.03)), ss.RandomNet()).run() # Objects, sorted by kind (a module's name seeds its random numbers, so the network is not held in a variable, which would name it)
-    assert ss.internals.debugtools.check_sims_match(s1, s2, s3), 'Sims should match'
+    assert not ss.diff_sims(s1, s2, s3), 'Sims should match'
     kw = dict(n_agents=n_agents, networks='random')
     s4 = ss.Sim(diseases=dict(type='sir', dur_inf=10), **kw).run() # A scalar duration is in the unit of its default, days
     s5 = ss.Sim(diseases=dict(type='sir', dur_inf=ss.days(10)), **kw).run()
-    assert ss.internals.debugtools.check_sims_match(s4, s5), 'Sims should match'
+    assert not ss.diff_sims(s4, s5), 'Sims should match'
 
     def jump_age(sim):
         if sim.ti == 20:
@@ -49,13 +49,13 @@ def test_api():
         demographics = ss.ndict(ss.Births(birth_rate=ss.peryear(0.02)), ss.Deaths(death_rate=ss.peryear(0.02))),
         interventions = ss.ndict(ss.Intervention.from_func(jump_age, name='jump')), # The same, named
     ).run()
-    assert ss.internals.debugtools.check_sims_match(s1, s2), 'Sims should match'
+    assert not ss.diff_sims(s1, s2), 'Sims should match'
 
     sir = ss.SIR()
     s4 = ss.Sim(sir, networks='random', pars=dict(beta=0.2), start=2000, dur=2, n_agents=300, verbose=0) # The model's parameters in pars=, the settings by keyword
     assert s4.pars.n_agents == 300 and s4.pars.dur == 2 and s4._par_values == dict(beta=0.2)
-    with pytest.raises(KeyError, match='setting of the sim'): # Never a setting in pars=
-        ss.Sim(sir, networks='random', pars=dict(n_agents=200), verbose=0).init()
+    s5 = ss.Sim(ss.SIR(), pars=dict(n_agents=200, networks='random', beta=0.2), n_agents=250, verbose=0).init() # Settings and modules in pars= too, as in Starsim 3; a keyword wins
+    assert s5.pars.n_agents == 250 and len(s5.networks) == 1 and s5._par_values == dict(beta=0.2)
     with pytest.raises(TypeError, match='no standard kind'): # custom= is for modules of no standard kind
         ss.Sim(custom=[sir, ss.RandomNet()]).init()
     assert ss.Sim(sir, beta=0.1)._par_values == dict(beta=0.1) # A parameter of the model as a keyword, as in pars=
@@ -481,8 +481,8 @@ def test_engine_rules():
         def agent_reasons(self, sim):
             return ['the clinic keeps a list of names']
     class Survey(ss.Analyzer):
-        def agent_reasons(self, sim):
-            return [ss.internals.modules.Preference('the survey samples people')]
+        def agent_preferences(self, sim):
+            return ['the survey samples people']
     kw = dict(diseases=ss.SIR(), stop=2002, verbose=0)
     sim = ss.Sim(interventions=Clinic(), **kw).init()
     assert isinstance(sim.solver, ss.solvers.abm) and sim.solver_reason == 'the clinic keeps a list of names'

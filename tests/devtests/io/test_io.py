@@ -65,7 +65,7 @@ def test_code():
     exec(code, space)
     new = space['sim']
     new.pars.verbose = 0
-    assert ss.internals.debugtools.check_sims_match(sim.run(), new.run()), 'The code should give the same results'
+    assert not ss.diff_sims(sim.run(), new.run()), 'The code should give the same results'
     assert sim.results.model.cases.sum() > 0
 
 

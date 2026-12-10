@@ -68,7 +68,7 @@ sir <- Disease(
   init_prev = 0.01
 )
 
-make_sim <- function(...) { # A sim with these settings, and any others given
+make_sim <- function(...) { # A sim with these sim parameters, and any others given
   Sim(sir, n_agents = 10000, stop = days(120), verbose = 0, ...)
 }
 msim <- parallel(list(

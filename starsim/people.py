@@ -315,7 +315,7 @@ class People:
         """
         The number of people alive now, under every solver, as `sir.I.n` counts the people in a state (the same as `people.alive.n`):
         as agents, each agent counted by the people it stands for (its weight and the sim's scale), not counting those not yet born
-        (made at conception by `ss.Pregnancy`); in a compartmental run, the people in the compartments. `people.alive.count_agents()` counts agents.
+        (made at conception by `ss.Pregnancy`); in a compartmental run, the people in the compartments. `people.alive.sum()` counts agents.
         """
         return self.alive.n
 
@@ -924,14 +924,14 @@ class People:
             counts = [float(w[state.raw[self.auids]].sum()) for state in states]
         elif all(state.raw.ndim == 1 for state in states):
             counts = ss.solvers.numba.passes.count_alive(tuple(state.raw for state in states), self.alive.raw[:self.uid.len_used]) # In one pass by UID, if the active agents are those alive (as they are at the start of a step, the dead having been taken out at the end of the last)
-            counts = counts[:-1] if counts[-1] == len(self.auids) else [state.count_agents() for state in states]
+            counts = counts[:-1] if counts[-1] == len(self.auids) else [state.sum() for state in states]
         unborn = self.unborn_uids()
         if len(unborn): # Agents made at conception (by ss.Pregnancy) are not yet people, so are not counted (ss.Pregnancy counts them: pregnancy.unborn)
             if counts is None:
-                counts = [state.count_agents() for state in states]
+                counts = [state.sum() for state in states]
             w = self._weights(unborn)
             counts = [count - w[state.raw[unborn] != 0].sum() for state,count in zip(states, counts)]
-        counts = counts if counts is not None else [state.count_agents() for state in states]
+        counts = counts if counts is not None else [state.sum() for state in states]
         sim = self.sim
         scale = sim.current_scale # In people
         if sim._rescaling: # Those no agent stands for yet are like the agents, shared out as the agents alive are

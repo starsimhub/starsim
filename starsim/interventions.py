@@ -1591,10 +1591,19 @@ class Delivery(Event):
             out.append(f'"{self.name}" has a queue (capacity=ss.capacity(..., queue=True)), whose people wait to be served, which only agents follow')
         if self.disease_list:
             out.append(f'"{self.name}" is delivered for several diseases (disease=[...]), which only agents follow; a product keyed by the diseases (e.g. efficacy=dict(hpv16=0.9, hpv18=0.9)) has a compartmental form')
-        if takes_uids(self.priority):
-            reason = f'priority= of "{self.name}" takes uids'
-            out.append(ss.internals.modules.Preference(reason) if ss.options.approximations != 'error' else reason)
+        if takes_uids(self.priority) and ss.options.approximations == 'error':
+            out.append(self._priority_reason())
         return out
+
+    def agent_preferences(self, sim):
+        """ A priority per agent, which a compartmental solver that was asked for ignores, with a note (see `_key()`), unless ss.options.approximations is 'error' """
+        out = super().agent_preferences(sim)
+        if takes_uids(self.priority) and ss.options.approximations != 'error':
+            out.append(self._priority_reason())
+        return out
+
+    def _priority_reason(self):
+        return f'priority= of "{self.name}" takes uids'
 
     def init_pre(self, sim):
         """ Find the disease and the product, check them against the sim, and set up what is delivered

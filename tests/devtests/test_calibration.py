@@ -98,7 +98,7 @@ def test_fit_inputs(tmp_path):
             return
         def step(self):
             sis = self.sim.diseases.sis
-            cured = sis.I.uids[np.random.default_rng(self.ti).random(sis.I.count_agents()) < self.p]
+            cured = sis.I.uids[np.random.default_rng(self.ti).random(sis.I.sum()) < self.p]
             sis.I[cured] = False
             sis.S[cured] = True
             return
@@ -133,7 +133,7 @@ def test_fit_what_is_not_a_parameter():
         def step(self):
             sis = self.sim.diseases.sis
             p = self.pars.cure['p'] # Its code sees the value
-            cured = sis.I.uids[np.random.default_rng(self.ti).random(sis.I.count_agents()) < p]
+            cured = sis.I.uids[np.random.default_rng(self.ti).random(sis.I.sum()) < p]
             sis.I[cured] = False
             sis.S[cured] = True
             return
@@ -145,8 +145,8 @@ def test_fit_what_is_not_a_parameter():
             return
         def step(self):
             sis, age = self.sim.diseases.sis, self.sim.people.age
-            self.results.infected[self.ti] = sis.I.count_agents()
-            self.results.by_age[self.ti] = [(sis.I & (age < 30)).count_agents(), (sis.I & (age >= 30)).count_agents()]
+            self.results.infected[self.ti] = sis.I.sum()
+            self.results.by_age[self.ti] = [(sis.I & (age < 30)).sum(), (sis.I & (age >= 30)).sum()]
             return
 
     def set_trans(sim, rel=ss.par(1.0, bounds=[0.5, 2])): # A value set in code, as Covasim's custom_fn: a keyword argument of a function given as a module

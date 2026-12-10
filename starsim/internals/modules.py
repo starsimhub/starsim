@@ -194,9 +194,9 @@ class Base:
 
 class Preference(str):
     """
-    A reason in `agent_reasons()` for `solver='auto'` to run a module as agents that does not stop a compartmental solver that was asked for
+    A reason from `agent_preferences()`: for `solver='auto'` to run a module as agents, but not to stop a compartmental solver that was asked for
 
-    It exists so that a reason says this in one word.
+    It exists so that the rules of the solvers carry it with the reasons that do stop one (see `ss.solvers.choose.says_itself()`).
     """
 
 
@@ -307,6 +307,15 @@ class Module(Base):
         self._converted = {} # Its typed parameters converted to numbers in the sim's unit, each once (see ss.solvers.convert())
         self.define_class_parts(class_pars, class_arrs, given)
         return
+
+    @classmethod
+    def class_pars(cls):
+        """
+        The parameters (`ss.par`) in the body of the class and its bases, by name, e.g. to know them before an instance is made
+
+        Only these: not those of `define_pars()` or set in `__init__()` (e.g. `init_prev`); an instance's parameters, however defined, are `mod.pars`
+        """
+        return class_parts(cls)[0]
 
     def define_class_parts(self, pars, arrs, given=None):
         """
@@ -846,7 +855,7 @@ class Module(Base):
     def agent_reasons(self, sim):
         """
         What needs agents in this module, from what it is rather than by running it, for choosing the solver (see `ss.solvers.rules`):
-        each a sentence, which stops a compartmental solver that was asked for, or a `ss.internals.modules.Preference`, which does not
+        each a sentence, which stops a compartmental solver that was asked for (for what agents only do better, see `agent_preferences()`)
 
         Here, for a module written as code: `compartmental = True` or `False` on it (or its class) says whether it works on
         groups; without it, keeping a value for each person (`define_states()`) needs agents. A subclass can say more.
@@ -863,6 +872,16 @@ class Module(Base):
         elif self.state_list:
             return own + [f'"{self.name}" ({type(self).__name__}) keeps a value for each person ({sc.strjoin(s.name for s in self.state_list[:3])}), which only agents have; if its code works on groups, set compartmental = True on it']
         return own
+
+    def agent_preferences(self, sim):
+        """
+        What agents do better in this module than compartments, which approximate it: each a sentence, for which `solver='auto'` runs agents, but which
+        does not stop a compartmental solver that was asked for (for what needs agents, see `agent_reasons()`)
+
+        Args:
+            sim (`ss.Sim`): the sim, with its groups and unit worked out, but no solver yet
+        """
+        return []
 
     def init_pre(self, sim, force=False):
         """
@@ -888,7 +907,7 @@ class Module(Base):
                 self.pars.bind(self) # Arithmetic on a value that varies is on its value now, once the sim is initialized
             if self.name not in sim.pars: # Add a new key, which is allowed even if the sim's parameters are locked
                 sim.pars.update({self.name: self.pars}, create=True)
-            elif isinstance(sim.pars[self.name], ss.Pars): # Not a setting of the sim with the same name, e.g. a module called "branching", which is left as it is
+            elif isinstance(sim.pars[self.name], ss.Pars): # Not a sim parameter with the same name, e.g. a module called "branching", which is left as it is
                 sim.pars[self.name] = self.pars
             sim.results[self.name] = self.results
             self.results.setattribute('_default', self.default_name) # So that sim.results.sir finds them by the default name too

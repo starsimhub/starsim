@@ -1,7 +1,7 @@
 """
-The settings of a sim (`ss.SimPars`, as `sim.pars`), and how the modules given to a sim are checked and sorted by kind
+The sim parameters (`ss.SimPars`, as `sim.pars`), and how the modules given to a sim are checked and sorted by kind
 
-These are kept apart from `ss.Sim` so that the sim's own file is about running it. Each setting is described in `ss.Sim`.
+These are kept apart from `ss.Sim` so that the sim's own file is about running it. Each sim parameter is described in `ss.Sim`.
 
 Used with: agents and compartments; declared and coded modules
 """
@@ -29,60 +29,110 @@ def flatten(items):
 
 def sort_inputs(models, kwargs, pars, given, names):
     """
-    Sort what `ss.Sim()` is given into the modules by kind, the settings of the sim, and the values of the model's parameters; not for the user
+    Sort what `ss.Sim()` is given into the modules by kind, the sim parameters, and the values of the modules' parameters; not for the user
 
-    The model (modules or transitions, given as arguments) is sorted by kind, after the modules given by kind (e.g. `diseases=`). A keyword that is
-    not a setting of the sim is a value of a parameter of the model, as in `pars=`, which holds only those: a setting there raises when the sim is
-    initialized, as any name that is no parameter does (see `ss.solvers.build.unknown_par()`), unless it was given to the sim as `ss.par`, to fit it,
-    when `pars=` gives its value (`pars=fit.pars`).
+    The model (modules, transitions, or dicts of sim parameters, given as arguments), `pars=`, and the other keywords can each hold any of the three,
+    so that `pars=` alone can be a whole sim, as in Starsim 3. Each step below takes one of them out:
+
+    1. `take_modules()`: a whole `ss.SimPars` given as `pars=`, or the modules by kind in `pars=`, as if given in place of the model
+    2. `settings_in_models()`: a dict in the model holds sim parameters (the keywords given win)
+    3. the modules given in a dict of sim parameters (e.g. `diseases=`) are as if given by keyword
+    4. `model_pars()`: a keyword that is not a sim parameter is a value of a module parameter, as in `pars=`
+    5. `sort_by_kind()`: the model's modules (transitions made a disease) are sorted into their kinds
+    6. `settings_in_pars()`: a name in `pars=` that is a sim parameter, and not a module parameter, is a sim parameter
 
     Args:
         models (list): the arguments, the model
-        kwargs (dict): the keywords that `ss.Sim()` does not name, e.g. `n_agents=`, or `beta=` for a parameter of the model
-        pars (dict): `pars=`
-        given (dict): the modules given by kind (e.g. `diseases=`), with None for those not given
+        kwargs (dict): the keywords that `ss.Sim()` does not name, e.g. `n_agents=`, or `beta=` for a module parameter
+        pars (dict/SimPars): `pars=`
+        given (dict): the arguments that `ss.Sim()` names (e.g. `label=`, `diseases=`), with None for those not given
         names (dict): the names of the variables of the code that made the sim (see `ss.utils.caller_names()`)
 
     Returns:
-        An `sc.obj` with `mods` (the modules by kind; `modules` for those sorted when the sim is initialized), `settings` (the sim's settings by name), and `par_values` (the values of the model's parameters by name, or None)
+        An `sc.obj` with `mods` (the modules by kind; `modules` for those sorted when the sim is initialized), `settings` (the sim parameters by name), and `par_values` (the values of the modules' parameters by name, or None)
     """
-    check_models(models)
     ss.internals.v3_deprecations.check('Sim', '__init__', kwargs) # E.g. modules=, which Starsim 3 took
     kwargs = dict(kwargs)
-    if isinstance(pars, ss.SimPars):
-        errormsg = 'pars= holds the values of the model\'s parameters, not the settings of the sim (ss.SimPars): give those as keywords, e.g. ss.Sim(sir, **settings)'
-        raise TypeError(errormsg)
-    pars = dict(model_pars(kwargs, ss.SimPars.names(), pars) or {})
-    misplaced = [key for key in pars if key in module_kinds() + ['modules', 'people']]
-    if misplaced:
-        errormsg = f'pars= holds the values of the model\'s parameters, not modules: give {misplaced[0]}= to ss.Sim() itself, e.g. ss.Sim({misplaced[0]}=...), or the modules as arguments, ss.Sim(sir, net)'
-        raise TypeError(errormsg)
-    kwargs |= {key:pars.pop(key) for key in list(pars) if isinstance(kwargs.get(key), ss.par)} # A setting given as ss.par (e.g. n_agents=ss.par(...), to fit it) takes its value from pars= (pars=fit.pars)
-    mods = {key:given[key] for key in ['demographics', 'connectors', 'networks', 'diseases', 'interventions', 'analyzers', 'custom']} # In the order of ss.Sim()'s arguments, the order they are named and copied in
+    models, pars = take_modules(models, pars)
+    kwargs = settings_in_models(models, kwargs, given)
+    models = [arg for arg in models if not isinstance(arg, dict)] + module_list(given['modules']) + module_list(kwargs.pop('modules', None)) # modules= (by keyword, or in pars= or a dict of sim parameters) is the same as giving them as arguments
+    kinds = ['demographics', 'connectors', 'networks', 'diseases', 'interventions', 'analyzers', 'custom'] # In the order of ss.Sim()'s arguments, the order they are named and copied in
+    mods = {key:(kwargs.pop(key) if given[key] is None and key in kwargs else given[key]) for key in kinds} # Modules given in a dict of sim parameters are named and ordered as if given by keyword
     mods['modules'] = None # Those of a kind given by name (see sort_by_kind()), to sort when the sim is initialized
-    models = make_disease(list(models), names, mods)
+    pars = model_pars(kwargs, ss.SimPars.names(), pars)
+    models = make_disease(models, names, mods)
     mods['diseases'] = make_disease(mods['diseases'], names, mods)
     sort_by_kind(models, mods)
-    return sc.obj(mods=mods, settings=kwargs, par_values=pars or None)
+    settings, par_values = settings_in_pars(pars, kwargs, given, given_modules(dict(enumerate(models)), mods))
+    return sc.obj(mods=mods, settings=settings, par_values=par_values)
 
 
-def check_models(models):
-    """ Check that the arguments are the model: modules, their classes, functions of the sim (each becomes a module's step()), or transitions, alone or in lists """
+def module_list(modules):
+    """ The modules given as `modules=`, as a list: a list, one alone, or a dict of them by name (e.g. those of a whole `ss.SimPars`) """
+    if isinstance(modules, dict) and all(isinstance(m, ss.Module) for m in modules.values()):
+        return list(modules.values())
+    return sc.tolist(modules)
+
+
+def take_modules(models, pars):
+    """ The model, with a whole `ss.SimPars` given as `pars=` (e.g. `ss.Sim(pars=sim.pars)`), or the modules by kind in `pars=`, as if given in a dict in place of the model; and what is left of `pars` """
+    models = [arg for arg in models if arg is not None]
+    kinds = module_kinds() + ['modules']
+    if isinstance(pars, ss.SimPars):
+        if any(isinstance(v, ss.Pars) for kind in module_kinds() if isinstance(pars[kind], dict) for v in pars[kind].values()): # Once initialized, each module's parameters stand in for the module
+            errormsg = 'pars= is the sim.pars of a sim that has been initialized, which holds its modules\' parameters rather than the modules. Copy the pars before the sim is initialized (pars = sc.dcp(sim.pars)), or make a new sim from it with sim.new()'
+            raise ValueError(errormsg)
+        models, pars = models + [dict(pars)], None
+    elif isinstance(pars, dict) and any(key in kinds for key in pars):
+        models, pars = models + [{key:val for key,val in pars.items() if key in kinds}], {key:val for key,val in pars.items() if key not in kinds}
+    return models, pars
+
+
+def settings_in_models(models, kwargs, given):
+    """ The keywords, with the sim parameters in the dicts of the model (e.g. `ss.Sim(dict(n_agents=1000))`) added, those given outright winning; what is not a dict must be the model """
     for arg in models:
-        if not all(isinstance(obj, ss.Module) or ss.internals.transitions.is_declaration(obj) or callable(obj) for obj in (arg if isinstance(arg, (list, tuple)) else [arg])):
-            fix = 'give the settings of the sim by keyword, e.g. ss.Sim(sir, n_agents=1000), or a dict of them as ss.Sim(sir, **settings)' if isinstance(arg, dict) else 'give everything else by keyword, e.g. label="..."'
-            errormsg = f'ss.Sim() takes the model (modules, their classes, functions of the sim, or transitions, or lists of them) as positional arguments, not {type(arg).__name__}: {fix}'
+        if isinstance(arg, dict):
+            kwargs = sc.mergedicts({k:v for k,v in arg.items() if given.get(k) is None}, kwargs) # A keyword given outright wins over the same key in the dict
+        elif not all(isinstance(obj, ss.Module) or ss.internals.transitions.is_declaration(obj) or callable(obj) for obj in (arg if isinstance(arg, (list, tuple)) else [arg])): # A module's class, or a function of the sim (which becomes a module's step()), is made a module as for any kind
+            errormsg = f'ss.Sim() takes the model (modules, their classes, functions of the sim, or transitions, or lists of them) or a dict of sim parameters as positional arguments, not {type(arg).__name__}; give everything else by keyword, e.g. label="..."'
             raise TypeError(errormsg)
-    return
+    return kwargs
+
+
+def settings_in_pars(pars, kwargs, given, mods):
+    """
+    The sim parameters, and the values of the modules' parameters by name, from `pars=` and the other keywords
+
+    `pars=` can hold sim parameters too (as in Starsim 3), e.g. `pars=dict(n_agents=1000, beta=0.1)`: a name is a sim parameter if no module parameter has it
+    (so `pars=fit.pars` works with a parameter called `dur`); a keyword given outright wins over it. A sim parameter given as `ss.par` (e.g. `n_agents=ss.par(...)`,
+    when it is fitted) takes its value from `pars=` too (`pars=fit.pars`).
+
+    Args:
+        pars (dict): `pars=`, with the values given by keyword (see `model_pars()`)
+        kwargs (dict): the other keywords, the sim parameters
+        given (dict): the arguments that `ss.Sim()` names, with None for those not given
+        mods (list): the modules of the model, whose parameters `pars=` can set
+
+    Returns:
+        The sim parameters by name, and the values of the modules' parameters by name (or None); a name that is neither raises a `KeyError` when the sim is initialized
+    """
+    if not (isinstance(pars, dict) and len(pars)):
+        return kwargs, None
+    pars = dict(pars)
+    kwargs = kwargs | {key:pars.pop(key) for key in list(pars) if isinstance(kwargs.get(key), ss.par)}
+    names = {name for mod in mods for name in (mod.pars.keys() if getattr(mod, 'graph', None) is not None else mod.pars.bounded())} # Those pars= can set (see ss.solvers.build.set_par_values())
+    settings = {key:pars.pop(key) for key in list(pars) if (key in ss.SimPars.names() or key in ss.internals.v3_deprecations.keys('Sim')) and key not in names}
+    kwargs = sc.mergedicts({k:v for k,v in settings.items() if given.get(k) is None}, kwargs) # A keyword given outright wins
+    return kwargs, pars or None
 
 
 def model_pars(kwargs, settings, pars=None):
     """
-    The values of the model's parameters, `pars` with those given by keyword (e.g. `ss.Sim(sir, beta=0.1)`, as in `pars=`) added, which are taken out of `kwargs`; a name that is a setting of the sim is a setting (the setting wins)
+    The values of the modules' parameters, `pars` with those given by keyword (e.g. `ss.Sim(sir, beta=0.1)`, as in `pars=`) added, which are taken out of `kwargs`; a name that is a sim parameter stays one (it wins)
 
     Args:
-        kwargs (dict): the keywords, which keep the settings
-        settings (set): the names of the settings of the sim
+        kwargs (dict): the keywords, which keep the sim parameters
+        settings (set): the names of the sim parameters
         pars (dict): the values given as `pars=`
     """
     model = [key for key in kwargs if key not in settings and key not in ss.internals.v3_deprecations.keys('Sim')]
@@ -176,14 +226,14 @@ def copy_given(*inputs, copy_inputs=True):
 
 class SimPars(ss.Pars):
     """
-    The settings of a sim, as `sim.pars`; each is described in `ss.Sim`
+    The parameters of a sim, which become `sim.pars`; each is described in `ss.Sim`
 
     Typically made by the sim rather than by the user: `ss.Sim(stop=2030)`, then `sim.pars.stop`.
 
     Args:
-        pars (dict): the settings, by name
+        pars (dict): the parameters
         create (bool): whether a key that doesn't exist yet can be added
-        kwargs (dict): the settings, by name
+        kwargs (dict): merged with pars
     """
     def __init__(self, pars=None, create=True, **kwargs):
 
@@ -225,7 +275,7 @@ class SimPars(ss.Pars):
 
     def freeze(self, frozen=True):
         """
-        Once the sim is initialized, its settings belong to that run (`sim.new()` copies the sim as it was before), so setting one raises; but not its label, which only names it
+        Once the sim is initialized, its sim parameters belong to that run (`sim.new()` copies the sim as it was before), so setting one raises; but not its label, which only names it
 
         Args:
             frozen (bool): whether setting a value raises an error
@@ -236,7 +286,7 @@ class SimPars(ss.Pars):
     def __setitem__(self, key, value):
         if self._frozen and key in self and key != 'label': # A key that does not exist raises as for any locked parameters
             val = repr(value) if len(repr(value)) < 40 else '...'
-            errormsg = f'Cannot set sim.pars.{key} once the sim is initialized, since a run (and a rerun) uses the settings it had then; make a new sim with it instead, e.g. sim.new({key}={val})'
+            errormsg = f'Cannot set sim.pars.{key} once the sim is initialized, since a run (and a rerun) uses the sim parameters it had then; make a new sim with it instead, e.g. sim.new({key}={val})'
             raise RuntimeError(errormsg)
         return super().__setitem__(key, value)
 
@@ -258,7 +308,7 @@ class SimPars(ss.Pars):
             raise AttributeError(f"'{type(self).__name__}' object has no attribute '{attr}'") from None
 
     def check_key_mismatch(self, pars):
-        """ As for any parameters, but a setting of Starsim 3's says what replaces it """
+        """ As for any parameters, but a sim parameter of Starsim 3's says what replaces it """
         ss.internals.v3_deprecations.check('Sim', '__init__', [key for key in pars if key not in self]) # Not modules, the slot for those to sort
         return super().check_key_mismatch(pars)
 
@@ -283,21 +333,21 @@ class SimPars(ss.Pars):
 
     def is_default(self, key):
         """
-        Whether a setting has its default value
+        Whether a sim parameter has its default value
 
         Args:
-            key (str): the name of the setting
+            key (str): the name of the sim parameter
         """
         return self[key] == SimPars()[key]
 
     def validate(self):
-        """ Check the settings and the modules, and put them in the forms the sim uses """
+        """ Check the sim parameters and the modules, and put them in the forms the sim uses """
         self.validate_sim_pars()
         self.validate_modules()
         return
 
     def validate_sim_pars(self):
-        """ Check each of the settings """
+        """ Check each of the sim parameters """
         self.verbose = ss.internals.parameters.check_verbose(self.verbose)
         self.validate_whole()
         self.validate_agents()

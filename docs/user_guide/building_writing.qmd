@@ -82,7 +82,7 @@ A sim can hold these kinds of modules, each given to it by keyword (a disease ca
 | Connectors | Links between modules, such as one disease making another more likely | `connectors=` | [Connectors](interventions_connectors.qmd) |
 | Analyzers | Extra results, collected as the sim runs | `analyzers=` | [Analyzers](interventions_analyzers.qmd) |
 
-The sim itself holds what applies to the whole model: the population (`total_pop=`, or `n_agents=` for a model run as agents), the period (`start=`, `stop=`, and the time step `dt=`), and the random seed, and how the model is run (`solver=`). See [Running sims](running_sim.qmd) for these, and its [appendix of every sim setting](running_sim.qmd#appendix-every-sim-setting); see [Time](building_time.qmd) for the span and the step.
+The sim itself holds what applies to the whole model: the population (`total_pop=`, or `n_agents=` for a model run as agents), the period (`start=`, `stop=`, and the time step `dt=`), and the random seed, and how the model is run (`solver=`). See [Running sims](running_sim.qmd) for these, and its [appendix of every sim parameter](running_sim.qmd#appendix-every-sim-parameter); see [Time](building_time.qmd) for the span and the step.
 
 A disease can be **declared**, as states and transitions, as above, or **written as code**, for what states and transitions can't say; both kinds can be in the same sim. See [Diseases](building_diseases.qmd#diseases-as-classes), [Custom modules](building_modules.qmd), and [What can be declared](building_declared.qmd).
 
@@ -105,7 +105,7 @@ A disease can also be a class, with the same lines in its body, or declare them 
 
 ## Checking a model
 
-A short model leaves a lot unsaid, and Starsim fills it in. `describe()` lists the whole model as it was built: every state, transition, parameter, and setting, with each value that Starsim chose itself marked as **guessed**, and the rule it used.
+A short model leaves a lot unsaid, and Starsim fills it in. `describe()` lists the whole model as it was built: every state, transition, module parameter, and sim parameter, with each value that Starsim chose itself marked as **guessed**, and the rule it used.
 
 ```{python}
 sim.describe()
@@ -261,7 +261,7 @@ A model that runs is not necessarily the model you meant, and a plausible plot i
 
 From some names and forms, Starsim works out what the model didn't say. Each value it chooses itself is marked as guessed in `describe()`, with the rule it used; giving the value removes the guess.
 
-**Settings:**
+**Sim parameters:**
 
 | What | What Starsim does | To say otherwise |
 |---|---|---|
@@ -285,7 +285,7 @@ From some names and forms, Starsim works out what the model didn't say. Each val
 
 | Name or form | What Starsim does | To say otherwise |
 |---|---|---|
-| A variable that holds a state, transition, parameter, result, or module of any kind | Names it after the variable (`measles` is `sim.diseases.measles`, or `sim.measles`; see [Names](#names)). A variable whose name starts with `_`, is named like a setting of the sim, or would name several modules (e.g. in a loop), doesn't | A keyword, or `name=` |
+| A variable that holds a state, transition, parameter, result, or module of any kind | Names it after the variable (`measles` is `sim.diseases.measles`, or `sim.measles`; see [Names](#names)). A variable whose name starts with `_`, is named like a sim parameter, or would name several modules (e.g. in a loop), doesn't | A keyword, or `name=` |
 | A transition with no name | `infection` for the disease's only transmission, else `<source>_to_<destination>` (`I_to_R`); a death (`I >> ss.dead`) is `I_to_dead`, and a birth (`ss.unborn >> S`) `unborn_to_S` | A variable, a keyword, or `name=` |
 | A module held in no variable (`ss.Sim(diseases=ss.SIR())`) | Named after its class, in lower case (`sir`, `randomnet`); a disease made with `ss.Disease()`, or transitions given straight to the sim, from the first letters of its states (`sir`, `seir`); two with the same name are numbered (`sir`, `sir_1`) | A variable, or `name=` |
 | A module by its default name | `sim.diseases.sir` or `sim.results.sir` is the only `ss.SIR`, whatever it is called; an error if there are several | Its own name |

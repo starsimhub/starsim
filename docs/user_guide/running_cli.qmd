@@ -41,4 +41,4 @@ Starsim's global options are in `ss.options`: set one for the session with `ss.o
 
 - [Speed and scale](running_performance.qmd): compiling once, threads, and running on a cluster
 - [Import/export](library_import.qmd): what `starsim convert`, `import`, and `export` do, format by format
-- [Running sims](running_sim.qmd#appendix-every-sim-setting): the settings of a sim, as opposed to the global options
+- [Running sims](running_sim.qmd#appendix-every-sim-parameter): the sim parameters, as opposed to the global options

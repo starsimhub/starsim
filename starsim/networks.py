@@ -460,9 +460,9 @@ class Network(Route):
         if add_pairs: self.add_pairs()
         return
 
-    def agent_reasons(self, sim):
+    def agent_preferences(self, sim):
         """ An individual-level network that has an approximation; one with none is refused by the layout of the mixing (see `ss.solvers.ContactRates.init()`) """
-        return [ss.internals.modules.Preference(f'{type(self).__name__} is an individual-level network')] if self.mean_contacts(sim)[0] is not None else []
+        return [f'{type(self).__name__} is an individual-level network'] if self.mean_contacts(sim)[0] is not None else []
 
     def mean_contacts(self, sim):
         """
@@ -1337,9 +1337,9 @@ class DegreeNet(DynamicNetwork):
         """ Whether a subclass has a `step()` of its own, which forms its partnerships unless it calls `super().step()` """
         return type(self).step is not DegreeNet.step
 
-    def agent_reasons(self, sim):
+    def agent_preferences(self, sim):
         """ Lasting partnerships are approximate in compartments, so `solver='auto'` keeps agents """
-        return [ss.internals.modules.Preference(f'"{self.name}" ({type(self).__name__}) has lasting partnerships, which agents follow exactly')]
+        return [f'"{self.name}" ({type(self).__name__}) has lasting partnerships, which agents follow exactly']
 
     def set_between(self):
         """ The groups of `between` (or None), and from them the sides of the network """

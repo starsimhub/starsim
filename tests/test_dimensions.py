@@ -288,7 +288,7 @@ def test_init_prev_by_agent():
             assert not np.any(seeded[ppl.male.uids]) and np.isclose(seeded[ppl.female.uids].mean(), 0.4, atol=0.02)
         else:
             assert not np.any(seeded[(ppl.age >= 20).uids]) and np.isclose(seeded[(ppl.age < 20).uids].mean(), 0.5, atol=0.03)
-        assert np.isclose(d.I.count_agents()/seeded.sum(), 0.25, atol=0.03), 'Seeds start wherever a new infection starts'
+        assert np.isclose(d.I.sum()/seeded.sum(), 0.25, atol=0.03), 'Seeds start wherever a new infection starts'
     with pytest.raises(ss.CapabilityError): # As compartments, only a stratification has a value for each group
         ss.Sim(make(by_uids), solver='ode', **kw).init()
     S, I, R = ss.states('S I R') # One index case spread over many groups is rounded to one person, not to nobody

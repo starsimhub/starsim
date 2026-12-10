@@ -92,7 +92,7 @@ How much is printed is set by `verbose`, given to the sim or to `sim.run()`: 0 p
 
 ## What a sim takes
 
-The settings of a sim are its keywords. Most models use only a few: the diseases (the first argument), `total_pop`, `start` and `stop` (or `dur`), `dt`, and the modules that say how people mix (`networks`) and what else happens (`demographics`, `interventions`, `analyzers`, `connectors`). Every setting, with its default, is in the [appendix](#appendix-every-sim-setting); `sim.pars` holds them all once the sim is made, and `sim.describe()` shows the whole model as Starsim has built it, with each value it chose itself marked (see [Writing models](building_writing.qmd)).
+The parameters of a sim are its keywords. Most models use only a few: the diseases (the first argument), `total_pop`, `start` and `stop` (or `dur`), `dt`, and the modules that say how people mix (`networks`) and what else happens (`demographics`, `interventions`, `analyzers`, `connectors`). Every sim parameter, with its default, is in the [appendix](#appendix-every-sim-parameter); `sim.pars` holds them all once the sim is made, and `sim.describe()` shows the whole model as Starsim has built it, with each value it chose itself marked (see [Writing models](building_writing.qmd)).
 
 `total_pop` and `n_agents` are separate on purpose. `total_pop` is the number of people the model stands for, and is the same under every solver; `n_agents` is how many individuals are followed when the sim runs as agents. Given both, each agent stands for `total_pop/n_agents` people, which saves time at the cost of coarser random events (see [Branching and rescaling](running_branching.qmd)):
 
@@ -103,18 +103,18 @@ agents.run()
 
 The first line now says "as 10,000 agents, each 10 people".
 
-### Settings in a dict
+### Sim parameters in a dict
 
-The settings can also be collected in a dict and passed together, which is handy when several sims share them:
+The sim parameters can also be collected in a dict and passed together, which is handy when several sims share them:
 
 ```{python}
 pars = dict(total_pop=100_000, start='2025-01-01', stop='2025-03-01', verbose=0)
 
 town = ss.Sim(measles, **pars)
-city = ss.Sim(measles, **pars | dict(total_pop=1_000_000)) # The same settings, with one changed
+city = ss.Sim(measles, **pars | dict(total_pop=1_000_000)) # The same sim parameters, with one changed
 ```
 
-A dict given as the first argument is read as settings, and a keyword given as well overrides the same setting in the dict, as `total_pop` does for `city`. In such a dict, a module from Starsim's library can be given by name (`diseases='sir'`, with its default parameters) or as a dict of its parameters with its name as `type` (`diseases=dict(type='sir', beta=ss.perday(0.1))`, the same as `diseases=ss.SIR(beta=ss.perday(0.1))`), a shorthand found in many existing scripts.
+A dict given as the first argument is read as sim parameters, and a keyword given as well overrides the same sim parameter in the dict, as `total_pop` does for `city`. In such a dict, a module from Starsim's library can be given by name (`diseases='sir'`, with its default parameters) or as a dict of its parameters with its name as `type` (`diseases=dict(type='sir', beta=ss.perday(0.1))`, the same as `diseases=ss.SIR(beta=ss.perday(0.1))`), a shorthand found in many existing scripts.
 
 ## What happens when a sim runs
 
@@ -183,9 +183,9 @@ msim$plot("measles.I")
 ```
 :::
 
-What `sim.new()` changes can be settings (`sim.new(total_pop=1_000_000)`, `sim.new(solver='abm')`), parameters of the model by name (`sim.new(pars=dict(beta=1.2))`, for a parameter made with `ss.par()`; see [Parameters](building_parameters.qmd)), or modules (`sim.new(interventions=campaign)`). This is the usual way to make the scenarios of a comparison (see [Scenarios](running_scenarios.qmd)). `sim.run()` itself takes only `until=` and `verbose=`; two other ways of running again are `sim.copy()`, an exact copy, including the state of a sim part of the way through a run (below), and `sim.restart(pars=dict(beta=1.2)).run()`, which runs the same sim again from its start with new parameter values (or `rand_seed=`), without building a compartmental model again, so many times faster.
+What `sim.new()` changes can be sim parameters (`sim.new(total_pop=1_000_000)`, `sim.new(solver='abm')`), module parameters by name (`sim.new(pars=dict(beta=1.2))`, for a parameter made with `ss.par()`; see [Parameters](building_parameters.qmd)), or modules (`sim.new(interventions=campaign)`). This is the usual way to make the scenarios of a comparison (see [Scenarios](running_scenarios.qmd)). `sim.run()` itself takes only `until=` and `verbose=`; two other ways of running again are `sim.copy()`, an exact copy, including the state of a sim part of the way through a run (below), and `sim.restart(pars=dict(beta=1.2)).run()`, which runs the same sim again from its start with new parameter values (or `rand_seed=`), without building a compartmental model again, so many times faster.
 
-**Which to use.** Use `sim.new()` for scenarios, and whenever settings or modules change: it gives a new sim, so the original and its results are kept. Use `sim.restart()` only when the same sim is run again and again with new parameter values and its earlier results are not needed, as in a loop over values where speed matters; it changes the sim in place. `ss.parallel(sim, n_runs=...)` and `sim.fit()` already do this.
+**Which to use.** Use `sim.new()` for scenarios, and whenever sim parameters or modules change: it gives a new sim, so the original and its results are kept. Use `sim.restart()` only when the same sim is run again and again with new parameter values and its earlier results are not needed, as in a loop over values where speed matters; it changes the sim in place. `ss.parallel(sim, n_runs=...)` and `sim.fit()` already do this.
 
 ### Running part of the way
 
@@ -273,7 +273,7 @@ The scenarios and seeds are then a loop over its arguments, run together with `s
 ## Pitfalls
 
 - **Reading a variable rather than the sim.** A function given to a sim should read what it needs from the sim it is given (`lambda sim: sim.diseases.measles.I.n`), not from the `measles` you made: a sim copies the modules it is given, so the variable is never run, and after a run the results are on the sim's copy (`sim.diseases.measles`).
-- **Changing a setting after the sim is built.** Once a sim is initialized its settings belong to that run, and setting one (`sim.pars.stop = 30`) raises an error; give it to `sim.new(stop=30)` instead.
+- **Changing a sim parameter after the sim is built.** Once a sim is initialized its sim parameters belong to that run, and setting one (`sim.pars.stop = 30`) raises an error; give it to `sim.new(stop=30)` instead.
 - **A sim that isn't what you meant.** Read the first lines a run prints, and `sim.describe()`: its R0, unit of time, and solver catch most mistakes (see [Profiling and debugging](running_debugging.qmd)).
 
 ## Further reading
@@ -282,17 +282,17 @@ The scenarios and seeds are then a loop over its arguments, run together with `s
 - [Mesa: Creating your first model](https://mesa.readthedocs.io/latest/tutorials/0_first_model.html): the model, agents, and step loop of a general-purpose agent-based framework
 - [EpiModel: Training materials](https://epimodel.github.io/sismid/): building and running deterministic, stochastic, and network epidemic models in R
 
-## Appendix: every sim setting
+## Appendix: every sim parameter
 
 Every keyword of `ss.Sim()`, by what it is for; `sim.pars` (an `ss.SimPars`) holds them all once the sim is made, and the API pages for [ss.Sim and ss.SimPars](../api/sim.qmd) give the details.
 
-| Setting | Default | What it is |
+| Sim parameter | Default | What it is |
 |---|---|---|
 | **The model** | | |
 | first argument | | The model: a module, transitions, or a list of them (modules of any kind, sorted by kind) |
 | `diseases`, `networks`, `demographics`, `interventions`, `analyzers`, `connectors` | none | Modules of each kind: a module, a name (`'sir'`), a dict with `type`, or a list. `networks` default to everyone mixing with everyone ([Mixing](populations_mixing.qmd)); `demographics=True` gives births and deaths at 20 and 10 per 1,000 people per year |
 | `custom` | none | Modules of your own of no standard kind (kept in `sim.custom`); a module of a standard kind is given by its kind, or as an argument |
-| `pars` | none | Values of the model's parameters by name, e.g. `pars=dict(beta=0.1)` or `pars=fit.pars` (or as keywords, `ss.Sim(sir, beta=0.1)`, if no setting has the name); only those: a setting is a keyword (a dict of them is `ss.Sim(sir, **settings)`) |
+| `pars` | none | Values of the modules' parameters by name, e.g. `pars=dict(beta=0.1)` or `pars=fit.pars` (or as keywords, `ss.Sim(sir, beta=0.1)`, if no sim parameter has the name); only those: a sim parameter is a keyword (a dict of them is `ss.Sim(sir, **settings)`) |
 | `data` | none | Data to plot with the results and to fit to, with a `time` column and columns named like `measles.infection` |
 | `people` | none | An `ss.People` to use, rather than making one (see [People and demographics](populations_people.qmd)) |
 | **The population** | | |
@@ -314,4 +314,4 @@ Every keyword of `ss.Sim()`, by what it is for; `sim.pars` (an `ss.SimPars`) hol
 | `label` | none | A name for the sim, used in plots and comparisons |
 | `verbose` | 1 | How much to print: 0 nothing, 1 the solver, notes, and progress, 2 everything; a fraction gives progress at each such fraction of the run |
 
-Three choices about how strictly a run is done are options of Starsim, for every sim (`ss.options`), rather than settings of one: `ss.options.approximations` (`'note'`, `'allow'`, or `'error'`: what to do when a solver approximates part of the model), `ss.options.require_compiled` (an error rather than a run in Python, if a compartmental run can't be taken whole), and `ss.options.crn` ([common random numbers](mechanics_random.qmd)). For some runs only, `with ss.options.context(crn=False): sim.run()`.
+Three choices about how strictly a run is done are options of Starsim, for every sim (`ss.options`), rather than sim parameters of one: `ss.options.approximations` (`'note'`, `'allow'`, or `'error'`: what to do when a solver approximates part of the model), `ss.options.require_compiled` (an error rather than a run in Python, if a compartmental run can't be taken whole), and `ss.options.crn` ([common random numbers](mechanics_random.qmd)). For some runs only, `with ss.options.context(crn=False): sim.run()`.

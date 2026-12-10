@@ -20,14 +20,13 @@ guide = 'https://docs.starsim.org/v3v4' # The migration guide
 # What replaces each, by (class, method, name): method '__init__' is a keyword of the class, a method's name is a keyword of that method, and None is an attribute. A class matches its subclasses too (e.g. 'Event' covers ss.vaccinate); a class of None is a function, e.g. ss.parallel()
 replaced = {
 
-    # ss.Sim(): the settings of the sim
+    # ss.Sim(): the sim parameters
     ('Sim', '__init__', 'birth_rate'): 'declare births for the population, per person, e.g. ss.Sim(..., demographics=[ss.birth(rate=ss.peryear(0.02))]) for 20 per 1,000 people per year, which runs under every solver; or use ss.Births(birth_rate=...) for data by year',
     ('Sim', '__init__', 'death_rate'): 'declare deaths for the population, per person, e.g. ss.Sim(..., demographics=[ss.death(rate=ss.peryear(0.01))]) for 10 per 1,000 people per year, which runs under every solver; or use ss.Deaths(death_rate=...) for data by year, age, and sex',
     ('Sim', '__init__', 'rescale'): 'dynamic rescaling is an option of the agents: solver=ss.solvers.abm(rescale=True)',
     ('Sim', '__init__', 'rescale_threshold'): 'give it to dynamic rescaling, an option of the agents: solver=ss.solvers.abm(rescale=dict(threshold=0.05))',
     ('Sim', '__init__', 'rescale_factor'): 'give it to dynamic rescaling, an option of the agents: solver=ss.solvers.abm(rescale=dict(factor=1.2))',
     ('Sim', '__init__', 'use_aging'): 'use aging= (by default, agents age if anyone is born or dies)',
-    ('Sim', '__init__', 'modules'): 'give the modules as arguments, ss.Sim(sir, net), which sorts them by kind, or by kind, e.g. diseases=sir',
     ('Sim', '__init__', 'pop_scale'): 'give the number of people (total_pop=) and of agents (n_agents=); sim.pop_scale is then the people each agent stands for, total_pop/n_agents',
 
     # sim.run(), and the sim's attributes
@@ -36,10 +35,10 @@ replaced = {
     ('Sim', None, 'profile'): "use sim.perf_profile(), which takes kind='line' (the default), 'function', or 'loop' (a profile of the likelihood is ss.fitting.likelihood_profile())",
     ('Sim', None, 'summary'): 'use sim.summarize(), which makes the table of each result over the run',
     ('Sim', None, 'cprofile'): "use sim.perf_profile(kind='function')",
-    ('People', None, 'n_alive'): 'the number of people alive is people.n (as agents, the people they stand for), and the number of agents alive is people.alive.count_agents()',
+    ('People', None, 'n_alive'): 'the number of people alive is people.n (as agents, the people they stand for), and the number of agents alive is people.alive.sum()',
 
     # Running many sims
-    ('MultiSim', '__init__', 'base_sim'): 'the first sim is the one whose label and settings the MultiSim shows (msim.base_sim)',
+    ('MultiSim', '__init__', 'base_sim'): 'the first sim is the one whose label and sim parameters the MultiSim shows (msim.base_sim)',
     ('MultiSim', '__init__', 'initialize'): 'msim.init_sims() makes and initializes the sim of each run without running them',
     ('MultiSim', '__init__', 'parallel'): 'workers=1 runs them one after another in this process (workers=None, the default, runs them in parallel, one worker per CPU)',
     ('MultiSim', 'run', 'parallel'): 'workers=1 runs them one after another in this process (workers=None, the default, runs them in parallel, one worker per CPU)',
@@ -75,8 +74,10 @@ replaced = {
     ('Disease', 'def', 'infect'): 'the transmission pass, infect(self), is transmit() now (infect(uids) infects people from code); in ss.AgentDisease, it returns the UIDs of the new cases (see ss.AgentDisease.transmit())',
 
     # States
+    ('Dist', 'filter', 'both'): 'dist.filter(uids, both=True) is dist.split(uids), which gives those for whom it is True and those for whom it is False',
+    ('Arr', None, 'false'): 'use (~arr).uids, the UIDs of the active agents for whom a boolean array is False',
     ('Arr', None, 'true'): 'use .uids, the UIDs of the active agents for whom a boolean array is True (e.g. sir.infected.uids, or (arr > 0).uids for any other)',
-    **{(cls, None, 'count'): 'use count_agents(), the number of agents (the number of people is .n, under every solver)' for cls in ['Arr', 'CountState']},
+    **{(cls, None, 'count'): 'use sum(), the number of agents (the number of people is .n, under every solver)' for cls in ['Arr', 'CountState']},
 }
 
 instances = dict(Sim='sim', MultiSim='msim', People='people', Arr='arr', CountState='state') # How the methods and attributes of each are written in a message

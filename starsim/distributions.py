@@ -45,6 +45,14 @@ def has_function(pars):
     return any(callable(v) and not isinstance(v, type) for v in pars.values())
 
 
+def no_keywords(dist, method, kwargs):
+    """ Raise for keywords a method does not take, saying what replaces one of Starsim 3's (e.g. `filter(both=True)`) """
+    ss.internals.v3_deprecations.check(type(dist), method, kwargs)
+    if kwargs:
+        raise TypeError(f'{type(dist).__name__}.{method}() got an unexpected keyword {list(kwargs)[0]}=')
+    return
+
+
 def candidates(dist, uids):
     """ The UIDs to choose among, for `filter()`: by default, all active agents """
     if uids is None:
@@ -741,12 +749,13 @@ class bernoulli(Dist):
         """ The inverse of the CDF: False up to 1 - p, True above it (the draws use `rands < p` instead, which is the same distribution) """
         return self.to_scipy().ppf(q).astype(bool)
 
-    def filter(self, uids=None):
+    def filter(self, uids=None, **kwargs):
         """ The agents for whom it is True (`split()` gives those for whom it is False too)
 
         Args:
             uids (array): the agents to choose among (default: all active agents)
         """
+        no_keywords(self, 'filter', kwargs)
         uids = candidates(self, uids)
         return uids[self.rvs(uids)]
 
@@ -812,12 +821,13 @@ class choose_n(Dist):
         chosen[self._choose(n)] = True
         return chosen
 
-    def filter(self, uids=None):
+    def filter(self, uids=None, **kwargs):
         """ Return the chosen UIDs (sorted), i.e. min(n, len(uids)) of them (`split()` gives those not chosen too)
 
         Args:
             uids (array): the agents to choose among (default: all active agents)
         """
+        no_keywords(self, 'filter', kwargs)
         uids = candidates(self, uids)
         return ss.uids(np.sort(uids[self._choose(uids)]))
 

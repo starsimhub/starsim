@@ -1322,7 +1322,13 @@ class AgentDisease(Disease):
         """ The counts of the states, and the prevalence, at the start of the step """
         super().record_states()
         res = self.results
-        alive = self.sim.people._n_agents_alive() if ss.results.agent_weights(self.sim) is None else self.sim.results.alive[self.sim.ti] # With agents of different weights, as the people alive are counted
+        people = self.sim.people
+        weights = ss.results.agent_weights(self.sim)
+        if weights is None:
+            alive = people._n_agents_alive()
+        else: # Each agent by its weight, as infected is counted (not results.alive, which is already in people)
+            unborn = people.unborn_uids()
+            alive = weights[people.alive.uids].sum() - weights[unborn[people.alive.raw[unborn]]].sum()
         res.prevalence[self.ti] = res.infected[self.ti] / alive
         return
 

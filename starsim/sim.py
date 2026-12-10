@@ -1,7 +1,7 @@
 """
 The sim (`ss.Sim`)
 
-This is what a user runs. It exists to gather the people, modules, and settings of a model in one object; to choose how to run it (the solver); and to hold the results. It works the same way for every kind of model.
+This is what a user runs. It exists to gather the people, modules, and sim parameters of a model in one object; to choose how to run it (the solver); and to hold the results. It works the same way for every kind of model.
 
 Used with: agents and compartments; declared and coded modules
 """
@@ -41,7 +41,7 @@ class Sim(ss.internals.modules.Base):
 
     Args:
         model (Module/list): the model: a module or a list of modules, of any kind, which are sorted by kind (a module of your own that is none of the kinds below, an `ss.Module` or a function of the sim, which becomes its `step()`, is kept in `sim.custom`); transitions, alone or in a list (or in `diseases=`), are one disease, named from its states (e.g. `sim.sir`)
-        pars (dict): the values of the model's parameters by name, e.g. `pars=dict(beta=0.1)` or `pars=fit.pars` (see `ss.par`); only those: the settings of the sim below are keywords (a dict of them is `ss.Sim(sir, **settings)`). A name that is no parameter of the model raises a `KeyError` when the sim is initialized
+        pars (dict/SimPars): the values of the modules' parameters by name, e.g. `pars=dict(beta=0.1)` or `pars=fit.pars` (see `ss.par`). As in Starsim 3, it can also hold the sim's parameters and its modules (e.g. `pars=dict(start=2000, dur=10, n_agents=1000, beta=0.1, networks='random')`), so that it alone can describe a whole sim: a name is a sim parameter if no parameter of the model has it, and a keyword given directly wins over the same one here. A whole `ss.SimPars` (e.g. `pars=sim.pars`) is taken as if given in place of the model. A name that is neither raises a `KeyError` when the sim is initialized
         label (str): a name for the sim, shown in plots and printouts
         people (People): the people to use (by default, the sim makes them)
         demographics (str/Demographics/list/bool): births, deaths, and migration: declared (`ss.birth()`, `ss.death()`, which run under every solver), or modules (e.g. `ss.Births()`, `ss.Pregnancy()`), or a list; True for births and deaths at default rates
@@ -51,6 +51,7 @@ class Sim(ss.internals.modules.Base):
         diseases (str/Disease/list): as above, for diseases
         analyzers (str/Analyzer/list): as above, for analyzers
         custom (Module/list): as above, for modules of your own of no standard kind (an `ss.Module`, or a function of the sim, which becomes its `step()`); kept in `sim.custom` (a module of a standard kind raises: give it by its kind, or as an argument)
+        modules (Module/list): modules of any kind, the same as giving them as arguments (`ss.Sim(modules=[sir, net])` is `ss.Sim(sir, net)`), which sorts them by kind
         solver (str/Solver): how a declared model is run: 'auto' (the default: chosen from the model; `sim.solver_reason` says why), 'ode' (deterministic and fastest), 'binomial' (stochastic compartments, a chain binomial), 'gillespie' (stochastic and exact, event by event), 'tau' (tau-leaping, a faster approximation to Gillespie), or 'abm' (agents, for detail about individuals). A solver can take options, e.g. `ss.solvers.ode(integrator=, substeps=, dwells=)` (`dwells='exact'` keeps each dwell time as it is, rather than as a chain of stages), `ss.solvers.binomial(substeps=)`, or `ss.solvers.abm(stepping=, rescale=, keep_times=)` (e.g. `stepping='events'` for agents in continuous time, `stepping='wholestep'` for a discrete-time model, or `rescale=True` for dynamic rescaling, as in Covasim). How strict to be about approximations, common random numbers, and requiring compiled runs are `ss.options` (`approximations`, `crn`, `require_compiled`). A declared module can have its own way of running as agents, `ss.Disease(..., solver=ss.solvers.abm(stepping='wholestep'))`, which the sim's does not override. `sim.solver` is the one that runs, e.g. `isinstance(sim.solver, ss.solvers.abm)`
         branching (bool): run the declared model as a branching process, under any solver: infection takes no one from the uninfected and gives no one back, so the susceptible side stays as it would with no infection. This is useful for the early growth or extinction of an outbreak, and for the size of chains of transmission; as agents, only the infected are made, so a large population costs little. See `sim.branching` for the size and outcome of each run, and `sim.run(until=)` to stop one
         unit (str): the unit of bare numbers in declared transitions, e.g. 'day'; if nothing in the model has a unit, time is in timesteps
@@ -68,9 +69,9 @@ class Sim(ss.internals.modules.Base):
         cross_deliveries (bool): whether results by group keep the dimensions that deliveries add (e.g. `has_vaccine`) crossed with every group, so that e.g. `res.I.select(age=0, has_vaccine=True)` works; by default (False), they are by the model's own groups, plus each such dimension on its own (`res.I.select(has_vaccine=True)`, `res.I.by('has_vaccine')`)
         verbose (int/float): how much to print: 0 nothing, 1 the solver, notes, and progress (default), 2 everything (e.g. each step); a fraction is as 1, with progress at each such fraction of the run (e.g. 0.1 for every 10%)
         copy_inputs (bool): whether the sim runs a copy of each module it is given (the default), so the same modules can be given to several sims (read the ones that ran from the sim, e.g. `sim.diseases.sir`); if False, it runs the modules themselves, so the objects you hold are the ones that ran (e.g. for an object that can't be copied). A module's own `copy=` overrides it (e.g. `ss.SIR(copy=False)`); either way, a module that a sim has initialized can't be given to another sim
-        kwargs (dict): the settings above, by name (they are kept in `sim.pars`, an `ss.SimPars`)
+        kwargs (dict): the sim parameters above, by name (they are kept in `sim.pars`, an `ss.SimPars`)
 
-    Modules can be given as arguments (sorted by kind), by kind (`diseases=`, `networks=`, `custom=`, etc.), or both: they are merged. A parameter of the model can be given by keyword too (`ss.Sim(sir, beta=0.1)`, as `pars=dict(beta=0.1)`), if no setting of the sim has its name; a setting is never given in `pars=`.
+    Modules can be given as arguments (sorted by kind), by kind (`diseases=`, `networks=`, `custom=`, etc.), or both: they are merged. A module parameter can be given by keyword too (`ss.Sim(sir, beta=0.1)`, as `pars=dict(beta=0.1)`), if no sim parameter has its name.
 
     Examples:
         ```python
@@ -111,16 +112,16 @@ class Sim(ss.internals.modules.Base):
         return
 
     def __init__(self, *models, label=None, people=None, demographics=None, connectors=None,
-                 networks=None, diseases=None, interventions=None, analyzers=None, custom=None,
+                 networks=None, diseases=None, interventions=None, analyzers=None, custom=None, modules=None,
                  data=None, pars=None, copy_inputs=True, **kwargs):
         names = ss.utils.caller_names(1) # The variables of the code that made the sim, which name the modules (see _name_modules())
         given = dict(label=label, people=people, demographics=demographics, connectors=connectors, networks=networks, diseases=diseases,
-                     interventions=interventions, analyzers=analyzers, custom=custom, data=data)
-        inputs = ss.internals.simpars.sort_inputs(models, kwargs, pars, given, names) # The modules by kind, the settings, and the values of the model's parameters
+                     interventions=interventions, analyzers=analyzers, custom=custom, modules=modules, data=data)
+        inputs = ss.internals.simpars.sort_inputs(models, kwargs, pars, given, names) # The modules by kind, the sim parameters, and the values of the modules' parameters
         mods = inputs.mods
         self._name_modules(names, *mods.values())
         mods['interventions'] = self._order_steps(mods['interventions'])
-        self._par_values = inputs.par_values # Values of model parameters by name, e.g. pars=dict(beta=0.1) or pars=fit.pars
+        self._par_values = inputs.par_values # Values of module parameters by name, e.g. pars=dict(beta=0.1) or pars=fit.pars
         self.pars = ss.SimPars() # Make default parameters
         args = {key:val for key,val in dict(label=label, people=people, **mods).items() if val is not None} # Remove None inputs
         self._copy_inputs = copy_inputs # Also for the modules given to sim.new()
@@ -149,7 +150,7 @@ class Sim(ss.internals.modules.Base):
         return
 
     def _settings(self):
-        """ The sim settings, not the modules or people, for `init()` to find those set since the sim was made (which count as given) """
+        """ The sim parameters, not the modules or people, for `init()` to find those set since the sim was made (which count as given) """
         skip = ss.internals.simpars.module_kinds() + ['modules', 'people']
         return {key:val for key,val in self.pars.items() if key not in skip}
 
@@ -295,7 +296,7 @@ class Sim(ss.internals.modules.Base):
         # Validation and initialization -- this is "pre"
         defaults = ss.SimPars()
         for key,val in self._settings().items():
-            if val is not None and key not in self.given and not ss.utils.same_value(val, defaults.get(key)): # A setting set before init() was given too, e.g. sim.pars.aging = True (but not one made a float, e.g. n_agents)
+            if val is not None and key not in self.given and not ss.utils.same_value(val, defaults.get(key)): # A sim parameter set before init() was given too, e.g. sim.pars.aging = True (but not one made a float, e.g. n_agents)
                 self.given.append(key)
         self.pars.lock(False) # Allow parameters to be added during initialization
         self.pars.freeze(False) # And set (frozen again once it is initialized)
@@ -337,7 +338,7 @@ class Sim(ss.internals.modules.Base):
         # It's initialized
         self.initialized = True
         self._valued = False
-        self.pars.freeze() # Its settings are this run's: a change is made with sim.new()
+        self.pars.freeze() # Its sim parameters are this run's: a change is made with sim.new()
         held, self._held = self._held, None
         quiet, self._quiet = self._quiet, False
         if self.verbose and quiet: # Initialized by sim.describe(): said when it is run
@@ -353,32 +354,32 @@ class Sim(ss.internals.modules.Base):
         A new, uninitialized sim: a copy of this one as it was when it was initialized, optionally with other values
 
         A sim that has not been initialized is copied as it is, with any changes made to it since it
-        was made. Once a sim is initialized, its settings are those of its run: setting one (e.g. `sim.pars.stop = 30`
+        was made. Once a sim is initialized, its sim parameters are those of its run: setting one (e.g. `sim.pars.stop = 30`
         after `sim.run()`) raises, so give it here instead (`sim.new(stop=30)`). Other changes made to it then (e.g. to a
         module's parameters) belong to that run only, and are not kept.
 
         To run a finished sim again from the start, `sim.run()` is enough (and `sim.restart(pars=...).run()` with other
         values, which for a sim that is nothing but compartments is much faster than a new sim); `sim.new()` is for other
-        settings, e.g. `sim.new(solver='abm').run()`. To copy a sim as it is, including its results, use `sim.copy()`.
+        sim parameters, e.g. `sim.new(solver='abm').run()`. To copy a sim as it is, including its results, use `sim.copy()`.
 
         Args:
-            pars (dict): values of model parameters by name, e.g. `dict(beta=0.1)`, and of sim settings only if they were given as `ss.par` (e.g. `ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000]))`, so they can be fitted)
+            pars (dict): values of module parameters by name, e.g. `dict(beta=0.1)`, and of sim parameters only if they were given as `ss.par` (e.g. `ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000]))`, so they can be fitted)
             inplace (bool): if True, this sim becomes the new one, rather than a new one being returned
-            kwargs (dict): sim arguments to change, e.g. `rand_seed=2`, `solver='abm'`, or `interventions=...` (or parameters of the model, e.g. `beta=0.1`, as in `pars=`); `None` goes back to the default, e.g. `n_agents=None` for a compartmental run of an agent-based sim; also `data=`. A subclass's own arguments (e.g. FPsim's `location=`) are not taken again: make the subclass again for those.
+            kwargs (dict): sim arguments to change, e.g. `rand_seed=2`, `solver='abm'`, or `interventions=...` (or module parameters, e.g. `beta=0.1`, as in `pars=`); `None` goes back to the default, e.g. `n_agents=None` for a compartmental run of an agent-based sim; also `data=`. A subclass's own arguments (e.g. FPsim's `location=`) are not taken again: make the subclass again for those.
         """
         base = self._before_init if self.initialized else self
         if base is None:
             errormsg = self._no_new or 'sim.new() copies the sim as it was before it was initialized, and this one has no such copy; make it again instead'
             raise ValueError(errormsg)
-        ss.internals.v3_deprecations.check('Sim', '__init__', kwargs) # E.g. modules=
+        ss.internals.v3_deprecations.check('Sim', '__init__', kwargs) # E.g. use_aging=
         data = kwargs.pop('data', self.data) # Not a sim parameter: taken from this sim, as it may be set once it is initialized
         kinds = ss.internals.simpars.module_kinds()
         if any(key in kinds for key in kwargs): # Modules given here are named and ordered as ss.Sim() does
             self._name_modules(ss.utils.caller_names(1), *[kwargs.get(key) for key in kinds])
             if kwargs.get('interventions') is not None:
                 kwargs['interventions'] = self._order_steps(kwargs['interventions'])
-        pars = dict(ss.internals.simpars.model_pars(kwargs, base.pars, pars) or {}) # A parameter of the model by keyword, as in ss.Sim()
-        kwargs |= {key:pars.pop(key) for key in list(pars) if key in base.pars.bounded()} # A sim setting given as ss.par (e.g. n_agents=ss.par(5000, bounds=...)) is a value by name too, as when fitting it
+        pars = dict(ss.internals.simpars.model_pars(kwargs, base.pars, pars) or {}) # A module parameter by keyword, as in ss.Sim()
+        kwargs |= {key:pars.pop(key) for key in list(pars) if key in base.pars.bounded()} # A sim parameter given as ss.par (e.g. n_agents=ss.par(5000, bounds=...)) is a value by name too, as when fitting it
         kwargs = ss.internals.simpars.copy_given(kwargs, copy_inputs=self._copy_inputs) # And copied
         sim = self if inplace else object.__new__(type(base))
         state = sc.dcp(vars(base), memo={id(base):sim}) # What refers to the sim (e.g. its loop) refers to the new one
@@ -496,7 +497,7 @@ class Sim(ss.internals.modules.Base):
         """
         Allocate spending between programs to reach a goal, keeping the total fixed; or find the least total that reaches a target
 
-        The spending of each program is a parameter of the model: one per program of an imported program book
+        The spending of each program is a module parameter: one per program of an imported program book
         (`sim.imported.programs`), or any parameters, given by name with `spend=`. The search (SciPy's SLSQP) is
         over the fractions of the total, and each point is a run (restarted, if the sim is nothing but compartments).
         With `target=`, the total is doubled until its best allocation reaches the target, then found by bisection
@@ -778,7 +779,7 @@ class Sim(ss.internals.modules.Base):
         """
         if self._modules_moved: # Initialized, or initializing
             modules = self.modules
-        else: # Every module in the settings, including those inside others (e.g. a delivery's product), unlike sim.<name>, which looks only at those given (see _named_modules())
+        else: # Every module in the sim parameters, including those inside others (e.g. a delivery's product), unlike sim.<name>, which looks only at those given (see _named_modules())
             modules = sc.search(self.pars, type=ss.Module).values()
 
         if query is None:
@@ -1075,7 +1076,7 @@ class Sim(ss.internals.modules.Base):
 
         Examples:
             ```python
-            # General settings -- use a small sim and few timesteps if possible
+            # General sim parameters -- use a small sim and few timesteps if possible
             kw = dict(n_agents=100, start=0, stop=10, networks='random', diseases='sis')
 
             # Simplest usage: store info and print states
@@ -1165,7 +1166,7 @@ class Sim(ss.internals.modules.Base):
         A sim that has finished is run again from the start, as it was before it was initialized. For a variant of it,
         give the changes first: `sim.restart(pars=dict(beta=0.1), rand_seed=2).run()` runs it again from the start with
         other values or another seed (for a sim that is nothing but compartments, without building it again, which makes
-        repeated runs many times faster), and `sim.new(solver='abm').run()` builds a new sim with other settings. To run it
+        repeated runs many times faster), and `sim.new(solver='abm').run()` builds a new sim with other sim parameters. To run it
         many times, use `ss.parallel(sim, n_runs=10)`; to time its parts, `sim.perf_profile()`. To copy a sim as it is, including
         its results, use `sim.copy()`.
 
@@ -1204,13 +1205,13 @@ class Sim(ss.internals.modules.Base):
         if not self.initialized: # Automatically initialize if not initialized
             if verbose is None:
                 self.init()
-            else: # So that initializing says as much, keeping the sim's own setting
+            else: # So that initializing says as much, keeping the sim's own parameter
                 given = self.pars.verbose
                 self.pars.verbose = verbose
                 try:
                     self.init()
                 finally:
-                    dict.__setitem__(self.pars, 'verbose', given) # The settings are frozen once the sim is initialized
+                    dict.__setitem__(self.pars, 'verbose', given) # The sim parameters are frozen once the sim is initialized
                     self.verbose = given
         if self.complete:
             errormsg = 'Simulation is already complete'
@@ -1411,7 +1412,7 @@ class Sim(ss.internals.modules.Base):
         `ss.parallel(sim, n_runs=...)` and `sim.fit()` use it where they can.
 
         Args:
-            pars (dict): values of model parameters by name, e.g. `dict(beta=0.1)`
+            pars (dict): values of module parameters by name, e.g. `dict(beta=0.1)`
             rand_seed (int): the seed for the next run
 
         Returns:
@@ -1467,12 +1468,12 @@ class Sim(ss.internals.modules.Base):
         or the movement between places in a way the kernels can't take, is found only once it is set, so the sim may still be built again then
 
         Args:
-            pars (dict): the values of the model's parameters by name
+            pars (dict): the values of the modules' parameters by name
         """
         pars = pars or {}
         numbers = all(isinstance(val, (int, float, np.number)) for val in pars.values())
         compiled = (numbers and self._kernels_known) or self._compiled_reason() is None # A number in place of a number does not change how a sim that has been restarted runs
-        structural = any(isinstance(val, ss.Dist) or key in self.pars.bounded() for key,val in pars.items()) # A distribution the compartments were not laid out for, or a sim setting (e.g. n_agents)
+        structural = any(isinstance(val, ss.Dist) or key in self.pars.bounded() for key,val in pars.items()) # A distribution the compartments were not laid out for, or a sim parameter (e.g. n_agents)
         return compiled and not structural
 
     def finalize(self):
@@ -1786,7 +1787,7 @@ class Sim(ss.internals.modules.Base):
 
         This is a record of a run's output, for reading elsewhere; it cannot be loaded
         back into a sim (see `sim.save()`). Each result is a list, with the times as ISO dates in a sim with
-        dates; the parameters are the sim's settings and each module's parameters, once, by kind, as their code (e.g. `"days(10)"`).
+        dates; the parameters are the sim parameters and each module's parameters, once, by kind, as their code (e.g. `"days(10)"`).
 
         Args:
             filename (str): the file to write to, if any
@@ -1825,7 +1826,7 @@ class Sim(ss.internals.modules.Base):
         return d
 
     def _pars_json(self):
-        """ The sim's settings, and each module's parameters once, by kind, as plain data (see `sim.to_json()`) """
+        """ The sim parameters, and each module's parameters once, by kind, as plain data (see `sim.to_json()`) """
         writer = ss.converters.starsim_json.Writer()
         kinds = ['demographics', 'networks', 'diseases', 'connectors', 'interventions', 'analyzers', 'custom']
         out = {}

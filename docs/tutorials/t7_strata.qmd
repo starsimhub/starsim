@@ -63,7 +63,7 @@ make_measles <- function() { # The SEIR model of measles, by age, with nobody im
 }
 
 age_contacts <- rbind(c(10, 6, 1), c(3, 8, 1), c(3, 6, 3)) # Contacts a day, between age groups
-make_sim <- function(measles, ...) { # A sim of 100,000 people for a year, with any other settings given
+make_sim <- function(measles, ...) { # A sim of 100,000 people for a year, with any other sim parameters given
   Sim(measles, total_pop = 100000, start = "2025-01-01", stop = "2026-01-01", ...)
 }
 ```
@@ -380,7 +380,7 @@ library(starsim)
 
 ages <- list("0" = 0.3, "15" = 0.6, "65" = 0.1) # Ages 0-14, 15-64, and 65+
 age_contacts <- contacts(ages = c(0, 15, 65), matrix = rbind(c(10, 6, 1), c(3, 8, 1), c(3, 6, 3))) # Contacts a day, between age groups
-make_sim <- function(...) { # 100,000 people for three years, with any other settings given
+make_sim <- function(...) { # 100,000 people for three years, with any other sim parameters given
   Sim(networks = age_contacts, total_pop = 100000, start = "2025-01-01", stop = "2028-01-01", unit = "day", ...)
 }
 

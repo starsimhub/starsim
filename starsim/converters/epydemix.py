@@ -276,7 +276,7 @@ def load_epydemix(source, start=None, stop=None, verbose=None, **kwargs):
         src.config.networks = Code(f'ss.contacts({dim}={matrix.tolist()!r})')
         src.notes.append(f'contacts      the {len(pop["contacts"])} settings of {pop["name"]} ({sc.strjoin(pop["contacts"].keys())}) added together')
 
-    # Run settings: epydemix's end date is the last day it steps through, so the sim stops a day later
+    # Sim parameters: epydemix's end date is the last day it steps through, so the sim stops a day later
     src.config.update(unit='day', dt=dt, start=start, stop=str(np.datetime64(stop, 'D') + np.timedelta64(1, 'D')), solver=ss.solvers.binomial(substeps=1), total_pop=float(people.sum()))
     if edges is not None:
         src.config.aging = False

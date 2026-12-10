@@ -260,16 +260,17 @@ def summary(sim):
     return sc.obj(df.to_dict('index'))
 
 
-def diff_sims(sim1, sim2, skip_key_diffs=False, skip=None, full=False, output=False, die=False):
+def diff_sims(*sims, skip_key_diffs=False, skip=None, full=False, output=False, die=False):
     '''
-    Compute the difference of the summaries of two simulations, and print any values which differ
+    Compute the difference of the summaries of two or more simulations, and print any values which differ
+
+    Each sim after the first is compared with the first, so `assert not ss.diff_sims(s1, s2, s3)` checks that they all match.
 
     For sims, each value is compared by the ratio of the two, and the arrows show how far it is from 1; for MultiSims,
     each mean is compared by its z-score (the difference over the sum of the standard errors), and the arrows show how large it is.
 
     Args:
-        sim1 (Sim/MultiSim/dict): either a simulation/MultiSim object or a dict of its summary (e.g. sim.summarize().value.to_dict())
-        sim2 (Sim/MultiSim/dict): ditto
+        sims (list): two or more Sims or MultiSims, or dicts of their summaries (e.g. sim.summarize().value.to_dict())
         skip_key_diffs (bool): whether to skip keys that don't match between sims
         skip (list): a list of values to skip
         full (bool): whether to show all values (not just those that differ)
@@ -277,17 +278,28 @@ def diff_sims(sim1, sim2, skip_key_diffs=False, skip=None, full=False, output=Fa
         die (bool): whether to raise an exception if the sims don't match
 
     Returns:
-        Whether the sims differ (or the table, with `output=True`)
+        Whether any sim differs from the first (or the table, with `output=True`; a list of tables, one for each sim after the first, for more than two sims)
 
     Examples:
         ```python
         s1 = ss.Sim(rand_seed=1).run()
         s2 = ss.Sim(rand_seed=2).run()
-        ss.internals.debugtools.diff_sims(s1, s2)
+        ss.diff_sims(s1, s2)
+
+        s3 = ss.Sim(ss.SIR(), ss.RandomNet()).run()
+        s4 = ss.Sim(diseases='sir', networks='random').run()
+        assert not ss.diff_sims(s3, s4)
         ```
     '''
     # Convert to dicts
-    sim1, sim2 = [summary(sim) if isinstance(sim, (ss.Sim, ss.MultiSim)) else sim for sim in [sim1, sim2]]
+    if len(sims) < 2:
+        errormsg = f'diff_sims() compares two or more sims, not {len(sims)}'
+        raise ValueError(errormsg)
+    sims = [summary(sim) if isinstance(sim, (ss.Sim, ss.MultiSim)) else sim for sim in sims]
+    if len(sims) > 2: # Each compared with the first
+        diffs = [diff_sims(sims[0], other, skip_key_diffs=skip_key_diffs, skip=skip, full=full, output=output, die=die) for other in sims[1:]]
+        return diffs if output else any(diffs)
+    sim1, sim2 = sims
     for sim in [sim1, sim2]:
         if not isinstance(sim, dict):  # pragma: no cover
             errormsg = f'Cannot compare object of type {type(sim)}, must be a sim or a dict of its summary'
@@ -397,26 +409,3 @@ def diff_sims(sim1, sim2, skip_key_diffs=False, skip=None, full=False, output=Fa
         print('Sims match')
     return differ
 
-
-def check_sims_match(*args, full=False):
-    """
-    Shortcut to using `diff_sims()` to check if multiple sims match
-
-    Args:
-        args (list): a list of 2 or more sims to compare
-        full (bool): if True, return whether each sim matches the first
-
-    Examples:
-        ```python
-        s1 = ss.Sim(diseases='sir', networks='random').run()
-        s2 = ss.Sim(diseases=ss.SIR(), networks=ss.RandomNet()).run()
-        s3 = ss.Sim(ss.SIR(), ss.RandomNet()).run()
-        assert ss.internals.debugtools.check_sims_match(s1, s2, s3)
-        ```
-    """
-    if len(args) < 2:
-        errormsg = 'Must compare at least 2 sims'
-        raise ValueError(errormsg)
-    first = summary(args[0]) if isinstance(args[0], (ss.Sim, ss.MultiSim)) else args[0] # Summarized once
-    matches = [not diff_sims(first, other, full=False, output=False, die=False) for other in args[1:]]
-    return matches if full else all(matches)

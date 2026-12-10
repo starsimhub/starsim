@@ -375,7 +375,7 @@ def choose_solver(sim):
 
 def check_solver_options(sim):
     """
-    The settings of the sim that only agents take, given to a sim that runs as compartments, are errors rather than ignored: rescale=,
+    The sim parameters that only agents take, given to a sim that runs as compartments, are errors rather than ignored: rescale=,
     and n_agents= with no other population size (total_pop=, or a named population's), which would otherwise be taken as the number of people; with one, n_agents= is noted as unused
     (see `init_compartments()`), so one sim can be run both ways
     """
@@ -860,9 +860,9 @@ def several_givers(sim):
 
 
 def says_itself(sim, mod):
-    """ What a module says it needs agents for: see `agent_reasons()` (e.g. lasting partnerships, or a value kept for each person) """
+    """ What a module says it needs agents for, or does better as agents: see `agent_reasons()` and `agent_preferences()` (e.g. a value kept for each person, or lasting partnerships) """
     kind = 'network' if isinstance(mod, ss.networks.Route) else 'module'
-    return [dict(reason=reason, kind=kind) for reason in mod.agent_reasons(sim)]
+    return [dict(reason=reason, kind=kind) for reason in mod.agent_reasons(sim)] + [dict(reason=ss.internals.modules.Preference(reason), kind=kind) for reason in mod.agent_preferences(sim)]
 
 
 def bad_age(sim, mod):

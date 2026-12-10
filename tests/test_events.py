@@ -87,7 +87,7 @@ def test_stamps():
     def check(sim):
         d, ti = sim.diseases.d, sim.ti
         if ti > 0:
-            assert d.ti_E.isclose(ti).count_agents() == d.results.inf[ti] and d.ti_I.isclose(ti).count_agents() == d.results.lat[ti] # Infected, then moved on, in this step
+            assert d.ti_E.isclose(ti).sum() == d.results.inf[ti] and d.ti_I.isclose(ti).sum() == d.results.lat[ti] # Infected, then moved on, in this step
     sim = ss.Sim(d, networks=ss.RandomNet(), analyzers=check, n_agents=5000, unit='day', stop=30, **kw).run()
     assert sim.results.d.inf.sum() > 100 and sim.results.d.lat.sum() > 100
     return

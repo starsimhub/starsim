@@ -393,9 +393,9 @@ class CountState:
         """ The number in this state as a fraction of the module's people """
         return self.engine.frac([self.state])
 
-    def count_agents(self):
-        """ The number of agents in this state, which a compartmental run does not have (as `people.alive.count_agents()`); the number of people in it is `.n` under every solver """
-        self.no_agents('.count_agents()')
+    def sum(self, *args, **kwargs):
+        """ The number of agents in this state, which a compartmental run does not have (as `people.alive.sum()`); the number of people in it is `.n` under every solver """
+        self.no_agents('.sum()')
 
     def __getattr__(self, attr):
         ss.internals.v3_deprecations.check_attr(type(self), attr) # One of Starsim 3's, e.g. count()
@@ -429,9 +429,6 @@ class CountState:
 
     def __getitem__(self, key):
         self.no_agents('[...]')
-
-    def false(self):
-        self.no_agents('.false()')
 
 
 class Evaluating:

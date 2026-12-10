@@ -630,18 +630,6 @@ class Arr(BaseArr):
                 ss.warn('Trying to access non-initialized Arr object; in most cases, Arr objects need to be initialized with a Sim object, but set skip_init=True if this is intentional.')
             return uids(np.arange(len(self.raw)))
 
-    def count_agents(self, axis=None):
-        """
-        Count the number of nonzero (truthy) values among active agents (for 2D arrays, use `axis=0` to count each column)
-
-        Args:
-            axis (int): the axis to count along, for a 2D array; if None, count all values
-        """
-        auids = self.auids
-        if axis is None and self.raw.ndim == 1 and auids.size >= numba_indexing and len(self.raw) != auids.size:
-            return int(nb_count(auids.view(np.ndarray), self.raw))
-        return np.count_nonzero(self.values, axis=axis)
-
     @property
     def values(self):
         """ Return the values of the active agents """
@@ -861,10 +849,6 @@ class Arr(BaseArr):
             raise TypeError(errormsg)
         dtype = next((dtype for base, dtype in [(BoolArr, ss_bool), (IndexArr, np.int32), (IntArr, ss_int), (FloatArr, ss_float)] if issubclass(cls, base)), self.dtype) # The dtype each kind of array is made with
         return self._derived(self.raw.astype(dtype, copy=copy), cls)
-
-    def false(self):
-        """ The UIDs of the active agents whose values are falsy (on a boolean array, the complement of `.uids`) """
-        return self._where(False)
 
     def _where(self, value):
         """ The UIDs of the active agents whose values are truthy (`value=True`, as `.uids`) or falsy """
@@ -1204,7 +1188,7 @@ class BoolArr(Arr):
         # Create a standalone BoolArr
         infected = ss.BoolArr('infected', mock=5)
         infected[ss.uids([0, 2, 4])] = True
-        infected.count_agents()  # Returns 3
+        infected.sum()    # Returns 3
         infected.uids     # Returns ss.uids([0, 2, 4])
         ```
     """
@@ -1212,12 +1196,27 @@ class BoolArr(Arr):
         super().__init__(name=name, dtype=ss_bool, nan=False, **kwargs)
         return
 
+    def sum(self, axis=None, **kwargs):
+        """
+        The number of active agents it is True for (`.n` is the number of people, under every solver)
+
+        Args:
+            axis (int): for a 2D array, the axis to count along (e.g. `axis=0` for each column); if None, all values
+            kwargs (dict): passed to `np.sum()`
+        """
+        auids = self.auids
+        if kwargs:
+            return np.sum(self.values, axis=axis, **kwargs)
+        if axis is None and self.raw.ndim == 1 and auids.size >= numba_indexing and len(self.raw) != auids.size: # Without gathering the active agents' values first
+            return int(nb_count(auids.view(np.ndarray), self.raw))
+        return np.count_nonzero(self.values, axis=axis)
+
     @property
     def n(self):
-        """ The number of people it is True for now, each counted by their weight and the sim's scale, as `(sir.I | sir.R).n` counts them under every solver (`count()` is the number of agents) """
+        """ The number of people it is True for now, each counted by their weight and the sim's scale, as `(sir.I | sir.R).n` counts them under every solver (`sum()` is the number of agents) """
         sim = getattr(self.people, 'sim', None)
         if sim is None or not getattr(sim, 'initialized', False):
-            return float(self.count_agents())
+            return float(self.sum())
         return ss.internals.conditions.count_now(sim, self)
 
     @property
@@ -1523,8 +1522,8 @@ class GroupAlive(BoolState):
     """
     `people.alive` in a run without agents: one row per group of people, not one per person
 
-    Counting it (`.sum()`, `.count_agents()`) counts agents, which a run without agents does not have, so these raise, as do
-    `.uids` and `.false()`, saying what to use instead: the number of people alive under every solver is `people.n` (or `people.alive.n`).
+    Counting it (`.sum()`) counts agents, which a run without agents does not have, so these raise, as do
+    `.uids`, saying what to use instead: the number of people alive under every solver is `people.n` (or `people.alive.n`).
     """
     @property
     def n(self):
@@ -1538,9 +1537,7 @@ class GroupAlive(BoolState):
                                  f'     Use the number of people alive (people.n) or the number in a disease\'s states (e.g. sir.I.n), or run with solver="abm", e.g. ss.Sim(..., solver="abm") or sim.new(solver="abm").run(); a module written as code that reads agents can say so with compartmental = False.')
 
     def sum(self, *args, **kwargs): self.no_agents('sum()')
-    def count_agents(self, *args, **kwargs): self.no_agents('count_agents()')
     def mean(self, *args, **kwargs): self.no_agents('mean()')
-    def false(self): self.no_agents('false()')
 
     @property
     def uids(self):
@@ -1843,7 +1840,7 @@ class uids(np.ndarray):
     def __or__(self, other)  : return self.union(other)
     def __sub__(self, other) : return self.remove(other)
     def __xor__(self, other) : return self.xor(other)
-    def __invert__(self)     : raise TypeError(f"Cannot invert an instance of {self.__class__.__name__}. One possible cause is attempting `~x.uids` - use `x.false()` or `(~x).uids` instead")
+    def __invert__(self)     : raise TypeError(f"Cannot invert an instance of {self.__class__.__name__}. One possible cause is attempting `~x.uids` - use `(~x).uids` instead")
 
     # Set-like operations change the size, so in place they return a new object; element-wise arithmetic changes it in place
     def __iadd__(self, other):

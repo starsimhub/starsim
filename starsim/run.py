@@ -73,7 +73,7 @@ class MultiSim:
     `msim.init_sims()`.
 
     Args:
-        sims (Sim/list/dict): a single sim, a list/tuple of sims, a dict of sims by label, or another MultiSim (or list of MultiSims); the first is `msim.base_sim`, whose label and settings the MultiSim shows. Several can also be given one after another, as for `ss.parallel()`, e.g. `ss.MultiSim(s1, s2)`
+        sims (Sim/list/dict): a single sim, a list/tuple of sims, a dict of sims by label, or another MultiSim (or list of MultiSims); the first is `msim.base_sim`, whose label and sim parameters the MultiSim shows. Several can also be given one after another, as for `ss.parallel()`, e.g. `ss.MultiSim(s1, s2)`
         label (str): the name of the multisim (by keyword)
         n_runs (int): the number of runs of each sim, each with its own seed (by default, 1)
         pars (dict/list): sets of values of parameters to run each sim with; see `ss.parallel()`
@@ -132,7 +132,7 @@ class MultiSim:
 
         # Set properties
         self.sims = sims
-        self.base_sim = sims[0] # The sim whose label and settings the MultiSim shows
+        self.base_sim = sims[0] # The sim whose label and sim parameters the MultiSim shows
         self.label = self.base_sim.label if label is None else label
         self.run_args = sc.mergedicts(dict(n_runs=n_runs, pars=pars, priors=priors, inplace=inplace), kwargs)
         verbosities = {sim.pars.verbose for sim in sims if isinstance(sim, ss.Sim)}
@@ -274,7 +274,7 @@ class MultiSim:
 
     def make_run(self, sim, values, seed):
         """
-        The sim of one run: a new one (see `sim.new()`), with a seed and values of model parameters
+        The sim of one run: a new one (see `sim.new()`), with a seed and values of module parameters
 
         A subclass can override this to change the sim of each run, e.g. to add noise to a parameter; the options it adds to
         `run_options` are passed to it as keywords.
@@ -455,7 +455,7 @@ class MultiSim:
         n_runs = len(self.sims)
         combined_sim = sc.dcp(self.sims[0])
         combined_sim.metadata = dict(parallelized=True, combined=True, n_runs=n_runs) # Store how this was parallelized
-        pars = combined_sim.pars.freeze(False) # Its settings say what it combines (it is not run again)
+        pars = combined_sim.pars.freeze(False) # Its sim parameters say what it combines (it is not run again)
         pops = np.array([sim.pars.total_pop for sim in self.sims]) # Used to weight the non-count results
         pars.n_agents = sum(sim.pars.n_agents for sim in self.sims) if all(sim.pars.n_agents is not None for sim in self.sims) else None # None for compartmental runs, which have no agents
         pars.total_pop = pops.sum()

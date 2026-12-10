@@ -60,14 +60,14 @@ With `total_pop=` and `n_agents=` both given, each agent stands for several peop
 | People alive now | `sim.people.n` | Each agent counted by the people it stands for | The people in the compartments |
 | People in a state | `sir.I.n` | Likewise | Likewise |
 | People alive at each time point, after a run | `sim.results.alive` | In people | In people |
-| Agents alive now | `sim.people.alive.count_agents()` | The agents | An error: there are no agents |
-| Agents in a state | `sir.I.count_agents()` | The agents | An error: there are no agents |
+| Agents alive now | `sim.people.alive.sum()` | The agents | An error: there are no agents |
+| Agents in a state | `sir.I.sum()` | The agents | An error: there are no agents |
 | Agents taking part in this step | `len(sim.people)` | The active agents, including any who died during this step, who are removed at its end | The number of groups |
 | Agents ever made | `sim.people.n_uids` | Alive or not | 1 |
-| Agents at the start | `sim.pars.n_agents` | The setting, not changed by births and deaths | None |
-| People at the start | `sim.pars.total_pop` | The setting | The setting |
+| Agents at the start | `sim.pars.n_agents` | The sim parameter, not changed by births and deaths | None |
+| People at the start | `sim.pars.total_pop` | The sim parameter | The sim parameter |
 
-For a fraction, divide people by people (`sir.I.n / sim.people.n`) or, as agents, agents by agents (`sir.I.count_agents() / sim.people.alive.count_agents()`), never one by the other. With one agent per person (only `n_agents=` given), the two are the same.
+For a fraction, divide people by people (`sir.I.n / sim.people.n`) or, as agents, agents by agents (`sir.I.sum() / sim.people.alive.sum()`), never one by the other. With one agent per person (only `n_agents=` given), the two are the same.
 
 ## Rules for indexing
 

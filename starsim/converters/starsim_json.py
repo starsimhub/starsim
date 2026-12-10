@@ -28,7 +28,7 @@ import writes that code (`sim.imported.code`) and runs it, as for every other fo
 Each expression is read with a parser that allows only the model's own names and
 Starsim's and NumPy's functions, so reading a file runs no code from it.
 
-What it carries: the sim's settings; each declared disease's parameters (with their
+What it carries: the sim parameters; each declared disease's parameters (with their
 bounds, priors, and descriptions), states, transitions (rates, dwell times, splits, and
 minimum stays), initial values, results, and stratifications; and every other module
 (networks, interventions, ...) by its type and the parameters that differ from its
@@ -49,7 +49,7 @@ from .core import code_value, time_names, func_names
 
 __all__ = ['to_json', 'load_json']
 
-# The settings of a sim that the file carries, as they were given
+# The sim parameters that the file carries, as they were given
 settings = ['label', 'n_agents', 'total_pop', 'start', 'stop', 'dur', 'dt', 'unit', 'solver', 'rand_seed', 'branching', 'aging']
 module_keys = ['networks', 'demographics', 'interventions', 'analyzers', 'connectors']
 values = ['par', 'seasonal', 'peract', 'timeseries', 'by', 'Rate', 'date', 'dur', 'ode', 'binomial', 'abm', 'levels'] # Starsim's values that can be written as calls, besides typed quantities and distributions (a solver with options, e.g. ode(integrator='euler'), is ss.solvers')
@@ -299,7 +299,7 @@ def to_json(sim):
     Args:
         sim (`ss.Sim`): the sim
     """
-    base = sim.__dict__.get('_before_init', None) if sim.initialized else sim # The settings as they were given
+    base = sim.__dict__.get('_before_init', None) if sim.initialized else sim # The sim parameters as they were given
     base = base if isinstance(base, ss.Sim) else sim
     sim = ss.converters.export.initialized(sim)
     w = Writer()
@@ -596,10 +596,10 @@ def code(model, file=None):
     """ The Starsim code of a model in Starsim's JSON form (a dict) """
     r = Reader(file)
     if not isinstance(model, dict) or 'starsim' not in model:
-        r.error('the top level', 'this is not Starsim\'s JSON form, which is a dict with "starsim" (the version that wrote it), the sim\'s settings, "diseases", and other modules')
+        r.error('the top level', 'this is not Starsim\'s JSON form, which is a dict with "starsim" (the version that wrote it), the sim parameters, "diseases", and other modules')
     unknown = set(model) - {'starsim'} - set(settings) - {'diseases'} - set(module_keys)
     if unknown:
-        r.error('the top level', f'{sc.strjoin(sorted(unknown))} is not a setting or a kind of module; the settings are {sc.strjoin(settings)}')
+        r.error('the top level', f'{sc.strjoin(sorted(unknown))} is not a sim parameter or a kind of module; the sim parameters are {sc.strjoin(settings)}')
     lines, diseases = [], []
     taken = {'ss', 'ssl', 'np', 'sim'}
     for d in model.get('diseases', []):
@@ -644,7 +644,7 @@ def load_json(source, verbose=None, **kwargs):
     Args:
         source (str/dict): the file, or the model as a dict
         verbose (bool): whether the sim prints as it runs
-        kwargs (dict): passed to `ss.Sim()`, after the file's settings (e.g. `n_agents=`)
+        kwargs (dict): passed to `ss.Sim()`, after the file's sim parameters (e.g. `n_agents=`)
 
     Returns:
         An `ss.Sim` (not yet initialized), with its code in `sim.imported.code`

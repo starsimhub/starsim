@@ -208,12 +208,12 @@ class MixingPools(PoolRoute):
         self.matrix = self.plain_contacts()
         return
 
-    def agent_reasons(self, sim):
+    def agent_preferences(self, sim):
         """ A number of contacts that differs between people is approximated by its mean in a compartmental run """
         nc = self.pars.n_contacts
         dists = [nc] if isinstance(nc, ss.Dist) else [n for n in nc.flat if isinstance(n, ss.Dist)]
         if any(not isinstance(d, ss.constant) for d in dists):
-            return [ss.internals.modules.Preference(f'the mixing pools "{self.name}" have numbers of contacts that differ between people')]
+            return [f'the mixing pools "{self.name}" have numbers of contacts that differ between people']
         return []
 
     def mean_matrix(self, unit):
@@ -406,12 +406,16 @@ class MixingPool(PoolRoute):
         return
 
     def agent_reasons(self, sim):
-        """ A pool of some people has no compartmental form yet, and a number of contacts that differs between people is approximated """
-        n_contacts = self.pars.n_contacts
+        """ A pool of some people has no compartmental form yet """
         if self.pars.source is not None or self.pars.target is not None:
             return [f'the mixing pool "{self.name}" is between some people (source= or target=), which only agents have']
-        elif isinstance(n_contacts, ss.Dist) and not isinstance(n_contacts, ss.constant):
-            return [ss.internals.modules.Preference(f'the mixing pool "{self.name}" has a number of contacts that differs between people ({type(n_contacts).__name__})')]
+        return []
+
+    def agent_preferences(self, sim):
+        """ A number of contacts that differs between people is approximated by its mean in a compartmental run (a pool of some people needs agents anyway) """
+        n_contacts = self.pars.n_contacts
+        if self.pars.source is None and self.pars.target is None and isinstance(n_contacts, ss.Dist) and not isinstance(n_contacts, ss.constant):
+            return [f'the mixing pool "{self.name}" has a number of contacts that differs between people ({type(n_contacts).__name__})']
         return []
 
     def shrink(self):
