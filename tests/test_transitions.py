@@ -9,6 +9,7 @@ import numpy as np
 import scipy.stats as stats
 import sciris as sc
 import starsim as ss
+import starsim.library as ssl
 import corpus
 from corpus import make_sir
 
@@ -210,6 +211,7 @@ def test_describe():
     branched = ss.Disease(S >> E @ 1.9*I, E >> I @ ss.days(10), I >> H @ dict(dur=ss.days(8), p=p_hosp), I >> R @ dict(dur=ss.days(8), p=None),
                           I >> ss.dead @ dict(dur=ss.days(8), p=p_death), H >> R @ ss.days(5), init=dict(I=0.001))
     assert '(1 - p_hosp - p_death) * E / dur_E' in branched.equations()
+    assert 'dW/dt' in ssl.Typhoid().equations() # Outside a sim, with a count (the water) that an inflow reads
 
     # R0 from the next-generation matrix: with a competing death, at the disease-free state, and with a contact matrix and a reservoir
     assert np.isclose(sir.R0(), 0.5)

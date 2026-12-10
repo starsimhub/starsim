@@ -15,7 +15,7 @@ Core Starsim (`import starsim as ss`) provides the framework and its generic bui
 | `ssl.mnch` | Maternal, newborn, and child health: worked examples of harder patterns such as congenital infection | [Maternal-child health](library_mnch.qmd) |
 | `ssl.econ` | Health economics: costs, DALYs, discounting, and cost-effectiveness | [Health economics](library_econ.qmd) |
 
-Connections to other tools are in `ss.converters`, beside the importers: [Epiverse](library_epiverse.qmd) covers the Epiverse-TRACE packages for outbreak analytics.
+Connections to other tools are in `ss.converters`, beside the importers: [R integrations](library_r.qmd) covers R packages for outbreak analytics, from Epiverse-TRACE and others.
 
 Every class is also at the top level (`ssl.Measles` is `ssl.diseases.Measles`), and the [API reference](../api/index.qmd) lists them all.
 

@@ -22,7 +22,6 @@ from .core import Source, Code, write, build, tested, check_version
 from .camdl import load_camdl
 from .emulsion import load_emulsion
 from .epidemics import load_epidemics
-from . import epiverse
 from .epimodel import load_epimodel
 from .epipack import load_epipack
 from .epymorph import load_epymorph
@@ -35,9 +34,10 @@ from .sbml import load_sbml
 from .siminf import load_siminf
 from .summer2 import load_summer2
 from .starsim_json import load_json
+from . import r_epi
 from .export import exporters, extensions, export_to, to_hub
 
-__all__ = ['epiverse', 'Source', 'Code', 'write', 'build', 'importers', 'tested', 'sniff', 'import_from', 'convert', 'exporters', 'extensions', 'export_to', 'to_hub']
+__all__ = ['r_epi', 'Source', 'Code', 'write', 'build', 'importers', 'tested', 'sniff', 'import_from', 'convert', 'exporters', 'extensions', 'export_to', 'to_hub']
 
 importers = dict(
     atomica  = load_atomica,

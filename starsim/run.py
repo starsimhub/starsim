@@ -1086,7 +1086,7 @@ class MultiResults(ss.Results):
             if all(x is not None for x in strata) and len({x.shape for x in strata}) == 1:
                 arr['strata'] = np.stack(strata)
                 arr['denominator'] = np.stack(denom) if all(x is not None for x in denom) and len({x.shape for x in denom}) == 1 else None # A ratio's denominator by group, so that selecting groups adds up each part before dividing
-            stacked = lambda parts: {key:parts[0][key].asnew(values=np.stack([part[key].values for part in parts]), runs=arr.get('runs', runs), strata=None, _den_strata=None, group_ti=None, parts=None) for key in parts[0]}
+            stacked = lambda parts: {key:parts[0][key].asnew(values=np.stack([part[key].values for part in parts]), runs=arr.get('runs', runs), strata=None, _den_strata=None, group_ti=None, parts=None, by_edge=None, _by_delivery=None) for key in parts[0]} # Without the parts of one run's own (as below)
             if found[0].by_edge:
                 arr['by_edge'] = stacked([r.by_edge for r in found])
             if all(r._by_delivery and r._by_delivery.keys() == found[0]._by_delivery.keys() for r in found): # Each dimension a delivery adds, on its own, if every run has the same

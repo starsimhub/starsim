@@ -172,7 +172,7 @@ For a longer model, `sim.imported.prompt` is a prompt for an AI assistant with S
 | [Atomica](https://starsim.org/lingua_franca/models/atomica/) | A framework and databook (`.xlsx`), and a program book | Programs become parameters of spending, for `sim.optimize()` |
 | [camdl](https://starsim.org/lingua_franca/models/camdl/) | A `.camdl` file (compiled with `camdlc`), or its JSON form | Parameters keep their bounds and priors; observations become outcomes with their likelihoods |
 | [EMULSION](https://starsim.org/lingua_franca/models/emulsion/) | A model file (`.yaml`) | Each state machine becomes a disease |
-| [epidemics](https://epiverse-trace.github.io/epidemics/) | An R script that calls `model_default()`, run first in R by `dump_epidemics.R` | Gives the same numbers as epidemics, with its interventions and vaccination; see [Epiverse](library_epiverse.qmd) |
+| [epidemics](https://epiverse-trace.github.io/epidemics/) | An R script that calls `model_default()`, run first in R by `dump_epidemics.R` | Gives the same numbers as epidemics, with its interventions and vaccination; see [R integrations](library_r.qmd) |
 | [EpiModel](https://starsim.org/lingua_franca/models/epimodel/) | An R script, run first in R by `dump_epimodel.R` | A fitted network becomes `ss.DegreeNet` |
 | [epipack](https://starsim.org/lingua_franca/models/epipack/) | A live model, or the JSON written by `epipack.py` | Each reaction process becomes a flow; a network is read at its mean degree |
 | [epydemix](https://starsim.org/lingua_franca/models/epydemix/) | A live model, or the JSON written by `epydemix.py` | Runs as a chain binomial in daily steps, as epydemix does |

@@ -782,6 +782,7 @@ def flow_terms(graph, engine=None, contacts=None):
     if engine is None or not engine.compartmental: # Not in a compartmental sim, so lay the model out with a stand-in
         mock = sc.obj(unit_base='day', solver=ss.solvers.ode(), groups=sc.obj(n_groups=1), pars=sc.obj(rand_seed=0, total_pop=1, solver='ode', branching=False), unit=None, _unit_name='day', joint_states=[])
         engine = ss.solvers.Compartmental(mod, mock)
+        engine.applies = sc.objdict({name:np.zeros(0, bool) for name in graph.states}) # One group, so no state has dimensions (see Engine.init_dims())
         with ss.options.context(approximations='allow'): # Only laid out, not run, so its approximations are not said
             engine.init_dwells()
             engine.build_layout()

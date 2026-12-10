@@ -1,5 +1,5 @@
 ---
-title: Epiverse
+title: R integrations
 jupyter: python3
 authorship:
   human: 0
@@ -7,18 +7,18 @@ authorship:
   note: Written by AI
 ---
 
-[Epiverse-TRACE](https://epiverse-trace.github.io) is a set of R packages for outbreak analytics: libraries of published parameters, contact surveys, and models, and tools that estimate severity, transmissibility, and superspreading from outbreak data. Starsim connects to them both ways. Their parameters, contact matrices, and models go into a Starsim model, and a sim's outbreak comes out as the data their tools analyze. This is useful for testing an analysis on an outbreak whose truth is known.
+Starsim connects both ways to R packages for outbreak analytics: libraries of published parameters, contact surveys, and models, and tools that estimate severity, transmissibility, and superspreading from outbreak data. Their parameters, contact matrices, and models go into a Starsim model, and a sim's outbreak comes out as the data their tools analyze. This is useful for testing an analysis on an outbreak whose truth is known. Most of these packages are from [Epiverse-TRACE](https://epiverse-trace.github.io); socialmixr is from [epiforecasts](https://epiforecasts.io), and incidence2 from [RECON](https://www.reconverse.org). To run Starsim itself from R, see [R-Starsim](https://r.starsim.org).
 
-| Epiverse package | What it has | In Starsim |
+| R package | What it has | In Starsim |
 | --- | --- | --- |
-| [epiparameter](https://epiverse-trace.github.io/epiparameter/) | Published incubation periods, serial intervals, delays, and offspring distributions | `ss.converters.epiverse.parameter()`, as a distribution |
-| [socialmixr](https://epiverse-trace.github.io/socialmixr/) | Contact matrices from social contact surveys | `ss.converters.epiverse.contacts()`, or `ss.contacts()` on its CSV |
+| [epiparameter](https://epiverse-trace.github.io/epiparameter/) | Published incubation periods, serial intervals, delays, and offspring distributions | `ss.converters.r_epi.parameter()`, as a distribution |
+| [socialmixr](https://epiforecasts.io/socialmixr/) | Contact matrices from social contact surveys | `ss.converters.r_epi.contacts()`, or `ss.contacts()` on its CSV |
 | [epidemics](https://epiverse-trace.github.io/epidemics/) | Published compartmental models, with interventions and vaccination | `ss.import_from('model.R')` |
-| [linelist](https://epiverse-trace.github.io/linelist/), [cleanepi](https://epiverse-trace.github.io/cleanepi/), [cfr](https://epiverse-trace.github.io/cfr/) | Line lists, and severity from them | `ss.converters.epiverse.linelist()` |
-| [incidence2](https://www.reconverse.org/incidence2/), [cfr](https://epiverse-trace.github.io/cfr/) | Counts over time | `ss.converters.epiverse.incidence()` |
-| [epichains](https://epiverse-trace.github.io/epichains/), [superspreading](https://epiverse-trace.github.io/superspreading/) | Chains of transmission, and the offspring distribution | `ss.converters.epiverse.chains()`, `offspring()` |
+| [linelist](https://epiverse-trace.github.io/linelist/), [cleanepi](https://epiverse-trace.github.io/cleanepi/), [cfr](https://epiverse-trace.github.io/cfr/) | Line lists, and severity from them | `ss.converters.r_epi.linelist()` |
+| [incidence2](https://www.reconverse.org/incidence2/), [cfr](https://epiverse-trace.github.io/cfr/) | Counts over time | `ss.converters.r_epi.incidence()` |
+| [epichains](https://epiverse-trace.github.io/epichains/), [superspreading](https://epiverse-trace.github.io/superspreading/) | Chains of transmission, and the offspring distribution | `ss.converters.r_epi.chains()`, `offspring()` |
 
-Everything here runs in Python, without R. R is needed only to run the Epiverse packages themselves, or to import an epidemics script. Each function is in `ss.converters.epiverse`, next to the importers. For importing from other frameworks, see [Import/export](library_import.qmd).
+Everything here runs in Python, without R. R is needed only to run the R packages themselves, or to import an epidemics script. Each function is in `ss.converters.r_epi`, next to the importers. For importing from other frameworks, see [Import/export](library_import.qmd).
 
 ## Parameters from epiparameter
 
@@ -27,7 +27,7 @@ Everything here runs in Python, without R. R is needed only to run the Epiverse 
 ```{python}
 import numpy as np
 import starsim as ss
-E = ss.converters.epiverse
+E = ss.converters.r_epi
 
 incubation = E.parameter('ebola', 'incubation period')
 print(incubation)
@@ -50,7 +50,7 @@ write.csv(m$matrix, "uk_contacts.csv")
 ```
 
 ```python
-mixing = ss.contacts(pd.read_csv('uk_contacts.csv', index_col=0)) # Or ss.converters.epiverse.contacts('uk_contacts.csv'), which also reads the JSON of the whole result
+mixing = ss.contacts(pd.read_csv('uk_contacts.csv', index_col=0)) # Or ss.converters.r_epi.contacts('uk_contacts.csv'), which also reads the JSON of the whole result
 ```
 
 ## Models from epidemics
@@ -71,7 +71,7 @@ sim.plot()
 
 The Starsim code it wrote is in `sim.imported.code`, to keep and change. For example, it can run as agents with `sim.new(solver='abm')`.
 
-## A sim's outbreak, as Epiverse analyzes it
+## A sim's outbreak, as data for outbreak analytics
 
 A line list and chains of transmission are records of people, so they need a run as agents. A line list also needs the time each person entered each state, which `ss.solvers.abm(keep_times=True)` keeps. Chains need to know who infected whom, which the infection log records (`analyzers='infection_log'`). Here is Ebola, with its incubation period from epiparameter, and half of cases dying:
 

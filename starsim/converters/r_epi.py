@@ -1,15 +1,15 @@
 """
-Epiverse-TRACE: reading its parameters and contact surveys into Starsim, and writing a sim's outbreak as the data its packages analyze
+R packages for outbreak analytics: reading their parameters and contact surveys into Starsim, and writing a sim's outbreak as the data they analyze
 
-Epiverse-TRACE (https://epiverse-trace.github.io) is a set of R packages for outbreak analytics. Its models
-(from the epidemics package) are imported with `ss.import_from()` (see `ss.converters.epidemics`); the rest is here,
-as `ss.converters.epiverse`:
+Most of these packages are from Epiverse-TRACE (https://epiverse-trace.github.io); socialmixr is from epiforecasts,
+and incidence2 from RECON. Epiverse's models (from the epidemics package) are imported with `ss.import_from()` (see
+`ss.converters.epidemics`); the rest is here, as `ss.converters.r_epi`:
 
 - In: `parameter()` gives an estimate from the epiparameter library (an incubation period, serial interval, delay,
   or offspring distribution) as a Starsim distribution, and `parameters()` lists them; `contacts()` reads a contact
-  matrix from socialmixr.
+  matrix from socialmixr (epiforecasts).
 - Out: `linelist()` gives a sim's cases as a line list (for linelist, cleanepi, and cfr), `incidence()` its counts
-  over time (for incidence2 and cfr), and `chains()` and `offspring()` who infected whom (for epichains and superspreading).
+  over time (for incidence2, from RECON, and cfr), and `chains()` and `offspring()` who infected whom (for epichains and superspreading).
 
 Used with: agents and compartments (a line list, chains, and offspring: agents only); declared and coded modules
 """
@@ -163,7 +163,7 @@ def parameters(disease=None, epi_name=None, version=version):
 
     Example:
         ```python
-                ss.converters.epiverse.parameters('covid', 'incubation')
+                ss.converters.r_epi.parameters('covid', 'incubation')
         ```
     """
     rows = []
@@ -207,7 +207,7 @@ def parameter(disease, epi_name, author=None, index=None, version=version):
         ```python
         import starsim as ss
         
-        incubation = ss.converters.epiverse.parameter('ebola', 'incubation period') # ss.gamma(shape=1.58, scale=6.53, unit='day')
+        incubation = ss.converters.r_epi.parameter('ebola', 'incubation period') # ss.gamma(shape=1.58, scale=6.53, unit='day')
         S, E, I, R = ss.states('S E I R')
         ebola = ss.Disease(S >> E @ 0.3*I, ss.Transition(E, I, dur=incubation), I >> R @ ss.days(10))
         ```
@@ -288,7 +288,7 @@ def contacts(source, **kwargs):
     Mixing between age groups from a contact matrix written by socialmixr, as `ss.contacts()`
 
     The matrix is regrouped to the model's age groups, as for any matrix by age (see `ss.contacts()`). The same as
-    `ss.contacts(ss.converters.epiverse.contact_matrix(source))`; a CSV written by socialmixr can also go straight into `ss.contacts()`.
+    `ss.contacts(ss.converters.r_epi.contact_matrix(source))`; a CSV written by socialmixr can also go straight into `ss.contacts()`.
 
     Args:
         source (str/dict/DataFrame): the CSV or JSON written from socialmixr's `contact_matrix()` (see `contact_matrix()`)
@@ -302,7 +302,7 @@ def contacts(source, **kwargs):
         
         S, I, R = ss.states('S I R')
         flu = ss.Disease(S >> I @ 0.05*I, I >> R @ ss.days(5), init_prev=0.001).stratify(age=[0, 5, 18, 65])
-        sim = ss.Sim(flu, networks=ss.converters.epiverse.contacts('uk_contacts.csv'), unit='day', stop=200)
+        sim = ss.Sim(flu, networks=ss.converters.r_epi.contacts('uk_contacts.csv'), unit='day', stop=200)
         ```
     """
     kwargs.setdefault('unit', 'day')
@@ -403,7 +403,7 @@ def linelist(sim, disease=None, onset=None, outcomes=None):
         ebola = ss.Disease(S >> E @ 0.4*I, E >> I @ ss.days(9), ss.Transition(I, {D: 0.5, R: None}, dur=ss.days(8)), init_prev=0.005, name='ebola')
         sim = ss.Sim(ebola, networks='random', n_agents=5000, start='2025-01-01', stop='2025-07-01', unit='day',
                      analyzers='infection_log', solver=ss.solvers.abm(keep_times=True)).run()
-        df = ss.converters.epiverse.linelist(sim)
+        df = ss.converters.r_epi.linelist(sim)
         df.to_csv('linelist.csv', index=False) # For R
         ```
     """
@@ -491,7 +491,7 @@ def incidence(sim, counts=None, disease=None, wide=False):
 
     Example:
         ```python
-        df = ss.converters.epiverse.incidence(sim, wide=True) # date, cases, deaths
+        df = ss.converters.r_epi.incidence(sim, wide=True) # date, cases, deaths
         df.to_csv('incidence.csv', index=False)     # In R: cfr::cfr_static(read.csv("incidence.csv"))
         ```
     """
@@ -533,7 +533,7 @@ def chains(sim, disease=None):
 
     Example:
         ```python
-        tree = ss.converters.epiverse.chains(sim)
+        tree = ss.converters.r_epi.chains(sim)
         tree.groupby('chain').size() # The size of each chain
         ```
     """
@@ -580,7 +580,7 @@ def offspring(sim, disease=None, until=None):
 
     Example:
         ```python
-        counts = ss.converters.epiverse.offspring(sim, until='2025-05-01').n_offspring
+        counts = ss.converters.r_epi.offspring(sim, until='2025-05-01').n_offspring
         counts.to_csv('offspring.csv', index=False) # In R: superspreading's fitdistrplus::fitdist(x, "nbinom")
         ```
     """

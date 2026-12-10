@@ -953,10 +953,21 @@ class Moving:
         """
         if not state.people or not len(uids):
             return
+        if self._infecting and state.name in self.midway: # Infected halfway through the step on average, so a stay that does not transmit starts there, as the competing rates out of it do (a full step at the first draw)
+            onward = np.isin(srcs, self.source_inds) & np.ones(len(uids), bool) # Moved on at once from a source of infection, entered at the step's end, so not dated before it (e.g. E -> I -> R in one step)
+            if not onward.any():
+                ti = ti - 0.5
+            elif not onward.all():
+                srcs = np.broadcast_to(srcs, len(uids))
+                self.enter_at(state, uids[~onward], ti - 0.5, tr, srcs[~onward])
+                uids, srcs = uids[onward], srcs[onward]
+        self.enter_at(state, uids, ti, tr, srcs)
+        return
+
+    def enter_at(self, state, uids, ti, tr, srcs):
+        """ Put agents in a state at the time `ti` they are dated: see `enter()` """
         mod = self.mod
         name = state.name
-        if self._infecting and name in self.midway: # Infected halfway through the step on average, so a stay that does not transmit starts there, as the competing rates out of it do (a full step at the first draw)
-            ti = ti - 0.5
         self.put(name, uids, True)
         self.stamp(name, uids, ti)
         if self.lefts and not np.isscalar(srcs): # Dated as leaving the states they came from, for their stays (see ss.BoolArr.stays)
