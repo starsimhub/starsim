@@ -84,7 +84,7 @@ def test_arr_2d():
     imm = ss.FloatArr('imm', default=0, columns=3, mock=5)
     two = ss.uids([0, 1])
     imm[two, 2] = 0.8
-    assert imm[two].shape == (2, 3) and np.array_equal((imm.col(2) > 0.5).uids, two) and np.array_equal((imm > 0.5).count_agents(axis=0), [0, 0, 2])
+    assert imm[two].shape == (2, 3) and np.array_equal((imm.col(2) > 0.5).uids, two) and np.array_equal((imm > 0.5).sum(axis=0), [0, 0, 2])
     with pytest.raises(ValueError):
         (imm > 0.5).uids # UIDs are not defined for 2D arrays
     named = ss.FloatArr('imm', default=0, columns=['wildtype', 'mutant'], mock=5)
@@ -143,7 +143,7 @@ def test_catarr():
     loc = ss.CatArr('loc', categories=['urban', 'rural'], default='rural', mock=5)
     loc[ss.uids([0, 1])] = 'urban'
     loc[ss.uids([2])] = ['urban']
-    assert list((loc == 'urban').uids) == [0, 1, 2] and (loc != 'urban').count_agents() == 2 and loc.isin(['urban', 'rural']).count_agents() == 5
+    assert list((loc == 'urban').uids) == [0, 1, 2] and (loc != 'urban').sum() == 2 and loc.isin(['urban', 'rural']).sum() == 5
     assert list(loc.labels()) == ['urban']*3 + ['rural']*2 and list(loc.index()) == [0, 0, 0, 1, 1]
     loc[ss.uids([3])] = loc[ss.uids([0])] # Codes, as read, are kept as they are
     assert loc.labels(ss.uids([3]))[0] == 'urban'
@@ -151,7 +151,7 @@ def test_catarr():
         loc == 'suburban'
     quint = ss.CatArr('quintile', categories=[1, 2, 3, 4, 5], default=3, mock=4) # Integer categories are stored as they are
     quint[ss.uids([0])] = 5
-    assert (quint == 5).count_agents() == 1 and list(quint.labels()) == [5, 3, 3, 3] and list(quint.index()) == [4, 2, 2, 2]
+    assert (quint == 5).sum() == 1 and list(quint.labels()) == [5, 3, 3, 3] and list(quint.index()) == [4, 2, 2, 2]
     with pytest.raises(ValueError):
         ss.CatArr('mixed', categories=[1, 'two']) # An integer could then be a category or a code
     return loc

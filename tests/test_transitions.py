@@ -17,7 +17,7 @@ kw = dict(verbose=0)
 
 def same(*sims):
     """ Whether sims give the same results: two spellings of one model """
-    return ss.internals.debugtools.check_sims_match(*[sim.run() for sim in sims])
+    return not ss.diff_sims(*[sim.run() for sim in sims])
 
 
 def size(solver, n=10_000):
@@ -491,7 +491,7 @@ def test_agent_steps():
             init_prev=0.02, name='d')
         return ss.Sim(d, networks=ss.RandomNet(n_contacts=4, method='safe'), n_agents=1000, unit='day', stop=60, rand_seed=seed, **kw)
     sims = [make(0).run() for _ in range(2)]
-    assert ss.internals.debugtools.check_sims_match(*sims)
+    assert not ss.diff_sims(*sims)
     res = sims[0].results.d
     assert all(res[name].sum() > 0 for name in ['infection', 'onset', 'severe', 'mild', 'flag', 'unflag', 'release', 'die', 'wane']), {name: res[name].sum() for name in sims[0].diseases.d.graph.transitions}
 

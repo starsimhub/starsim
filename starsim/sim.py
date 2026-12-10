@@ -41,7 +41,7 @@ class Sim(ss.internals.modules.Base):
 
     Args:
         model (Module/list): the model: a module or a list of modules, of any kind, which are sorted by kind (a module of your own that is none of the kinds below, an `ss.Module` or a function of the sim, which becomes its `step()`, is kept in `sim.custom`); transitions, alone or in a list (or in `diseases=`), are one disease, named from its states (e.g. `sim.sir`)
-        pars (dict): the values of the model's parameters by name, e.g. `pars=dict(beta=0.1)` or `pars=fit.pars` (see `ss.par`); only those: the settings of the sim below are keywords (a dict of them is `ss.Sim(sir, **settings)`). A name that is no parameter of the model raises a `KeyError` when the sim is initialized
+        pars (dict/SimPars): the values of the model's parameters by name, e.g. `pars=dict(beta=0.1)` or `pars=fit.pars` (see `ss.par`). As in Starsim 3, it can also hold the settings of the sim and its modules (e.g. `pars=dict(start=2000, dur=10, n_agents=1000, beta=0.1, networks='random')`), so that it alone can describe a whole sim: a name is a setting if no parameter of the model has it, and a keyword given directly wins over the same setting here. A whole `ss.SimPars` (e.g. `pars=sim.pars`) is taken as if given in place of the model. A name that is neither raises a `KeyError` when the sim is initialized
         label (str): a name for the sim, shown in plots and printouts
         people (People): the people to use (by default, the sim makes them)
         demographics (str/Demographics/list/bool): births, deaths, and migration: declared (`ss.birth()`, `ss.death()`, which run under every solver), or modules (e.g. `ss.Births()`, `ss.Pregnancy()`), or a list; True for births and deaths at default rates

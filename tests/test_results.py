@@ -170,9 +170,12 @@ def test_results_by_group():
     assert np.allclose(res.prevalence.select(sex='female', age='15-24')[1:], sis.prevalence.select(sex='female', age='15-24')[1:]) # Summed over the groups, then divided
     assert np.allclose(res.prevalence.by('age')[1:], sis.prevalence.by('age')[1:])
 
-    sim = ss.Sim(ssl.AgentSIS(beta=ss.peryear(0.3), init_prev=0.1), stratify=dict(sex=['female', 'male']), **kw).run() # With only modules written as code
-    res = sim.results.bygroup
-    assert np.array_equal(res.n_infected, sim.diseases.agentsis.results.infected) and res.n_infected.by('sex').shape == (sim.t.npts, 2)
+    sim = ss.Sim(ssl.AgentSIS(beta=ss.peryear(0.3), init_prev=0.1), stratify=dict(sex=['female', 'male']), total_pop=10*medium, **kw).init() # With only modules written as code, standing for more people
+    sim.people.scale[sim.people.auids[::3]] = 3
+    sim.run()
+    res, dis = sim.results.bygroup, sim.results.agentsis
+    assert np.array_equal(res.n_infected, dis.infected) and res.n_infected.by('sex').shape == (sim.t.npts, 2)
+    assert np.allclose(dis.prevalence[1:], dis.infected[1:]/sim.results.alive[1:]) # Both counted by weight
     with pytest.raises(ValueError, match='groups=True'):
         ss.Sim(ssl.AgentSIS(), networks='random', stratify=dict(sex=['female', 'male']), n_agents=small, verbose=0).init() # Nothing uses it
     return sim

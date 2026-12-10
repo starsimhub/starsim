@@ -128,7 +128,7 @@ modeling = '''
     probperday probperweek probpermonth probperyear freqperday freqperweek freqpermonth freqperyear date schedule
     uniform normal truncnorm lognormal expon poisson nbinom binom beta_dist weibull gamma erlang constant randint
     bernoulli choose_n choice histogram random
-    options style show save load import_from export_to
+    options style show save load import_from export_to diff_sims
 '''.split()
 objects = 'person dead outside unborn'.split() # Names that are not callable, but are what a declaration is written with
 declaring = '''

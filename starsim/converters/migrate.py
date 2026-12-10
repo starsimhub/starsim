@@ -20,7 +20,7 @@ way), `ss.uids.cat()` (now `ss.uids.concatenate()`), an override of `step_die(ui
 `ss.years(10)`, since a bare number for them is in days, the unit of their defaults), `p_loss=` of `ss.Pregnancy` (now `loss_rate=ss.probperweek(...)`), `rate_units=` (now `rate_per=`, 1000 for Starsim 3's 1e-3; with none, `rate_per=1000` is added to `ss.Births`, `ss.Deaths`, and `ss.Pregnancy` given a rate, since Starsim 3's were per 1,000 by default and Starsim 4's are per person), `rr_ptb=` (now `preterm=ss.preterm(rel=...)`, listed), `embryos_per_pregnancy=` (now `children=`), `people.person()` (now `people.get_person()`), `ss.MaternalNet` (now `ss.PrenatalNet`, so `maternalnet` keys are `prenatalnet`), `ss.MixingPools` (now `ss.networks.MixingPools`), `ss.AgeGroup(lo, hi)` (now a condition on age), `src=` and `dst=` of mixing pools (now `source=` and `target=`), `age_range=[lo, hi]` of `ss.RandomNet` (now `who=`, a condition on age), and the counts of the states of Starsim's own
 modules after results (`results.n_alive`, `res['n_infected']`, now `results.alive`, `res['infected']`; a result the code makes
 itself keeps its name, and other counts are listed), the results of `ss.Infection` (`new_infections` is `infection`, and `cum_infections` is
-`infection.cum`), the deaths and emigrants of the sim (`new_deaths` is `death`, `cum_deaths` is `death.cum`, and `new_emigrants` is `emigration`) and of a disease (`death`), results of demographics (`births.new` is `births.birth`, `deaths.cumulative` is `deaths.death.cum`, `pregnancy.n_preterm` is `pregnancy.preterm`, `maternal_deaths` is `maternal_death`), `on=` of a modifier (now `who=`), `ss.change()` (now `ss.modify()` of an `ss.timeseries()`), `use_aging=` (now `aging=`), `n_cpus=` (now `workers=`), `sim.profile()` (now `sim.perf_profile()`), and `debug=True` of a MultiSim (now `workers=1`); `dur=0` of `ss.RandomNet` (the default, removed); the sim's settings in `pars=` of `ss.Sim` (now keywords: `pars=dict(n_agents=100, beta=0.1)` is `n_agents=100, pars=dict(beta=0.1)`, and `pars=pars` or a dict given in place of the model is `**pars`), `modules=` of `ss.Sim` (now the first argument), `arr.true()` (now `arr.uids`), `dist.filter(uids, both=True)` (now `dist.split(uids)`), `msim.run_pars` (now `msim.runs`), and the modules of the machinery (`ss.loop.Loop` is `ss.internals.loop.Loop`, or `ss.X` where `X` is at the top level, e.g. `ss.time.TimePar` is `ss.TimePar`). It also rewrites the spellings of Starsim 4 before its release: `record_stocks()` and `record_flows()` (now `record_states()` and `record_events()`), `where=` of `ss.Transition` and `ss.modify` (now `who=`), `on=` of `ss.Transition`, `ss.attr`, and `ss.birth` (now `when=`; a transition's `dur=` with it is `when=ss.on(event, delay=...)`), and `start=` and `stop=` of `ss.modify` (now `when=ss.schedule(start=..., stop=...)`); and lists `fractions=` and `adjust=` of `stratify()`, `sim.run(n_runs=)`, `ss.fixed_for_life()`, `pars=` or `modules=` passed on to `super().__init__()` of a subclass of `ss.Sim`. Read the diff
+`infection.cum`), the deaths and emigrants of the sim (`new_deaths` is `death`, `cum_deaths` is `death.cum`, and `new_emigrants` is `emigration`) and of a disease (`death`), results of demographics (`births.new` is `births.birth`, `deaths.cumulative` is `deaths.death.cum`, `pregnancy.n_preterm` is `pregnancy.preterm`, `maternal_deaths` is `maternal_death`), `on=` of a modifier (now `who=`), `ss.change()` (now `ss.modify()` of an `ss.timeseries()`), `use_aging=` (now `aging=`), `n_cpus=` (now `workers=`), `sim.profile()` (now `sim.perf_profile()`), and `debug=True` of a MultiSim (now `workers=1`); `dur=0` of `ss.RandomNet` (the default, removed); `modules=` of `ss.Sim` (now the first argument), `arr.true()` (now `arr.uids`), `dist.filter(uids, both=True)` (now `dist.split(uids)`), `msim.run_pars` (now `msim.runs`), and the modules of the machinery (`ss.loop.Loop` is `ss.internals.loop.Loop`, or `ss.X` where `X` is at the top level, e.g. `ss.time.TimePar` is `ss.TimePar`). It also rewrites the spellings of Starsim 4 before its release: `record_stocks()` and `record_flows()` (now `record_states()` and `record_events()`), `where=` of `ss.Transition` and `ss.modify` (now `who=`), `on=` of `ss.Transition`, `ss.attr`, and `ss.birth` (now `when=`; a transition's `dur=` with it is `when=ss.on(event, delay=...)`), and `start=` and `stop=` of `ss.modify` (now `when=ss.schedule(start=..., stop=...)`); and lists `fractions=` and `adjust=` of `stratify()`, `sim.run(n_runs=)`, `ss.fixed_for_life()`, `modules=` passed on to `super().__init__()` of a subclass of `ss.Sim`. Read the diff
 afterwards: each change is listed with its line.
 
 Used with: agents; coded modules
@@ -106,11 +106,13 @@ renames = [
     (r'''\bedges\[(['"])beta\1\]''',     r'edges[\1weight\1]',          'the weight of each edge of a network is edges.weight (was edges.beta)'),
     (r'\b((?:\.append|ss\.Network)\(.*?)\bbeta(\s*=)(?!=)', r'\1weight\2', 'the weight of each edge of a network is weight= (was beta=)'),
     (r'(?<!\bcv)(?<!\bnp)(?<!\bsc)(?<!\bss)\.true\(\)', '.uids',                          'arr.true() is arr.uids, the UIDs of the active agents for whom a boolean array is True (for another array, (arr > 0).uids)'),
+    (r'(?<![\w.])((?!cv\.|np\.|sc\.|ss\.)[A-Za-z_][\w.]*)\.false\(\)', r'(~\1).uids', 'arr.false() is (~arr).uids, the UIDs of the active agents for whom a boolean array is False'),
     (r'\.filter\(\s*both\s*=\s*True\s*\)', '.split()',                 'dist.filter(both=True) is dist.split(), which gives those for whom it is True and those for whom it is False'),
     (r'\.filter\(([^()]*?),\s*both\s*=\s*True\s*\)', r'.split(\1)',   'dist.filter(uids, both=True) is dist.split(uids), which gives those for whom it is True and those for whom it is False'),
     (r'\brecord_stocks\b',          'record_states',                  "record_stocks() of the Starsim 4 release candidates is record_states(), for the results that are the state at the start of the step"),
     (r'\brecord_flows\b',           'record_events',                  "record_flows() of the Starsim 4 release candidates is record_events(), for the results about what happened in the step"),
-    (r'\b(\w*msim\w*)\.run_pars\b',  r'\1.runs',                       "msim.run_pars of the Starsim 4 release candidates is msim.runs, which also has each run's scenario and seed"),
+    (r'\.count_agents\(',             '.sum(',                          "arr.count_agents() of the Starsim 4 release candidates is arr.sum(), the number of agents it is True for"),
+    (r'\b(\w*msim\w*)\.run_pars\b',  r'\1.runs',                       "msim.run_pars of the Starsim 4 release candidates is msim.runs, which also has each run's scenario and seed"),    (r'\bss\.(debugtools\.)?check_sims_match\(', 'not ss.diff_sims(',   'ss.check_sims_match(*sims) is not ss.diff_sims(*sims), which compares two or more sims'),
 ]
 
 # Internal helpers that are now only in their submodules, by submodule
@@ -120,7 +122,7 @@ moved = dict(
     settings      = 'load_fonts',
     modules       = 'module_map module_types find_modules Base',
     results       = 'validate_sim_data',
-    debugtools    = 'metadata diff_sims check_sims_match Profile Diagnostics mock_sim mock_people mock_module',
+    debugtools    = 'metadata Profile Diagnostics mock_sim mock_people mock_module',
     utils         = 'standardize_data shrink',
     loop          = 'Loop',
     networks      = 'find_contacts standardize_netkey',
@@ -153,7 +155,7 @@ dist_keywords = {f'ss.{name}':mapping for name,mapping in dict(
 flags = [
     (r'\bdef infect\(\s*self\s*\)|\b(super\(\)|self)\.infect\(\s*\)', "ss.Infection's transmission pass, infect(self), is ss.AgentDisease's transmit(), which returns the UIDs of the new cases (and records their sources and routes in an ss.infection_log); an override of it calls super().transmit(rel_trans=..., rel_sus=...) for its own arrays, e.g. once for each strain (infect(uids) now infects those agents at once)"),
     (r'\bvalidate_beta\(|\btransmit_route\(|\bfinalize_infections\(', "These steps of ss.Infection's transmission were removed: ss.AgentDisease's transmit(rel_trans=..., rel_sus=..., beta=...) is the whole of it, over every network and route, with the modifiers on rel_trans and rel_sus applied (by default, from transmissibility() and susceptibility(), and the beta of each route from route_betas(), which validate_beta() was)"),
-    (r'\b(people|ppl)\.n_alive\b', 'people.n_alive (the number of agents alive) was removed: people.n is the number of people alive (as agents, the people they stand for, which is the number of agents only with no population scale), and people.alive.count_agents() is the number of agents alive'),
+    (r'\b(people|ppl)\.n_alive\b', 'people.n_alive (the number of agents alive) was removed: people.n is the number of people alive (as agents, the people they stand for, which is the number of agents only with no population scale), and people.alive.sum() is the number of agents alive'),
     (r'\bss\.datedur\b', 'ss.datedur was removed: whole ss.months(n) and ss.years(n) added to a date follow the calendar (ss.datedur(months=1) is ss.months(1))'),
     (r'\bss\.beta_mean\b', "ss.beta_mean(mean=m, var=v) is ss.beta_dist(mean=m, std=s), with the standard deviation s = sqrt(v)"),
     (r'\bss\.lognorm_im\b|\blognorm_im\b', "ss.lognorm_im(m, s) is ss.lognormal(log_mean=m, log_std=s) (by keyword, since ss.lognormal(m, s) is its own mean and standard deviation)"),
@@ -197,7 +199,7 @@ flags = [
     (r'\bpop_scale\s*=(?!=)', 'pop_scale= of the sim was removed: give total_pop= (the number of people, n_agents*pop_scale) with n_agents=; sim.pop_scale is then total_pop/n_agents'),
     (r'\bnum_threads\b', 'if this is ss.options.num_threads (STARSIM_NUM_THREADS) of the Starsim 4 release candidates, it has been removed: the threads of BLAS are ss.options.blas_threads (STARSIM_BLAS_THREADS), and those of Starsim itself ss.options.threads (STARSIM_THREADS)'),
     (r'\bss\.single_run\(', 'ss.single_run() was removed: sim.run() runs one sim (sim.copy().run() keeps the original as it was), and ss.parallel() runs many; a subclass of ss.MultiSim changes the sim of each run in its make_run()'),
-    (r'\bss\.Debugger\b', 'ss.Debugger was removed: run the sims a part at a time with sim.run(until=...), and compare them with ss.internals.debugtools.check_sims_match()'),
+    (r'\bss\.Debugger\b', 'ss.Debugger was removed: run the sims a part at a time with sim.run(until=...), and compare them with ss.diff_sims()'),
     (r'\bss\.required\(', '@ss.required() was removed: a module whose start_step(), finalize(), or finalize_results() does not call the base method warns when its class is defined'),
     (r'\bmock_time\(', 'ss.internals.debugtools.mock_time() was removed: mock_sim() gives a real small sim, whose timeline is sim.t'),
     (r'\.(relvec|tivec)\b', 'Timeline.relvec and tivec were removed: use t.tvec, t.yearvec, t.timevec or t.datevec (the time indices are np.arange(t.npts))'),
@@ -456,12 +458,6 @@ def find_analyzers(texts):
     return analyzers
 
 
-def sim_keywords():
-    """ The keywords of ss.Sim() other than pars=: its settings, its modules by kind, and those of Starsim 3 that it says what replaces """
-    import starsim as ss # When used, so that the migration's tables load without Starsim
-    return ss.SimPars.names() | {'label', 'people', 'data'} | ss.internals.v3_deprecations.keys('Sim')
-
-
 def migrate_ast(text, analyzers=None):
     """ The changes that need the structure of the code: the bases of diseases written as code; and what to check about the results, which are recorded at the start of a step (stocks, `record_states()`) and at its end (flows, `record_events()`), where Starsim 3 recorded both at its end in `update_results()` """
     tree = ast.parse(text)
@@ -588,31 +584,9 @@ def migrate_ast(text, analyzers=None):
                 else:
                     found.append((kw.lineno, f'dur={kw.value.value} of ss.RandomNet is in the sim\'s unit; give the unit, e.g. dur=ss.years({kw.value.value})'))
 
-    # ss.Sim(): the settings of the sim are keywords, never in pars= (which holds only the values of the model's parameters, as Starsim 3's did not), and the modules are arguments, not modules=
-    sim_note = "the sim's settings are keywords of ss.Sim() (pars= holds only the values of the model's parameters, e.g. pars=dict(beta=0.1)), and a dict of them is ss.Sim(**settings)"
-    dicts = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) and (isinstance(n.value, ast.Dict) or (isinstance(n.value, ast.Call) and ast.unparse(n.value.func) in ['dict', 'sc.objdict', 'sc.mergedicts'])) for t in n.targets if isinstance(t, ast.Name)} # Names given a dict in this file
+    # ss.Sim(): the modules are arguments, not modules=
     for call in [n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == 'ss.Sim']:
         keywords = {kw.arg:kw for kw in call.keywords}
-        kw = keywords.get('pars')
-        if kw is not None:
-            val = kw.value
-            if isinstance(val, ast.Name): # Starsim 3's pars= held the settings and modules too, which are keywords now, as are the model's parameters
-                edits.add(kw, f'**{val.id}', sim_note)
-            elif isinstance(val, ast.Call) and ast.unparse(val.func) == 'dict' and not val.args and all(k.arg for k in val.keywords) and any(k.arg in sim_keywords() for k in val.keywords):
-                settings = [f'{k.arg}={ast.unparse(k.value)}' for k in val.keywords if k.arg in sim_keywords()]
-                values = [f'{k.arg}={ast.unparse(k.value)}' for k in val.keywords if k.arg not in sim_keywords()]
-                if not edits.add(kw, ', '.join(settings + ([f'pars=dict({", ".join(values)})'] if values else [])), sim_note):
-                    found.append((kw.lineno, sim_note))
-        last = call.args[-1] if call.args else None
-        if isinstance(last, ast.Call) and ast.unparse(last.func) == 'dict' and not last.args and all(k.arg for k in last.keywords): # A dict of settings in place of the model: its keywords
-            edits.add(last, ', '.join(f'{k.arg}={ast.unparse(k.value)}' for k in last.keywords), sim_note) or found.append((last.lineno, sim_note))
-        elif isinstance(last, ast.Dict) or (isinstance(last, ast.Name) and last.id in dicts):
-            edits.add(last, f'**{ast.unparse(last)}', sim_note) or found.append((last.lineno, sim_note))
-        elif isinstance(last, ast.Name) and 'pars' in last.id: # Perhaps a dict made elsewhere
-            found.append((last.lineno, f'if {last.id} is a dict of settings, give it as ss.Sim(**{last.id}): {sim_note}'))
-        for arg in call.args[:-1]:
-            if isinstance(arg, (ast.Dict, ast.Call)) and ast.unparse(arg).startswith(('dict(', '{')):
-                found.append((arg.lineno, sim_note))
         if 'modules' in keywords: # Starsim 3's modules=, sorted by kind as the arguments are
             kw = keywords['modules']
             value = ast.unparse(kw.value)
@@ -624,8 +598,8 @@ def migrate_ast(text, analyzers=None):
                 found.append((kw.lineno, 'modules= is the modules as arguments of ss.Sim() (ss.Sim(sir, net, ...)), which sorts them by kind'))
     for cls in [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and any(ast.unparse(b).endswith('Sim') for b in n.bases)]: # A sim of its own: what it gives ss.Sim
         for call in [n for n in ast.walk(cls) if isinstance(n, ast.Call) and ast.unparse(n.func) == 'super().__init__']:
-            if any(kw.arg in ['pars', 'modules'] and not (isinstance(kw.value, ast.Constant) and kw.value.value is None) for kw in call.keywords):
-                found.append((call.lineno, f'if this gives ss.Sim settings in pars= or modules=: {sim_note}, and the modules are arguments (modules= is no longer taken)'))
+            if any(kw.arg == 'modules' and not (isinstance(kw.value, ast.Constant) and kw.value.value is None) for kw in call.keywords):
+                found.append((call.lineno, 'modules= is the modules as arguments of ss.Sim() (modules= is no longer taken)'))
 
     # Keywords of deliveries, modifiers, and transitions: on= of a modifier is who=, and when= is when it happens; ss.change() is ss.modify() of a time series
     for call in [n for n in ast.walk(tree) if isinstance(n, ast.Call)]:

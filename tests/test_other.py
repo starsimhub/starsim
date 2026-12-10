@@ -146,16 +146,16 @@ class Counter(ss.Module):
     text, changes, todo = migrate_text("p = ss.time_prob(0.1); pars = dict(verbose=-1)\nclass MySIS(ss.SIS): pass\nclass MyNCD(ss.Disease): pass\nclass MyHIV(ss.Infection): pass")
     assert text == "p = ss.probperyear(0.1); pars = dict(verbose=0)\nclass MySIS(ssl.AgentSIS): pass\nclass MyNCD(ss.Disease): pass\nclass MyHIV(ss.AgentDisease): pass" # ss.Disease keeps its meaning, and ss.Infection is ss.AgentDisease
     text, changes, todo = migrate_text("sim = ss.Sim(pars=dict(n_agents=100, pop_scale=10, beta=0.1)); print(sim.pars.pop_scale)")
-    assert text == "sim = ss.Sim(n_agents=100, pop_scale=10, pars=dict(beta=0.1)); print(sim.pop_scale)" and any('total_pop' in note for _,note in todo) # Settings are not pars=, and pop_scale= is total_pop=
+    assert text == "sim = ss.Sim(pars=dict(n_agents=100, pop_scale=10, beta=0.1)); print(sim.pop_scale)" and any('total_pop' in note for _,note in todo) # Settings stay in pars=, and pop_scale= is total_pop=
     text = migrate_text("pars = dict(n_agents=10)\nsim = ss.Sim(pars, modules=[sir, net])\nx = sir.infected.true(); y = dist.filter(uids, both=True); ss.loop.Loop; ss.time.TimePar")[0]
-    assert text == "pars = dict(n_agents=10)\nsim = ss.Sim([sir, net], **pars)\nx = sir.infected.uids; y = dist.split(uids); ss.internals.loop.Loop; ss.TimePar" # A dict of settings and modules= (Starsim 3's) are keywords and arguments; .true(), filter(both=True), and the modules of the machinery
+    assert text == "pars = dict(n_agents=10)\nsim = ss.Sim([sir, net], pars)\nx = sir.infected.uids; y = dist.split(uids); ss.internals.loop.Loop; ss.TimePar" # modules= (Starsim 3's) is the arguments; .true(), filter(both=True), and the modules of the machinery
     text, _, todo = migrate_text('sir = ss.SIR(beta=0.1)')
     assert text == 'sir = ss.SIR(beta=ss.peryear(0.1))' and any('ssl.AgentSIR' in note for _,note in todo) # A use of ss.SIR is flagged, not rewritten, and its bare beta, a rate per year in Starsim 3, is given its unit
     todo = migrate_text('sir = ss.SIR()\nsim = ss.Sim(diseases=sir)\nn = sim.diseases.sir.infected.sum()\nsir.recovered[uids] = True\nx = sim.results.sir.infected')[2]
     assert sorted(line for line,note in todo if 'agent state' in note) == [3, 4] # Custom code that uses the agent states of Starsim 3's ss.SIR is flagged, but not its results
 
     assert 'sim.fit()' in migrate_text('calib = ss.Calibration(sim, calib_pars)')[2][0][1] # Removed names are flagged with what to use instead
-    for old_name, new_name in [(lambda: ss.BoolState('x', skip_init=True).count(), 'count_agents'), (lambda: ssl.NullNet(n_people=10), 'n_agents=')]: # Starsim 3's names give the new one
+    for old_name, new_name in [(lambda: ss.BoolState('x', skip_init=True).count(), 'use sum'), (lambda: ssl.NullNet(n_people=10), 'n_agents=')]: # Starsim 3's names give the new one
         with pytest.raises((AttributeError, TypeError), match=new_name):
             old_name()
     assert migrate_text("sim = ss.Sim(n_agents=10, rescale=True)")[0] == "sim = ss.Sim(n_agents=10, solver=ss.solvers.abm(rescale=True))" # An option of the agents
@@ -375,9 +375,9 @@ def test_debugtools():
 
     # Summaries that are the same match, even with every value shown (once reported as different), and zeros show as equal
     same = {'a':1.0, 'b':0.0}
-    assert ss.internals.debugtools.diff_sims(same, dict(same), full=True) is False
-    assert list(ss.internals.debugtools.diff_sims(same, dict(same), full=True, output=True).change) == ['≈', '≈']
-    assert ss.internals.debugtools.diff_sims(same, dict(a=3.0, b=0.0)) is True
+    assert ss.diff_sims(same, dict(same), full=True) is False
+    assert list(ss.diff_sims(same, dict(same), full=True, output=True).change) == ['≈', '≈']
+    assert ss.diff_sims(same, dict(a=3.0, b=0.0)) is True
 
     arr = ss.FloatArr('my_arr', default=ss.lognormal(5, 2, mock=100), mock=100)
     assert len(arr) == 100 and np.isclose(arr.mean(), 5, atol=3*2/np.sqrt(100)) # 3 sigma of the sample mean

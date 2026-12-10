@@ -61,7 +61,7 @@ def test_groups_are_not_agents():
     comp = ss.Sim(sir.stratify(age={0: 0.3, 15: 0.7}), total_pop=1000, unit='day', stop=60, verbose=0).run()
     assert comp.pars.n_agents is None and len(comp.people) == 2
     with pytest.raises(ss.CapabilityError): # count() is the number of agents
-        comp.sir.I.count_agents()
+        comp.sir.I.sum()
     return sim
 
 

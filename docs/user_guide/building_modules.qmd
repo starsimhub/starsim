@@ -221,7 +221,7 @@ def check_states(sim):
     """ Check that everyone alive is in exactly one state of measles """
     m = sim.diseases.measles
     in_states = m.S.sum() + m.I.sum() + m.R.sum()
-    assert in_states == sim.people.alive.count_agents(), f'{in_states} agents in states, but {sim.people.alive.count_agents()} alive'
+    assert in_states == sim.people.alive.sum(), f'{in_states} agents in states, but {sim.people.alive.sum()} alive'
     return
 
 sim = ss.Sim(measles, analyzers=check_states, n_agents=10_000, stop=ss.days(50), verbose=0)
@@ -249,7 +249,7 @@ class CheckStates(ss.Analyzer):
     def step(self): # What the function was: called once each step
         m = self.sim.diseases.measles
         in_states = m.S.sum() + m.I.sum() + m.R.sum()
-        alive = self.sim.people.alive.count_agents()
+        alive = self.sim.people.alive.sum()
         assert in_states == alive, f'{in_states} agents in states, but {alive} alive'
         self.results.in_states[self.ti] = in_states
         return

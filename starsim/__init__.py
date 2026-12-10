@@ -40,6 +40,7 @@ del _limit, _thread_env
 from .utils import ndict, warn, load, save, plot_args, show, return_fig
 from . import internals
 from .internals import errors, debugtools, v3_deprecations
+from .internals.debugtools import diff_sims
 from .internals.errors import *
 
 #%% Building blocks: arrays, distributions, time, and parameters

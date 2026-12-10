@@ -36,7 +36,7 @@ replaced = {
     ('Sim', None, 'profile'): "use sim.perf_profile(), which takes kind='line' (the default), 'function', or 'loop' (a profile of the likelihood is ss.fitting.likelihood_profile())",
     ('Sim', None, 'summary'): 'use sim.summarize(), which makes the table of each result over the run',
     ('Sim', None, 'cprofile'): "use sim.perf_profile(kind='function')",
-    ('People', None, 'n_alive'): 'the number of people alive is people.n (as agents, the people they stand for), and the number of agents alive is people.alive.count_agents()',
+    ('People', None, 'n_alive'): 'the number of people alive is people.n (as agents, the people they stand for), and the number of agents alive is people.alive.sum()',
 
     # Running many sims
     ('MultiSim', '__init__', 'base_sim'): 'the first sim is the one whose label and settings the MultiSim shows (msim.base_sim)',
@@ -75,8 +75,10 @@ replaced = {
     ('Disease', 'def', 'infect'): 'the transmission pass, infect(self), is transmit() now (infect(uids) infects people from code); in ss.AgentDisease, it returns the UIDs of the new cases (see ss.AgentDisease.transmit())',
 
     # States
+    ('Dist', 'filter', 'both'): 'dist.filter(uids, both=True) is dist.split(uids), which gives those for whom it is True and those for whom it is False',
+    ('Arr', None, 'false'): 'use (~arr).uids, the UIDs of the active agents for whom a boolean array is False',
     ('Arr', None, 'true'): 'use .uids, the UIDs of the active agents for whom a boolean array is True (e.g. sir.infected.uids, or (arr > 0).uids for any other)',
-    **{(cls, None, 'count'): 'use count_agents(), the number of agents (the number of people is .n, under every solver)' for cls in ['Arr', 'CountState']},
+    **{(cls, None, 'count'): 'use sum(), the number of agents (the number of people is .n, under every solver)' for cls in ['Arr', 'CountState']},
 }
 
 instances = dict(Sim='sim', MultiSim='msim', People='people', Arr='arr', CountState='state') # How the methods and attributes of each are written in a message
