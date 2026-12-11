@@ -1,0 +1,3377 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.12.99">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>Places and data – Starsim</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="https://cdn.jsdelivr.net/npm/jquery@3.5.1/dist/jquery.min.js" integrity="sha384-ZvpUoO/+PpLXR1lu4jmpXWu80pZlYUAfxl5NsBMWOEPSjUn/6Z/hRTt8+pR6L4N2" crossorigin="anonymous"></script><script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../user_guide.qmd#interventions-and-analyzers" rel="next">
+<link href="../user_guide/populations_mixing.html" rel="prev">
+<link href="..//assets/favicon.ico" rel="icon">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e245705f882940e90beafad8d6c9ed53.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-def3cfbc858f0fdcd1fbfcb24e629d84.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e245705f882940e90beafad8d6c9ed53.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-8c3458215afd192dd3f1580ae0478cae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-363cebda63ffd2eac259654e79655474.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-8c3458215afd192dd3f1580ae0478cae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/quarto-contrib/authorship-1.0.0/authorship.css" rel="stylesheet">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script async="" src="https://www.googletagmanager.com/gtag/js?id=G-SVDSQH04EM"></script>
+
+<script type="text/javascript">
+
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-SVDSQH04EM', { 'anonymize_ip': true});
+</script>
+<script src="https://cdn.jsdelivr.net/npm/requirejs@2.3.6/require.min.js" integrity="sha384-c9c+LnTbwQ3aujuU7ULEPVvgLs+Fn6fJUvIGTsuu1ZcCf11fiEubah0ttpca4ntM sha384-6V1/AdqZRWk1KAlWbKBlGhN7VG4iE/yAZcO6NZPMF8od0vukrvr0tg4qY6NSrItx" crossorigin="anonymous"></script>
+
+<script type="application/javascript">define('jquery', [],function() {return window.jQuery;})</script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="../assets/styles.css">
+<meta property="og:title" content="Places and data – Starsim">
+<meta property="og:description" content="A fast, flexible disease modeling framework, from compartments to agents">
+<meta property="og:image" content="https://docs.starsim.org/user_guide/populations_places_files/figure-html/cell-3-output-2.png">
+<meta property="og:site_name" content="Starsim">
+<meta property="og:image:height" content="1750">
+<meta property="og:image:width" content="2325">
+<meta name="twitter:title" content="Places and data – Starsim">
+<meta name="twitter:description" content="A fast, flexible disease modeling framework, from compartments to agents">
+<meta name="twitter:image" content="https://docs.starsim.org/user_guide/populations_places_files/figure-html/cell-3-output-2.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+
+<body class="nav-sidebar floating nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          toggle.setAttribute("aria-checked", alternate ? "true" : "false");
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455).
+    // Not run on load: stylesheets are set before first paint there, and
+    // scrolling would undo the scroll to a URL fragment (#14973).
+    // The one pixel nudge keeps the reader where they were.
+    const refreshSafariScrollbar = () => {
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        const scrollY = window.scrollY;
+        window.scrollTo(0, scrollY > 0 ? scrollY - 1 : 1);
+        setTimeout(() => {
+          window.scrollTo(0, scrollY);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = false;
+    const darkModeDefault = authorPrefersDark;
+      document.querySelector('link#quarto-text-highlighting-styles.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+      document.querySelector('link#quarto-bootstrap.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      refreshSafariScrollbar();
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../assets/starsim-logo.png" alt="" class="navbar-logo light-content">
+    <img src="../assets/starsim-logo.png" alt="" class="navbar-logo dark-content">
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../index.html"> 
+<span class="menu-text">Home</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../tour.html"> 
+<span class="menu-text">Tour</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../tutorials.html"> 
+<span class="menu-text">Tutorials</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../user_guide.html" aria-current="page"> 
+<span class="menu-text">User guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../gallery.html"> 
+<span class="menu-text">Gallery</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../whatsnew.html"> 
+<span class="menu-text">What’s new</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../contributing/index.html"> 
+<span class="menu-text">Contributing</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../api/index.html"> 
+<span class="menu-text">API</span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools tools-wide">
+    <a href="https://github.com/starsimhub/starsim" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-github"></i></a>
+    <a href="mailto:info@starsim.org" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-envelope-at-fill"></i></a>
+    <a href="https://starsimhub.slack.com" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-slack"></i></a>
+    <a href="https://starsim.org" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-globe"></i></a>
+  <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../user_guide.html#populations-and-data">Populations and data</a></li><li class="breadcrumb-item"><a href="../user_guide/populations_places.html">Places and data</a></li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto" aria-label="Section">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../index.html#top" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><strong>Home</strong></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><strong>User guide</strong></span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#introduction" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-1-label">Introduction</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="false" aria-label="Toggle section: Introduction">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/intro_starsim.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">What is Starsim?</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/intro_concepts.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Conceptual overview</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/intro_faq.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">FAQ</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#building-models" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-2-label">Building models</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="false" aria-label="Toggle section: Building models">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_writing.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Writing models</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_declared.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">What can be declared</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_diseases.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Diseases</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_parameters.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Parameters</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_time.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Time</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_stratification.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Stratification</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_outcomes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Outcomes</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_results.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Results and plotting</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_modules.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Custom modules</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#populations-and-data" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-3-label">Populations and data</span></a>
+            <button type="button" class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="true" aria-label="Toggle section: Populations and data">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/populations_people.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">People and demographics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/populations_mixing.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Mixing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/populations_places.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Places and data</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#interventions-and-analyzers" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-4-label">Interventions and analyzers</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="false" aria-label="Toggle section: Interventions and analyzers">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/interventions_products.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Products</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/interventions_interventions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Interventions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/interventions_analyzers.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Analyzers</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/interventions_connectors.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Connectors</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#running-models" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-5-label">Running models</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" aria-controls="quarto-sidebar-section-5" aria-expanded="false" aria-label="Toggle section: Running models">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-5" aria-labelledby="quarto-sidebar-section-5-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_sim.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Running sims</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_scenarios.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Scenarios</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_solvers.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Solvers and backends</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_performance.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Speed and scale</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_cli.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Command line and options</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_branching.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Branching and rescaling</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_debugging.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Profiling and debugging</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#calibration" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-6-label">Calibration</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-6" aria-controls="quarto-sidebar-section-6" aria-expanded="false" aria-label="Toggle section: Calibration">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-6" aria-labelledby="quarto-sidebar-section-6-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_fitting.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Fitting a model</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_methods.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Fitting methods</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_diagnostics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Fit diagnostics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_gradients.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Gradients</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_optimization.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Optimization</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide/library_index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-7-label">Library</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-7" aria-controls="quarto-sidebar-section-7" aria-expanded="false" aria-label="Toggle section: Library">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-7" aria-labelledby="quarto-sidebar-section-7-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_diseases.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Diseases</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_networks.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Networks</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_mnch.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Maternal-child health</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_econ.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Health economics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_import.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Import/export</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_r.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">R integrations</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#mechanics" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-8-label">Mechanics</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-8" aria-controls="quarto-sidebar-section-8" aria-expanded="false" aria-label="Toggle section: Mechanics">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-8" aria-labelledby="quarto-sidebar-section-8-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/mechanics_indexing.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Array indexing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/mechanics_distributions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Distributions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/mechanics_random.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Random numbers</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide/architecture_index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-9-label">Architecture (for developers)</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-9" aria-controls="quarto-sidebar-section-9" aria-expanded="false" aria-label="Toggle section: Architecture (for developers)">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-9" aria-labelledby="quarto-sidebar-section-9-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/architecture_run.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">From declaration to run</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/architecture_engines.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Engines and transmission</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active" data-toc-expanded="99">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#data-by-place" id="toc-data-by-place" class="nav-link active" data-scroll-target="#data-by-place">Data by place</a>
+  <ul>
+  <li><a href="#looking-up-a-place" id="toc-looking-up-a-place" class="nav-link" data-scroll-target="#looking-up-a-place">Looking up a place</a></li>
+  <li><a href="#data-of-your-own" id="toc-data-of-your-own" class="nav-link" data-scroll-target="#data-of-your-own">Data of your own</a></li>
+  </ul></li>
+  <li><a href="#places" id="toc-places" class="nav-link" data-scroll-target="#places">Places</a>
+  <ul>
+  <li><a href="#towns-linked-by-commuting" id="toc-towns-linked-by-commuting" class="nav-link" data-scroll-target="#towns-linked-by-commuting">Towns linked by commuting</a></li>
+  <li><a href="#geographies" id="toc-geographies" class="nav-link" data-scroll-target="#geographies">Geographies</a></li>
+  <li><a href="#values-by-place" id="toc-values-by-place" class="nav-link" data-scroll-target="#values-by-place">Values by place</a></li>
+  </ul></li>
+  <li><a href="#maps" id="toc-maps" class="nav-link" data-scroll-target="#maps">Maps</a></li>
+  <li><a href="#movement-between-places" id="toc-movement-between-places" class="nav-link" data-scroll-target="#movement-between-places">Movement between places</a>
+  <ul>
+  <li><a href="#movement-between-neighbors" id="toc-movement-between-neighbors" class="nav-link" data-scroll-target="#movement-between-neighbors">Movement between neighbors</a></li>
+  <li><a href="#a-movement-register" id="toc-a-movement-register" class="nav-link" data-scroll-target="#a-movement-register">A movement register</a></li>
+  <li><a href="#under-compartments-and-agents" id="toc-under-compartments-and-agents" class="nav-link" data-scroll-target="#under-compartments-and-agents">Under compartments and agents</a></li>
+  </ul></li>
+  <li><a href="#agents-at-points" id="toc-agents-at-points" class="nav-link" data-scroll-target="#agents-at-points">Agents at points</a></li>
+  <li><a href="#pitfalls" id="toc-pitfalls" class="nav-link" data-scroll-target="#pitfalls">Pitfalls</a></li>
+  <li><a href="#further-reading" id="toc-further-reading" class="nav-link" data-scroll-target="#further-reading">Further reading</a></li>
+  <li><a href="#appendix-what-a-geography-has" id="toc-appendix-what-a-geography-has" class="nav-link" data-scroll-target="#appendix-what-a-geography-has">Appendix: what a geography has</a></li>
+  <li><a href="#appendix-the-data" id="toc-appendix-the-data" class="nav-link" data-scroll-target="#appendix-the-data">Appendix: the data</a>
+  <ul>
+  <li><a href="#every-dataset" id="toc-every-dataset" class="nav-link" data-scroll-target="#every-dataset">Every dataset</a></li>
+  <li><a href="#every-place-and-its-data" id="toc-every-place-and-its-data" class="nav-link" data-scroll-target="#every-place-and-its-data">Every place and its data</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/starsimhub/starsim/issues/new" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+
+<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../user_guide.html#populations-and-data">Populations and data</a></li><li class="breadcrumb-item"><a href="../user_guide/populations_places.html">Places and data</a></li></ol></nav>
+<div class="quarto-title">
+<h1 class="title">Places and data</h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<div class="authorship" title="Authorship: Written by AI">🧠0% 🤖100%</div>
+<p>A model of a particular setting needs data about its people and its places: how many people there are and of what ages, how fast they are born and die, who has contact with whom, and where they live. Starsim has these for 187 countries and territories, by name, and takes data of your own in the same forms. This page covers that data, and then places: geographies of towns or of a country’s administrative units, movement between them, and maps of results.</p>
+<p>How a population, its births, and its deaths are used is in <a href="../user_guide/populations_people.html">People and demographics</a>, and contact matrices in <a href="../user_guide/populations_mixing.html">Mixing</a>. The tutorial <a href="../tutorials/t4_mixing.html">T4 – Mixing</a> builds up a model of several towns step by step, and <a href="../tutorials/t6_data.html">T6 – Data and calibration</a> uses real places and populations.</p>
+<section id="data-by-place" class="level2">
+<h2 class="anchored" data-anchor-id="data-by-place">Data by place</h2>
+<p>The data by place comes from the package <code>starsim_data</code>: populations by age and sex, rates of birth, death, fertility, and migration, contact matrices, and administrative units (counties, provinces, and states). The common data is bundled; the rest is downloaded on first use and kept (see the <a href="#appendix-the-data">appendix</a>). The model objects that use a place take its name; the tables they read are in <a href="../api/internals.data.html#starsim.internals.data" title="0"><code>ss.internals.data</code></a>, for a look at the data itself:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>What</th>
+<th>In a model</th>
+<th>The table (internal)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Population by age and sex (UN World Population Prospects)</td>
+<td><code>ss.population('Kenya')</code> (<a href="../user_guide/populations_people.html#ages-and-sex">Ages and sex</a>)</td>
+<td><code>ss.internals.data.population('Kenya')</code>, <code>ss.internals.data.age('Kenya')</code></td>
+</tr>
+<tr class="even">
+<td>Contact matrix by 5-year age group (Prem et al.&nbsp;2021)</td>
+<td><code>ss.contacts('Kenya')</code> (<a href="../user_guide/populations_mixing.html#contact-matrices-by-setting">Contact matrices by setting</a>)</td>
+<td><code>ss.internals.data.contacts('Kenya')</code></td>
+</tr>
+<tr class="odd">
+<td>Birth and death rates by year (and by age and sex, for deaths)</td>
+<td><code>ss.birth(rate='Kenya')</code>, <code>ss.death(rate='Kenya')</code> (<a href="../user_guide/populations_people.html#rates-from-data">Rates from data</a>)</td>
+<td><code>ss.internals.data.rates('Kenya', 'births')</code>, <code>ss.internals.data.rates('Kenya', 'deaths')</code></td>
+</tr>
+<tr class="even">
+<td>Fertility rates by year and 5-year age group of the mother</td>
+<td><code>ss.Pregnancy(fertility_rate='Kenya')</code></td>
+<td><code>ss.internals.data.rates('Kenya', 'fertility')</code></td>
+</tr>
+<tr class="odd">
+<td>Net migration rates by year (per 1,000 people a year)</td>
+<td><code>ss.migration(rate='Kenya')</code> (<a href="../user_guide/populations_people.html#migration">Migration</a>)</td>
+<td><code>ss.internals.data.rates('Kenya', 'migration')</code></td>
+</tr>
+<tr class="even">
+<td>Administrative units, with their populations and positions</td>
+<td><code>ss.geo.geography('Kenya', level=1)</code> (<a href="#geographies">below</a>)</td>
+<td><code>ss.internals.data.geography('Kenya', level=1)</code></td>
+</tr>
+</tbody>
+</table>
+<p><a href="../api/people.html#starsim.people.population" title="0"><code>ss.population()</code></a> takes a year (from 1950 to 2100), and <code>ss.contacts()</code> a study, e.g.&nbsp;<code>ss.contacts('Japan', study='mistry2021')</code>. A US state is named with its country, <code>ss.population('United States:Massachusetts')</code>. The data is given as tables, with age groups labeled as a stratification labels them (<code>'0-4'</code>, <code>'5-9'</code>, …) and the source in <code>.attrs['ref']</code>, which <code>describe()</code> also shows:</p>
+<div id="5fc47c0f" class="cell" data-execution_count="1">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> starsim <span class="im">as</span> ss</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>births <span class="op">=</span> ss.internals.data.<span class="fu">rates</span>(<span class="st">'Kenya'</span>, <span class="st">'births'</span>) <span class="co"># Crude birth rates per 1,000 people, by year</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(births.<span class="fu">head</span>())</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>pop <span class="op">=</span> ss.internals.data.<span class="fu">population</span>(<span class="st">'Kenya'</span>, <span class="va">year</span><span class="op">=</span><span class="dv">2024</span>) <span class="co"># Women and men by 5-year age group</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Population of Kenya in 2024:'</span>, <span class="bu">round</span>(pop.values.<span class="bu">sum</span>()))</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Source:'</span>, pop.attrs[<span class="st">'ref'</span>][<span class="st">'study'</span>])</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>   Time        CBR
+0  1950  49.337002
+1  1960  55.183998
+2  1970  52.540001
+3  1980  48.210999
+4  1990  43.930000
+Population of Kenya in 2024: 56571298
+Source: UN World Population Prospects</code></pre>
+</div>
+</div>
+<section id="looking-up-a-place" class="level3">
+<h3 class="anchored" data-anchor-id="looking-up-a-place">Looking up a place</h3>
+<p>A place can be named by its name (<code>'Kenya'</code>), its ISO code (<code>'KE'</code> or <code>'KEN'</code>), its official name, or a common alias (<code>'Czechia'</code>), without regard to case or accents. <code>starsim_data</code> can say what it has for a place, and plot it as a check (an age pyramid, the crude birth rate, death rates by age, and the contact matrix):</p>
+<div id="8616215c" class="cell" data-execution_count="2">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> starsim_data <span class="im">as</span> ssd</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>info <span class="op">=</span> ssd.<span class="fu">location_info</span>(<span class="st">'KEN'</span>) <span class="co"># The name, codes, aliases, and sources of the contact matrices</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(info.location, info.iso3, info.official_name, <span class="st">'- contact matrices:'</span>, info.contact_sources)</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>ssd.<span class="fu">plot</span>(<span class="st">'Kenya'</span>)<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Kenya KEN Republic of Kenya - contact matrices: prem2021|prem2017</code></pre>
+</div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="populations_places_files/figure-html/cell-3-output-2.png" width="1163" height="875" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+<p><code>ssd.list_locations(dataset)</code> lists the places in a dataset, and <code>ssd.list_datasets(detailed=True)</code> the datasets, as in the <a href="#appendix-the-data">appendix</a>. <code>ssd.cache_info()</code> lists what has been downloaded.</p>
+</section>
+<section id="data-of-your-own" class="level3">
+<h3 class="anchored" data-anchor-id="data-of-your-own">Data of your own</h3>
+<p>Data of your own takes the same forms. Ages are a table of counts or fractions by age group, for <code>ss.People(n_agents, age_data=...)</code>, and <a href="../api/internals.data.html#starsim.internals.data.age" title="0"><code>ss.internals.data.age()</code></a> gives a country’s in that form, to change before use:</p>
+<div id="1391620d" class="cell" data-execution_count="3">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>ppl <span class="op">=</span> ss.<span class="fu">People</span>(<span class="dv">10_000</span>, <span class="va">age_data</span><span class="op">=</span>ss.internals.data.<span class="fu">age</span>(<span class="st">'Kenya'</span>, <span class="va">year</span><span class="op">=</span><span class="dv">2000</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<p><code>ss.internals.data.age_split(edges, ages, counts)</code> gives the fraction of people in each of the model’s age groups from data in other age groups, and <code>ss.internals.data.age_labels(edges)</code> labels groups as Starsim does (<code>'0-14'</code>, <code>'15-64'</code>, <code>'65+'</code>). Birth and death rates are tables by year (see <a href="../user_guide/populations_people.html#data-of-your-own">Data of your own</a>); a contact matrix is an array or a table by age group (see <a href="../user_guide/populations_mixing.html#the-forms-of-a-matrix">The forms of a matrix</a>); and places are a table of names, populations, and positions (see <a href="#geographies">Geographies</a>). Data on the disease itself (cases, deaths, prevalence) is given to the sim with <code>data=</code> (see <a href="../user_guide/calibration_fitting.html">Fitting a model</a>).</p>
+</section>
+</section>
+<section id="places" class="level2">
+<h2 class="anchored" data-anchor-id="places">Places</h2>
+<section id="towns-linked-by-commuting" class="level3">
+<h3 class="anchored" data-anchor-id="towns-linked-by-commuting">Towns linked by commuting</h3>
+<p>A <strong>geography</strong> (<a href="../api/geo.html#starsim.geo.geography" title="0"><code>ss.geo.geography</code></a>) is a set of named places, with the population of each and where they are. Stratifying a disease by it makes a copy of each state for each place, and <code>mobility=</code> says how people move between them (see <a href="#movement-between-places">Movement between places</a>), as <code>stratify(patch=ss.levels(towns, mobility=...))</code>. Here are three towns of measles, with 10 infectious people in Smalininkai at the start, and people spending 0.1% of their time in the other towns, split between them by a gravity model:</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset" data-group="language">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Python</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">R</a></li></ul>
+<div class="tab-content" data-group="language">
+<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
+<div id="e2660aca" class="cell" data-execution_count="4">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> starsim <span class="im">as</span> ss</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>towns <span class="op">=</span> ss.geo.<span class="fu">geography</span>(</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>    <span class="va">names</span>       <span class="op">=</span> [<span class="st">'Smalininkai'</span>, <span class="st">'Coumeenoole'</span>, <span class="st">'Amedzofe'</span>],</span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>    <span class="va">populations</span> <span class="op">=</span> [<span class="dv">60_000</span>, <span class="dv">30_000</span>, <span class="dv">10_000</span>],</span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>    <span class="va">x</span>           <span class="op">=</span> [<span class="dv">0</span>, <span class="dv">20</span>, <span class="dv">50</span>], <span class="co"># Positions in km</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>    <span class="va">y</span>           <span class="op">=</span> [<span class="dv">0</span>, <span class="dv">0</span>, <span class="dv">10</span>],</span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>S, R <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S R'</span>)</span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>I <span class="op">=</span> ss.<span class="fu">State</span>(<span class="st">'I'</span>, <span class="va">infected</span><span class="op">=</span><span class="va">True</span>) <span class="co"># Infected: counted in the results infected and prevalence</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>infection <span class="op">=</span> S <span class="op">&gt;&gt;</span> I <span class="op">@</span> <span class="fl">1.9</span><span class="op">*</span>I        <span class="co"># β = 1.9 per day</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>recovery  <span class="op">=</span> I <span class="op">&gt;&gt;</span> R <span class="op">@</span> ss.<span class="fu">days</span>(<span class="dv">8</span>)   <span class="co"># Infectious for 8 days on average</span></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>measles <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, recovery, <span class="va">init_n</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">I</span><span class="op">=</span>ss.<span class="fu">by</span>(<span class="va">patch</span><span class="op">=</span>[<span class="dv">10</span>, <span class="dv">0</span>, <span class="dv">0</span>]))) <span class="co"># 10 infectious people in Smalininkai</span></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>measles.<span class="fu">stratify</span>(<span class="va">patch</span><span class="op">=</span>ss.<span class="fu">levels</span>(towns, <span class="va">mobility</span><span class="op">=</span>ss.geo.<span class="fu">gravity</span>(<span class="va">away</span><span class="op">=</span><span class="fl">0.001</span>)))</span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(measles, <span class="va">stop</span><span class="op">=</span>ss.<span class="fu">days</span>(<span class="dv">60</span>))</span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a>sim.results.measles.I.<span class="fu">by</span>(<span class="st">'patch'</span>).<span class="fu">plot</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Sim: measles, 100,000 people, as an ODE, days 0 to 60
+  Done in 0.046 s; measles: 99,990 infections; at most 68,065 infectious, on day 8</code></pre>
+</div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="populations_places_files/figure-html/cell-5-output-2.png" width="592" height="461" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+</div>
+<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(starsim)</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>towns <span class="ot">&lt;-</span> ss<span class="sc">$</span>geo<span class="sc">$</span><span class="fu">geography</span>(</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">names       =</span> <span class="fu">c</span>(<span class="st">"Smalininkai"</span>, <span class="st">"Coumeenoole"</span>, <span class="st">"Amedzofe"</span>),</span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">populations =</span> <span class="fu">c</span>(<span class="dv">60000</span>, <span class="dv">30000</span>, <span class="dv">10000</span>),</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">x           =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">20</span>, <span class="dv">50</span>), <span class="co"># Positions in km</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">y           =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">0</span>, <span class="dv">10</span>)</span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a><span class="fu">states</span>(<span class="st">"S R"</span>)</span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a><span class="fu">states</span>(<span class="st">"I"</span>, <span class="at">infected =</span> <span class="cn">TRUE</span>) <span class="co"># Infected: counted in the results infected and prevalence</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>measles <span class="ot">&lt;-</span> <span class="fu">Disease</span>(</span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a>  <span class="at">infection =</span> <span class="fu">Transition</span>(S, I, <span class="at">rate =</span> <span class="fl">1.9</span> <span class="sc">*</span> I), <span class="co"># β = 1.9 per day</span></span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a>  <span class="at">recovery  =</span> <span class="fu">Transition</span>(I, R, <span class="at">dur =</span> <span class="fu">days</span>(<span class="dv">8</span>)),  <span class="co"># Infectious for 8 days on average</span></span>
+<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a>  <span class="at">init_n    =</span> <span class="fu">list</span>(<span class="at">I =</span> <span class="fu">by</span>(<span class="at">patch =</span> <span class="fu">c</span>(<span class="dv">10</span>, <span class="dv">0</span>, <span class="dv">0</span>)))  <span class="co"># 10 infectious people in Smalininkai</span></span>
+<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb8-17"><a href="#cb8-17" aria-hidden="true" tabindex="-1"></a>measles<span class="sc">$</span><span class="fu">stratify</span>(<span class="at">patch =</span> ss<span class="sc">$</span><span class="fu">levels</span>(towns, <span class="at">mobility =</span> ss<span class="sc">$</span>geo<span class="sc">$</span><span class="fu">gravity</span>(<span class="at">away =</span> <span class="fl">0.001</span>)))</span>
+<span id="cb8-18"><a href="#cb8-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-19"><a href="#cb8-19" aria-hidden="true" tabindex="-1"></a>sim <span class="ot">&lt;-</span> <span class="fu">Sim</span>(measles, <span class="at">stop =</span> <span class="fu">days</span>(<span class="dv">60</span>))</span>
+<span id="cb8-20"><a href="#cb8-20" aria-hidden="true" tabindex="-1"></a>sim<span class="sc">$</span><span class="fu">run</span>()</span>
+<span id="cb8-21"><a href="#cb8-21" aria-hidden="true" tabindex="-1"></a>sim<span class="sc">$</span>results<span class="sc">$</span>measles<span class="sc">$</span>I<span class="sc">$</span><span class="fu">by</span>(<span class="st">"patch"</span>)<span class="sc">$</span><span class="fu">plot</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div>
+</div>
+<p>The sim takes its population from the geography. Without <code>mobility=</code>, people mix only within their own town. Places run under every solver, and so does movement between them, except as agents stepped by events (<code>ss.solvers.abm(stepping='events')</code>); as agents, each agent has a home place.</p>
+</section>
+<section id="geographies" class="level3">
+<h3 class="anchored" data-anchor-id="geographies">Geographies</h3>
+<p>A geography can be given by hand, read from a file, or looked up by country:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>ss.geo.<span class="fu">geography</span>(<span class="va">names</span><span class="op">=</span>[<span class="st">'a'</span>, <span class="st">'b'</span>], <span class="va">populations</span><span class="op">=</span>[<span class="dv">10_000</span>, <span class="dv">20_000</span>], <span class="va">x</span><span class="op">=</span>[<span class="dv">0</span>, <span class="dv">30</span>], <span class="va">y</span><span class="op">=</span>[<span class="dv">0</span>, <span class="dv">0</span>])  <span class="co"># Positions in any unit of distance</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>ss.geo.<span class="fu">geography</span>(<span class="va">names</span><span class="op">=</span>[<span class="st">'a'</span>, <span class="st">'b'</span>], <span class="va">populations</span><span class="op">=</span>[<span class="dv">10_000</span>, <span class="dv">20_000</span>], <span class="va">lat</span><span class="op">=</span>[<span class="op">-</span><span class="fl">1.3</span>, <span class="op">-</span><span class="fl">0.1</span>], <span class="va">lon</span><span class="op">=</span>[<span class="fl">36.8</span>, <span class="fl">34.8</span>]) <span class="co"># Latitudes and longitudes; distances in km</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>ss.geo.<span class="fu">geography</span>(<span class="st">'districts.csv'</span>)               <span class="co"># A table with columns name, pop, and x and y (or lat and lon)</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>ss.geo.<span class="fu">geography</span>(<span class="st">'districts.shp'</span>)               <span class="co"># Shapes (.shp, .geojson, or .gpkg, read with geopandas); each place at the center of its shape</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>ss.geo.<span class="fu">geography</span>(<span class="st">'Kenya'</span>, <span class="va">level</span><span class="op">=</span><span class="dv">1</span>)              <span class="co"># Kenya's 47 counties, with populations and positions</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>ss.geo.<span class="fu">geography</span>([<span class="st">'Kenya'</span>, <span class="st">'Uganda'</span>], <span class="va">level</span><span class="op">=</span><span class="dv">1</span>)  <span class="co"># Several countries, with places named e.g. 'Kenya:Busia'</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>It also takes <code>distances=</code>, <code>places=</code> (some of a country’s units), <code>level=0</code> or <code>level=2</code>, and <code>year=</code> (populations for another year than 2020); level 2 needs geopandas (<code>pip install starsim_data[spatial]</code>). Each of a country’s units comes with its population, position, area, and p-code (<code>kenya.codes</code>, e.g.&nbsp;<code>'KE047'</code> for Nairobi), the standard code for joining surveillance data by unit to the places of a model; the rest is in the <a href="#appendix-what-a-geography-has">appendix</a>.</p>
+<p>Here measles starts in Nairobi and spreads across Kenya’s counties, in a population that is 90% immune:</p>
+<div id="348df9ca" class="cell" data-execution_count="5">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>kenya <span class="op">=</span> ss.geo.<span class="fu">geography</span>(<span class="st">'Kenya'</span>, <span class="va">level</span><span class="op">=</span><span class="dv">1</span>)</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>measles_kenya <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, recovery,</span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>    <span class="va">init</span>   <span class="op">=</span> <span class="bu">dict</span>(<span class="va">R</span><span class="op">=</span><span class="fl">0.9</span>),                         <span class="co"># 90% immune at the start</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>    <span class="va">init_n</span> <span class="op">=</span> <span class="bu">dict</span>(<span class="va">I</span><span class="op">=</span>ss.<span class="fu">by</span>(<span class="va">patch</span><span class="op">=</span>{<span class="st">'Nairobi'</span>: <span class="dv">10</span>})), <span class="co"># 10 infectious people in Nairobi, and none in the other 46 counties</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>measles_kenya.<span class="fu">stratify</span>(<span class="va">patch</span><span class="op">=</span>ss.<span class="fu">levels</span>(kenya, <span class="va">mobility</span><span class="op">=</span>ss.geo.<span class="fu">gravity</span>(<span class="va">away</span><span class="op">=</span><span class="fl">0.001</span>)))</span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(measles_kenya, <span class="va">start</span><span class="op">=</span><span class="st">'2025-01-01'</span>, <span class="va">stop</span><span class="op">=</span><span class="st">'2026-01-01'</span>, <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>res <span class="op">=</span> sim.results.measles_kenya</span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> county <span class="kw">in</span> [<span class="st">'Nairobi'</span>, <span class="st">'Kiambu'</span>, <span class="st">'Mombasa'</span>, <span class="st">'Turkana'</span>]:</span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a>    peak <span class="op">=</span> res.I.<span class="fu">select</span>(<span class="va">patch</span><span class="op">=</span>county).values.<span class="fu">argmax</span>()</span>
+<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(county, <span class="st">'- infectious people peak on'</span>, res.timevec[peak])</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Nairobi - infectious people peak on 2025-06-01
+Kiambu - infectious people peak on 2025-07-17
+Mombasa - infectious people peak on 2025-09-12
+Turkana - infectious people peak on 2025-09-07</code></pre>
+</div>
+</div>
+</section>
+<section id="values-by-place" class="level3">
+<h3 class="anchored" data-anchor-id="values-by-place">Values by place</h3>
+<p>Anything that can vary by level of a stratification can vary by place, with <code>ss.by(patch=...)</code>: a value for each place, in order, or a dict by name. In a starting value (<code>init</code>, <code>init_n</code>, or <code>init_prev</code>), a place left out of a dict starts with 0, while a rate or other parameter by name needs every place; a transmission rate by place is <code>S &gt;&gt; I @ ss.by(patch=[1.9, 1.9, 1.0])*I</code>. Results are by place too: <code>by('patch')</code> splits a result into one column for each place, and <code>select()</code> picks one, e.g.&nbsp;<code>sim.results.measles.I.select(patch='Coumeenoole')</code>. Contact matrices act within each place, so a model can be stratified by age and by place together.</p>
+</section>
+</section>
+<section id="maps" class="level2">
+<h2 class="anchored" data-anchor-id="maps">Maps</h2>
+<p>A result of a model stratified by place can be drawn on a map with the result’s <code>map()</code>. Each place is colored by the result there, and drawn as its shape, if the geography has shapes, or else as a point sized by its population. Here is the outbreak above, on three dates:</p>
+<div id="38f2ce6e" class="cell" data-execution_count="6">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>res.prevalence.<span class="bu">map</span>(<span class="va">t</span><span class="op">=</span>[<span class="st">'2025-05-01'</span>, <span class="st">'2025-07-01'</span>, <span class="st">'2025-09-01'</span>], <span class="va">shapes</span><span class="op">=</span><span class="va">True</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Downloading https://github.com/laser-base/unocha/raw/refs/heads/main/data/KEN/UNOCHA-KEN-ADM1.gpkg.zstd
+  -&gt; /home/runner/.cache/starsim_data/boundaries/UNOCHA-KEN-ADM1.gpkg.zstd
+Downloading https://github.com/laser-base/unocha/raw/refs/heads/main/data/KEN/UNOCHA-KEN-ADM1.gpkg.zstd...
+Saving to /home/runner/.cache/starsim_data/boundaries/UNOCHA-KEN-ADM1.gpkg.zstd...
+Time to download https://github.com/laser-base/unocha/raw/refs/heads/main/data/KEN/UNOCHA-KEN-ADM1.gpkg.zstd: 0.520 s</code></pre>
+</div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="populations_places_files/figure-html/cell-7-output-2.png" width="933" height="280" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Call</th>
+<th>What it draws</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>res.map()</code></td>
+<td>One map of the result’s summary in each place over the run, as <code>summarize()</code> gives it</td>
+</tr>
+<tr class="even">
+<td><code>res.map(n=6)</code></td>
+<td>Six maps, evenly spaced from the start of the outbreak to its end</td>
+</tr>
+<tr class="odd">
+<td><code>res.map(t='2025-02-01')</code></td>
+<td>The map on one date, or on each of a list of dates (or times, e.g.&nbsp;<code>t=[15, 25]</code>, for a sim without dates)</td>
+</tr>
+<tr class="even">
+<td><code>res.map(animate=True)</code></td>
+<td>An animation, shown in a notebook with controls to play it; elsewhere, a Matplotlib animation</td>
+</tr>
+<tr class="odd">
+<td><code>res.map(animate=True, filename='spread.gif')</code></td>
+<td>The same, saved to a file (a GIF, or an MP4, which needs ffmpeg)</td>
+</tr>
+<tr class="even">
+<td><code>res.map(shapes=True)</code></td>
+<td>For a country, its units’ boundaries, downloaded the first time (needs geopandas); a geography read from shapes always draws them</td>
+</tr>
+<tr class="odd">
+<td><code>geo.plot()</code></td>
+<td>The places of a geography, with their populations</td>
+</tr>
+<tr class="even">
+<td><code>geo.plot(values=..., label=...)</code></td>
+<td>The places colored by a value for each one, e.g.&nbsp;<code>kenya.plot(values=res.infection.by('patch').summarize()/kenya.populations, label='Fraction infected')</code></td>
+</tr>
+</tbody>
+</table>
+<p>Both take <code>cmap=</code>, <code>vmin=</code> and <code>vmax=</code>, and <code>names=</code> (whether to label the places, by default when there are 15 or fewer). A result of agents is mapped the same way; for the runs of a MultiSim, map one run (<code>res.select(run=0)</code>).</p>
+</section>
+<section id="movement-between-places" class="level2">
+<h2 class="anchored" data-anchor-id="movement-between-places">Movement between places</h2>
+<p>Movement between places makes a metapopulation model: each place mixes within itself (homogeneously, or with a contact matrix) and is linked to the others by movement. Movement is given with the places, as <code>stratify(patch=ss.levels(places, mobility=...))</code>, and has three parts: its shape, its amount, and its kind.</p>
+<p><strong>The shape</strong> (which places people go to):</p>
+<ul>
+<li><code>ss.geo.gravity(source_power=1, dest_power=1, distance_power=2)</code>: movement from place <em>i</em> to place <em>j</em> proportional to <em>pop</em><sub>i</sub><sup><em>s</em>−1</sup> × <em>pop</em><sub>j</sub><sup><em>d</em></sup> / <em>distance</em><sub>ij</sub><sup><em>r</em></sup>, so people go more to bigger and nearer places.</li>
+<li><a href="../api/geo.html#starsim.geo.radiation" title="0"><code>ss.geo.radiation()</code></a>: the radiation model (<a href="https://doi.org/10.1038/nature10856">Simini et al.&nbsp;2012</a>), with no parameters to fit: the fraction who go to each place depends on the populations of the places nearer to it.</li>
+<li><code>ss.geo.Mobility(matrix=M)</code>: a matrix you already have, with the movement from each place (rows) to each place (columns), e.g.&nbsp;from commuting data; a SciPy sparse array suits many places. A dataframe with the places’ names as its index and columns (e.g.&nbsp;<code>pd.read_csv('mobility.csv', index_col=0)</code>, or just the file name) is matched to the places by name.</li>
+<li><code>ss.geo.Mobility(matrix=kenya.adjacency)</code>: movement only between places that share a border, split evenly between each place’s neighbors (<code>adjacency</code> is there for a country’s units, or given to <code>ss.geo.geography(adjacency=...)</code>): the classic model of spread from district to district.</li>
+</ul>
+<p>Gravity and radiation link every pair of places, so their movement is a dense matrix of <em>n</em>² entries: fine for up to a few hundred places, but slow for thousands (a year of 2,500 places takes about 200 times as long with gravity as with movement only between neighbors). For many places, give the movement as a sparse matrix, e.g.&nbsp;from adjacency.</p>
+<p><strong>The amount</strong> is <code>away=</code>, the fraction of their time that people spend away from home, split between the other places by the shape (10% if not given, which <code>describe()</code> marks as guessed). <code>scale=</code> instead gives the amount as a constant in the gravity formula, for an amount fitted to data; with it, movement from a small place to a large one can exceed all of people’s time, which Starsim caps with a warning. The amount can be fitted like any other parameter: <code>ss.geo.gravity(away=ss.par(0.01, bounds=[0.001, 0.1]))</code> (see <a href="../user_guide/calibration_fitting.html">Fitting a model</a>).</p>
+<p><strong>The kind</strong> is <code>kind=</code>, on the movement model or the matrix; by default it is commuting. The numbers of a matrix mean different things under each kind:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Kind</th>
+<th>What it means</th>
+<th>Used for</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>'commute'</code> (default)</td>
+<td>People keep their home, and spend a fraction of their time in other places, where they can be infected and infect others</td>
+<td>Daily travel to work, school, and markets</td>
+</tr>
+<tr class="even">
+<td><code>'visit'</code></td>
+<td>As for commuting, but visitors can only be infected away from home, and infect nobody there</td>
+<td>Short trips; flepiMoP’s form</td>
+</tr>
+<tr class="odd">
+<td><code>'migrate'</code></td>
+<td>People move home, at the rates the movement gives (per person per unit time)</td>
+<td>Migration and relocation; needs <code>scale=</code> as the rate</td>
+</tr>
+<tr class="even">
+<td><code>'force'</code></td>
+<td>Nobody moves; a fraction of each place’s force of infection goes to the others</td>
+<td>LASER’s form</td>
+</tr>
+</tbody>
+</table>
+<p>Under commuting, with <em>T</em><sub>ik</sub> the fraction of their time that people from place <em>i</em> spend in place <em>k</em> (each row of <em>T</em> sums to 1), the force of infection on people from place <em>i</em> takes the standard form for time spent between places:</p>
+<p><span class="math display">\[\lambda_i = \sum_k T_{ik} \, \beta \, \frac{\sum_j T_{jk} I_j}{\sum_j T_{jk} N_j}\]</span></p>
+<p>Movement acts on exposure to a state (<code>beta*I</code>), and on a count that a contact matrix acts on (see <a href="../user_guide/populations_mixing.html">Mixing</a>). Any other count in a rate, such as <code>beta*I.n</code> with no contact matrix or the bacteria in a reservoir (<code>beta*W.n</code>), is of the same place, so infection by it does not spread between places, which a note says. To carry a reservoir’s contents between places, move them with <code>ss.transfer(..., states=[W])</code>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>ss.geo.<span class="fu">gravity</span>(<span class="va">away</span><span class="op">=</span><span class="fl">0.2</span>)                    <span class="co"># Commuting, 20% of time away</span></span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>ss.geo.<span class="fu">gravity</span>(<span class="va">away</span><span class="op">=</span><span class="fl">0.2</span>, <span class="va">kind</span><span class="op">=</span><span class="st">'visit'</span>)      <span class="co"># Visiting</span></span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>ss.geo.<span class="fu">gravity</span>(<span class="va">scale</span><span class="op">=</span><span class="fl">2e-5</span>, <span class="va">kind</span><span class="op">=</span><span class="st">'migrate'</span>)  <span class="co"># Migration, at rates from the gravity model</span></span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>ss.geo.<span class="fu">radiation</span>(<span class="va">away</span><span class="op">=</span><span class="fl">0.1</span>, <span class="va">kind</span><span class="op">=</span><span class="st">'force'</span>)    <span class="co"># A moving force of infection, as in LASER</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<section id="movement-between-neighbors" class="level3">
+<h3 class="anchored" data-anchor-id="movement-between-neighbors">Movement between neighbors</h3>
+<p>Here is the Kenya outbreak above, with the same amount of movement but only between counties that share a border, so that infection spreads as a wave from county to county:</p>
+<div id="c2db39be" class="cell" data-execution_count="7">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>measles_borders <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, recovery, <span class="va">init</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">R</span><span class="op">=</span><span class="fl">0.9</span>), <span class="va">init_n</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">I</span><span class="op">=</span>ss.<span class="fu">by</span>(<span class="va">patch</span><span class="op">=</span>{<span class="st">'Nairobi'</span>: <span class="dv">10</span>})), <span class="va">name</span><span class="op">=</span><span class="st">'measles'</span>)</span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>measles_borders.<span class="fu">stratify</span>(<span class="va">patch</span><span class="op">=</span>ss.<span class="fu">levels</span>(kenya, <span class="va">mobility</span><span class="op">=</span>ss.geo.<span class="fu">Mobility</span>(<span class="va">matrix</span><span class="op">=</span>kenya.adjacency, <span class="va">away</span><span class="op">=</span><span class="fl">0.001</span>)))</span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>borders <span class="op">=</span> ss.<span class="fu">Sim</span>(measles_borders, <span class="va">start</span><span class="op">=</span><span class="st">'2025-01-01'</span>, <span class="va">stop</span><span class="op">=</span><span class="st">'2026-01-01'</span>, <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>).<span class="fu">run</span>()</span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>borders.results.measles.prevalence.<span class="bu">map</span>(<span class="va">t</span><span class="op">=</span>[<span class="st">'2025-05-01'</span>, <span class="st">'2025-07-01'</span>, <span class="st">'2025-09-01'</span>], <span class="va">shapes</span><span class="op">=</span><span class="va">True</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Using cached /home/runner/.cache/starsim_data/boundaries/UNOCHA-KEN-ADM1.gpkg.zstd (789.495 KB)</code></pre>
+</div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="populations_places_files/figure-html/cell-8-output-2.png" width="933" height="280" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="a-movement-register" class="level3">
+<h3 class="anchored" data-anchor-id="a-movement-register">A movement register</h3>
+<p>A table of moves on given dates (a movement register, such as livestock sales between farms) is <code>ss.geo.register(...)</code>, a file name or a DataFrame with columns <code>date</code>, <code>from</code>, <code>to</code>, and <code>n</code>, and optionally <code>states</code> (who can move, or which state people added go into). A row with no <code>from</code> adds people, and one with no <code>to</code> removes them. Here, in the three towns, 100 people move from Smalininkai to Amedzofe on day 5, and 50 people join Coumeenoole:</p>
+<div id="75065a05" class="cell" data-execution_count="8">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pandas <span class="im">as</span> pd</span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>register <span class="op">=</span> pd.<span class="fu">DataFrame</span>({</span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">'date'</span>: [<span class="dv">5</span>, <span class="dv">5</span>],</span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">'from'</span>: [<span class="st">'Smalininkai'</span>, <span class="va">None</span>],</span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">'to'</span>:   [<span class="st">'Amedzofe'</span>, <span class="st">'Coumeenoole'</span>],</span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">'n'</span>:    [<span class="dv">100</span>, <span class="dv">50</span>],</span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>})</span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a>measles_moves <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, recovery, <span class="va">init_n</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">I</span><span class="op">=</span>ss.<span class="fu">by</span>(<span class="va">patch</span><span class="op">=</span>[<span class="dv">10</span>, <span class="dv">0</span>, <span class="dv">0</span>])))</span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a>measles_moves.<span class="fu">stratify</span>(<span class="va">patch</span><span class="op">=</span>ss.<span class="fu">levels</span>(towns, <span class="va">mobility</span><span class="op">=</span>ss.geo.<span class="fu">register</span>(register)))</span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(measles_moves, <span class="va">stop</span><span class="op">=</span>ss.<span class="fu">days</span>(<span class="dv">60</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb17-14"><a href="#cb17-14" aria-hidden="true" tabindex="-1"></a>sim.results.measles_moves.infection.<span class="fu">by</span>(<span class="st">'patch'</span>).<span class="fu">plot</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="populations_places_files/figure-html/cell-9-output-1.png" width="592" height="461" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="under-compartments-and-agents" class="level3">
+<h3 class="anchored" data-anchor-id="under-compartments-and-agents">Under compartments and agents</h3>
+<p>In an ODE, a tiny fraction of an infected person in a town starts its epidemic growing at once; with agents, a whole person there has to be infected first, which takes longer, and by chance may not happen at all. For whether, or when, an outbreak reaches a small place, use agents or a stochastic solver (see <a href="../user_guide/running_solvers.html">Solvers and backends</a>):</p>
+<div id="697cff80" class="cell" data-execution_count="9">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb18"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a>measles_slow <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, recovery, <span class="va">init_n</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">I</span><span class="op">=</span>ss.<span class="fu">by</span>(<span class="va">patch</span><span class="op">=</span>[<span class="dv">10</span>, <span class="dv">0</span>, <span class="dv">0</span>])))</span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>measles_slow.<span class="fu">stratify</span>(<span class="va">patch</span><span class="op">=</span>ss.<span class="fu">levels</span>(towns, <span class="va">mobility</span><span class="op">=</span>ss.geo.<span class="fu">gravity</span>(<span class="va">away</span><span class="op">=</span><span class="fl">0.0001</span>)))</span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>kw <span class="op">=</span> <span class="bu">dict</span>(<span class="va">stop</span><span class="op">=</span>ss.<span class="fu">days</span>(<span class="dv">60</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> label, sim <span class="kw">in</span> {<span class="st">'As an ODE'</span>: ss.<span class="fu">Sim</span>(measles_slow, <span class="op">**</span>kw), <span class="st">'As agents'</span>: ss.<span class="fu">Sim</span>(measles_slow, <span class="va">n_agents</span><span class="op">=</span><span class="dv">10_000</span>, <span class="op">**</span>kw)}.<span class="fu">items</span>():</span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>    sim.<span class="fu">run</span>()</span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>    peaks <span class="op">=</span> sim.results.measles_slow.I.<span class="fu">by</span>(<span class="st">'patch'</span>).values.<span class="fu">argmax</span>(<span class="va">axis</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb18-8"><a href="#cb18-8" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(label, <span class="st">'- day of the peak in Smalininkai, Coumeenoole, and Amedzofe:'</span>, peaks)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>As an ODE - day of the peak in Smalininkai, Coumeenoole, and Amedzofe: [ 7 10 11]
+As agents - day of the peak in Smalininkai, Coumeenoole, and Amedzofe: [11 20 19]</code></pre>
+</div>
+</div>
+</section>
+</section>
+<section id="agents-at-points" class="level2">
+<h2 class="anchored" data-anchor-id="agents-at-points">Agents at points</h2>
+<p>A stratification puts each agent in a place; for some models, it matters where in the place they live: a contact network by distance, or the wastewater catchment each agent drains into. A geography made from shapes (a file, or a GeoDataFrame) gives points within each shape with <code>sample()</code>, uniformly or following a population density (<code>density=</code>, a raster such as WorldPop’s, read with rasterio, or a grid of counts), and the shape each point is in with <code>locate()</code>. Both need geopandas (<code>pip install starsim[geo]</code>).</p>
+<p><a href="../api/library.networks.html#starsim.library.networks.RankNet" title="0"><code>ssl.RankNet</code></a> puts its agents at such points, and links each to others by rank of distance: the chance of a contact with the r-th nearest person falls as 1/r, so contacts are short where people are dense and long where they are sparse. Here, two towns side by side, and two sewersheds that cut across them:</p>
+<div id="5f20610b" class="cell" data-execution_count="10">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> geopandas <span class="im">as</span> gpd</span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> shapely</span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> starsim.library <span class="im">as</span> ssl</span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a>towns <span class="op">=</span> ss.geo.<span class="fu">geography</span>(gpd.<span class="fu">GeoDataFrame</span>(<span class="bu">dict</span>(<span class="va">name</span><span class="op">=</span>[<span class="st">'west'</span>, <span class="st">'east'</span>], <span class="va">population</span><span class="op">=</span>[<span class="dv">30_000</span>, <span class="dv">10_000</span>]), <span class="va">geometry</span><span class="op">=</span>[shapely.<span class="fu">box</span>(<span class="dv">0</span>, <span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">1</span>), shapely.<span class="fu">box</span>(<span class="dv">1</span>, <span class="dv">0</span>, <span class="dv">2</span>, <span class="dv">1</span>)], <span class="va">crs</span><span class="op">=</span><span class="st">'EPSG:4326'</span>))</span>
+<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a>sheds <span class="op">=</span> ss.geo.<span class="fu">geography</span>(gpd.<span class="fu">GeoDataFrame</span>(<span class="bu">dict</span>(<span class="va">sid</span><span class="op">=</span>[<span class="st">'north'</span>, <span class="st">'south'</span>]), <span class="va">geometry</span><span class="op">=</span>[shapely.<span class="fu">box</span>(<span class="dv">0</span>, <span class="fl">0.5</span>, <span class="dv">2</span>, <span class="dv">1</span>), shapely.<span class="fu">box</span>(<span class="dv">0</span>, <span class="dv">0</span>, <span class="dv">2</span>, <span class="fl">0.5</span>)], <span class="va">crs</span><span class="op">=</span><span class="st">'EPSG:4326'</span>), <span class="va">columns</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">name</span><span class="op">=</span><span class="st">'sid'</span>)) <span class="co"># Names from the column sid</span></span>
+<span id="cb20-8"><a href="#cb20-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-9"><a href="#cb20-9" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(<span class="va">n_agents</span><span class="op">=</span><span class="dv">4000</span>, <span class="va">diseases</span><span class="op">=</span><span class="st">'sis'</span>, <span class="va">networks</span><span class="op">=</span>ssl.<span class="fu">RankNet</span>(<span class="va">places</span><span class="op">=</span>towns, <span class="va">n_contacts</span><span class="op">=</span><span class="dv">8</span>), <span class="va">dur</span><span class="op">=</span>ss.<span class="fu">days</span>(<span class="dv">30</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb20-10"><a href="#cb20-10" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb20-11"><a href="#cb20-11" aria-hidden="true" tabindex="-1"></a>net <span class="op">=</span> sim.networks.ranknet</span>
+<span id="cb20-12"><a href="#cb20-12" aria-hidden="true" tabindex="-1"></a>shed <span class="op">=</span> sheds.<span class="fu">locate</span>(net.x.values, net.y.values) <span class="co"># The sewershed of each agent</span></span>
+<span id="cb20-13"><a href="#cb20-13" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Agents in each town:'</span>, np.<span class="fu">bincount</span>(net.place.values), <span class="st">'; in each sewershed:'</span>, np.<span class="fu">bincount</span>(shed))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>  Compiling rank_contacts() with Numba, estimated time: 1-10 s</code></pre>
+</div>
+<div class="cell-output cell-output-display">
+<pre><code>  Compiled rank_contacts() with Numba in 4.3 s</code></pre>
+</div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Agents in each town: [2983 1017] ; in each sewershed: [1945 2055]</code></pre>
+</div>
+</div>
+<p>The agents’ points are the network’s states <code>x</code> and <code>y</code> (longitude and latitude, here). <a href="../user_guide/interventions_analyzers.html#genomes-and-surveillance">Analyzers</a> shows samples of wastewater by sewershed.</p>
+</section>
+<section id="pitfalls" class="level2">
+<h2 class="anchored" data-anchor-id="pitfalls">Pitfalls</h2>
+<ul>
+<li><strong>A name does not make a place.</strong> A stratification is spatial when it is given a geography (<code>patch=towns</code>) or <code>kind='space'</code> (<code>stratify(patch=ss.levels(['a', 'b'], kind='space'))</code>). A list of names alone makes ordinary groups, whose people mix with each other; a stratification named like places (<code>patch</code>, <code>region</code>, <code>district</code>, and so on) given only names says so in a note. <code>describe()</code> gives the kind of each stratification.</li>
+<li><strong>Start the outbreak somewhere.</strong> <code>init_prev=0.01</code> infects 1% of people in every place; to start it in one place, give <code>init_n</code> (or <code>init</code>) by place, e.g.&nbsp;<code>init_n=dict(I=ss.by(patch={'Nairobi': 10}))</code>.</li>
+<li><strong>A movement model needs a geography.</strong> <a href="../api/geo.html#starsim.geo.gravity" title="0"><code>ss.geo.gravity()</code></a> and <a href="../api/geo.html#starsim.geo.radiation" title="0"><code>ss.geo.radiation()</code></a> work out the movement from the places’ populations and distances, so on a stratification with no geography they raise an error; give a geography, or the movement itself as a matrix.</li>
+<li><strong>Check the links.</strong> Before trusting a spatial model, seed one place and check that the others stay free of infection with no movement.</li>
+</ul>
+</section>
+<section id="further-reading" class="level2">
+<h2 class="anchored" data-anchor-id="further-reading">Further reading</h2>
+<ul>
+<li>The API reference: <a href="../api/internals.data.html">ss.internals.data</a>, <a href="../api/geo.html">ss.geo</a></li>
+<li><a href="https://population.un.org/wpp/">UN World Population Prospects</a>: the populations, birth rates, and death rates that come with Starsim</li>
+<li><a href="https://epydemix.readthedocs.io/en/latest/guide/populations.html">epydemix: Populations</a>: populations and contact matrices by place, for compartmental models</li>
+<li><a href="https://iddynamics.gitbook.io/flepimop/gempyor/model-description">flepiMoP: Model description</a>: metapopulation models of US states and counties, with mobility between them</li>
+<li><a href="https://laser.idmod.org/laser-generic/software-overview/migration/">LASER: Migration</a>: movement between places in an agent-based model, with gravity and radiation models</li>
+</ul>
+</section>
+<section id="appendix-what-a-geography-has" class="level2">
+<h2 class="anchored" data-anchor-id="appendix-what-a-geography-has">Appendix: what a geography has</h2>
+<p>The attributes of a geography (<code>kenya = ss.geo.geography('Kenya', level=1)</code>), for making maps, movement matrices of your own, or joining data by place:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Attribute</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>names</code></td>
+<td>The name of each place, in order: the levels of the stratification</td>
+</tr>
+<tr class="even">
+<td><code>populations</code></td>
+<td>The population of each place (None if not given)</td>
+</tr>
+<tr class="odd">
+<td><code>lat</code>, <code>lon</code></td>
+<td>The latitude and longitude of each place, in degrees (for a country’s units, the center of each unit)</td>
+</tr>
+<tr class="even">
+<td><code>x</code>, <code>y</code></td>
+<td>The positions of the places, for a geography given by hand with <code>x=</code> and <code>y=</code></td>
+</tr>
+<tr class="odd">
+<td><code>distances</code></td>
+<td>The distance between each pair of places (in km, from latitudes and longitudes)</td>
+</tr>
+<tr class="even">
+<td><code>adjacency</code></td>
+<td>Whether each pair of places shares a border (for a country’s units at level 1 or below, or as given)</td>
+</tr>
+<tr class="odd">
+<td><code>area</code></td>
+<td>The area of each place, in km² (for a country’s units)</td>
+</tr>
+<tr class="even">
+<td><code>codes</code></td>
+<td>The p-code of each place (for a country’s units), e.g.&nbsp;<code>'KE047'</code></td>
+</tr>
+<tr class="odd">
+<td><code>shapes</code></td>
+<td>The shapes of the places, for a geography read from shapes (None otherwise; <code>res.map(shapes=True)</code> downloads a country’s)</td>
+</tr>
+<tr class="even">
+<td><code>ref</code></td>
+<td>Where a country’s units came from, which <code>describe()</code> shows</td>
+</tr>
+</tbody>
+</table>
+<p><code>len(kenya)</code> is the number of places, and <code>kenya.plot()</code> draws them (see <a href="#maps">Maps</a>).</p>
+</section>
+<section id="appendix-the-data" class="level2">
+<h2 class="anchored" data-anchor-id="appendix-the-data">Appendix: the data</h2>
+<section id="every-dataset" class="level3">
+<h3 class="anchored" data-anchor-id="every-dataset">Every dataset</h3>
+<p>The datasets of <code>starsim_data</code>, with how each is reached: bundled with the package, fetched (downloaded on first use from the files published with it), or downloaded from the original source (here, the UN), and the number of places each has:</p>
+<div id="c3e5ade8" class="cell" data-execution_count="11">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb24"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a>datasets <span class="op">=</span> ssd.<span class="fu">list_datasets</span>(<span class="va">detailed</span><span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>datasets[[<span class="st">'dataset'</span>, <span class="st">'description'</span>, <span class="st">'access'</span>, <span class="st">'locations'</span>]]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display" data-execution_count="11">
+<div>
+
+
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th">dataset</th>
+<th data-quarto-table-cell-role="th">description</th>
+<th data-quarto-table-cell-role="th">access</th>
+<th data-quarto-table-cell-role="th">locations</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">0</th>
+<td>adjacency</td>
+<td>Admin units that share a border</td>
+<td>bundled</td>
+<td>184</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">1</th>
+<td>births</td>
+<td>Crude birth rate (UN WPP)</td>
+<td>bundled</td>
+<td>187</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">2</th>
+<td>deaths</td>
+<td>Mortality by age and sex (UN WPP)</td>
+<td>bundled</td>
+<td>187</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">3</th>
+<td>fertility</td>
+<td>Fertility by age of mother (UN WPP)</td>
+<td>bundled</td>
+<td>187</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">4</th>
+<td>indicators</td>
+<td>All demographic indicators (UN WPP)</td>
+<td>downloaded</td>
+<td>0</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">5</th>
+<td>life_table</td>
+<td>Abridged life tables (UN WPP)</td>
+<td>downloaded</td>
+<td>0</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">6</th>
+<td>migration</td>
+<td>Net migration rate (UN WPP)</td>
+<td>bundled</td>
+<td>187</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">7</th>
+<td>mistry2021</td>
+<td>Contact matrices (Mistry 2021)</td>
+<td>fetched</td>
+<td>36</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">8</th>
+<td>mistry2021_us</td>
+<td>US contact matrices (Mistry 2021)</td>
+<td>fetched</td>
+<td>51</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">9</th>
+<td>nodes</td>
+<td>Admin units: centroids, areas, codes</td>
+<td>bundled</td>
+<td>184</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">10</th>
+<td>population</td>
+<td>Population by age and sex (UN WPP)</td>
+<td>bundled</td>
+<td>187</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">11</th>
+<td>population_us</td>
+<td>US population by age (Census)</td>
+<td>fetched</td>
+<td>51</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">12</th>
+<td>prem</td>
+<td>Contact matrices (Prem 2021 + 2017)</td>
+<td>bundled</td>
+<td>187</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">13</th>
+<td>prem2017</td>
+<td>Contact matrices (Prem 2017)</td>
+<td>fetched</td>
+<td>152</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">14</th>
+<td>prem2021</td>
+<td>Contact matrices (Prem 2021)</td>
+<td>bundled</td>
+<td>177</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+</div>
+</div>
+<p>The contact matrices (<code>prem2021</code>, <code>prem2017</code>, <code>prem</code>, <code>mistry2021</code>, and, for US states, <code>mistry2021_us</code>) are the <code>study=</code> of <code>ss.contacts()</code> and <a href="../api/internals.data.html#starsim.internals.data.contacts" title="0"><code>ss.internals.data.contacts()</code></a>. Those of Prem et al.&nbsp;are by 5-year age group, from 0-4 to 75+; those of Mistry et al.&nbsp;by single year of age, from 0 to 84+. Each has the settings <code>'home'</code>, <code>'school'</code>, <code>'work'</code>, and <code>'community'</code> (<code>layer=</code>), and their sum, <code>'all'</code>. The administrative units at level 2 and below are not in a dataset of their own: <code>ss.geo.geography(place, level=2)</code> downloads the boundaries (from geoBoundaries or UN OCHA) and the populations. <code>indicators</code> and <code>life_table</code> are the UN’s other tables, which <code>ssd.download(place, which='life_table')</code> gives.</p>
+</section>
+<section id="every-place-and-its-data" class="level3">
+<h3 class="anchored" data-anchor-id="every-place-and-its-data">Every place and its data</h3>
+<p>Every place that has data, with its ISO code, the contact matrices it has, and its number of first-level administrative units (blank where there are none bundled). Every place listed has the UN’s population, birth, death, fertility, and migration data:</p>
+<div id="d52932bc" class="cell" data-execution_count="12">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pandas <span class="im">as</span> pd</span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>places <span class="op">=</span> ssd.<span class="fu">list_all_locations</span>()</span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a>sources <span class="op">=</span> [<span class="st">'prem2021'</span>, <span class="st">'prem2017'</span>, <span class="st">'mistry2021'</span>]</span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a>has <span class="op">=</span> {source: <span class="bu">set</span>(ssd.<span class="fu">list_locations</span>(source)) <span class="cf">for</span> source <span class="kw">in</span> sources}</span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>with_units <span class="op">=</span> <span class="bu">set</span>(ssd.<span class="fu">list_locations</span>(<span class="st">'nodes'</span>))</span>
+<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a>un_data <span class="op">=</span> <span class="bu">all</span>(<span class="bu">set</span>(ssd.<span class="fu">list_locations</span>(ds)) <span class="op">==</span> <span class="bu">set</span>(places) <span class="cf">for</span> ds <span class="kw">in</span> [<span class="st">'population'</span>, <span class="st">'births'</span>, <span class="st">'deaths'</span>, <span class="st">'fertility'</span>, <span class="st">'migration'</span>])</span>
+<span id="cb25-8"><a href="#cb25-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Every place has all the UN data:'</span>, un_data)</span>
+<span id="cb25-9"><a href="#cb25-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-10"><a href="#cb25-10" aria-hidden="true" tabindex="-1"></a>rows <span class="op">=</span> []</span>
+<span id="cb25-11"><a href="#cb25-11" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> place <span class="kw">in</span> places:</span>
+<span id="cb25-12"><a href="#cb25-12" aria-hidden="true" tabindex="-1"></a>    row <span class="op">=</span> <span class="bu">dict</span>(<span class="va">place</span><span class="op">=</span>place.<span class="fu">replace</span>(<span class="st">'_'</span>, <span class="st">' '</span>), <span class="va">code</span><span class="op">=</span>ssd.<span class="fu">location_info</span>(place).iso3)</span>
+<span id="cb25-13"><a href="#cb25-13" aria-hidden="true" tabindex="-1"></a>    row[<span class="st">'contact matrices'</span>] <span class="op">=</span> <span class="st">', '</span>.<span class="fu">join</span>(source <span class="cf">for</span> source <span class="kw">in</span> sources <span class="cf">if</span> place <span class="kw">in</span> has[source])</span>
+<span id="cb25-14"><a href="#cb25-14" aria-hidden="true" tabindex="-1"></a>    row[<span class="st">'level-1 units'</span>] <span class="op">=</span> <span class="bu">len</span>(ssd.<span class="fu">load_nodes</span>(place, <span class="va">level</span><span class="op">=</span><span class="dv">1</span>)) <span class="cf">if</span> place <span class="kw">in</span> with_units <span class="cf">else</span> <span class="va">None</span></span>
+<span id="cb25-15"><a href="#cb25-15" aria-hidden="true" tabindex="-1"></a>    rows.<span class="fu">append</span>(row)</span>
+<span id="cb25-16"><a href="#cb25-16" aria-hidden="true" tabindex="-1"></a>table <span class="op">=</span> pd.<span class="fu">DataFrame</span>(rows).<span class="fu">set_index</span>(<span class="st">'place'</span>)</span>
+<span id="cb25-17"><a href="#cb25-17" aria-hidden="true" tabindex="-1"></a>table[<span class="st">'level-1 units'</span>] <span class="op">=</span> table[<span class="st">'level-1 units'</span>].<span class="fu">astype</span>(<span class="st">'Int64'</span>)</span>
+<span id="cb25-18"><a href="#cb25-18" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">len</span>(table), <span class="st">'places'</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Every place has all the UN data: True
+187 places</code></pre>
+</div>
+</div>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center collapsed" data-bs-toggle="collapse" data-bs-target=".callout-1-contents" aria-controls="callout-1" aria-expanded="false" aria-label="Toggle callout">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>The table of places
+</div>
+<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>
+</div>
+<div id="callout-1" class="callout-1-contents callout-collapse collapse">
+<div class="callout-body-container callout-body">
+<div id="b3e5d168" class="cell" data-execution_count="13">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a>pd.<span class="fu">set_option</span>(<span class="st">'display.max_rows'</span>, <span class="dv">250</span>)</span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a>table</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display" data-execution_count="13">
+<div>
+
+
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th">code</th>
+<th data-quarto-table-cell-role="th">contact matrices</th>
+<th data-quarto-table-cell-role="th">level-1 units</th>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">place</th>
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th"></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Afghanistan</th>
+<td>AFG</td>
+<td>prem2021</td>
+<td>34</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Albania</th>
+<td>ALB</td>
+<td>prem2021, prem2017</td>
+<td>12</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Algeria</th>
+<td>DZA</td>
+<td>prem2021, prem2017</td>
+<td>48</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Andorra</th>
+<td>AND</td>
+<td>prem2017</td>
+<td>7</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Angola</th>
+<td>AGO</td>
+<td>prem2021</td>
+<td>18</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Antigua and Barbuda</th>
+<td>ATG</td>
+<td>prem2017</td>
+<td>8</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Argentina</th>
+<td>ARG</td>
+<td>prem2021, prem2017</td>
+<td>23</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Armenia</th>
+<td>ARM</td>
+<td>prem2021, prem2017</td>
+<td>11</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Australia</th>
+<td>AUS</td>
+<td>prem2017, mistry2021</td>
+<td>9</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Austria</th>
+<td>AUT</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>9</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Azerbaijan</th>
+<td>AZE</td>
+<td>prem2021, prem2017</td>
+<td>74</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Bahamas</th>
+<td>BHS</td>
+<td>prem2021, prem2017</td>
+<td>32</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Bahrain</th>
+<td>BHR</td>
+<td>prem2021, prem2017</td>
+<td>4</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Bangladesh</th>
+<td>BGD</td>
+<td>prem2021, prem2017</td>
+<td>8</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Barbados</th>
+<td>BRB</td>
+<td>prem2021</td>
+<td>11</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Belarus</th>
+<td>BLR</td>
+<td>prem2021, prem2017</td>
+<td>7</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Belgium</th>
+<td>BEL</td>
+<td>prem2021, prem2017</td>
+<td>3</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Belize</th>
+<td>BLZ</td>
+<td>prem2021, prem2017</td>
+<td>6</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Benin</th>
+<td>BEN</td>
+<td>prem2021, prem2017</td>
+<td>12</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Bhutan</th>
+<td>BTN</td>
+<td>prem2021, prem2017</td>
+<td>20</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Bolivia</th>
+<td>BOL</td>
+<td>prem2021, prem2017</td>
+<td>9</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Bosnia and Herzegovina</th>
+<td>BIH</td>
+<td>prem2021, prem2017</td>
+<td>3</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Botswana</th>
+<td>BWA</td>
+<td>prem2021, prem2017</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Brazil</th>
+<td>BRA</td>
+<td>prem2021, prem2017</td>
+<td>27</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Brunei</th>
+<td>BRN</td>
+<td>prem2021, prem2017</td>
+<td>4</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Bulgaria</th>
+<td>BGR</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>28</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Burkina Faso</th>
+<td>BFA</td>
+<td>prem2021, prem2017</td>
+<td>17</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Burundi</th>
+<td>BDI</td>
+<td>prem2021</td>
+<td>18</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Cabo Verde</th>
+<td>CPV</td>
+<td>prem2021, prem2017</td>
+<td>22</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Cambodia</th>
+<td>KHM</td>
+<td>prem2021, prem2017</td>
+<td>25</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Cameroon</th>
+<td>CMR</td>
+<td>prem2021, prem2017</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Canada</th>
+<td>CAN</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>13</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Central African Republic</th>
+<td>CAF</td>
+<td>prem2021</td>
+<td>20</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Chad</th>
+<td>TCD</td>
+<td>prem2021</td>
+<td>23</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Chile</th>
+<td>CHL</td>
+<td>prem2021, prem2017</td>
+<td>16</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">China</th>
+<td>CHN</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>33</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Colombia</th>
+<td>COL</td>
+<td>prem2021, prem2017</td>
+<td>32</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Comoros</th>
+<td>COM</td>
+<td>prem2021</td>
+<td>3</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Congo</th>
+<td>COG</td>
+<td>prem2021, prem2017</td>
+<td>12</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Costa Rica</th>
+<td>CRI</td>
+<td>prem2021, prem2017</td>
+<td>7</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Cote dIvoire</th>
+<td>CIV</td>
+<td>prem2021</td>
+<td>33</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Croatia</th>
+<td>HRV</td>
+<td>prem2021, prem2017</td>
+<td>21</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Cuba</th>
+<td>CUB</td>
+<td>prem2021</td>
+<td>16</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Cyprus</th>
+<td>CYP</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>6</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Czech Republic</th>
+<td>CZE</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>14</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Democratic Republic of the Congo</th>
+<td>COD</td>
+<td>prem2021</td>
+<td>26</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Denmark</th>
+<td>DNK</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Djibouti</th>
+<td>DJI</td>
+<td>prem2021</td>
+<td>6</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Dominican Republic</th>
+<td>DOM</td>
+<td>prem2021, prem2017</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Ecuador</th>
+<td>ECU</td>
+<td>prem2021, prem2017</td>
+<td>25</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Egypt</th>
+<td>EGY</td>
+<td>prem2021, prem2017</td>
+<td>27</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">El Salvador</th>
+<td>SLV</td>
+<td>prem2021, prem2017</td>
+<td>14</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Equatorial Guinea</th>
+<td>GNQ</td>
+<td>prem2021</td>
+<td>7</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Eritrea</th>
+<td>ERI</td>
+<td>prem2021</td>
+<td>6</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Estonia</th>
+<td>EST</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>15</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Eswatini</th>
+<td>SWZ</td>
+<td>prem2021</td>
+<td>4</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Ethiopia</th>
+<td>ETH</td>
+<td>prem2021, prem2017</td>
+<td>13</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Fiji</th>
+<td>FJI</td>
+<td>prem2021, prem2017</td>
+<td>4</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Finland</th>
+<td>FIN</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>19</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">France</th>
+<td>FRA</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>13</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Gabon</th>
+<td>GAB</td>
+<td>prem2021</td>
+<td>9</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Gambia</th>
+<td>GMB</td>
+<td>prem2021</td>
+<td>8</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Georgia</th>
+<td>GEO</td>
+<td>prem2021, prem2017</td>
+<td>13</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Germany</th>
+<td>DEU</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>16</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Ghana</th>
+<td>GHA</td>
+<td>prem2021, prem2017</td>
+<td>16</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Greece</th>
+<td>GRC</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>8</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Guatemala</th>
+<td>GTM</td>
+<td>prem2021, prem2017</td>
+<td>22</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Guinea</th>
+<td>GIN</td>
+<td>prem2021, prem2017</td>
+<td>8</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Guinea-Bissau</th>
+<td>GNB</td>
+<td>prem2021</td>
+<td>9</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Guyana</th>
+<td>GUY</td>
+<td>prem2021, prem2017</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Haiti</th>
+<td>HTI</td>
+<td>prem2017</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Honduras</th>
+<td>HND</td>
+<td>prem2021, prem2017</td>
+<td>18</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Hong Kong</th>
+<td>HKG</td>
+<td>prem2021, prem2017</td>
+<td>&lt;NA&gt;</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Hungary</th>
+<td>HUN</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>20</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Iceland</th>
+<td>ISL</td>
+<td>prem2021, prem2017</td>
+<td>8</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">India</th>
+<td>IND</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>36</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Indonesia</th>
+<td>IDN</td>
+<td>prem2021, prem2017</td>
+<td>34</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Iran</th>
+<td>IRN</td>
+<td>prem2021, prem2017</td>
+<td>31</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Iraq</th>
+<td>IRQ</td>
+<td>prem2021, prem2017</td>
+<td>18</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Ireland</th>
+<td>IRL</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>4</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Israel</th>
+<td>ISR</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>6</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Italy</th>
+<td>ITA</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>5</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Jamaica</th>
+<td>JAM</td>
+<td>prem2021, prem2017</td>
+<td>14</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Japan</th>
+<td>JPN</td>
+<td>prem2017, mistry2021</td>
+<td>47</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Jordan</th>
+<td>JOR</td>
+<td>prem2021, prem2017</td>
+<td>12</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Kazakhstan</th>
+<td>KAZ</td>
+<td>prem2021, prem2017</td>
+<td>16</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Kenya</th>
+<td>KEN</td>
+<td>prem2021, prem2017</td>
+<td>47</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Kiribati</th>
+<td>KIR</td>
+<td>prem2017</td>
+<td>3</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Kuwait</th>
+<td>KWT</td>
+<td>prem2021, prem2017</td>
+<td>6</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Kyrgyzstan</th>
+<td>KGZ</td>
+<td>prem2021, prem2017</td>
+<td>9</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Laos</th>
+<td>LAO</td>
+<td>prem2021, prem2017</td>
+<td>18</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Latvia</th>
+<td>LVA</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>43</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Lebanon</th>
+<td>LBN</td>
+<td>prem2017</td>
+<td>8</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Lesotho</th>
+<td>LSO</td>
+<td>prem2021, prem2017</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Liberia</th>
+<td>LBR</td>
+<td>prem2021, prem2017</td>
+<td>15</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Libya</th>
+<td>LBY</td>
+<td>prem2021</td>
+<td>3</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Lithuania</th>
+<td>LTU</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Luxembourg</th>
+<td>LUX</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>12</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Macao</th>
+<td>MAC</td>
+<td>prem2021</td>
+<td>&lt;NA&gt;</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Madagascar</th>
+<td>MDG</td>
+<td>prem2021</td>
+<td>22</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Malawi</th>
+<td>MWI</td>
+<td>prem2021</td>
+<td>3</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Malaysia</th>
+<td>MYS</td>
+<td>prem2021, prem2017</td>
+<td>16</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Maldives</th>
+<td>MDV</td>
+<td>prem2021, prem2017</td>
+<td>21</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Mali</th>
+<td>MLI</td>
+<td>prem2021</td>
+<td>20</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Malta</th>
+<td>MLT</td>
+<td>prem2021, prem2017</td>
+<td>68</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Mauritania</th>
+<td>MRT</td>
+<td>prem2021, prem2017</td>
+<td>15</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Mauritius</th>
+<td>MUS</td>
+<td>prem2021, prem2017</td>
+<td>12</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Mexico</th>
+<td>MEX</td>
+<td>prem2021, prem2017</td>
+<td>32</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Moldova</th>
+<td>MDA</td>
+<td>prem2021</td>
+<td>37</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Monaco</th>
+<td>MCO</td>
+<td>prem2017</td>
+<td>1</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Mongolia</th>
+<td>MNG</td>
+<td>prem2021, prem2017</td>
+<td>22</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Montenegro</th>
+<td>MNE</td>
+<td>prem2021, prem2017</td>
+<td>23</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Morocco</th>
+<td>MAR</td>
+<td>prem2021, prem2017</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Mozambique</th>
+<td>MOZ</td>
+<td>prem2021, prem2017</td>
+<td>11</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Myanmar</th>
+<td>MMR</td>
+<td>prem2021</td>
+<td>18</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Namibia</th>
+<td>NAM</td>
+<td>prem2021, prem2017</td>
+<td>14</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Nepal</th>
+<td>NPL</td>
+<td>prem2021, prem2017</td>
+<td>7</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Netherlands</th>
+<td>NLD</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>12</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">New Zealand</th>
+<td>NZL</td>
+<td>prem2021, prem2017</td>
+<td>17</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Nicaragua</th>
+<td>NIC</td>
+<td>prem2021, prem2017</td>
+<td>17</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Niger</th>
+<td>NER</td>
+<td>prem2021, prem2017</td>
+<td>8</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Nigeria</th>
+<td>NGA</td>
+<td>prem2021, prem2017</td>
+<td>37</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">North Korea</th>
+<td>PRK</td>
+<td>prem2021</td>
+<td>11</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">North Macedonia</th>
+<td>MKD</td>
+<td>prem2021, prem2017</td>
+<td>8</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Norway</th>
+<td>NOR</td>
+<td>prem2021, mistry2021</td>
+<td>11</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Oman</th>
+<td>OMN</td>
+<td>prem2021, prem2017</td>
+<td>11</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Pakistan</th>
+<td>PAK</td>
+<td>prem2021, prem2017</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Palestine</th>
+<td>PSE</td>
+<td>prem2021</td>
+<td>2</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Panama</th>
+<td>PAN</td>
+<td>prem2021, prem2017</td>
+<td>13</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Papua New Guinea</th>
+<td>PNG</td>
+<td>prem2021</td>
+<td>22</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Paraguay</th>
+<td>PRY</td>
+<td>prem2021, prem2017</td>
+<td>18</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Peru</th>
+<td>PER</td>
+<td>prem2021, prem2017</td>
+<td>25</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Philippines</th>
+<td>PHL</td>
+<td>prem2021, prem2017</td>
+<td>17</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Poland</th>
+<td>POL</td>
+<td>prem2021, prem2017</td>
+<td>16</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Portugal</th>
+<td>PRT</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>20</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Puerto Rico</th>
+<td>PRI</td>
+<td>prem2021, mistry2021</td>
+<td>&lt;NA&gt;</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Qatar</th>
+<td>QAT</td>
+<td>prem2021, prem2017</td>
+<td>8</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Romania</th>
+<td>ROU</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>8</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Russia</th>
+<td>RUS</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>83</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Rwanda</th>
+<td>RWA</td>
+<td>prem2021, prem2017</td>
+<td>5</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Saint Lucia</th>
+<td>LCA</td>
+<td>prem2021, prem2017</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Saint Vincent and the Grenadines</th>
+<td>VCT</td>
+<td>prem2021</td>
+<td>6</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Samoa</th>
+<td>WSM</td>
+<td>prem2021, prem2017</td>
+<td>11</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Sao Tome and Principe</th>
+<td>STP</td>
+<td>prem2021, prem2017</td>
+<td>2</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Saudi Arabia</th>
+<td>SAU</td>
+<td>prem2021, prem2017</td>
+<td>13</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Senegal</th>
+<td>SEN</td>
+<td>prem2021, prem2017</td>
+<td>14</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Serbia</th>
+<td>SRB</td>
+<td>prem2021, prem2017</td>
+<td>25</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Seychelles</th>
+<td>SYC</td>
+<td>prem2017</td>
+<td>26</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Sierra Leone</th>
+<td>SLE</td>
+<td>prem2021, prem2017</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Singapore</th>
+<td>SGP</td>
+<td>prem2021, prem2017</td>
+<td>5</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Slovakia</th>
+<td>SVK</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>8</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Slovenia</th>
+<td>SVN</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>2</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Solomon Islands</th>
+<td>SLB</td>
+<td>prem2021, prem2017</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">South Africa</th>
+<td>ZAF</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>9</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">South Korea</th>
+<td>KOR</td>
+<td>prem2021, prem2017</td>
+<td>17</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">South Sudan</th>
+<td>SSD</td>
+<td>prem2021</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Spain</th>
+<td>ESP</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>19</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Sri Lanka</th>
+<td>LKA</td>
+<td>prem2021, prem2017</td>
+<td>9</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Sudan</th>
+<td>SDN</td>
+<td>prem2021</td>
+<td>18</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Suriname</th>
+<td>SUR</td>
+<td>prem2021, prem2017</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Sweden</th>
+<td>SWE</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>21</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Switzerland</th>
+<td>CHE</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>26</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Syrian Arab Republic</th>
+<td>SYR</td>
+<td>prem2021, prem2017</td>
+<td>14</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Taiwan</th>
+<td>TWN</td>
+<td>prem2017</td>
+<td>22</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Tajikistan</th>
+<td>TJK</td>
+<td>prem2021, prem2017</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Tanzania</th>
+<td>TZA</td>
+<td>prem2021, prem2017</td>
+<td>30</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Thailand</th>
+<td>THA</td>
+<td>prem2021, prem2017</td>
+<td>77</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Timor-Leste</th>
+<td>TLS</td>
+<td>prem2021, prem2017</td>
+<td>13</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Togo</th>
+<td>TGO</td>
+<td>prem2021</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Tonga</th>
+<td>TON</td>
+<td>prem2021, prem2017</td>
+<td>5</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Trinidad and Tobago</th>
+<td>TTO</td>
+<td>prem2021</td>
+<td>14</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Tunisia</th>
+<td>TUN</td>
+<td>prem2021, prem2017</td>
+<td>6</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Turkey</th>
+<td>TUR</td>
+<td>prem2021, prem2017</td>
+<td>81</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Turkmenistan</th>
+<td>TKM</td>
+<td>prem2021</td>
+<td>5</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Uganda</th>
+<td>UGA</td>
+<td>prem2021, prem2017</td>
+<td>4</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Ukraine</th>
+<td>UKR</td>
+<td>prem2021, prem2017</td>
+<td>27</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">United Arab Emirates</th>
+<td>ARE</td>
+<td>prem2021, prem2017</td>
+<td>7</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">United Kingdom</th>
+<td>GBR</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>4</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">United States</th>
+<td>USA</td>
+<td>prem2021, prem2017, mistry2021</td>
+<td>56</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Uruguay</th>
+<td>URY</td>
+<td>prem2021, prem2017</td>
+<td>19</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Uzbekistan</th>
+<td>UZB</td>
+<td>prem2021, prem2017</td>
+<td>14</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Vanuatu</th>
+<td>VUT</td>
+<td>prem2021, prem2017</td>
+<td>6</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Venezuela</th>
+<td>VEN</td>
+<td>prem2021, prem2017</td>
+<td>24</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Vietnam</th>
+<td>VNM</td>
+<td>prem2021, prem2017</td>
+<td>34</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Yemen</th>
+<td>YEM</td>
+<td>prem2021, prem2017</td>
+<td>22</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">Zambia</th>
+<td>ZMB</td>
+<td>prem2021, prem2017</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">Zimbabwe</th>
+<td>ZWE</td>
+<td>prem2021, prem2017</td>
+<td>10</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<p>US states are named with their country, e.g.&nbsp;<code>'United States:Massachusetts'</code>, and have their own populations (from the US Census) and contact matrices (Mistry et al.); <code>ssd.list_locations('population_us')</code> lists them.</p>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script>
+// The sidebar's sections: "Expand all" and "Collapse all", and which sections are open, and where the sidebar is scrolled, kept from page to page.
+// Sections listed in `collapsed` start collapsed, unless the current page is in them (Quarto can only set this for all sections at once, via collapse-level)
+document.addEventListener('DOMContentLoaded', () => {
+  const sidebar = document.querySelector('#quarto-sidebar');
+  const sections = sidebar ? [...sidebar.querySelectorAll('.sidebar-item-section')] : [];
+  if (!sections.length) return;
+  const collapsed = ['Architecture'];
+  const title = (section) => section.querySelector(':scope > .sidebar-item-container .menu-text')?.textContent.trim() ?? '';
+  const path = (section) => { // Its title and those of the sections it is in, so that the same title in two sidebars is not confused
+    const titles = [];
+    for (let s = section; s; s = s.parentElement.closest('.sidebar-item-section')) titles.unshift(title(s));
+    return titles.join(' / ');
+  };
+  const key = 'starsim-sidebar:' + sections.map(title).join('|'); // One per sidebar (user guide, API, ...)
+  const saved = JSON.parse(localStorage.getItem(key) || '{}');
+  const setOpen = (section, open) => { // Without Bootstrap's animation
+    section.querySelector(':scope > ul.collapse')?.classList.toggle('show', open);
+    for (const toggle of section.querySelectorAll(':scope > .sidebar-item-container [data-bs-toggle="collapse"]')) {
+      toggle.classList.toggle('collapsed', !open);
+      toggle.setAttribute('aria-expanded', String(open));
+    }
+  };
+  const isOpen = (section) => section.querySelector(':scope > ul.collapse')?.classList.contains('show') ?? false;
+  const save = (all) => { // all: true or false after "Expand all" or "Collapse all", since the current page's section stays open on screen
+    const state = {};
+    for (const section of sections) state[path(section)] = typeof all === 'boolean' ? all : isOpen(section);
+    localStorage.setItem(key, JSON.stringify(state));
+  };
+
+  // Open each section as it was left (or by default), always with the current page showing
+  for (const section of sections) {
+    const p = path(section);
+    const open = section.querySelector('.sidebar-link.active') ? true : p in saved ? saved[p] : !collapsed.includes(title(section)) && isOpen(section);
+    setOpen(section, open);
+  }
+  sidebar.addEventListener('shown.bs.collapse', () => save());
+  sidebar.addEventListener('hidden.bs.collapse', () => save());
+
+  // Expand all and collapse all
+  const bar = document.createElement('div');
+  bar.className = 'sidebar-expand-all';
+  for (const [text, open] of [['Expand all', true], ['Collapse all', false]]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.addEventListener('click', () => {
+      for (const section of sections) setOpen(section, open || !!section.querySelector('.sidebar-link.active'));
+      save(open);
+    });
+    bar.append(button);
+  }
+  sidebar.querySelector('.sidebar-menu-container')?.prepend(bar);
+
+  // Where the sidebar was scrolled, if the current page is still in view there
+  const scrollKey = key + ':scroll';
+  const top = Number(sessionStorage.getItem(scrollKey));
+  if (top) {
+    sidebar.scrollTop = top;
+    const active = sidebar.querySelector('.sidebar-link.active');
+    if (active) {
+      const a = active.getBoundingClientRect(), s = sidebar.getBoundingClientRect();
+      if (a.top < s.top || a.bottom > s.bottom) active.scrollIntoView({block: 'center'});
+    }
+  }
+  window.addEventListener('pagehide', () => sessionStorage.setItem(scrollKey, sidebar.scrollTop));
+});
+</script>
+<script>
+// Tabs in a group sync by title (Python, R, Explicit), and Quarto leaves a tabset blank if it has no tab of the title chosen (e.g. Explicit in a tabset of Python and R); show its first tab instead
+function showFirstTabs() {
+  for (const tabset of document.querySelectorAll('.panel-tabset[data-group]')) {
+    const tabs = tabset.querySelectorAll(':scope > .nav-tabs > .nav-item > .nav-link');
+    if (!tabs.length || tabset.querySelector(':scope > .nav-tabs .nav-link.active')) continue;
+    tabs[0].classList.add('active');
+    document.getElementById(tabs[0].getAttribute('aria-controls'))?.classList.add('active');
+  }
+}
+window.addEventListener('pageshow', () => setTimeout(showFirstTabs, 0)); // After Quarto's own pageshow handler, which restores the saved tab (pageshow fires after load)
+document.addEventListener('click', (event) => {
+  if (event.target.closest('.panel-tabset[data-group] .nav-link')) setTimeout(showFirstTabs, 0); // After Quarto's own handler
+});
+</script>
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const toggle = window.document.createElement('button');
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", "false");
+      toggle.classList.add('top-right');
+      toggle.classList.add('quarto-color-scheme-toggle');
+      toggle.setAttribute("aria-label", "Toggle dark mode");
+      toggle.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      toggle.appendChild(i);
+      // Put the toggle in a landmark of its own, so that landmark navigation
+      // can reach it.
+      //
+      // The container is always a fresh direct child of body, and the toggle is
+      // never moved into page furniture that the theme or the author controls.
+      // The toggle is positioned against the page, so any ancestor that
+      // establishes a containing block captures it: a positioned element or a
+      // grid for position: absolute, and transform, filter, will-change or
+      // contain for position: fixed. A direct child of body has none of these
+      // to inherit, and the shift when one appears is silent and visual.
+      //
+      // ARIA says a document should have at most one banner, and axe reports a
+      // duplicate whether or not the banners carry distinct labels. So use a
+      // header when the page has no banner yet, and a named region otherwise.
+      //
+      // A header is a banner wherever it sits, unless it is inside sectioning
+      // content, so this cannot just look at the children of body: a custom
+      // page layout wraps the title block header in a plain div. An explicit
+      // role="banner" always counts.
+      const sectioning = 'article, aside, main, nav, section, [role="article"], [role="complementary"], [role="main"], [role="navigation"], [role="region"]';
+      const hasBanner = Array.from(
+        window.document.querySelectorAll('header:not([role]), [role="banner"]')
+      ).some(function(el) {
+        return el.hasAttribute("role") || el.closest(sectioning) === null;
+      });
+      const container = window.document.createElement(hasBanner ? "div" : "header");
+      if (hasBanner) {
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Toggle dark mode");
+      }
+      container.classList.add('quarto-color-scheme-toggle-container');
+      container.appendChild(toggle);
+      window.document.body.appendChild(container);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/docs\.starsim\.org");
+      const newWindowLabel = "(opens in a new tab)";
+      const newWindowNoteId = "quarto-ext-newwindow-label";
+      // Links reference one hidden label through aria-describedby, so the
+      // announcement never changes their accessible name.
+      var describeNewWindow = (link) => {
+        if (!window.document.getElementById(newWindowNoteId)) {
+          var newWindowNote = window.document.createElement("span");
+          newWindowNote.id = newWindowNoteId;
+          newWindowNote.hidden = true;
+          newWindowNote.textContent = newWindowLabel;
+          window.document.body.appendChild(newWindowNote);
+        }
+        var describedBy = (link.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+        if (!describedBy.includes(newWindowNoteId)) {
+          describedBy.push(newWindowNoteId);
+          link.setAttribute("aria-describedby", describedBy.join(" "));
+        }
+      }
+      var opensNewContext = (link) => {
+        var target = (link.getAttribute("target") || "").toLowerCase();
+        return target !== "" && !["_self", "_parent", "_top"].includes(target);
+      }
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+        if (opensNewContext(link)) {
+          describeNewWindow(link);
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<nav class="page-navigation" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+      <a href="../user_guide/populations_mixing.html" class="pagination-link" aria-label="Mixing">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">Mixing</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../user_guide.html#interventions-and-analyzers" class="pagination-link" aria-label="Interventions and analyzers">
+        <span class="nav-page-text">Interventions and analyzers</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+      &nbsp;
+    </div>   
+    <div class="nav-footer-center">
+<p>Docs built for Starsim v4.0.0 (2026-12-10).<br>© 2023–2026, Gates Foundation. All rights reserved. <a href="https://www.gatesfoundation.org/Privacy-and-Cookies-Notice">Privacy and Cookies Notice</a> | <a href="https://www.gatesfoundation.org/Terms-of-Use">Terms of Use</a></p>
+<div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/starsimhub/starsim/issues/new" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/starsimhub/starsim">
+      <i class="bi bi-github" role="img" aria-label="GitHub">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="mailto:info@starsim.org">
+      <i class="bi bi-envelope-at-fill" role="img">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://starsimhub.slack.com">
+      <i class="bi bi-slack" role="img">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://starsim.org/">
+      <i class="bi bi-globe" role="img">
+</i> 
+    </a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

@@ -1,0 +1,2465 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.12.99">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>solvers.agents – Starsim</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../api/solvers.build.html" rel="next">
+<link href="../api/library.surveillance.html" rel="prev">
+<link href="..//assets/favicon.ico" rel="icon">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e245705f882940e90beafad8d6c9ed53.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-def3cfbc858f0fdcd1fbfcb24e629d84.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e245705f882940e90beafad8d6c9ed53.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-8c3458215afd192dd3f1580ae0478cae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-363cebda63ffd2eac259654e79655474.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-8c3458215afd192dd3f1580ae0478cae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script async="" src="https://www.googletagmanager.com/gtag/js?id=G-SVDSQH04EM"></script>
+
+<script type="text/javascript">
+
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-SVDSQH04EM', { 'anonymize_ip': true});
+</script>
+
+
+<link rel="stylesheet" href="../assets/styles.css">
+<meta property="og:title" content="Starsim">
+<meta property="og:description" content="A fast, flexible disease modeling framework, from compartments to agents">
+<meta property="og:image" content="https://docs.starsim.org/assets/starsim-logo.png">
+<meta property="og:site_name" content="Starsim">
+<meta property="og:image:height" content="498">
+<meta property="og:image:width" content="2141">
+<meta name="twitter:title" content="Starsim">
+<meta name="twitter:description" content="A fast, flexible disease modeling framework, from compartments to agents">
+<meta name="twitter:image" content="https://docs.starsim.org/assets/starsim-logo.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+
+<body class="nav-sidebar floating nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          toggle.setAttribute("aria-checked", alternate ? "true" : "false");
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455).
+    // Not run on load: stylesheets are set before first paint there, and
+    // scrolling would undo the scroll to a URL fragment (#14973).
+    // The one pixel nudge keeps the reader where they were.
+    const refreshSafariScrollbar = () => {
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        const scrollY = window.scrollY;
+        window.scrollTo(0, scrollY > 0 ? scrollY - 1 : 1);
+        setTimeout(() => {
+          window.scrollTo(0, scrollY);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = false;
+    const darkModeDefault = authorPrefersDark;
+      document.querySelector('link#quarto-text-highlighting-styles.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+      document.querySelector('link#quarto-bootstrap.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      refreshSafariScrollbar();
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../assets/starsim-logo.png" alt="" class="navbar-logo light-content">
+    <img src="../assets/starsim-logo.png" alt="" class="navbar-logo dark-content">
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../index.html"> 
+<span class="menu-text">Home</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../tour.html"> 
+<span class="menu-text">Tour</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../tutorials.html"> 
+<span class="menu-text">Tutorials</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../user_guide.html"> 
+<span class="menu-text">User guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../gallery.html"> 
+<span class="menu-text">Gallery</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../whatsnew.html"> 
+<span class="menu-text">What’s new</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../contributing/index.html"> 
+<span class="menu-text">Contributing</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../api/index.html" aria-current="page"> 
+<span class="menu-text">API</span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools tools-wide">
+    <a href="https://github.com/starsimhub/starsim" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-github"></i></a>
+    <a href="mailto:info@starsim.org" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-envelope-at-fill"></i></a>
+    <a href="https://starsimhub.slack.com" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-slack"></i></a>
+    <a href="https://starsim.org" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-globe"></i></a>
+  <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../api/solvers.agents.html"><strong>Solvers</strong></a></li><li class="breadcrumb-item"><a href="../api/solvers.agents.html">agents</a></li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto" aria-label="Section">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../index.html#top" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><strong>Home</strong></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><strong>API</strong></span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-1-label"><strong>Starsim</strong></span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/analyzers.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">analyzers</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/connectors.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">connectors</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/demographics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">demographics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/diseases.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">diseases</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/distributions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">distributions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/geo.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">geo</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/interventions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">interventions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/networks.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">networks</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/people.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">people</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/products.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">products</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/results.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">results</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/run.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">run</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/settings.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">settings</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/sim.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">sim</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/strains.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">strains</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/utils.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">utils</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-2-label"><strong>Converters</strong></span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/converters.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">converters</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-3-label"><strong>Internals</strong></span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.arrays.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">arrays</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.by.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">by</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.conditions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">conditions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.dates.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">dates</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.data.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">data</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.debugtools.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">debugtools</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.dimensions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">dimensions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.display.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">display</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.dists.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">dists</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.errors.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">errors</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.expressions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">expressions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.fitting.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">fitting</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.gradients.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">gradients</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.graph.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">graph</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.loop.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">loop</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.modules.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">modules</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.parameters.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">parameters</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.progress.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">progress</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.time.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">time</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.timeline.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">timeline</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.transitions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">transitions</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-4-label"><strong>Library</strong></span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/library.diseases.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">diseases</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/library.econ.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">econ</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/library.mnch.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">mnch</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/library.networks.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">networks</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/library.surveillance.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">surveillance</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" aria-controls="quarto-sidebar-section-5" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-5-label"><strong>Solvers</strong></span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-5" aria-labelledby="quarto-sidebar-section-5-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.agents.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">agents</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.build.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">build</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.choose.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">choose</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.compartmental.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">compartmental</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.deliveries.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">deliveries</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.engine.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">engine</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.joint_states.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">joint_states</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.contact_rates.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">mixing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.particles.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">particles</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active" data-toc-expanded="99">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#starsim.solvers.agents" id="toc-starsim.solvers.agents" class="nav-link active" data-scroll-target="#starsim.solvers.agents">solvers.agents</a>
+  <ul>
+  <li><a href="#classes" id="toc-classes" class="nav-link" data-scroll-target="#classes">Classes</a>
+  <ul>
+  <li><a href="#starsim.solvers.agents.Agents" id="toc-starsim.solvers.agents.Agents" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents">Agents</a>
+  <ul class="collapse">
+  <li><a href="#attributes" id="toc-attributes" class="nav-link" data-scroll-target="#attributes">Attributes</a></li>
+  <li><a href="#methods" id="toc-methods" class="nav-link" data-scroll-target="#methods">Methods</a>
+  <ul class="collapse">
+  <li><a href="#starsim.solvers.agents.Agents.add_dist" id="toc-starsim.solvers.agents.Agents.add_dist" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.add_dist">add_dist</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.add_from_outside" id="toc-starsim.solvers.agents.Agents.add_from_outside" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.add_from_outside">add_from_outside</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.adjusted" id="toc-starsim.solvers.agents.Agents.adjusted" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.adjusted">adjusted</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.adjusted_rel" id="toc-starsim.solvers.agents.Agents.adjusted_rel" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.adjusted_rel">adjusted_rel</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.agent_dwell_mean" id="toc-starsim.solvers.agents.Agents.agent_dwell_mean" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.agent_dwell_mean">agent_dwell_mean</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.agent_values" id="toc-starsim.solvers.agents.Agents.agent_values" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.agent_values">agent_values</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.alive_counts" id="toc-starsim.solvers.agents.Agents.alive_counts" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.alive_counts">alive_counts</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.born_where" id="toc-starsim.solvers.agents.Agents.born_where" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.born_where">born_where</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.by_agent" id="toc-starsim.solvers.agents.Agents.by_agent" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.by_agent">by_agent</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.by_group" id="toc-starsim.solvers.agents.Agents.by_group" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.by_group">by_group</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.by_people" id="toc-starsim.solvers.agents.Agents.by_people" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.by_people">by_people</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.by_place" id="toc-starsim.solvers.agents.Agents.by_place" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.by_place">by_place</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.call" id="toc-starsim.solvers.agents.Agents.call" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.call">call</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.can_infect" id="toc-starsim.solvers.agents.Agents.can_infect" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.can_infect">can_infect</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.census" id="toc-starsim.solvers.agents.Agents.census" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.census">census</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.check_kept" id="toc-starsim.solvers.agents.Agents.check_kept" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.check_kept">check_kept</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.count_matrices" id="toc-starsim.solvers.agents.Agents.count_matrices" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.count_matrices">count_matrices</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.count_stocks" id="toc-starsim.solvers.agents.Agents.count_stocks" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.count_stocks">count_stocks</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.count_weighted" id="toc-starsim.solvers.agents.Agents.count_weighted" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.count_weighted">count_weighted</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.count_weights" id="toc-starsim.solvers.agents.Agents.count_weights" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.count_weights">count_weights</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.counted" id="toc-starsim.solvers.agents.Agents.counted" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.counted">counted</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.define" id="toc-starsim.solvers.agents.Agents.define" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.define">define</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.define_arrays" id="toc-starsim.solvers.agents.Agents.define_arrays" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.define_arrays">define_arrays</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.define_dists" id="toc-starsim.solvers.agents.Agents.define_dists" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.define_dists">define_dists</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.eval_for" id="toc-starsim.solvers.agents.Agents.eval_for" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.eval_for">eval_for</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.exposure" id="toc-starsim.solvers.agents.Agents.exposure" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.exposure">exposure</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.fixed_edges" id="toc-starsim.solvers.agents.Agents.fixed_edges" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.fixed_edges">fixed_edges</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.fixed_for_life" id="toc-starsim.solvers.agents.Agents.fixed_for_life" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.fixed_for_life">fixed_for_life</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.for_uids" id="toc-starsim.solvers.agents.Agents.for_uids" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.for_uids">for_uids</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.force" id="toc-starsim.solvers.agents.Agents.force" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.force">force</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.groups" id="toc-starsim.solvers.agents.Agents.groups" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.groups">groups</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.held_frac" id="toc-starsim.solvers.agents.Agents.held_frac" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.held_frac">held_frac</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.infect_now" id="toc-starsim.solvers.agents.Agents.infect_now" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.infect_now">infect_now</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.init_bookkeeping" id="toc-starsim.solvers.agents.Agents.init_bookkeeping" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.init_bookkeeping">init_bookkeeping</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.init_dwell_mods" id="toc-starsim.solvers.agents.Agents.init_dwell_mods" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.init_dwell_mods">init_dwell_mods</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.init_post" id="toc-starsim.solvers.agents.Agents.init_post" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.init_post">init_post</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.is_fixed" id="toc-starsim.solvers.agents.Agents.is_fixed" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.is_fixed">is_fixed</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.is_route_fixed" id="toc-starsim.solvers.agents.Agents.is_route_fixed" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.is_route_fixed">is_route_fixed</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.lifelong_mods" id="toc-starsim.solvers.agents.Agents.lifelong_mods" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.lifelong_mods">lifelong_mods</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.lifelong_span" id="toc-starsim.solvers.agents.Agents.lifelong_span" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.lifelong_span">lifelong_span</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.lifelong_table" id="toc-starsim.solvers.agents.Agents.lifelong_table" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.lifelong_table">lifelong_table</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.live_counts" id="toc-starsim.solvers.agents.Agents.live_counts" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.live_counts">live_counts</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.local_count" id="toc-starsim.solvers.agents.Agents.local_count" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.local_count">local_count</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.members" id="toc-starsim.solvers.agents.Agents.members" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.members">members</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.met_count" id="toc-starsim.solvers.agents.Agents.met_count" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.met_count">met_count</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.modules_changed" id="toc-starsim.solvers.agents.Agents.modules_changed" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.modules_changed">modules_changed</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.move_levels_of" id="toc-starsim.solvers.agents.Agents.move_levels_of" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.move_levels_of">move_levels_of</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.move_some" id="toc-starsim.solvers.agents.Agents.move_some" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.move_some">move_some</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.move_states" id="toc-starsim.solvers.agents.Agents.move_states" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.move_states">move_states</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.moved_groups" id="toc-starsim.solvers.agents.Agents.moved_groups" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.moved_groups">moved_groups</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.mult" id="toc-starsim.solvers.agents.Agents.mult" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.mult">mult</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.mult_raw_extra" id="toc-starsim.solvers.agents.Agents.mult_raw_extra" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.mult_raw_extra">mult_raw_extra</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.n_of" id="toc-starsim.solvers.agents.Agents.n_of" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.n_of">n_of</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.never" id="toc-starsim.solvers.agents.Agents.never" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.never">never</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.note_counter" id="toc-starsim.solvers.agents.Agents.note_counter" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.note_counter">note_counter</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.par_mods" id="toc-starsim.solvers.agents.Agents.par_mods" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.par_mods">par_mods</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.place_exposure" id="toc-starsim.solvers.agents.Agents.place_exposure" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.place_exposure">place_exposure</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.place_newcomers" id="toc-starsim.solvers.agents.Agents.place_newcomers" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.place_newcomers">place_newcomers</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.place_raw" id="toc-starsim.solvers.agents.Agents.place_raw" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.place_raw">place_raw</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.prop" id="toc-starsim.solvers.agents.Agents.prop" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.prop">prop</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.put_first" id="toc-starsim.solvers.agents.Agents.put_first" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.put_first">put_first</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.regroup" id="toc-starsim.solvers.agents.Agents.regroup" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.regroup">regroup</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.round_agents" id="toc-starsim.solvers.agents.Agents.round_agents" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.round_agents">round_agents</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.seed" id="toc-starsim.solvers.agents.Agents.seed" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.seed">seed</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.seed_dist" id="toc-starsim.solvers.agents.Agents.seed_dist" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.seed_dist">seed_dist</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.seed_ti" id="toc-starsim.solvers.agents.Agents.seed_ti" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.seed_ti">seed_ti</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.set_count" id="toc-starsim.solvers.agents.Agents.set_count" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.set_count">set_count</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.strain_raw" id="toc-starsim.solvers.agents.Agents.strain_raw" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.strain_raw">strain_raw</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.trigger" id="toc-starsim.solvers.agents.Agents.trigger" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.trigger">trigger</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.unmodified" id="toc-starsim.solvers.agents.Agents.unmodified" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.unmodified">unmodified</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.varying_dwell" id="toc-starsim.solvers.agents.Agents.varying_dwell" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.varying_dwell">varying_dwell</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.weighted_count" id="toc-starsim.solvers.agents.Agents.weighted_count" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.weighted_count">weighted_count</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.weighted_events" id="toc-starsim.solvers.agents.Agents.weighted_events" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.weighted_events">weighted_events</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.weights" id="toc-starsim.solvers.agents.Agents.weights" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.weights">weights</a></li>
+  <li><a href="#starsim.solvers.agents.Agents.wrote" id="toc-starsim.solvers.agents.Agents.wrote" class="nav-link" data-scroll-target="#starsim.solvers.agents.Agents.wrote">wrote</a></li>
+  </ul></li>
+  </ul></li>
+  </ul></li>
+  <li><a href="#functions" id="toc-functions" class="nav-link" data-scroll-target="#functions">Functions</a>
+  <ul>
+  <li><a href="#starsim.solvers.agents.agent_solver" id="toc-starsim.solvers.agents.agent_solver" class="nav-link" data-scroll-target="#starsim.solvers.agents.agent_solver">agent_solver</a></li>
+  </ul></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/starsimhub/starsim/issues/new" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../api/solvers.agents.html"><strong>Solvers</strong></a></li><li class="breadcrumb-item"><a href="../api/solvers.agents.html">agents</a></li></ol></nav></header>
+
+
+
+
+
+<section id="starsim.solvers.agents" class="level1">
+<h1>solvers.agents</h1>
+<p><a href="../api/solvers.agents.html#starsim.solvers.agents" title="0"><code>solvers.agents</code></a></p>
+<p>Not for the user: the agent engine: a declared model run as agents (<code>abm</code>)</p>
+<p>Its parts are in <code>agents_expressions.py</code> (expressions), <code>agents_moving.py</code> (moves), <code>agents_stepping.py</code> (the step), <code>agents_branching.py</code> (branching processes), and <code>agents_transmission.py</code> (transmission, and <code>Transmission</code>, which diseases written as code use too).</p>
+<p>Used with: agents; declared and coded modules</p>
+<section id="classes" class="level2">
+<h2 class="anchored" data-anchor-id="classes">Classes</h2>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents">Agents</a></td>
+<td>Runs a graph as agents</td>
+</tr>
+</tbody>
+</table>
+<section id="starsim.solvers.agents.Agents" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.solvers.agents.Agents">Agents</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L106-L1569" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.<span class="fu">Agents</span>(module, sim, <span class="va">solver</span><span class="op">=</span><span class="va">None</span>, <span class="va">graph</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Runs a graph as agents</p>
+<p>It exists so that a declared model can run with individuals, for what compartments cannot hold.</p>
+<p>Each state that holds people is a boolean array over agents. A dwell time is sampled when an agent enters a state and the exit is scheduled; rates that depend on the state of the model are drawn each step, with competing rates out of one state resolved in a single draw; and contact-mediated transitions are drawn over the sim’s networks. States that are not people stay plain counts.</p>
+<section id="attributes" class="level4">
+<h4 class="anchored" data-anchor-id="attributes">Attributes</h4>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.n_slots">n_slots</a></td>
+<td>The length of the arrays of people (the agents made, and room for more), by UID</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.scale">scale</a></td>
+<td>The number of people each agent stands for</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.total_pop">total_pop</a></td>
+<td>The number of people the agents stand for now: with dynamic rescaling (<code>ss.solvers.abm(rescale=True)</code>), each agent starts as one person, so a number of people to seed (init_n=) is a number of agents</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="methods" class="level4">
+<h4 class="anchored" data-anchor-id="methods">Methods</h4>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.add_dist">add_dist</a></td>
+<td>A distribution the engine draws from, registered on its module so the sim initializes it</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.add_from_outside">add_from_outside</a></td>
+<td>Make <code>k</code> agents in a state (<code>ss.move()</code> from outside the model), and in each other disease’s first state: in places drawn by the place’s split, and at the other levels as people born (<code>newborn</code>) or arriving are</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.adjusted">adjusted</a></td>
+<td>The multiplier on a transition for each agent, from the multipliers by level of the stratifications (a strain’s) (1 if there is none), and their susceptibility if it is an acquisition that is not contact-mediated (see <code>transmit()</code> for those)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.adjusted_rel">adjusted_rel</a></td>
+<td>The multiplier on rel_trans or rel_sus for each agent (by UID), for those in a state that has the dimension</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.agent_dwell_mean">agent_dwell_mean</a></td>
+<td>The mean of a dwell time whose distribution has parameters by group (see <code>varying_dwell()</code>), for each of some agents: worked out once for each set of values, e.g.&nbsp;each age group</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.agent_values">agent_values</a></td>
+<td>A parameter of a distribution with a value for each group, as a function the distribution calls for the agents it draws for</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.alive_counts">alive_counts</a></td>
+<td>The number of agents alive now, by group: kept from the last census, with those made since</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.born_where">born_where</a></td>
+<td>The states that newborns made by code (<a href="../api/demographics.html#starsim.demographics.Births" title="0"><code>ss.Births</code></a>, <a href="../api/demographics.html#starsim.demographics.Pregnancy" title="0"><code>ss.Pregnancy</code></a>) start in: those of the disease’s own births, which yield to the sim’s (see <code>ss.solvers.build.init_flows()</code>), in their proportions</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.by_agent">by_agent</a></td>
+<td>A value for each level of a dimension, for some agents; sex needs no stratification, since it is people.female (the first level is women)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.by_group">by_group</a></td>
+<td>A value for each level of a dimension becomes a value for each of the agents being evaluated (or for each group, when rates are being worked out by group)</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.by_people">by_people</a></td>
+<td>A value read from each person’s own properties (see <code>ss.by.lookup()</code>), for the agents being evaluated (or for <code>uids</code>): looked up for those agents alone, since often few are asked for (e.g.&nbsp;those entering a state), or, for a value by sex, from a table kept for the run</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.by_place">by_place</a></td>
+<td>Numbers by group as numbers by place, or None if a group does not say where its people are (when it leaves out the dimension of places)</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.call">call</a></td>
+<td>As <code>Engine.call()</code>; a function of the sim may give one value per living agent (as <code>sim.people.age</code> does), which is put in place by UID</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.can_infect">can_infect</a></td>
+<td>Whether a transmission can infect each agent (or the people of each group, without <code>uids</code>): over its routes, a coefficient above 0 in a direction whose susceptible side is theirs</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.census">census</a></td>
+<td>Count the agents in each state of people, by group, and list those in some of the states: one pass over the agents (threaded for a large population)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.check_kept">check_kept</a></td>
+<td>The values kept for the run (see <code>is_route_fixed()</code>) are worked out again once a parameter is set (by an intervention, say, or between <code>sim.run(until=)</code> and <code>sim.run()</code>)</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.count_matrices">count_matrices</a></td>
+<td>The contact matrices that act on a count, as agents use them: over the model’s own groups (see <a href="../api/solvers.contact_rates.html#starsim.solvers.contact_rates.ContactRates.init_pools" title="0"><code>ss.solvers.ContactRates.init_pools()</code></a>)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.count_stocks">count_stocks</a></td>
+<td>As for the other engines (see <code>Engine.count_stocks()</code>), with the number in each state of people as it has been kept since the last census (see <code>census()</code>)</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.count_weighted">count_weighted</a></td>
+<td>A weighted count (<code>(ss.by(biting=w)*I).n</code>, <code>A.n_infectious</code>): each agent in the states counted by its weight (and infectiousness), in the same place, as <code>local_count()</code> gives it</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.count_weights">count_weights</a></td>
+<td>What each agent in a state counts as in a count: its own weight, if agents differ, times its weight (and infectiousness) in a weighted count</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.counted">counted</a></td>
+<td>The number in a state of people now, by the group it is counted in (see <code>stock()</code>)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.define">define</a></td>
+<td>Create the per-agent states and the distributions</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.define_arrays">define_arrays</a></td>
+<td>The arrays of each agent the engine keeps on the module: each state, and the times that something reads (of entering a state, of</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.define_dists">define_dists</a></td>
+<td>The engine’s distributions, each called at most once a step: for the start, each state’s branches and exits, each transition’s destinations, the delays and transfers, the people added, and the attributes</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.eval_for">eval_for</a></td>
+<td>Evaluate an expression for some agents: a scalar or one value per agent</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.exposure">exposure</a></td>
+<td>Under homogeneous mixing: the infectiousness-weighted fraction of people in the state</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.fixed_edges">fixed_edges</a></td>
+<td>Cumulative probabilities (one row for each, then each agent: see dest_edges() and branch_edges()) for some agents: if they depend only</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.fixed_for_life">fixed_for_life</a></td>
+<td>Whether a value by people’s properties is the same for each person for the whole run: by sex alone, with values that do not change in time</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.for_uids">for_uids</a></td>
+<td>Within <code>eval_for()</code>, a value for each agent in the population (e.g.&nbsp;a parameter modified for some people) is taken for the agents being evaluated, so it combines with the rest of the expression</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.force">force</a></td>
+<td>Move agents who are in a state a transition leaves from (or in <code>srcs</code>) to a state, counted in the transition’s flow if there is one (as when a treatment cures), with its change of level; dated at the step’s start, or at <code>ti</code>. Returns the uids moved (fewer than given if its capacity is full)</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.groups">groups</a></td>
+<td>The group of each agent; given a state, the group they are counted in while in it (which leaves out the dimensions the state does not have)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.held_frac">held_frac</a></td>
+<td>The fraction holding a product (<code>itn.held_frac</code>): the fraction of the agents in the same place who hold it, each by the protection they have left (or a function of the time since delivery)</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.infect_now">infect_now</a></td>
+<td>Infect some agents now, from code (<a href="../api/diseases.html#starsim.diseases.Disease.infect" title="0"><code>ss.Disease.infect()</code></a>): those in the first state, along its first transmission (with the strain given), counted in its flow, dated as infections are (at the step’s end, the next time point), and logged as seeds</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.init_bookkeeping">init_bookkeeping</a></td>
+<td>The engine’s attributes as a run starts, including those that its parts (the mixins) read and that are set later (in define(), or by the engine as it runs), each with its value until then</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.init_dwell_mods">init_dwell_mods</a></td>
+<td>See <code>Engine.init_dwell_mods()</code>; and the distributions each set= draws from, before the sim initializes the distributions</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.init_post">init_post</a></td>
+<td>Sample the agents into the states</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.is_fixed">is_fixed</a></td>
+<td>Whether a value (an expression of parameters, or a condition) is the same for each person for the whole run, so it can be worked out for</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.is_route_fixed">is_route_fixed</a></td>
+<td>Whether a coefficient of a transmission has the same value on each route for the whole run, so <code>route_beta()</code> keeps it: as <code>is_fixed()</code>,</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.lifelong_mods">lifelong_mods</a></td>
+<td>Whether modifiers only say who a quantity is for, by something that never changes (e.g.&nbsp;a transition with <code>who=ss.person.female</code>), so each person’s multiplier stays the same for the whole run</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.lifelong_span">lifelong_span</a></td>
+<td>The agents (by UID, as start and stop) whose values in a table kept for the run (see lifelong_table()) are to be worked out, if it is read for <code>uids</code> (everyone if None): those made since, and the room for more if the arrays have grown; None if none are</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.lifelong_table">lifelong_table</a></td>
+<td>Values for everyone, by UID, kept for the run (see fixed_for_life()), from <code>values(uids)</code>. The arrays have room for agents not yet made, whose</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.live_counts">live_counts</a></td>
+<td>The number of agents in each state of people now, by group (not collapsed): kept from the last census (with any changes of group since: see <code>moved_groups()</code>), or counted again</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.local_count">local_count</a></td>
+<td>The number in some states as a rate reads it, for each agent (or, for the counts, each group: see <code>Compartmental._for_counts()</code>): of people, in the same place; of a count that is not people, at their own level of its dimensions (see <code>Compartmental.local_count()</code>)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.members">members</a></td>
+<td>The agents in a state, as UIDs</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.met_count">met_count</a></td>
+<td>The number of people in some states met through the contact matrices: from the agents in each group (counted by their weight, and in a weighted count by theirs in it), as for a compartmental run (see <a href="../api/solvers.contact_rates.html#starsim.solvers.contact_rates.ContactRates.exposure" title="0"><code>ss.solvers.ContactRates.exposure()</code></a>)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.modules_changed">modules_changed</a></td>
+<td>A module was added during the run (see <a href="../api/sim.html#starsim.sim.Sim.add_module" title="0"><code>ss.Sim.add_module()</code></a>): the coefficients kept for the run are worked out again</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.move_levels_of">move_levels_of</a></td>
+<td>The change of level of a transition with <code>move=</code> or <code>increment=</code>, for the agents it takes to a state</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.move_some">move_some</a></td>
+<td>A one-off move from code (<code>ss.move()</code>): a fraction <code>p</code> of the agents in some states (or <code>n</code> people, as a whole number of agents,</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.move_states">move_states</a></td>
+<td>Move the agents who are in some states to a state: along a transition (see <code>force()</code>), or along none, as a one-off move, dated at the step’s start (or at <code>ti</code>); returns those moved</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.moved_groups">moved_groups</a></td>
+<td>Some agents’ groups have changed by themselves (e.g.&nbsp;they reached the next age group: see <a href="../api/internals.dimensions.html#starsim.internals.dimensions.Groups.regrouped" title="0"><code>ss.internals.dimensions.Groups.regrouped()</code></a>): move them between the counts kept by group</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.mult">mult</a></td>
+<td>The multiplier on a quantity for some agents, from its modifiers</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.mult_raw_extra">mult_raw_extra</a></td>
+<td>Whether mult_raw() has a multiplier on a kind of quantity other than its modifiers: the multipliers by level of the stratifications (a strain’s)</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.n_of">n_of</a></td>
+<td>The number of people some agents stand for, before the population scale: their number, or, if agents are weighted (<code>people.scale</code>), the sum of their weights</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.never">never</a></td>
+<td>Whether a rate out of a state is 0 for everyone for the whole run (a factor that is a number or a parameter of 0, with no modifiers),</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.note_counter">note_counter</a></td>
+<td>Agents add to each person’s own value, so a counter’s levels need not be one apart (see <code>Compartmental.note_counter()</code>)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.par_mods">par_mods</a></td>
+<td>The modifiers on a module parameter (none for a literal value, or one with no name)</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.place_exposure">place_exposure</a></td>
+<td>The exposure in each place, from the infectiousness there (<code>num</code>), as <code>exposure()</code> gives it: for each group, or for the agents the rate is being worked out for</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.place_newcomers">place_newcomers</a></td>
+<td>Put agents made by other modules since the last step (e.g.&nbsp;born of <a href="../api/demographics.html#starsim.demographics.Births" title="0"><code>ss.Births</code></a> or <a href="../api/demographics.html#starsim.demographics.Pregnancy" title="0"><code>ss.Pregnancy</code></a>), who are in no state, in the first state</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.place_raw">place_raw</a></td>
+<td>The place of each agent, as an array indexed by UID</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.prop">prop</a></td>
+<td>A property of people or a condition, in a rate (see <code>ss.internals.expressions.Prop</code>): its value for each agent being evaluated, as it was when first asked for in the step</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.put_first">put_first</a></td>
+<td>Put some agents in the first state, and in no other (e.g.&nbsp;fetuses made after the start, whose states would otherwise be their arrays’ defaults)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.regroup">regroup</a></td>
+<td>The groups of some agents (or of anyone, if uids is None) have changed: if any of them are in a state, the counts by group are taken again when next needed</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.round_agents">round_agents</a></td>
+<td>A number of people as a whole number of agents, rounded at random, so that a fraction of one moves on average what it stands for (e.g.&nbsp;0.3 people a day)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.seed">seed</a></td>
+<td>Seed some agents who are in the first state: put them where a new infection puts them, the destinations of the first</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.seed_dist">seed_dist</a></td>
+<td>As agents, an init_prev that chooses who starts infected one by one: a function of the sim (and the agents), or <code>ss.by</code> over a property of people that is not a dimension</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.seed_ti">seed_ti</a></td>
+<td>The time of entering a state for someone put in it at the start: as if they had entered it in the step before the</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.set_count">set_count</a></td>
+<td>Set the number in a state that is not people, keeping its split between groups</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.strain_raw">strain_raw</a></td>
+<td>The strain each agent carries, as an array indexed by UID</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.trigger">trigger</a></td>
+<td>A transition triggered by the outcome of a delivery (see <code>ss.solvers.deliveries.trigger_moves()</code>): those it was delivered to (<code>sel</code>, as uids or a mask) who are in</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.unmodified">unmodified</a></td>
+<td>Whether a branch (or one destination of a transition) has no modifiers and no multipliers by level of the stratifications</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.varying_dwell">varying_dwell</a></td>
+<td>A dwell time whose distribution has parameters with a value for each group (<code>ss.by</code>): the parameters are looked up for each agent, and one draw is made (see <code>Compartmental.varying_dwell()</code>)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.weighted_count">weighted_count</a></td>
+<td>As <code>counted()</code>, with each agent counted by its weight (<code>people.scale</code>)</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.weighted_events">weighted_events</a></td>
+<td>An outcome weighted per person (e.g.&nbsp;years of life lost by each person’s age): the weight of each person who went through the transition this step, summed by group</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.solvers.agents.Agents.weights">weights</a></td>
+<td>The number of people each of some agents stands for relative to the others (<code>people.scale</code>), or None if every agent stands for the same number</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.Agents.wrote">wrote</a></td>
+<td>Some agents have been put in a state of people, or taken out of it, by anything (see <code>ss.BoolArr</code>): keep its count by group (each counted once)</td>
+</tr>
+</tbody>
+</table>
+<section id="starsim.solvers.agents.Agents.add_dist" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.add_dist">add_dist</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L821-L826" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">add_dist</span>(key, dist)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A distribution the engine draws from, registered on its module so the sim initializes it</p>
+</section>
+<section id="starsim.solvers.agents.Agents.add_from_outside" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.add_from_outside">add_from_outside</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L638-L644" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">add_from_outside</span>(dst, k, newborn)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Make <code>k</code> agents in a state (<code>ss.move()</code> from outside the model), and in each other disease’s first state: in places drawn by the place’s split, and at the other levels as people born (<code>newborn</code>) or arriving are</p>
+</section>
+<section id="starsim.solvers.agents.Agents.adjusted" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.adjusted">adjusted</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L452-L464" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">adjusted</span>(name, uids)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The multiplier on a transition for each agent, from the multipliers by level of the stratifications (a strain’s) (1 if there is none), and their susceptibility if it is an acquisition that is not contact-mediated (see <code>transmit()</code> for those)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.adjusted_rel" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.adjusted_rel">adjusted_rel</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L476-L488" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">adjusted_rel</span>(kind, <span class="va">state</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The multiplier on rel_trans or rel_sus for each agent (by UID), for those in a state that has the dimension</p>
+</section>
+<section id="starsim.solvers.agents.Agents.agent_dwell_mean" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.agent_dwell_mean">agent_dwell_mean</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L810-L819" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">agent_dwell_mean</span>(name, uids)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The mean of a dwell time whose distribution has parameters by group (see <code>varying_dwell()</code>), for each of some agents: worked out once for each set of values, e.g.&nbsp;each age group</p>
+</section>
+<section id="starsim.solvers.agents.Agents.agent_values" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.agent_values">agent_values</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1367-L1372" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">agent_values</span>(by)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A parameter of a distribution with a value for each group, as a function the distribution calls for the agents it draws for</p>
+</section>
+<section id="starsim.solvers.agents.Agents.alive_counts" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.alive_counts">alive_counts</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1064-L1074" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">alive_counts</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The number of agents alive now, by group: kept from the last census, with those made since</p>
+</section>
+<section id="starsim.solvers.agents.Agents.born_where" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.born_where">born_where</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L959-L968" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">born_where</span>(uids)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The states that newborns made by code (<a href="../api/demographics.html#starsim.demographics.Births" title="0"><code>ss.Births</code></a>, <a href="../api/demographics.html#starsim.demographics.Pregnancy" title="0"><code>ss.Pregnancy</code></a>) start in: those of the disease’s own births, which yield to the sim’s (see <code>ss.solvers.build.init_flows()</code>), in their proportions</p>
+</section>
+<section id="starsim.solvers.agents.Agents.by_agent" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.by_agent">by_agent</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1347-L1365" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">by_agent</span>(by, uids)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A value for each level of a dimension, for some agents; sex needs no stratification, since it is people.female (the first level is women)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.by_group" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.by_group">by_group</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1341-L1345" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">by_group</span>(by)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A value for each level of a dimension becomes a value for each of the agents being evaluated (or for each group, when rates are being worked out by group)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.by_people" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.by_people">by_people</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1374-L1385" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">by_people</span>(by, <span class="va">uids</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A value read from each person’s own properties (see <code>ss.by.lookup()</code>), for the agents being evaluated (or for <code>uids</code>): looked up for those agents alone, since often few are asked for (e.g.&nbsp;those entering a state), or, for a value by sex, from a table kept for the run</p>
+</section>
+<section id="starsim.solvers.agents.Agents.by_place" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.by_place">by_place</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1090-L1095" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">by_place</span>(vals)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Numbers by group as numbers by place, or None if a group does not say where its people are (when it leaves out the dimension of places)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.call" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.call">call</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1318-L1339" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">call</span>(func, <span class="va">p</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>As <code>Engine.call()</code>; a function of the sim may give one value per living agent (as <code>sim.people.age</code> does), which is put in place by UID</p>
+</section>
+<section id="starsim.solvers.agents.Agents.can_infect" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.can_infect">can_infect</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L778-L800" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">can_infect</span>(tr, <span class="va">uids</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Whether a transmission can infect each agent (or the people of each group, without <code>uids</code>): over its routes, a coefficient above 0 in a direction whose susceptible side is theirs</p>
+</section>
+<section id="starsim.solvers.agents.Agents.census" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.census">census</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L985-L1008" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">census</span>(<span class="va">want</span><span class="op">=</span>())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Count the agents in each state of people, by group, and list those in some of the states: one pass over the agents (threaded for a large population)</p>
+<p>The counts are then kept up to date as agents enter and leave the states, whatever moves them (see <code>wrote()</code>), so they are counted again only when their groups change (see <code>regroup()</code>).</p>
+<section id="parameters" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters">Parameters</h6>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 10%">
+<col style="width: 19%">
+<col style="width: 54%">
+<col style="width: 13%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>want</td>
+<td><code>list</code></td>
+<td>the names of the states whose agents to list</td>
+<td><code>()</code></td>
+</tr>
+</tbody>
+</table>
+<p>Returns a dict of the agents in each state in <code>want</code>.</p>
+</section>
+</section>
+<section id="starsim.solvers.agents.Agents.check_kept" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.check_kept">check_kept</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1436-L1444" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">check_kept</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The values kept for the run (see <code>is_route_fixed()</code>) are worked out again once a parameter is set (by an intervention, say, or between <code>sim.run(until=)</code> and <code>sim.run()</code>)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.count_matrices" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.count_matrices">count_matrices</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1219-L1227" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb18"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">count_matrices</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The contact matrices that act on a count, as agents use them: over the model’s own groups (see <a href="../api/solvers.contact_rates.html#starsim.solvers.contact_rates.ContactRates.init_pools" title="0"><code>ss.solvers.ContactRates.init_pools()</code></a>)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.count_stocks" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.count_stocks">count_stocks</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1097-L1112" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb19"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">count_stocks</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>As for the other engines (see <code>Engine.count_stocks()</code>), with the number in each state of people as it has been kept since the last census (see <code>census()</code>)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.count_weighted" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.count_weighted">count_weighted</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1244-L1261" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">count_weighted</span>(states, expr)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A weighted count (<code>(ss.by(biting=w)*I).n</code>, <code>A.n_infectious</code>): each agent in the states counted by its weight (and infectiousness), in the same place, as <code>local_count()</code> gives it</p>
+</section>
+<section id="starsim.solvers.agents.Agents.count_weights" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.count_weights">count_weights</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1263-L1274" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">count_weights</span>(expr, state, uids)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>What each agent in a state counts as in a count: its own weight, if agents differ, times its weight (and infectiousness) in a weighted count</p>
+</section>
+<section id="starsim.solvers.agents.Agents.counted" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.counted">counted</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1076-L1081" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb22"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">counted</span>(state)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The number in a state of people now, by the group it is counted in (see <code>stock()</code>)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.define" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.define">define</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L120-L134" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">define</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Create the per-agent states and the distributions</p>
+</section>
+<section id="starsim.solvers.agents.Agents.define_arrays" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.define_arrays">define_arrays</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L136-L232" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">define_arrays</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The arrays of each agent the engine keeps on the module: each state, and the times that something reads (of entering a state, of leaving one, of a scheduled exit, of a delay after an event), the attributes, and the states that are counts; returns the rates out of each state</p>
+</section>
+<section id="starsim.solvers.agents.Agents.define_dists" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.define_dists">define_dists</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L234-L333" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb25"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">define_dists</span>(hazards)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The engine’s distributions, each called at most once a step: for the start, each state’s branches and exits, each transition’s destinations, the delays and transfers, the people added, and the attributes</p>
+</section>
+<section id="starsim.solvers.agents.Agents.eval_for" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.eval_for">eval_for</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1563-L1569" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb26"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">eval_for</span>(expr, uids)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Evaluate an expression for some agents: a scalar or one value per agent</p>
+</section>
+<section id="starsim.solvers.agents.Agents.exposure" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.exposure">exposure</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1145-L1176" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb27"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">exposure</span>(state)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Under homogeneous mixing: the infectiousness-weighted fraction of people in the state</p>
+</section>
+<section id="starsim.solvers.agents.Agents.fixed_edges" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.fixed_edges">fixed_edges</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1481-L1488" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb28"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">fixed_edges</span>(key, fixed, edges, uids)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Cumulative probabilities (one row for each, then each agent: see dest_edges() and branch_edges()) for some agents: if they depend only on fixed values (<code>fixed</code>, see is_fixed()), from a table for everyone kept for the run, else from <code>edges(uids)</code></p>
+</section>
+<section id="starsim.solvers.agents.Agents.fixed_for_life" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.fixed_for_life">fixed_for_life</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1387-L1392" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb29"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">fixed_for_life</span>(by)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Whether a value by people’s properties is the same for each person for the whole run: by sex alone, with values that do not change in time</p>
+</section>
+<section id="starsim.solvers.agents.Agents.for_uids" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.for_uids">for_uids</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1557-L1561" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb30"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">for_uids</span>(val)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Within <code>eval_for()</code>, a value for each agent in the population (e.g.&nbsp;a parameter modified for some people) is taken for the agents being evaluated, so it combines with the rest of the expression</p>
+</section>
+<section id="starsim.solvers.agents.Agents.force" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.force">force</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L523-L546" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb31"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">force</span>(uids, tr, dst, <span class="va">srcs</span><span class="op">=</span><span class="va">None</span>, <span class="va">ti</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Move agents who are in a state a transition leaves from (or in <code>srcs</code>) to a state, counted in the transition’s flow if there is one (as when a treatment cures), with its change of level; dated at the step’s start, or at <code>ti</code>. Returns the uids moved (fewer than given if its capacity is full)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.groups" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.groups">groups</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L434-L437" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb32"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">groups</span>(uids, <span class="va">state</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The group of each agent; given a state, the group they are counted in while in it (which leaves out the dimensions the state does not have)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.held_frac" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.held_frac">held_frac</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1276-L1295" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb33"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">held_frac</span>(expr)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The fraction holding a product (<code>itn.held_frac</code>): the fraction of the agents in the same place who hold it, each by the protection they have left (or a function of the time since delivery)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.infect_now" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.infect_now">infect_now</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L836-L858" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb34"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">infect_now</span>(uids, <span class="va">strain</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Infect some agents now, from code (<a href="../api/diseases.html#starsim.diseases.Disease.infect" title="0"><code>ss.Disease.infect()</code></a>): those in the first state, along its first transmission (with the strain given), counted in its flow, dated as infections are (at the step’s end, the next time point), and logged as seeds</p>
+</section>
+<section id="starsim.solvers.agents.Agents.init_bookkeeping" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.init_bookkeeping">init_bookkeeping</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L335-L402" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb35"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">init_bookkeeping</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The engine’s attributes as a run starts, including those that its parts (the mixins) read and that are set later (in define(), or by the engine as it runs), each with its value until then</p>
+</section>
+<section id="starsim.solvers.agents.Agents.init_dwell_mods" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.init_dwell_mods">init_dwell_mods</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L828-L834" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb36"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">init_dwell_mods</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>See <code>Engine.init_dwell_mods()</code>; and the distributions each set= draws from, before the sim initializes the distributions</p>
+</section>
+<section id="starsim.solvers.agents.Agents.init_post" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.init_post">init_post</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L656-L757" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb37"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">init_post</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Sample the agents into the states</p>
+</section>
+<section id="starsim.solvers.agents.Agents.is_fixed" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.is_fixed">is_fixed</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1410-L1434" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb38"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">is_fixed</span>(x)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Whether a value (an expression of parameters, or a condition) is the same for each person for the whole run, so it can be worked out for everyone once (see fixed_edges()): numbers, parameters with no modifiers whose values are numbers or values by sex (see fixed_for_life()), and conditions on sex</p>
+</section>
+<section id="starsim.solvers.agents.Agents.is_route_fixed" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.is_route_fixed">is_route_fixed</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1451-L1479" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb39"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">is_route_fixed</span>(x)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Whether a coefficient of a transmission has the same value on each route for the whole run, so <code>route_beta()</code> keeps it: as <code>is_fixed()</code>, with a value by route (a dict by network name) or by direction (<code>ss.peract</code>) of such values, and rates and durations of numbers</p>
+</section>
+<section id="starsim.solvers.agents.Agents.lifelong_mods" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.lifelong_mods">lifelong_mods</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L494-L496" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb40"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb40-1"><a href="#cb40-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">lifelong_mods</span>(mods)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Whether modifiers only say who a quantity is for, by something that never changes (e.g.&nbsp;a transition with <code>who=ss.person.female</code>), so each person’s multiplier stays the same for the whole run</p>
+</section>
+<section id="starsim.solvers.agents.Agents.lifelong_span" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.lifelong_span">lifelong_span</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1513-L1522" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb41"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">lifelong_span</span>(key, vals, <span class="va">uids</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The agents (by UID, as start and stop) whose values in a table kept for the run (see lifelong_table()) are to be worked out, if it is read for <code>uids</code> (everyone if None): those made since, and the room for more if the arrays have grown; None if none are</p>
+</section>
+<section id="starsim.solvers.agents.Agents.lifelong_table" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.lifelong_table">lifelong_table</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1494-L1511" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb42"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb42-1"><a href="#cb42-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">lifelong_table</span>(key, values, <span class="va">uids</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Values for everyone, by UID, kept for the run (see fixed_for_life()), from <code>values(uids)</code>. The arrays have room for agents not yet made, whose values (e.g.&nbsp;their sex) are not known until they are, so those of agents made since are worked out when they are needed: when the table is read for them (<code>uids</code>, or everyone if None)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.live_counts" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.live_counts">live_counts</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1057-L1062" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb43"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">live_counts</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The number of agents in each state of people now, by group (not collapsed): kept from the last census (with any changes of group since: see <code>moved_groups()</code>), or counted again</p>
+</section>
+<section id="starsim.solvers.agents.Agents.local_count" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.local_count">local_count</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1193-L1217" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb44"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">local_count</span>(states)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The number in some states as a rate reads it, for each agent (or, for the counts, each group: see <code>Compartmental._for_counts()</code>): of people, in the same place; of a count that is not people, at their own level of its dimensions (see <code>Compartmental.local_count()</code>)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.members" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.members">members</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L466-L474" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb45"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">members</span>(state)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The agents in a state, as UIDs</p>
+<p>Read from the state’s array directly rather than through the living agents (<code>.uids</code>), which is several times faster for a large population: anyone who has died has already left every state (see <code>die()</code>).</p>
+</section>
+<section id="starsim.solvers.agents.Agents.met_count" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.met_count">met_count</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1229-L1242" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb46"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb46-1"><a href="#cb46-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">met_count</span>(states, expr)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The number of people in some states met through the contact matrices: from the agents in each group (counted by their weight, and in a weighted count by theirs in it), as for a compartmental run (see <a href="../api/solvers.contact_rates.html#starsim.solvers.contact_rates.ContactRates.exposure" title="0"><code>ss.solvers.ContactRates.exposure()</code></a>)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.modules_changed" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.modules_changed">modules_changed</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1446-L1449" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb47"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb47-1"><a href="#cb47-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">modules_changed</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A module was added during the run (see <a href="../api/sim.html#starsim.sim.Sim.add_module" title="0"><code>ss.Sim.add_module()</code></a>): the coefficients kept for the run are worked out again</p>
+</section>
+<section id="starsim.solvers.agents.Agents.move_levels_of" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.move_levels_of">move_levels_of</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L509-L521" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb48"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">move_levels_of</span>(tr, dst, uids)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The change of level of a transition with <code>move=</code> or <code>increment=</code>, for the agents it takes to a state</p>
+</section>
+<section id="starsim.solvers.agents.Agents.move_some" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.move_some">move_some</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L595-L631" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb49"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb49-1"><a href="#cb49-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">move_some</span>(</span>
+<span id="cb49-2"><a href="#cb49-2" aria-hidden="true" tabindex="-1"></a>    srcs,</span>
+<span id="cb49-3"><a href="#cb49-3" aria-hidden="true" tabindex="-1"></a>    dst,</span>
+<span id="cb49-4"><a href="#cb49-4" aria-hidden="true" tabindex="-1"></a>    <span class="va">p</span><span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb49-5"><a href="#cb49-5" aria-hidden="true" tabindex="-1"></a>    <span class="va">n</span><span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb49-6"><a href="#cb49-6" aria-hidden="true" tabindex="-1"></a>    <span class="va">uids</span><span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb49-7"><a href="#cb49-7" aria-hidden="true" tabindex="-1"></a>    <span class="va">where</span><span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb49-8"><a href="#cb49-8" aria-hidden="true" tabindex="-1"></a>    <span class="va">outside</span><span class="op">=</span><span class="va">None</span>,</span>
+<span id="cb49-9"><a href="#cb49-9" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A one-off move from code (<code>ss.move()</code>): a fraction <code>p</code> of the agents in some states (or <code>n</code> people, as a whole number of agents, rounded at random; or of <code>uids</code>, those given; or of those for whom <code>where</code> holds), chosen at random, to a state; or to and from outside the model (<code>dst</code> or <code>srcs</code> empty, and for people, <code>outside</code>: ‘dead’ and ‘outside’, or ‘unborn’ and ‘outside’), as agents who die (or leave) at the end of the step, or are made now; returns the number of people moved</p>
+</section>
+<section id="starsim.solvers.agents.Agents.move_states" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.move_states">move_states</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L569-L593" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb50"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb50-1"><a href="#cb50-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">move_states</span>(uids, srcs, dst, <span class="va">tr</span><span class="op">=</span><span class="va">None</span>, <span class="va">ti</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Move the agents who are in some states to a state: along a transition (see <code>force()</code>), or along none, as a one-off move, dated at the step’s start (or at <code>ti</code>); returns those moved</p>
+</section>
+<section id="starsim.solvers.agents.Agents.moved_groups" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.moved_groups">moved_groups</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1041-L1055" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb51"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb51-1"><a href="#cb51-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">moved_groups</span>(uids, before, after)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Some agents’ groups have changed by themselves (e.g.&nbsp;they reached the next age group: see <a href="../api/internals.dimensions.html#starsim.internals.dimensions.Groups.regrouped" title="0"><code>ss.internals.dimensions.Groups.regrouped()</code></a>): move them between the counts kept by group</p>
+</section>
+<section id="starsim.solvers.agents.Agents.mult" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.mult">mult</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L498-L507" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb52"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb52-1"><a href="#cb52-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">mult</span>(kind, name, uids)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The multiplier on a quantity for some agents, from its modifiers</p>
+</section>
+<section id="starsim.solvers.agents.Agents.mult_raw_extra" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.mult_raw_extra">mult_raw_extra</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L490-L492" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb53"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb53-1"><a href="#cb53-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">mult_raw_extra</span>(kind)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Whether mult_raw() has a multiplier on a kind of quantity other than its modifiers: the multipliers by level of the stratifications (a strain’s)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.n_of" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.n_of">n_of</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L444-L446" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb54"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb54-1"><a href="#cb54-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">n_of</span>(uids)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The number of people some agents stand for, before the population scale: their number, or, if agents are weighted (<code>people.scale</code>), the sum of their weights</p>
+</section>
+<section id="starsim.solvers.agents.Agents.never" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.never">never</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1394-L1408" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb55"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb55-1"><a href="#cb55-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">never</span>(tr)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Whether a rate out of a state is 0 for everyone for the whole run (a factor that is a number or a parameter of 0, with no modifiers), so it moves nobody: it is not drawn, as for a transition with no driver, and declaring it leaves the draws of the others as they were</p>
+</section>
+<section id="starsim.solvers.agents.Agents.note_counter" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.note_counter">note_counter</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1297-L1299" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb56"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb56-1"><a href="#cb56-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">note_counter</span>(strat, what)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Agents add to each person’s own value, so a counter’s levels need not be one apart (see <code>Compartmental.note_counter()</code>)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.par_mods" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.par_mods">par_mods</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L425-L427" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb57"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb57-1"><a href="#cb57-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">par_mods</span>(p)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The modifiers on a module parameter (none for a literal value, or one with no name)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.place_exposure" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.place_exposure">place_exposure</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1178-L1187" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb58"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb58-1"><a href="#cb58-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">place_exposure</span>(num, places, n_places)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The exposure in each place, from the infectiousness there (<code>num</code>), as <code>exposure()</code> gives it: for each group, or for the agents the rate is being worked out for</p>
+</section>
+<section id="starsim.solvers.agents.Agents.place_newcomers" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.place_newcomers">place_newcomers</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L925-L957" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb59"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb59-1"><a href="#cb59-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">place_newcomers</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Put agents made by other modules since the last step (e.g.&nbsp;born of <a href="../api/demographics.html#starsim.demographics.Births" title="0"><code>ss.Births</code></a> or <a href="../api/demographics.html#starsim.demographics.Pregnancy" title="0"><code>ss.Pregnancy</code></a>), who are in no state, in the first state</p>
+</section>
+<section id="starsim.solvers.agents.Agents.place_raw" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.place_raw">place_raw</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1189-L1191" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb60"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb60-1"><a href="#cb60-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">place_raw</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The place of each agent, as an array indexed by UID</p>
+</section>
+<section id="starsim.solvers.agents.Agents.prop" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.prop">prop</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1541-L1555" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb61"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb61-1"><a href="#cb61-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">prop</span>(cond)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A property of people or a condition, in a rate (see <code>ss.internals.expressions.Prop</code>): its value for each agent being evaluated, as it was when first asked for in the step</p>
+</section>
+<section id="starsim.solvers.agents.Agents.put_first" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.put_first">put_first</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L912-L923" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb62"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb62-1"><a href="#cb62-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">put_first</span>(uids)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Put some agents in the first state, and in no other (e.g.&nbsp;fetuses made after the start, whose states would otherwise be their arrays’ defaults)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.regroup" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.regroup">regroup</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1026-L1039" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb63"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb63-1"><a href="#cb63-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">regroup</span>(<span class="va">uids</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The groups of some agents (or of anyone, if uids is None) have changed: if any of them are in a state, the counts by group are taken again when next needed</p>
+</section>
+<section id="starsim.solvers.agents.Agents.round_agents" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.round_agents">round_agents</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L633-L636" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb64"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb64-1"><a href="#cb64-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">round_agents</span>(n)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A number of people as a whole number of agents, rounded at random, so that a fraction of one moves on average what it stands for (e.g.&nbsp;0.3 people a day)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.seed" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.seed">seed</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L877-L910" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb65"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb65-1"><a href="#cb65-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">seed</span>(uids, <span class="va">log</span><span class="op">=</span><span class="va">True</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Seed some agents who are in the first state: put them where a new infection puts them, the destinations of the first transmission in its fractions, as init_prev does; returns those seeded</p>
+<section id="parameters-1" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-1">Parameters</h6>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>uids</td>
+<td><a href="../api/internals.arrays.html#starsim.internals.arrays.uids">uids</a></td>
+<td>the agents; those not in the first state are left where they are</td>
+<td><em>required</em></td>
+</tr>
+<tr class="even">
+<td>log</td>
+<td><code>bool</code></td>
+<td>whether to record them as seeds in an <a href="../api/analyzers.html#starsim.analyzers.infection_log" title="0"><code>ss.infection_log</code></a></td>
+<td><code>True</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="starsim.solvers.agents.Agents.seed_dist" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.seed_dist">seed_dist</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L759-L776" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb66"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb66-1"><a href="#cb66-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">seed_dist</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>As agents, an init_prev that chooses who starts infected one by one: a function of the sim (and the agents), or <code>ss.by</code> over a property of people that is not a dimension</p>
+</section>
+<section id="starsim.solvers.agents.Agents.seed_ti" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.seed_ti">seed_ti</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L860-L875" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb67"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb67-1"><a href="#cb67-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">seed_ti</span>(name)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The time of entering a state for someone put in it at the start: as if they had entered it in the step before the first, so that a seed with a dwell of d steps is a source for d steps, as anyone who enters later is. Contacts (a network, a mixing pool, or <code>beta*I</code> well mixed) are made after the step’s state changes, and a rate (<code>beta*I.n</code>) reads the people at its start, so a source by contact entered at 0 (in the first step’s contacts, leaving at the start of the second), and anyone else at -1 if they are where an infection puts people (in the first step’s rates, then counted at the start only, as under the ODE), else at 0</p>
+</section>
+<section id="starsim.solvers.agents.Agents.set_count" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.set_count">set_count</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1137-L1140" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb68"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb68-1"><a href="#cb68-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">set_count</span>(state, value)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Set the number in a state that is not people, keeping its split between groups</p>
+</section>
+<section id="starsim.solvers.agents.Agents.strain_raw" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.strain_raw">strain_raw</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L448-L450" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb69"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb69-1"><a href="#cb69-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">strain_raw</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The strain each agent carries, as an array indexed by UID</p>
+</section>
+<section id="starsim.solvers.agents.Agents.trigger" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.trigger">trigger</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L548-L567" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb70"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb70-1"><a href="#cb70-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">trigger</span>(tr, cond, sel)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A transition triggered by the outcome of a delivery (see <code>ss.solvers.deliveries.trigger_moves()</code>): those it was delivered to (<code>sel</code>, as uids or a mask) who are in the transition’s source, and for whom <code>cond</code> holds (if any), move, each to a destination drawn in its fractions (or with its probability)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.unmodified" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.unmodified">unmodified</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1490-L1492" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb71"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb71-1"><a href="#cb71-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">unmodified</span>(kind, name)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Whether a branch (or one destination of a transition) has no modifiers and no multipliers by level of the stratifications</p>
+</section>
+<section id="starsim.solvers.agents.Agents.varying_dwell" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.varying_dwell">varying_dwell</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L802-L808" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb72"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb72-1"><a href="#cb72-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">varying_dwell</span>(name, tr, raw, dw, to_unit)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A dwell time whose distribution has parameters with a value for each group (<code>ss.by</code>): the parameters are looked up for each agent, and one draw is made (see <code>Compartmental.varying_dwell()</code>)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.weighted_count" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.weighted_count">weighted_count</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1083-L1088" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb73"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb73-1"><a href="#cb73-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">weighted_count</span>(state)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>As <code>counted()</code>, with each agent counted by its weight (<code>people.scale</code>)</p>
+</section>
+<section id="starsim.solvers.agents.Agents.weighted_events" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.weighted_events">weighted_events</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1304-L1316" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb74"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb74-1"><a href="#cb74-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">weighted_events</span>(key, weight, integer)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>An outcome weighted per person (e.g.&nbsp;years of life lost by each person’s age): the weight of each person who went through the transition this step, summed by group</p>
+</section>
+<section id="starsim.solvers.agents.Agents.weights" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.weights">weights</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L439-L442" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb75"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb75-1"><a href="#cb75-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">weights</span>(uids)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The number of people each of some agents stands for relative to the others (<code>people.scale</code>), or None if every agent stands for the same number</p>
+</section>
+<section id="starsim.solvers.agents.Agents.wrote" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.solvers.agents.Agents.wrote">wrote</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L1010-L1024" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb76"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb76-1"><a href="#cb76-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.Agents.<span class="fu">wrote</span>(name, entered, left)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Some agents have been put in a state of people, or taken out of it, by anything (see <code>ss.BoolArr</code>): keep its count by group (each counted once)</p>
+</section>
+</section>
+</section>
+</section>
+<section id="functions" class="level2">
+<h2 class="anchored" data-anchor-id="functions">Functions</h2>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#starsim.solvers.agents.agent_solver">agent_solver</a></td>
+<td>How a declared module’s agents are stepped, one of the steps of <a href="../api/solvers.choose.html#starsim.solvers.choose.abm" title="0"><code>ss.solvers.abm()</code></a> (‘midstep’, ‘wholestep’, or ‘events’): its own</td>
+</tr>
+</tbody>
+</table>
+<section id="starsim.solvers.agents.agent_solver" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.solvers.agents.agent_solver">agent_solver</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/solvers/agents.py#L41-L59" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb77"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb77-1"><a href="#cb77-1" aria-hidden="true" tabindex="-1"></a>solvers.agents.<span class="fu">agent_solver</span>(module, sim, <span class="va">why</span><span class="op">=</span><span class="va">False</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>How a declared module’s agents are stepped, one of the steps of <a href="../api/solvers.choose.html#starsim.solvers.choose.abm" title="0"><code>ss.solvers.abm()</code></a> (‘midstep’, ‘wholestep’, or ‘events’): its own (<code>ss.Disease(..., solver=ss.solvers.abm(stepping=...))</code>), if it has one; else the sim’s, if it names one (<code>ss.Sim(solver=ss.solvers.abm(stepping=...))</code>); else what its class suggests (<code>suggested_solver = ss.solvers.abm(stepping='wholestep')</code> in the class body); else ‘midstep’. With <code>why=True</code>, also where it came from: <code>'own'</code>, <code>'sim'</code>, <code>'suggested'</code>, or <code>'default'</code>.</p>
+
+
+</section>
+</section>
+</section>
+
+</main> <!-- /main -->
+<script>
+// The sidebar's sections: "Expand all" and "Collapse all", and which sections are open, and where the sidebar is scrolled, kept from page to page.
+// Sections listed in `collapsed` start collapsed, unless the current page is in them (Quarto can only set this for all sections at once, via collapse-level)
+document.addEventListener('DOMContentLoaded', () => {
+  const sidebar = document.querySelector('#quarto-sidebar');
+  const sections = sidebar ? [...sidebar.querySelectorAll('.sidebar-item-section')] : [];
+  if (!sections.length) return;
+  const collapsed = ['Architecture'];
+  const title = (section) => section.querySelector(':scope > .sidebar-item-container .menu-text')?.textContent.trim() ?? '';
+  const path = (section) => { // Its title and those of the sections it is in, so that the same title in two sidebars is not confused
+    const titles = [];
+    for (let s = section; s; s = s.parentElement.closest('.sidebar-item-section')) titles.unshift(title(s));
+    return titles.join(' / ');
+  };
+  const key = 'starsim-sidebar:' + sections.map(title).join('|'); // One per sidebar (user guide, API, ...)
+  const saved = JSON.parse(localStorage.getItem(key) || '{}');
+  const setOpen = (section, open) => { // Without Bootstrap's animation
+    section.querySelector(':scope > ul.collapse')?.classList.toggle('show', open);
+    for (const toggle of section.querySelectorAll(':scope > .sidebar-item-container [data-bs-toggle="collapse"]')) {
+      toggle.classList.toggle('collapsed', !open);
+      toggle.setAttribute('aria-expanded', String(open));
+    }
+  };
+  const isOpen = (section) => section.querySelector(':scope > ul.collapse')?.classList.contains('show') ?? false;
+  const save = (all) => { // all: true or false after "Expand all" or "Collapse all", since the current page's section stays open on screen
+    const state = {};
+    for (const section of sections) state[path(section)] = typeof all === 'boolean' ? all : isOpen(section);
+    localStorage.setItem(key, JSON.stringify(state));
+  };
+
+  // Open each section as it was left (or by default), always with the current page showing
+  for (const section of sections) {
+    const p = path(section);
+    const open = section.querySelector('.sidebar-link.active') ? true : p in saved ? saved[p] : !collapsed.includes(title(section)) && isOpen(section);
+    setOpen(section, open);
+  }
+  sidebar.addEventListener('shown.bs.collapse', () => save());
+  sidebar.addEventListener('hidden.bs.collapse', () => save());
+
+  // Expand all and collapse all
+  const bar = document.createElement('div');
+  bar.className = 'sidebar-expand-all';
+  for (const [text, open] of [['Expand all', true], ['Collapse all', false]]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.addEventListener('click', () => {
+      for (const section of sections) setOpen(section, open || !!section.querySelector('.sidebar-link.active'));
+      save(open);
+    });
+    bar.append(button);
+  }
+  sidebar.querySelector('.sidebar-menu-container')?.prepend(bar);
+
+  // Where the sidebar was scrolled, if the current page is still in view there
+  const scrollKey = key + ':scroll';
+  const top = Number(sessionStorage.getItem(scrollKey));
+  if (top) {
+    sidebar.scrollTop = top;
+    const active = sidebar.querySelector('.sidebar-link.active');
+    if (active) {
+      const a = active.getBoundingClientRect(), s = sidebar.getBoundingClientRect();
+      if (a.top < s.top || a.bottom > s.bottom) active.scrollIntoView({block: 'center'});
+    }
+  }
+  window.addEventListener('pagehide', () => sessionStorage.setItem(scrollKey, sidebar.scrollTop));
+});
+</script>
+<script>
+// Tabs in a group sync by title (Python, R, Explicit), and Quarto leaves a tabset blank if it has no tab of the title chosen (e.g. Explicit in a tabset of Python and R); show its first tab instead
+function showFirstTabs() {
+  for (const tabset of document.querySelectorAll('.panel-tabset[data-group]')) {
+    const tabs = tabset.querySelectorAll(':scope > .nav-tabs > .nav-item > .nav-link');
+    if (!tabs.length || tabset.querySelector(':scope > .nav-tabs .nav-link.active')) continue;
+    tabs[0].classList.add('active');
+    document.getElementById(tabs[0].getAttribute('aria-controls'))?.classList.add('active');
+  }
+}
+window.addEventListener('pageshow', () => setTimeout(showFirstTabs, 0)); // After Quarto's own pageshow handler, which restores the saved tab (pageshow fires after load)
+document.addEventListener('click', (event) => {
+  if (event.target.closest('.panel-tabset[data-group] .nav-link')) setTimeout(showFirstTabs, 0); // After Quarto's own handler
+});
+</script>
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const toggle = window.document.createElement('button');
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", "false");
+      toggle.classList.add('top-right');
+      toggle.classList.add('quarto-color-scheme-toggle');
+      toggle.setAttribute("aria-label", "Toggle dark mode");
+      toggle.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      toggle.appendChild(i);
+      // Put the toggle in a landmark of its own, so that landmark navigation
+      // can reach it.
+      //
+      // The container is always a fresh direct child of body, and the toggle is
+      // never moved into page furniture that the theme or the author controls.
+      // The toggle is positioned against the page, so any ancestor that
+      // establishes a containing block captures it: a positioned element or a
+      // grid for position: absolute, and transform, filter, will-change or
+      // contain for position: fixed. A direct child of body has none of these
+      // to inherit, and the shift when one appears is silent and visual.
+      //
+      // ARIA says a document should have at most one banner, and axe reports a
+      // duplicate whether or not the banners carry distinct labels. So use a
+      // header when the page has no banner yet, and a named region otherwise.
+      //
+      // A header is a banner wherever it sits, unless it is inside sectioning
+      // content, so this cannot just look at the children of body: a custom
+      // page layout wraps the title block header in a plain div. An explicit
+      // role="banner" always counts.
+      const sectioning = 'article, aside, main, nav, section, [role="article"], [role="complementary"], [role="main"], [role="navigation"], [role="region"]';
+      const hasBanner = Array.from(
+        window.document.querySelectorAll('header:not([role]), [role="banner"]')
+      ).some(function(el) {
+        return el.hasAttribute("role") || el.closest(sectioning) === null;
+      });
+      const container = window.document.createElement(hasBanner ? "div" : "header");
+      if (hasBanner) {
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Toggle dark mode");
+      }
+      container.classList.add('quarto-color-scheme-toggle-container');
+      container.appendChild(toggle);
+      window.document.body.appendChild(container);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/docs\.starsim\.org");
+      const newWindowLabel = "(opens in a new tab)";
+      const newWindowNoteId = "quarto-ext-newwindow-label";
+      // Links reference one hidden label through aria-describedby, so the
+      // announcement never changes their accessible name.
+      var describeNewWindow = (link) => {
+        if (!window.document.getElementById(newWindowNoteId)) {
+          var newWindowNote = window.document.createElement("span");
+          newWindowNote.id = newWindowNoteId;
+          newWindowNote.hidden = true;
+          newWindowNote.textContent = newWindowLabel;
+          window.document.body.appendChild(newWindowNote);
+        }
+        var describedBy = (link.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+        if (!describedBy.includes(newWindowNoteId)) {
+          describedBy.push(newWindowNoteId);
+          link.setAttribute("aria-describedby", describedBy.join(" "));
+        }
+      }
+      var opensNewContext = (link) => {
+        var target = (link.getAttribute("target") || "").toLowerCase();
+        return target !== "" && !["_self", "_parent", "_top"].includes(target);
+      }
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+        if (opensNewContext(link)) {
+          describeNewWindow(link);
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<nav class="page-navigation" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+      <a href="../api/library.surveillance.html" class="pagination-link" aria-label="surveillance">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">surveillance</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../api/solvers.build.html" class="pagination-link" aria-label="build">
+        <span class="nav-page-text">build</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+      &nbsp;
+    </div>   
+    <div class="nav-footer-center">
+<p>Docs built for Starsim v4.0.0 (2026-12-10).<br>© 2023–2026, Gates Foundation. All rights reserved. <a href="https://www.gatesfoundation.org/Privacy-and-Cookies-Notice">Privacy and Cookies Notice</a> | <a href="https://www.gatesfoundation.org/Terms-of-Use">Terms of Use</a></p>
+<div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/starsimhub/starsim/issues/new" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/starsimhub/starsim">
+      <i class="bi bi-github" role="img" aria-label="GitHub">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="mailto:info@starsim.org">
+      <i class="bi bi-envelope-at-fill" role="img">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://starsimhub.slack.com">
+      <i class="bi bi-slack" role="img">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://starsim.org/">
+      <i class="bi bi-globe" role="img">
+</i> 
+    </a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

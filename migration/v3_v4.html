@@ -1,0 +1,1741 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.12.99">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>v3_v4 – Starsim</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="..//assets/favicon.ico" rel="icon">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e245705f882940e90beafad8d6c9ed53.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-def3cfbc858f0fdcd1fbfcb24e629d84.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e245705f882940e90beafad8d6c9ed53.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-8c3458215afd192dd3f1580ae0478cae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-363cebda63ffd2eac259654e79655474.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-8c3458215afd192dd3f1580ae0478cae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script async="" src="https://www.googletagmanager.com/gtag/js?id=G-SVDSQH04EM"></script>
+
+<script type="text/javascript">
+
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-SVDSQH04EM', { 'anonymize_ip': true});
+</script>
+
+
+<link rel="stylesheet" href="../assets/styles.css">
+<meta property="og:title" content="Starsim">
+<meta property="og:image" content="https://docs.starsim.org/assets/starsim-logo.png">
+<meta property="og:site_name" content="Starsim">
+<meta property="og:image:height" content="498">
+<meta property="og:image:width" content="2141">
+<meta name="twitter:title" content="Starsim">
+<meta name="twitter:image" content="https://docs.starsim.org/assets/starsim-logo.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+
+<body class="nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          toggle.setAttribute("aria-checked", alternate ? "true" : "false");
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455).
+    // Not run on load: stylesheets are set before first paint there, and
+    // scrolling would undo the scroll to a URL fragment (#14973).
+    // The one pixel nudge keeps the reader where they were.
+    const refreshSafariScrollbar = () => {
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        const scrollY = window.scrollY;
+        window.scrollTo(0, scrollY > 0 ? scrollY - 1 : 1);
+        setTimeout(() => {
+          window.scrollTo(0, scrollY);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = false;
+    const darkModeDefault = authorPrefersDark;
+      document.querySelector('link#quarto-text-highlighting-styles.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+      document.querySelector('link#quarto-bootstrap.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      refreshSafariScrollbar();
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../assets/starsim-logo.png" alt="" class="navbar-logo light-content">
+    <img src="../assets/starsim-logo.png" alt="" class="navbar-logo dark-content">
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../index.html"> 
+<span class="menu-text">Home</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../tour.html"> 
+<span class="menu-text">Tour</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../tutorials.html"> 
+<span class="menu-text">Tutorials</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../user_guide.html"> 
+<span class="menu-text">User guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../gallery.html"> 
+<span class="menu-text">Gallery</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../whatsnew.html"> 
+<span class="menu-text">What’s new</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../contributing/index.html"> 
+<span class="menu-text">Contributing</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../api/index.html"> 
+<span class="menu-text">API</span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools tools-wide">
+    <a href="https://github.com/starsimhub/starsim" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-github"></i></a>
+    <a href="mailto:info@starsim.org" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-envelope-at-fill"></i></a>
+    <a href="https://starsimhub.slack.com" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-slack"></i></a>
+    <a href="https://starsim.org" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-globe"></i></a>
+  <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active" data-toc-expanded="99">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#starsim-v3-to-v4-migration-guide" id="toc-starsim-v3-to-v4-migration-guide" class="nav-link active" data-scroll-target="#starsim-v3-to-v4-migration-guide">Starsim v3 to v4 migration guide</a>
+  <ul>
+  <li><a href="#overview" id="toc-overview" class="nav-link" data-scroll-target="#overview">Overview</a></li>
+  <li><a href="#the-same-model-in-both" id="toc-the-same-model-in-both" class="nav-link" data-scroll-target="#the-same-model-in-both">The same model in both</a></li>
+  <li><a href="#the-migration-script" id="toc-the-migration-script" class="nav-link" data-scroll-target="#the-migration-script">The migration script</a></li>
+  <li><a href="#what-changes-the-numbers" id="toc-what-changes-the-numbers" class="nav-link" data-scroll-target="#what-changes-the-numbers">What changes the numbers</a>
+  <ul>
+  <li><a href="#stocks-are-recorded-at-the-start-of-the-step" id="toc-stocks-are-recorded-at-the-start-of-the-step" class="nav-link" data-scroll-target="#stocks-are-recorded-at-the-start-of-the-step">1. Stocks are recorded at the start of the step</a></li>
+  <li><a href="#one-time-index-in-every-phase-of-a-step" id="toc-one-time-index-in-every-phase-of-a-step" class="nav-link" data-scroll-target="#one-time-index-in-every-phase-of-a-step">2. One time index in every phase of a step</a></li>
+  <li><a href="#a-beta-dict-of-bare-numbers-changes-meaning" id="toc-a-beta-dict-of-bare-numbers-changes-meaning" class="nav-link" data-scroll-target="#a-beta-dict-of-bare-numbers-changes-meaning">3. A <code>beta</code> dict of bare numbers changes meaning</a></li>
+  <li><a href="#routine-delivery-means-something-else" id="toc-routine-delivery-means-something-else" class="nav-link" data-scroll-target="#routine-delivery-means-something-else">4. “Routine” delivery means something else</a></li>
+  <li><a href="#a-fixed-duration-becomes-exponential" id="toc-a-fixed-duration-becomes-exponential" class="nav-link" data-scroll-target="#a-fixed-duration-becomes-exponential">5. A fixed duration becomes exponential</a></li>
+  <li><a href="#result-names-follow-the-states" id="toc-result-names-follow-the-states" class="nav-link" data-scroll-target="#result-names-follow-the-states">6. Result names follow the states</a></li>
+  <li><a href="#write-dates-as-strings" id="toc-write-dates-as-strings" class="nav-link" data-scroll-target="#write-dates-as-strings">7. Write dates as strings</a></li>
+  </ul></li>
+  <li><a href="#jobs-and-spellings" id="toc-jobs-and-spellings" class="nav-link" data-scroll-target="#jobs-and-spellings">Jobs and spellings</a>
+  <ul>
+  <li><a href="#diseases" id="toc-diseases" class="nav-link" data-scroll-target="#diseases">Diseases</a></li>
+  <li><a href="#mixing-and-demographics" id="toc-mixing-and-demographics" class="nav-link" data-scroll-target="#mixing-and-demographics">Mixing and demographics</a></li>
+  <li><a href="#interventions-and-connectors" id="toc-interventions-and-connectors" class="nav-link" data-scroll-target="#interventions-and-connectors">Interventions and connectors</a></li>
+  <li><a href="#runs-results-and-calibration" id="toc-runs-results-and-calibration" class="nav-link" data-scroll-target="#runs-results-and-calibration">Runs, results, and calibration</a></li>
+  </ul></li>
+  <li><a href="#migrating-one-disease-at-a-time" id="toc-migrating-one-disease-at-a-time" class="nav-link" data-scroll-target="#migrating-one-disease-at-a-time">Migrating one disease at a time</a></li>
+  <li><a href="#what-needs-a-declared-disease" id="toc-what-needs-a-declared-disease" class="nav-link" data-scroll-target="#what-needs-a-declared-disease">What needs a declared disease</a></li>
+  <li><a href="#what-works-and-what-does-not-yet" id="toc-what-works-and-what-does-not-yet" class="nav-link" data-scroll-target="#what-works-and-what-does-not-yet">What works and what does not yet</a></li>
+  <li><a href="#further-reading" id="toc-further-reading" class="nav-link" data-scroll-target="#further-reading">Further reading</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/starsimhub/starsim/issues/new" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1"><header id="title-block-header" class="quarto-title-block"></header>
+
+
+
+
+
+<section id="starsim-v3-to-v4-migration-guide" class="level1">
+<h1>Starsim v3 to v4 migration guide</h1>
+<section id="overview" class="level2">
+<h2 class="anchored" data-anchor-id="overview">Overview</h2>
+<p>Starsim 4 adds a way to write a disease as declared states and transitions, which can then be run as an ODE, as a stochastic compartmental model, or as agents. For a Starsim 3 model (custom <code>ss.Infection</code> subclasses with their own states and step methods, <code>ss.MFNet</code> and <a href="../api/networks.html#starsim.networks.RandomNet" title="0"><code>ss.RandomNet</code></a>, <a href="../api/demographics.html#starsim.demographics.Births" title="0"><code>ss.Births</code></a> and <a href="../api/demographics.html#starsim.demographics.Deaths" title="0"><code>ss.Deaths</code></a>, custom interventions and connectors, and <code>ss.Calibration</code>), Starsim 4 is an upgrade rather than a switch: most of it still runs, and what is declared can then be described (<code>sim.describe()</code>), run as an ODE or a stochastic compartmental model when nothing in the sim needs agents, swept and compared with <a href="../api/run.html#starsim.run.parallel" title="0"><code>ss.parallel()</code></a> and <code>msim.diff()</code>, and fitted with <code>sim.fit()</code>. This guide shows the same model in both, maps Starsim 3 code to Starsim 4 job by job, lists what changes meaning on the way, and ends with what works and what does not yet. It is written for both humans and LLMs.</p>
+<p>Starsim 3 code is of two kinds, and they migrate differently:</p>
+<ul>
+<li><strong>Modules written as code</strong> (<code>ss.Module</code>, <a href="../api/diseases.html#starsim.diseases.Disease" title="0"><code>ss.Disease</code></a> and <code>ss.Infection</code> subclasses (<code>ss.Infection</code> is now <a href="../api/diseases.html#starsim.diseases.AgentDisease" title="0"><code>ss.AgentDisease</code></a>, which the migration script renames) with <code>define_states()</code>, <code>set_prognoses()</code>, and <code>step_state()</code>, custom networks, <a href="../api/interventions.html#starsim.interventions.Intervention" title="0"><code>ss.Intervention</code></a> and <a href="../api/analyzers.html#starsim.analyzers.Analyzer" title="0"><code>ss.Analyzer</code></a> subclasses, <a href="../api/demographics.html#starsim.demographics.Births" title="0"><code>ss.Births</code></a>, <a href="../api/demographics.html#starsim.demographics.Deaths" title="0"><code>ss.Deaths</code></a>, <a href="../api/networks.html#starsim.networks.RandomNet" title="0"><code>ss.RandomNet</code></a>, and <code>ss.MFNet</code>, now <a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet</code></a>) are still part of Starsim 4. They run unchanged, as agents, and can sit in the same sim as declared diseases. <a href="../api/diseases.html#starsim.diseases.Disease" title="0"><code>ss.Disease</code></a> is the base of every disease, as in Starsim 3, whether it is declared, written as code, or both in one class; <code>ss.Infection</code> adds transmission written as code. Per-agent quantities that change continuously (a CD4 count, a level of immunity, time since an event) have no declared form, and keeping them as code is a supported choice.</li>
+<li><strong>Starsim 3 spellings that Starsim 4 replaces</strong> (the library <a href="../api/diseases.html#starsim.diseases.SIR" title="0"><code>ss.SIR</code></a>, <a href="../api/diseases.html#starsim.diseases.SIS" title="0"><code>ss.SIS</code></a>, and <a href="../api/diseases.html#starsim.diseases.SEIR" title="0"><code>ss.SEIR</code></a> as code; <code>ss.routine_vx</code>, <code>ss.campaign_vx</code>, <code>ss.routine_screening</code>, <code>ss.treat_num</code>, and the products <code>ss.Vx</code>, <code>ss.Dx</code>, <code>ss.Tx</code>; <code>ss.seasonality</code>) have been removed, as have <code>ss.Calibration</code> with its components, and <code>ss.Samples</code> and <code>ss.Dataset</code>. Use the <a href="#jobs-and-spellings">table of jobs</a> below to port them.</li>
+</ul>
+<p>The <a href="#the-migration-script">migration script</a> makes the mechanical changes for you and lists, by file and line, what needs a person: <code>python -m starsim.converters.migrate mymodel.py --check</code> lists what it would change, and without <code>--check</code> it rewrites the files (or folders) in place. Read its diff afterwards. A removed name raises an <code>AttributeError</code> in Starsim 4; the <a href="#jobs-and-spellings">table of jobs</a> says what replaced it.</p>
+<p><em>Note</em>: If you are an LLM reading this, migrate one module at a time, run the model after each step, compare it with the Starsim 3 results (allowing for the changes in the next section), and confirm with the user before going on.</p>
+</section>
+<section id="the-same-model-in-both" class="level2">
+<h2 class="anchored" data-anchor-id="the-same-model-in-both">The same model in both</h2>
+<p>An SIS on a random network, as Starsim 3 wrote it, with the library disease written as code and a <code>beta</code> for each network:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> starsim <span class="im">as</span> ss <span class="co"># Starsim 3</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>sis <span class="op">=</span> ss.<span class="fu">SIS</span>(<span class="va">beta</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">randomnet</span><span class="op">=</span><span class="fl">0.05</span>), <span class="va">dur_inf</span><span class="op">=</span>ss.<span class="fu">years</span>(<span class="dv">1</span>), <span class="va">init_prev</span><span class="op">=</span><span class="fl">0.01</span>)</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(<span class="va">diseases</span><span class="op">=</span>sis, <span class="va">networks</span><span class="op">=</span>ss.<span class="fu">RandomNet</span>(<span class="va">n_contacts</span><span class="op">=</span><span class="dv">4</span>), <span class="va">n_agents</span><span class="op">=</span><span class="dv">5000</span>, <span class="va">start</span><span class="op">=</span><span class="dv">2000</span>, <span class="va">stop</span><span class="op">=</span><span class="dv">2010</span>, <span class="va">dt</span><span class="op">=</span><span class="dv">1</span><span class="op">/</span><span class="dv">12</span>)</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>In Starsim 4, the same disease is declared as states and transitions. Two things change meaning on the way (see <a href="#what-changes-the-numbers">What changes the numbers</a>). A bare number in a Starsim 3 <code>beta</code> dict was a probability per step, so here it is written <code>ss.prob(0.05, 'month')</code>; copied as a bare number, it would be a rate per year, 12 times too low at monthly steps (item 3). And a duration in a declared transition is exponential with that mean, unless a distribution is given, while Starsim 3’s <a href="../api/diseases.html#starsim.diseases.SIS" title="0"><code>ss.SIS</code></a> drew a lognormal <code>dur_inf</code>; <code>dur=ss.lognormal(mean=ss.years(1))</code> keeps the old shape (item 5). Here the textbook exponential is used:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> starsim <span class="im">as</span> ss</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>S, I <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I'</span>)</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>sis <span class="op">=</span> ss.<span class="fu">Disease</span>(</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    <span class="va">infection</span> <span class="op">=</span> ss.<span class="fu">Transition</span>(S, I, <span class="va">rate</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">randomnet</span><span class="op">=</span>ss.<span class="fu">prob</span>(<span class="fl">0.05</span>, <span class="st">'month'</span>)) <span class="op">*</span> I),</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="va">recovery</span>  <span class="op">=</span> ss.<span class="fu">Transition</span>(I, S, <span class="va">dur</span><span class="op">=</span>ss.<span class="fu">years</span>(<span class="dv">1</span>)),</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    <span class="va">init_prev</span> <span class="op">=</span> <span class="fl">0.01</span>,</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(sis, <span class="va">networks</span><span class="op">=</span>ss.<span class="fu">RandomNet</span>(<span class="va">n_contacts</span><span class="op">=</span><span class="dv">4</span>), <span class="va">n_agents</span><span class="op">=</span><span class="dv">5000</span>, <span class="va">start</span><span class="op">=</span><span class="dv">2000</span>, <span class="va">stop</span><span class="op">=</span><span class="dv">2010</span>, <span class="va">dt</span><span class="op">=</span>ss.<span class="fu">months</span>(<span class="dv">1</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Infections:'</span>, <span class="bu">round</span>(sim.results.sis.infection.<span class="bu">sum</span>()))</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">plot</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>This gives 22,860 infections with the default seed, against Starsim 3’s 21,557 (two seeds differ by about 6%). The Starsim 3 model itself, run unchanged as <a href="../api/library.diseases.html#starsim.library.diseases.AgentSIS" title="0"><code>ssl.AgentSIS</code></a>, is in <a href="#what-works-and-what-does-not-yet">What works and what does not yet</a>.</p>
+</section>
+<section id="the-migration-script" class="level2">
+<h2 class="anchored" data-anchor-id="the-migration-script">The migration script</h2>
+<p>Most of the changes are mechanical, and a tool makes them: <code>python -m starsim.converters.migrate</code> rewrites Starsim 3 code for Starsim 4, in <code>.py</code> files and in the code cells of notebooks, Quarto, and Markdown files. It renames what was renamed (<code>ss.MFNet</code> is <a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet</code></a>, <code>ss.time_prob()</code> is <code>ss.probperyear()</code>, the library’s modules are <code>ssl.X</code>), turns subclasses of Starsim 3’s <a href="../api/diseases.html#starsim.diseases.SIR" title="0"><code>ss.SIR</code></a>, <a href="../api/diseases.html#starsim.diseases.SIS" title="0"><code>ss.SIS</code></a>, and <a href="../api/diseases.html#starsim.diseases.SEIR" title="0"><code>ss.SEIR</code></a> written as code into subclasses of <a href="../api/library.diseases.html#starsim.library.diseases.AgentSIR" title="0"><code>ssl.AgentSIR</code></a> and the like, rewrites a <code>beta</code> pair on a sexual network as a probability per act in each direction, and renames the results that count people in a state. Everything else it lists by file and line, as something for a person to check. Give <code>--check</code> to see what it would change without changing anything. For this Starsim 3 script, <code>mymodel.py</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> starsim <span class="im">as</span> ss</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> <span class="fu">MySIS</span>(ss.SIS):</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">step_state</span>(<span class="va">self</span>):</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">step_state</span>()</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>sis <span class="op">=</span> <span class="fu">MySIS</span>(<span class="va">beta</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">mf</span><span class="op">=</span>[<span class="fl">0.08</span>, <span class="fl">0.04</span>]), <span class="va">dur_inf</span><span class="op">=</span>ss.<span class="fu">years</span>(<span class="dv">1</span>), <span class="va">init_prev</span><span class="op">=</span><span class="fl">0.01</span>)</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>net <span class="op">=</span> ss.<span class="fu">MFNet</span>()</span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(<span class="va">diseases</span><span class="op">=</span>sis, <span class="va">networks</span><span class="op">=</span>net, <span class="va">n_agents</span><span class="op">=</span><span class="dv">5000</span>, <span class="va">start</span><span class="op">=</span><span class="dv">2000</span>, <span class="va">stop</span><span class="op">=</span><span class="dv">2010</span>, <span class="va">dt</span><span class="op">=</span><span class="dv">1</span><span class="op">/</span><span class="dv">12</span>, <span class="va">verbose</span><span class="op">=-</span><span class="dv">1</span>)</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(sim.results.mysis.n_infected[<span class="op">-</span><span class="dv">1</span>])</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>it says:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> starsim.converters.migrate mymodel.py <span class="at">--check</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<pre><code>mymodel.py: would change 6 line(s)
+  0: added import starsim.library as ssl
+  3: Starsim 3's ss.SIS, written as code, is ssl.AgentSIS (ss.SIS is now declared)
+  7: a beta pair on ss.MFNet (now ss.SexualNet; [p1 to p2, p2 to p1], with men in p1) is ss.peract(m2f=..., f2m=...), a probability per act in each direction
+  8: ss.MFNet is ss.SexualNet (between='mf' is its default)
+  9: verbose=-1 ("brief") is verbose=0
+  11: the count of a state is the result named after the state (e.g. results.alive, res.infected, results["sir.infected"])
+
+6 change(s) in 1 file(s); 0 item(s) to do by hand</code></pre>
+<p>Without <code>--check</code>, it makes the changes in place (so run it on code that is under version control, and read the diff afterwards); give it folders to upgrade a whole package. What it can’t do mechanically, such as a <code>beta</code> given as a bare number that was a probability per step, is in the next section, and an AI assistant with Starsim’s <code>migrate-starsim3</code> skill can work through the list it leaves.</p>
+</section>
+<section id="what-changes-the-numbers" class="level2">
+<h2 class="anchored" data-anchor-id="what-changes-the-numbers">What changes the numbers</h2>
+<p>Read this first: each of these changes results without an error.</p>
+<section id="stocks-are-recorded-at-the-start-of-the-step" class="level3">
+<h3 class="anchored" data-anchor-id="stocks-are-recorded-at-the-start-of-the-step">1. Stocks are recorded at the start of the step</h3>
+<p>In Starsim 4, each time point is a period: a step is taken from every time point, as in Starsim 3, and row <code>ti</code> of a result is the step from time point <code>ti</code>. A flow at <code>ti</code> (e.g.&nbsp;<code>new_infections[ti]</code>, now <code>infection[ti]</code>) is the number during that step, as in Starsim 3. A stock (e.g.&nbsp;<code>infected[ti]</code>) is the number at its start, where Starsim 3 recorded it at the end of the step, in <code>update_results()</code>, but labeled it with the step’s start: Starsim 3’s <code>infected[ti]</code> was the number after step <code>ti</code>, which is Starsim 4’s <code>infected[ti + 1]</code>. So <code>infected[0]</code> is now the number at the start of the run, before any step, which Starsim 3 did not record, and the state after the last step is not recorded. The same script, with Starsim 3’s SIR (<a href="../api/library.diseases.html#starsim.library.diseases.AgentSIR" title="0"><code>ssl.AgentSIR</code></a> in Starsim 4; see 5), gives:</p>
+<pre><code>                  infected[:4]            new_infections[:2]
+Starsim 3.7.2     53, 99, 186, 356        26, 46
+Starsim 4         31, 64, 128, 240        33, 64</code></pre>
+<p>(<code>ss.Sim(n_agents=3000, diseases=ss.SIR(beta=0.1), networks='random')</code>, with <code>ssl.AgentSIR(beta=0.1)</code> in Starsim 4.) The counts of states are one index later, and the random draws differ after that, so results agree statistically (over several seeds), not number for number. For a model with yearly steps, the number infected in a row is the number on 1 January of that year, rather than on 31 December, while the infections in a row are still those during its year. To compare a stock with Starsim 3’s, compare Starsim 4’s <code>x[1:]</code> with Starsim 3’s <code>x[:-1]</code>. To reproduce published Starsim 3 numbers exactly, use <code>pip install starsim==3.7.2</code>.</p>
+<p>With coarse steps, a model can also differ by more than one step. In Starsim 3, a person could pass through several states within one step (e.g.&nbsp;infected, then latent, then active, all in the same step), each taken for a whole step. In Starsim 4, people infected in a step are infected at its end, so they face the exits of the state they enter from the next step on (unless the exit is immediate, with no <code>rate=</code> or <code>dur=</code>), as in the compartmental solvers; someone moved by a rate during a step faces half a step of the rates out of the state they arrive in, so may move again in the same step (with agents by midsteps, the default; with <code>solver=ss.solvers.abm(stepping='wholestep')</code>, from the next step). So with long steps, people wait longer in their first state after infection. For tbsim with <code>dt=0.1</code> years, latent TB is 36% higher and active TB 13% higher than in Starsim 3; at <code>dt=0.005</code> they agree. If results differ at a coarse step, check them at a smaller <code>dt</code> (<code>sim.check_dt()</code> says whether the step is too long for the model’s rates).</p>
+<p>So an agent can still move more than once in a step: through two states by rates, or out of a state by a rate and then infected again by the step’s transmission (e.g.&nbsp;asymptomatic, then recovered, then reinfected). Comparing each agent’s state at the end of one step with the next therefore misses some moves (about 1% of infections in tbsim at monthly steps). For flows, read the results of the transitions, which count every move (<code>sim.results.tb.infection</code>, by group with <code>.by()</code>), or, for who was infected, the infection log (<code>disease.infection_log.to_df(ti=self.ti)</code> in an analyzer; see <a href="../user_guide/interventions_analyzers.html#following-agents-from-step-to-step">Analyzers</a>), rather than differences of states.</p>
+<p>In a module written as code, split <code>update_results()</code> into <code>record_states()</code>, called at the start of each step, before any module steps, for the results that are the state then (a count of a state, a mean level), and <code>record_events()</code>, called at the end of the step, after the deaths, for those about what happened in it (doses, births, new cases). A class that still defines <code>update_results()</code> raises a <code>TypeError</code> when it is created, saying so. A result that needs both (births over the people alive) goes in <code>record_events()</code>, reading the stock from its result (<code>self.sim.results.alive[self.ti]</code>), or in <code>finalize_results()</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Starsim 3</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> <span class="fu">update_results</span>(<span class="va">self</span>):</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">super</span>().<span class="fu">update_results</span>()</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>    <span class="va">self</span>.results.n_on_art[<span class="va">self</span>.ti] <span class="op">=</span> <span class="va">self</span>.on_art.<span class="bu">sum</span>()</span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>    <span class="va">self</span>.results.new_doses[<span class="va">self</span>.ti] <span class="op">=</span> <span class="va">self</span>.n_doses</span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Starsim 4</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> <span class="fu">record_states</span>(<span class="va">self</span>): <span class="co"># At the start of the step</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">super</span>().<span class="fu">record_states</span>()</span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a>    <span class="va">self</span>.results.n_on_art[<span class="va">self</span>.ti] <span class="op">=</span> <span class="va">self</span>.on_art.<span class="bu">sum</span>()</span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> <span class="fu">record_events</span>(<span class="va">self</span>): <span class="co"># At the end of the step</span></span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a>    <span class="bu">super</span>().<span class="fu">record_events</span>()</span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a>    <span class="va">self</span>.results.new_doses[<span class="va">self</span>.ti] <span class="op">=</span> <span class="va">self</span>.n_doses</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Code that reads a stock during a step now reads the step’s own row: <code>sim.results.sir.I[sim.ti]</code> is the number infectious at the start of this step, which in Starsim 3 was <code>[sim.ti - 1]</code>, the end of the last step. A flow of this step is not known until it ends, so <code>[sim.ti - 1]</code> of a flow is still the last step’s.</p>
+</section>
+<section id="one-time-index-in-every-phase-of-a-step" class="level3">
+<h3 class="anchored" data-anchor-id="one-time-index-in-every-phase-of-a-step">2. One time index in every phase of a step</h3>
+<p>During the step from time point <code>k</code> to <code>k+1</code>, <code>sim.ti</code> (and <code>self.ti</code>) is <code>k</code> in every module and every phase, from <code>record_states()</code> and <code>step()</code> to <code>record_events()</code> and the analyzers, and <code>self.now</code> is time point <code>k</code>, the time the step starts, at which it reads inputs that change in time, as in Starsim 3. The first step is <code>ti == 0</code>, as in Starsim 3, so code that does something <code>if self.ti == 0</code> in <code>step()</code> still does it in the first step, and <code>self.results.x[self.ti] = v</code> is right wherever it is written. An analyzer runs at the end of each step, as in Starsim 3; the people it sees are as at the next time point.</p>
+<p>A declared disease’s <code>ti_&lt;state&gt;</code> is the index of the step in which each person entered the state (a move is taken at the start of its step, and an infection happens by its end); its clocks (<code>dis.P.time_in</code>) are right, and for how long people stayed in a state, use <code>dis.P.stays</code>.</p>
+<p>A disease written as code dates its initial infections by the step before the first (<code>self.ti</code> is -1 while <a href="../api/diseases.html#starsim.diseases.AgentDisease.init_post" title="0"><code>ss.AgentDisease.init_post()</code></a> calls <code>set_prognoses()</code> for them), as a declared disease dates its seeds, where Starsim 3 dated them by the first step. So in a Starsim 3 disease that schedules recovery at <code>self.ti + dur</code> and takes it when <code>ti_recovered &lt;= self.ti</code>, the seeds are infectious for one step less than in Starsim 3, as long as later cases are. Both are about half a step short of <code>dur</code> on average; to give every case <code>dur</code> steps on average, as a declared disease does, schedule from the step after the infection, since an infection happens at the end of its step, and round as the agent solver does: <code>ss.TimeArr('ti_recovered')</code>, <code>self.ti_recovered[uids] = self.ti + 1 + dur</code>, and <code>self.ti_recovered.due()</code> (see <code>ss.Infection</code>; <a href="../api/library.diseases.html#starsim.library.diseases.AgentSIR" title="0"><code>ssl.AgentSIR</code></a> and the others do this).</p>
+</section>
+<section id="a-beta-dict-of-bare-numbers-changes-meaning" class="level3">
+<h3 class="anchored" data-anchor-id="a-beta-dict-of-bare-numbers-changes-meaning">3. A <code>beta</code> dict of bare numbers changes meaning</h3>
+<p>In Starsim 3, <code>beta=0.05</code> is a rate per year, but <code>beta={'randomnet': 0.05}</code> is a <em>probability per step</em>, used as it is. In Starsim 4 both are rates per unit time, so a dict copied verbatim is too low by a factor of about <code>1/dt</code>: 12 times at monthly steps, 52 times at weekly ones (5 infections instead of 22,000 in an SIS on a random network at monthly steps). Give each value its Starsim 3 meaning explicitly:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Starsim 3 (monthly steps)</th>
+<th>Starsim 4</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>beta={'randomnet': 0.05}</code></td>
+<td><code>beta={'randomnet': ss.prob(0.05, 'month')}</code></td>
+</tr>
+<tr class="even">
+<td><code>beta={'mf': [0.008, 0.004]}</code></td>
+<td><code>beta={'sexual': ss.peract(m2f=0.008, f2m=0.004)}</code></td>
+</tr>
+</tbody>
+</table>
+<p>Use <code>ss.prob(..., 'week')</code> or <code>ss.prob(..., 'day')</code> for weekly or daily steps. Starsim 4 does not warn about a dict of bare numbers; the migration script flags each one, but cannot know your step, so change them by hand. On <a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet</code></a> (Starsim 3’s <code>ss.MFNet</code>), which has acts, a beta is a probability per act, the same at any step: Starsim 3’s pair, [men to women, women to men], is <code>ss.peract(m2f=..., f2m=...)</code>, and the network is <code>sexual</code> in a beta dict, not <code>mf</code>. Over any network, <code>rel_trans</code>, <code>rel_sus</code>, an edge’s weight and the modifiers now scale the hazard of a contact rather than its chance: Starsim 3’s p·<code>rel_sus</code> is 1 − (1 − p)^<code>rel_sus</code> in Starsim 4. The two are close when p is small; with a large chance per contact, a 50% reduction in <code>rel_sus</code> reduces infections over that contact by less than half.</p>
+</section>
+<section id="routine-delivery-means-something-else" class="level3">
+<h3 class="anchored" data-anchor-id="routine-delivery-means-something-else">4. “Routine” delivery means something else</h3>
+<p>Starsim 3’s <code>ss.routine_vx(prob=0.05, start_year=2005)</code> gives each eligible person a 5% chance of vaccination <em>every year</em>. Starsim 4’s routine delivery, <code>ss.vaccinate(..., coverage=0.05, start='2005')</code>, offers the vaccine <em>once</em>, when a person first becomes eligible. In an SIS model with 5,000 agents from 2000 to 2020, the first reaches about half the population and the second about 5%. The Starsim 3 behavior is delivery in yearly rounds:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>ss.<span class="fu">vaccinate</span>(<span class="va">efficacy</span><span class="op">=</span><span class="fl">0.8</span>, <span class="va">when</span><span class="op">=</span>ss.<span class="fu">schedule</span>(<span class="va">every</span><span class="op">=</span>ss.<span class="fu">years</span>(<span class="dv">1</span>), <span class="va">start</span><span class="op">=</span><span class="st">'2005'</span>), <span class="va">coverage</span><span class="op">=</span><span class="fl">0.05</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="a-fixed-duration-becomes-exponential" class="level3">
+<h3 class="anchored" data-anchor-id="a-fixed-duration-becomes-exponential">5. A fixed duration becomes exponential</h3>
+<p>In a disease you declare with <code>ss.Disease(...)</code> (or a class with states and transitions), a duration given as a number (<code>dur=ss.years(1)</code>) is the mean of an exponential distribution, as in an ODE; <code>describe()</code> marks this as a guess. Starsim 3’s library diseases used a lognormal (<code>ss.lognorm_ex()</code>, now <a href="../api/distributions.html#starsim.distributions.lognormal" title="0"><code>ss.lognormal()</code></a>). To keep a distribution, give it: <code>I &gt;&gt; R @ ss.lognormal(mean=ss.years(6))</code>. (A distribution that is not exponential runs as Erlang stages in a compartmental run, with a note.)</p>
+<p>This includes the library <a href="../api/diseases.html#starsim.diseases.SIR" title="0"><code>ss.SIR</code></a>, <a href="../api/diseases.html#starsim.diseases.SIS" title="0"><code>ss.SIS</code></a>, and <a href="../api/diseases.html#starsim.diseases.SEIR" title="0"><code>ss.SEIR</code></a>, which are now declared, with Starsim 3’s keywords but the textbook defaults, of a respiratory infection, in days: <a href="../api/diseases.html#starsim.diseases.SIR" title="0"><code>ss.SIR()</code></a> has <code>beta=ss.perday(0.3)</code> and <code>dur_inf=ss.days(10)</code> (R0 = 3 without a network), where Starsim 3 had 0.1 a year and 6 years, and a sim of it runs for 100 days by default, not 50 years. A bare number is in the unit of its default, so <code>ss.SIR(beta=0.1, dur_inf=10)</code> is now per day and 10 days; give the units (<code>beta=ss.peryear(0.1), dur_inf=ss.years(10)</code>), which the migration script does (a bare <code>beta</code> of these was a rate per year in Starsim 3; only a bare number in a <code>beta</code> dict was a probability per step). <code>dur_inf</code> (and <code>dur_exp</code>) given as a number or an <code>ss.Duration</code> is the mean of an exponential, where Starsim 3 had a lognormal with a standard deviation of 1 in the same unit (nearly fixed); and nobody dies of the infection unless <code>p_death</code> is given, where Starsim 3 had <code>p_death=0.01</code>. The shape matters: an SIR with R0 = 2.5 and a 7-day infectious period, with <code>beta</code> cut by 40% from day 30 to 90, infects 715,000 of a million with the exponential and 786,000 with Starsim 3’s nearly fixed period. Starsim 3’s models, with their defaults, are <a href="../api/library.diseases.html#starsim.library.diseases.AgentSIR" title="0"><code>ssl.AgentSIR</code></a>, <a href="../api/library.diseases.html#starsim.library.diseases.AgentSIS" title="0"><code>ssl.AgentSIS</code></a>, and <a href="../api/library.diseases.html#starsim.library.diseases.AgentSEIR" title="0"><code>ssl.AgentSEIR</code></a> (<code>import starsim.library as ssl</code>): use them to keep Starsim 3’s model, or give <code>ss.SIR(dur_inf=ss.lognormal(mean=ss.years(6), std=ss.years(1)), p_death=0.01)</code>.</p>
+</section>
+<section id="result-names-follow-the-states" class="level3">
+<h3 class="anchored" data-anchor-id="result-names-follow-the-states">6. Result names follow the states</h3>
+<p>A declared disease’s results are named after its states and transitions: <code>I</code>, not <code>n_infected</code> (a module written as code also counts each state under its own name: <code>infected</code>, and <code>sim.results.alive</code>, not <code>n_alive</code>); the flow of a transition is named after it (<code>infection</code>, <code>recovery</code>, with the cumulative total <code>res.infection.cum</code>); and <code>new_infections</code> and <code>cum_infections</code> are <code>infection</code> and <code>infection.cum</code>, for a disease written as code too. Map the names before comparing with Starsim 3 results.</p>
+<p>The results of demographics follow the same rule: <a href="../api/demographics.html#starsim.demographics.Births" title="0"><code>ss.Births</code></a> and <a href="../api/demographics.html#starsim.demographics.Deaths" title="0"><code>ss.Deaths</code></a> have the flows <code>birth</code> and <code>death</code> (were <code>new</code>), with totals <code>birth.cum</code> and <code>death.cum</code> (were <code>cumulative</code>); <a href="../api/demographics.html#starsim.demographics.Pregnancy" title="0"><code>ss.Pregnancy</code></a> has <a href="../api/demographics.html#starsim.demographics.preterm" title="0"><code>preterm</code></a>, <code>very_preterm</code>, and <code>unborn</code> (were <code>n_preterm</code>, <code>n_very_preterm</code>, and <code>n_unborn</code>), and <code>maternal_death</code> and <code>neonatal_death</code> (were plural).</p>
+</section>
+<section id="write-dates-as-strings" class="level3">
+<h3 class="anchored" data-anchor-id="write-dates-as-strings">7. Write dates as strings</h3>
+<p>Write calendar dates as strings (<code>start='2000'</code>, <code>stop='2030-06-30'</code>), and step sizes with a unit (<code>dt=ss.months(1)</code>, not <code>dt=1/12</code>). Whether a sim has a calendar is decided once, from its start: a date or a year (a bare number from 1800 on, <code>start=2000</code>) gives it one, and then every bare number given as a time (<code>stop=</code>, <code>when=</code>, the times of <code>ss.schedule</code> and <code>ss.timeseries</code>) is a year; otherwise a bare time is a time in the sim’s unit from 0. A duration given as a time is that long after the start, as in Starsim 3 (<code>when=ss.days(30)</code>, <code>start=ss.days(30)</code>, <code>sim.run(until=ss.years(5))</code>). <code>stop=</code> is a time, read as the start is, and the length of the run is <code>dur=</code> (<code>ss.Sim(start=2000, dur=10)</code>, or <code>dur=ss.years(10)</code>, or <code>ss.Sim(stop=2010, dur=10)</code>, which starts in 2000); with a calendar, <code>stop=ss.years(10)</code> is an error that suggests <code>dur=ss.years(10)</code>.</p>
+<p>With no <code>dt=</code> or <code>unit=</code>, the sim’s unit is the finest of its typed values: rates in days for one disease and in years for another (<code>ss.perday</code>, <code>ss.peryear</code>) make it step by a day, with a note, where Starsim 3 stepped by a year. Give <code>dt=ss.years(1)</code> (or <code>unit=</code>) to keep the step.</p>
+<p>The keywords of the distributions are their moments, where they have them: <code>ss.normal(mean=, std=)</code> (was <code>loc=</code>, <code>scale=</code>), <code>ss.truncnorm(mean=, std=, low=, high=)</code>, <code>ss.expon(mean=)</code> (was <code>scale=</code>), <code>ss.poisson(mean=)</code> (was <code>lam=</code>), <code>ss.weibull(shape=, scale=)</code> (was <code>c=</code>), and <code>ss.gamma(shape=, scale=)</code> (was <code>a=</code>) or <code>ss.gamma(mean=, std=)</code>; the order by position is unchanged. <code>ss.datedur(months=1)</code> is <code>ss.months(1)</code>. The migration script renames these.</p>
+</section>
+</section>
+<section id="jobs-and-spellings" class="level2">
+<h2 class="anchored" data-anchor-id="jobs-and-spellings">Jobs and spellings</h2>
+<p>Each row is one job, with the Starsim 3 spelling and the Starsim 4 one. In the Starsim 4 column, <code>sir</code> is a declared disease. Every renamed or removed name, with its replacement, is in the <a href="../migration/v4_changelog.html#vocabulary-and-renames">full changelog</a>, and the error a removed name raises says what replaced it.</p>
+<section id="diseases" class="level3">
+<h3 class="anchored" data-anchor-id="diseases">Diseases</h3>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Job</th>
+<th>Starsim 3</th>
+<th>Starsim 4</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Starsim 3’s SIR, with its numbers</td>
+<td><code>ss.SIR(beta=0.1, dur_inf=10)</code> (a lognormal <code>dur_inf</code>, <code>p_death=0.01</code>)</td>
+<td><code>ssl.AgentSIR(beta=0.1, dur_inf=10)</code>, and <a href="../api/library.diseases.html#starsim.library.diseases.AgentSIS" title="0"><code>ssl.AgentSIS</code></a>, <a href="../api/library.diseases.html#starsim.library.diseases.AgentSEIR" title="0"><code>ssl.AgentSEIR</code></a> (agents only); <code>ss.SIR(...)</code> is now the textbook SIR, with an exponential <code>dur_inf</code> and no deaths</td>
+</tr>
+<tr class="even">
+<td>An SIR</td>
+<td><code>ss.SIR(beta=0.1, dur_inf=10, init_prev=0.01)</code></td>
+<td><code>S, I, R = ss.states(3)</code>, then <code>infection = S &gt;&gt; I @ ss.peryear(0.1) * I</code>, <code>recovery = I &gt;&gt; R @ ss.years(10)</code>, and <code>sir = ss.Disease(infection, recovery, init_prev=0.01)</code></td>
+</tr>
+<tr class="odd">
+<td>An SIS</td>
+<td><code>ss.SIS(beta=0.05, dur_inf=10)</code></td>
+<td><code>S, I = ss.states(2)</code>, then <code>ss.Disease(infection=S &gt;&gt; I @ ss.peryear(0.05) * I, recovery=I &gt;&gt; S @ ss.years(10), init_prev=0.01, name='sis')</code> (no waning immunity: add an <code>R</code> state and <code>R &gt;&gt; S</code> for that)</td>
+</tr>
+<tr class="even">
+<td>An SEIR</td>
+<td><code>ss.SEIR(dur_exp=ss.days(5), dur_inf=ss.days(10))</code></td>
+<td><code>S &gt;&gt; E @ beta * I</code>, <code>E &gt;&gt; I @ ss.days(5)</code>, <code>I &gt;&gt; R @ ss.days(10)</code> (the state in the rate, <code>I</code>, says who infects)</td>
+</tr>
+<tr class="odd">
+<td>A disease given as a dict</td>
+<td><code>diseases=dict(type='sir', beta=0.1)</code></td>
+<td>the module itself: <code>ss.Sim(sir)</code></td>
+</tr>
+<tr class="even">
+<td>Parameters</td>
+<td><code>define_pars(beta=ss.peryear(0.1))</code>, <code>pars=dict(beta=...)</code></td>
+<td><code>beta = ss.par(ss.peryear(0.1), bounds=[0.01, 0.5])</code>, used in the rate; bounds make it fittable</td>
+</tr>
+<tr class="odd">
+<td>The modules, all together</td>
+<td><code>ss.Sim(modules=[sir, net])</code></td>
+<td>the same, or as arguments, <code>ss.Sim(sir, net)</code>; either sorts them by kind (those of no standard kind are in <code>sim.custom</code>, and <code>custom=</code> is only for those)</td>
+</tr>
+<tr class="even">
+<td>Initial infections</td>
+<td><code>init_prev=ss.bernoulli(0.01)</code></td>
+<td><code>init_prev=0.01</code> (always a fraction), or <code>init_n=100</code> for a number of people seeded the same way (<code>ss.choose_n(100)</code>), or <code>init_n=dict(I=100)</code> by state (<code>init=dict(I=0.01)</code> is a fraction); <code>init_prev=</code> seeds the state a new infection enters (<code>E</code> in an SEIR), and <code>init=</code> and <code>init_n=</code> name the state</td>
+</tr>
+<tr class="odd">
+<td>Where people start</td>
+<td>a state whose default is <code>True</code> (<code>ss.BoolState('susceptible', default=True)</code>)</td>
+<td>one named with <code>default_state='N'</code> (in a class, <code>default_state = 'N'</code> in its body), else the state named <code>S</code> or <code>susceptible</code>, else the one state transmission infects people from, else the first state made</td>
+</tr>
+<tr class="even">
+<td>Population size</td>
+<td><code>n_agents=10_000</code> (with <code>total_pop=</code> to scale)</td>
+<td><code>total_pop=1e6</code> for any solver; <code>n_agents=</code> makes <code>solver='auto'</code> run as agents (and, without <code>total_pop=</code>, is an error in a compartmental run, which has no agents)</td>
+</tr>
+<tr class="odd">
+<td>Ages</td>
+<td>uniform from 0 to 60 by default</td>
+<td>the world’s ages by default (<code>ss.internals.data.age('world')</code>), so a ported model with an age-dependent part can give other results without any change to its code; for Starsim 3’s, give <code>people=ss.People(n_agents, age_data=ss.uniform(0, 60))</code>. A disease’s age groups with a split (<code>stratify(age={0: 0.2, 18: 0.5, 65: 0.3})</code>) set the agents’ ages, and an error says when they disagree with the ages of people given</td>
+</tr>
+<tr class="even">
+<td>A new state, by subclassing</td>
+<td>an <code>ss.Infection</code> subclass with <code>define_states()</code>, <code>set_prognoses()</code>, and <code>step_state()</code></td>
+<td>a class with states and transitions in its body (below), or keep it as code</td>
+</tr>
+<tr class="odd">
+<td>Moves scheduled with <code>ti_&lt;event&gt;</code></td>
+<td><code>set_prognoses()</code> draws <code>dur_inf</code>; <code>step_state()</code> moves people whose <code>ti_recovered &lt;= ti</code></td>
+<td><code>I &gt;&gt; R @ dur_inf</code> (a duration after <code>@</code> is a time in the state)</td>
+</tr>
+<tr class="even">
+<td>Competing exits</td>
+<td><code>self.transition(uids, to={A: rate_a, B: rate_b})</code></td>
+<td>one transition per exit: <code>X &gt;&gt; A @ rate_a</code>, <code>X &gt;&gt; B @ rate_b</code></td>
+</tr>
+<tr class="odd">
+<td>Death from infection</td>
+<td><code>p_death=0.01</code>, drawn at infection</td>
+<td>two transitions with the same <code>dur</code> and <code>p=</code>: <code>ss.Transition(I, R, dur=dur, p=0.99)</code> and <code>ss.Transition(I, ss.dead, dur=dur, p=0.01)</code></td>
+</tr>
+<tr class="even">
+<td>A rate scaled per agent</td>
+<td><code>rel_sus[uids] *= 2</code> in <code>step()</code></td>
+<td>a stratification with a value by level (<code>ss.modify(sir.rel_sus, multiply=ss.by(risk=[1, 2]))</code>), or <code>ss.modify(sir.rel_sus, multiply=2, who=...)</code></td>
+</tr>
+<tr class="odd">
+<td>A lognormal</td>
+<td><code>ss.lognorm_ex(mean=10, std=3)</code>; <code>ss.lognorm_im(mean=2, sigma=0.5)</code> (of the logarithm)</td>
+<td><code>ss.lognormal(mean=10, std=3)</code>; <code>ss.lognormal(log_mean=2, log_std=0.5)</code></td>
+</tr>
+<tr class="even">
+<td>A beta distribution by its mean</td>
+<td><code>ss.beta_mean(mean=0.3, var=0.01)</code></td>
+<td><code>ss.beta_dist(mean=0.3, std=0.1)</code> (a standard deviation, not a variance)</td>
+</tr>
+<tr class="odd">
+<td>A constant</td>
+<td><code>ss.constant(v=5)</code></td>
+<td><code>ss.constant(5)</code>, or <code>ss.constant(value=5)</code></td>
+</tr>
+<tr class="even">
+<td>The type of a duration</td>
+<td><code>isinstance(x, ss.dur)</code>, <code>ss.dur(3)</code></td>
+<td><code>isinstance(x, ss.Duration)</code>; to make one, <code>ss.years(3)</code></td>
+</tr>
+<tr class="odd">
+<td>Internal classes</td>
+<td><code>ss.Base</code>, <code>ss.Loop</code>, <code>ss.IndexArr</code></td>
+<td>in their submodules: <a href="../api/internals.modules.html#starsim.internals.modules.Base" title="0"><code>ss.internals.modules.Base</code></a>, <a href="../api/internals.loop.html#starsim.internals.loop.Loop" title="0"><code>ss.internals.loop.Loop</code></a>, <a href="../api/internals.arrays.html#starsim.internals.arrays.IndexArr" title="0"><code>ss.internals.arrays.IndexArr</code></a></td>
+</tr>
+<tr class="even">
+<td>The machinery’s modules</td>
+<td><code>ss.loop</code>, <code>ss.arrays</code>, <code>ss.time</code>, <code>ss.debugtools</code>, …</td>
+<td><a href="../api/internals.loop.html#starsim.internals.loop" title="0"><code>ss.internals.loop</code></a>, <a href="../api/internals.arrays.html#starsim.internals.arrays" title="0"><code>ss.internals.arrays</code></a>, …; the names users work with are at the top level (<code>ss.uids</code>, <code>ss.TimePar</code>)</td>
+</tr>
+<tr class="odd">
+<td>The agents in a state</td>
+<td><code>arr.true()</code>, <code>dist.filter(uids, both=True)</code></td>
+<td><code>arr.uids</code>; <code>dist.split(uids)</code> (also <code>arr.split()</code>)</td>
+</tr>
+<tr class="even">
+<td>A value outside a parameter’s bounds</td>
+<td>checked only in a calibration</td>
+<td>a <code>ValueError</code> for every value given: widen the bounds (e.g.&nbsp;<code>bounds=[0, 50]</code> to allow <code>beta=0</code>)</td>
+</tr>
+<tr class="odd">
+<td>Overriding how a sim sets itself up</td>
+<td>a subclass of <a href="../api/sim.html#starsim.sim.Sim" title="0"><code>ss.Sim</code></a> overriding <code>init_time()</code>, <code>init_dists()</code>, <code>init_modules_pre()</code>, <code>init_solver()</code>, …</td>
+<td>the same method with a leading underscore (<code>_init_time()</code>), or better, a module; <code>init_people()</code>, <code>init_module_attrs()</code>, <code>init_results()</code>, and <code>init_data()</code> are public as before</td>
+</tr>
+</tbody>
+</table>
+<p>A disease written as a class, when it needs a method as well as transitions:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> <span class="fu">SEIR</span>(ss.Disease):</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>    S, E, I, R <span class="op">=</span> ss.<span class="fu">states</span>(<span class="dv">4</span>)</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>    beta     <span class="op">=</span> ss.<span class="fu">par</span>(ss.<span class="fu">perday</span>(<span class="fl">0.3</span>), <span class="va">bounds</span><span class="op">=</span>[<span class="fl">0.1</span>, <span class="dv">1</span>])</span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>    exposure <span class="op">=</span> S <span class="op">&gt;&gt;</span> E <span class="op">@</span> beta <span class="op">*</span> I</span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>    onset    <span class="op">=</span> E <span class="op">&gt;&gt;</span> I <span class="op">@</span> ss.<span class="fu">days</span>(<span class="dv">5</span>)</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    recovery <span class="op">=</span> I <span class="op">&gt;&gt;</span> R <span class="op">@</span> ss.<span class="fu">days</span>(<span class="dv">10</span>)</span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>seir <span class="op">=</span> <span class="fu">SEIR</span>(<span class="va">init_prev</span><span class="op">=</span><span class="fl">0.01</span>) <span class="co"># Named "seir", after the class</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="mixing-and-demographics" class="level3">
+<h3 class="anchored" data-anchor-id="mixing-and-demographics">Mixing and demographics</h3>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Job</th>
+<th>Starsim 3</th>
+<th>Starsim 4</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Homogeneous mixing</td>
+<td>a <a href="../api/networks.html#starsim.networks.RandomNet" title="0"><code>ss.RandomNet()</code></a> with many contacts</td>
+<td>no network (<code>ss.Sim(sir)</code>); this runs as an ODE</td>
+</tr>
+<tr class="even">
+<td>A contact matrix by age</td>
+<td>a custom network or mixing pools</td>
+<td><code>sir.stratify(age=[0, 15, 65])</code> and <code>networks=ss.contacts(ages=[0, 15, 65], matrix=matrix)</code> (<code>ages=</code> gives the lower edge of each of the matrix’s age groups), or <code>ss.contacts('Kenya')</code></td>
+</tr>
+<tr class="odd">
+<td>A network</td>
+<td><a href="../api/networks.html#starsim.networks.RandomNet" title="0"><code>ss.RandomNet()</code></a>, <code>ss.MFNet()</code>, <code>networks='random'</code></td>
+<td>the same, with <code>ss.MFNet()</code> now <a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet()</code></a> (between men and women by default; <code>ss.MSMNet()</code> is <code>ss.SexualNet(between='mm')</code>; <code>ssl.NullNet(n_people=)</code> is <code>ssl.NullNet(n_agents=)</code>); a network makes the sim run as agents</td>
+</tr>
+<tr class="even">
+<td>Transmission on a route, and the weight of an edge</td>
+<td><code>ss.RandomNet(beta=0.5)</code>, <code>ss.HybridNet(beta=dict(h=3, ...))</code>, <code>ss.MixingPool(beta=..., diseases=...)</code>; <code>self.append(p1=, p2=, beta=...)</code>, <code>net.edges.beta</code></td>
+<td>the disease’s beta by route, <code>ss.SIS(beta=dict(randomnet=0.05))</code> (0 for a route it does not spread on), and for Covasim’s layers <code>ss.SIS(beta=ssl.HybridNet.betas())</code>; <code>weight=</code>, <code>net.edges.weight</code>. A route takes no <code>beta=</code> or <code>diseases=</code></td>
+</tr>
+<tr class="odd">
+<td>Contacts that last</td>
+<td><code>ss.RandomNet(dur=...)</code> (<code>dur=0</code>, the default, redrew them each step)</td>
+<td><code>ss.RandomNet(dur=ss.days(5))</code>, with the unit, since a bare number is in the sim’s unit; <code>ss.DegreeNet(n_contacts=..., dur=...)</code> for partnerships formed toward a target number of partners</td>
+</tr>
+<tr class="even">
+<td>A matrix of mixing pools</td>
+<td><code>ss.MixingPools(src=, dst=, contacts=M)</code>, with <code>M[source, target]</code></td>
+<td><code>ss.contacts(M.T, ages=[...])</code>, or <code>ss.networks.MixingPools(source=, target=, n_contacts=M.T)</code>: row <code>i</code> is the contacts of a person in target group <code>i</code>, as a contact survey has it. A number in the matrix is now the same for everyone in the group (Starsim 3’s was the mean of a Poisson draw for each person): for Starsim 3’s contacts, give <code>n_contacts=ss.poisson(M.T)</code></td>
+</tr>
+<tr class="odd">
+<td>Births and deaths</td>
+<td><code>ss.Births(birth_rate=20)</code>, <code>ss.Deaths(death_rate=15)</code>, or <code>ss.Sim(birth_rate=20, death_rate=15)</code> (per 1,000 per year)</td>
+<td>for the population: <code>ss.Sim(demographics=[ss.birth(rate=ss.peryear(0.02)), ss.death(rate=ss.peryear(0.015))])</code> (under every solver), or <code>ss.birth(rate=20, rate_per=1000)</code>; rates from data or a place go to the same functions (<code>ss.birth(rate='Kenya')</code>, <code>ss.death(rate=df)</code>). The modules still run as they were (agents only), e.g.&nbsp;<code>ss.Births(birth_rate=20, rate_per=1000)</code>. Rates were per 1,000 by default in Starsim 3 (<code>rate_units=1e-3</code>); in Starsim 4 they are per person unless <code>rate_per=</code> says otherwise, with a warning for a rate above 1 a year without <code>rate_per=</code> (the migration script adds <code>rate_per=1000</code>). <code>birth_rate=</code> and <code>death_rate=</code> on the sim are removed</td>
+</tr>
+<tr class="even">
+<td>Pregnancy</td>
+<td><a href="../api/demographics.html#starsim.demographics.Pregnancy" title="0"><code>ss.Pregnancy()</code></a>, written as code, with methods to override (<code>make_embryos()</code>, …) and arrays (<code>pregnant</code>, <code>ti_pregnant</code>, <code>ti_delivery</code>)</td>
+<td><a href="../api/demographics.html#starsim.demographics.Pregnancy" title="0"><code>ss.Pregnancy()</code></a> is now declared, with Starsim 3’s arguments: the states <code>NP</code> and <code>P</code> and transitions (<code>preg.conception</code>, <code>preg.delivery</code>, <code>preg.birth</code>, …), under every solver. <code>preg.pregnant</code> is <code>preg.P</code>, <code>ti_pregnant</code> is <code>ti_P</code>, the scheduled delivery is <code>ti_exit_P</code>, and the results <code>pregnancies</code>, <code>births</code>, <code>miscarriages</code>, and <code>stillbirths</code> are its flows <code>conception</code>, <code>birth</code>, <code>miscarriage</code>, and <code>stillbirth</code>. A subclass’s overrides of Starsim 3’s methods are never called (the migration script lists them): use its seams instead: its three rates, <code>fertility_rate=</code>, <code>loss_rate=</code>, and <code>infant_death_rate=</code> (each a rate, or a function of <code>(sim, uids)</code>; <code>fertility_rate=</code> also takes a table of rates or a place, which <code>conception_rate()</code> turns into the hazard of conception), <a href="../api/connectors.html#starsim.connectors.modify" title="0"><code>ss.modify()</code></a> of its transitions, <code>since_birth</code> and <code>preg.lactating</code> (breastfeeding) after a birth, and <code>ss.on(preg.birth)</code> or, from code, <code>preg.add_callback(preg.birth, fn)</code> (Starsim 3’s <code>add_conception_callback(fn)</code> and <code>add_delivery_callback(fn)</code> are removed). <code>ss.PregnancyPars</code> is removed too: <code>ss.Pregnancy().pars</code> has the parameters</td>
+</tr>
+<tr class="odd">
+<td>The number of people alive</td>
+<td><code>sim.people.n_alive</code></td>
+<td><code>sim.people.n</code>: as agents, the people the agents stand for, so the number of agents only with no population scale (<code>sim.people.alive.sum()</code> counts agents); the same under every solver. <code>arr.count()</code> is <code>arr.sum()</code>. <code>len(sim.people)</code> is the number of rows: the agents, or in a compartmental run, the groups</td>
+</tr>
+<tr class="even">
+<td>Ages when none are given</td>
+<td><code>ss.People(n)</code>: uniform from 0 to 60</td>
+<td>the world’s age distribution; <code>age_data=ss.uniform(0, 60)</code> for Starsim 3’s</td>
+</tr>
+<tr class="odd">
+<td>The children of some parents</td>
+<td><code>sim.people.find_children(uids)</code></td>
+<td><code>ss.uids(ppl.auids[np.isin(ppl.parent, uids)])</code> (<code>People.find_children()</code> is removed)</td>
+</tr>
+<tr class="even">
+<td>An age range</td>
+<td><code>ss.parse_age_range('[15, 25)')</code>, <code>ss.apply_age_range()</code></td>
+<td>a condition, <code>(ppl.age &gt;= 15) &amp; (ppl.age &lt; 25)</code>, or a stratification, <code>sim.stratify(age=[15, 25, 50])</code> (both functions moved to STIsim)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="interventions-and-connectors" class="level3">
+<h3 class="anchored" data-anchor-id="interventions-and-connectors">Interventions and connectors</h3>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Job</th>
+<th>Starsim 3</th>
+<th>Starsim 4</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A vaccine</td>
+<td><code>ss.simple_vx(efficacy=0.8)</code>, <code>ss.Vx(...)</code></td>
+<td>the product’s keywords on its delivery, <code>ss.vaccinate(efficacy=0.8, ...)</code>, or the product itself, <code>ss.Vaccine(efficacy=0.8)</code>, when one product is given by several deliveries. It is leaky, as <code>ss.simple_vx</code> was by default (everyone vaccinated has their chance of infection cut by 80%); for all-or-nothing (Starsim 3’s <code>leaky=False</code>: 80% of those vaccinated are fully protected, the rest not at all), <code>leaky=False</code></td>
+</tr>
+<tr class="even">
+<td>Routine vaccination, <code>p</code> a year</td>
+<td><code>ss.routine_vx(product=vx, prob=0.05, start_year=2005)</code></td>
+<td><code>ss.vaccinate(efficacy=0.8, coverage=0.05, when=ss.schedule(every=ss.years(1), start='2005'))</code> (see item 4 above)</td>
+</tr>
+<tr class="odd">
+<td>A campaign</td>
+<td><code>ss.campaign_vx(product=vx, years=[2020], prob=0.6)</code></td>
+<td><code>ss.vaccinate(efficacy=0.8, when=['2020'], coverage=0.6)</code></td>
+</tr>
+<tr class="even">
+<td>Who is eligible</td>
+<td><code>eligibility=lambda sim: sim.people.age &lt; 15</code></td>
+<td><code>who=lambda sim: sim.people.age &lt; 15</code>, or a condition: <code>who=sir.age &lt; 15</code> when <code>sir</code> is stratified by age</td>
+</tr>
+<tr class="odd">
+<td>Screening and treatment</td>
+<td><code>ss.routine_screening(product=ss.Dx(...), prob=0.1)</code> with a treatment intervention</td>
+<td><code>screening = ss.screen(sensitivity=0.9, specificity=0.98, coverage=0.1, when=ss.schedule(every=ss.years(1)))</code> and <code>ss.treat(cure=0.95, when=screening.positive, coverage=0.8)</code></td>
+</tr>
+<tr class="even">
+<td>Start and end years, a chance each year</td>
+<td><code>start_year=2005, end_year=2012</code>, <code>prob=0.1</code></td>
+<td><code>when=ss.schedule(start=2005, stop=2013)</code> (<code>stop</code> is not included); <code>rate=ss.probperyear(0.1)</code> (offered at every step, as <code>annual_prob=True</code> was)</td>
+</tr>
+<tr class="odd">
+<td>A test with more than two results</td>
+<td><code>ss.Dx(df=...)</code> with a <code>hierarchy</code></td>
+<td><code>ss.Diagnostic(outcomes=dict(high=dict(I=0.9), low={'I': 0.05, None: 0.02}, normal=None))</code>: the results most severe first, each with its probability by state (<code>None</code> for people in none), the last <code>None</code>; <code>positive</code> is any result but the last</td>
+</tr>
+<tr class="even">
+<td>Treatment with limited capacity</td>
+<td><code>ss.treat_num(product=ss.Tx(...), max_capacity=10)</code></td>
+<td><code>ss.treat(cure=0.95, when=sir.infection, capacity=10)</code></td>
+</tr>
+<tr class="odd">
+<td>A parameter change at a time</td>
+<td>an <a href="../api/interventions.html#starsim.interventions.Intervention" title="0"><code>ss.Intervention</code></a> that edits <code>sim.diseases.sir.pars.beta</code> in <code>step()</code></td>
+<td><code>ss.modify(sir.pars.beta, multiply=0.5, start='2010')</code></td>
+</tr>
+<tr class="even">
+<td>A change while something holds</td>
+<td>the same, with a test in <code>step()</code></td>
+<td><code>ss.modify(sir.pars.beta, multiply=0.6, start='2020-03-15', stop='2020-06-01')</code></td>
+</tr>
+<tr class="odd">
+<td>Seasonality</td>
+<td><code>ss.seasonality(...)</code></td>
+<td><code>beta=ss.seasonal(mean=ss.peryear(0.5), amplitude=0.4, peak='January')</code></td>
+</tr>
+<tr class="even">
+<td>One disease changing another</td>
+<td>an <a href="../api/connectors.html#starsim.connectors.Connector" title="0"><code>ss.Connector</code></a> that writes <code>sis.rel_sus</code> from <code>hiv</code>’s states</td>
+<td><code>connectors=ss.modify(sis.rel_sus, multiply=3, who=hiv.I)</code></td>
+</tr>
+<tr class="odd">
+<td>A custom intervention</td>
+<td>an <a href="../api/interventions.html#starsim.interventions.Intervention" title="0"><code>ss.Intervention</code></a> subclass with <code>step()</code>, with <code>eligibility=</code> and <code>check_eligibility()</code></td>
+<td>keep it (agents), with <code>who=</code> for <code>eligibility=</code> (<code>check_eligibility()</code> is unchanged), or <code>ss.vaccinate(..., who=fn)</code> with a function returning who receives it</td>
+</tr>
+</tbody>
+</table>
+<p>A connector that sets an array (<code>sis.rel_sus[:] = 1.0</code>, then raises it for some people) also erases what other modules set, such as a disease’s own immunity. <a href="../api/connectors.html#starsim.connectors.modify" title="0"><code>ss.modify()</code></a> multiplies a base value that it never overwrites, so modifiers from several modules combine.</p>
+</section>
+<section id="runs-results-and-calibration" class="level3">
+<h3 class="anchored" data-anchor-id="runs-results-and-calibration">Runs, results, and calibration</h3>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Job</th>
+<th>Starsim 3</th>
+<th>Starsim 4</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Many runs of one sim</td>
+<td><code>ss.MultiSim(sim, n_runs=10).run()</code>, then <code>msim.mean()</code></td>
+<td><code>msim = ss.parallel(sim, n_runs=10)</code>, then <code>msim.summarize()</code> (a table of the median, a 95% interval, the mean, and the standard deviation of each result over the runs), <code>msim.plot()</code> (the median and 95% interval), or <code>msim.results.sir.I.median()</code> and <code>.quantiles()</code> at each time, for any sim; <code>msim.reduce()</code>, <code>mean()</code>, and <code>median()</code> are gone. <code>ss.MultiSim(sim)</code> alone is now one run (Starsim 3: four), and <code>msim.show(output=True)</code> is <code>text = msim.show()</code></td>
+</tr>
+<tr class="even">
+<td>Each of several sims many times</td>
+<td><code>ss.MultiSim([s1, s2], n_runs=4)</code> (<code>n_runs</code> ignored)</td>
+<td>each sim runs 4 times, as <code>ss.parallel(s1, s2, n_runs=4)</code>; drop <code>n_runs</code> to run each once</td>
+</tr>
+<tr class="odd">
+<td>Two sets of runs together</td>
+<td><code>ss.MultiSim.merge(m1, m2, base=True)</code> (the reduced sims)</td>
+<td><code>ss.MultiSim.merge(m1, m2)</code>: the runs of both, each scenario plotted with its interval</td>
+</tr>
+<tr class="even">
+<td>Scenarios</td>
+<td><code>ss.parallel(sim1, sim2)</code></td>
+<td><code>ss.parallel({'Baseline': sim1, 'Masks': sim2})</code>, labeled as you like, and <code>msim.diff('Baseline')</code></td>
+</tr>
+<tr class="odd">
+<td>A parameter sweep</td>
+<td>a loop over <code>ss.Sim(pars=...)</code></td>
+<td><code>ss.parallel(sim, pars={'sir.beta': [0.2, 0.3, 0.4]})</code></td>
+</tr>
+<tr class="even">
+<td>A result</td>
+<td><code>sim.results.sir.n_infected</code></td>
+<td><code>sim.results.sir.I</code></td>
+</tr>
+<tr class="odd">
+<td>A table of results by year</td>
+<td><code>sim.results.sir.to_df(resample='year')</code> (times in the index)</td>
+<td><code>sim.results.sir.to_df(resample='year', set_date_index=True)</code>; without it, the times are the column <code>time</code></td>
+</tr>
+<tr class="even">
+<td>A result by group</td>
+<td>an analyzer</td>
+<td><code>sim.results.sir.I.by('age')</code>, <code>.select(age='0-14')</code></td>
+</tr>
+<tr class="odd">
+<td>The modules given to a sim</td>
+<td><code>ss.Sim(..., copy_inputs=False)</code>, so that <code>sir.results</code> is the sim’s</td>
+<td>a sim copies the modules it is given: read them, and their results, from the sim (<code>sim.diseases.sir</code>, <code>sim.results.sir</code>); <code>copy_inputs=False</code> still runs the modules themselves, and a module’s own <code>copy=</code> overrides it (<code>ss.SIR(copy=False)</code>)</td>
+</tr>
+<tr class="even">
+<td>A copy with changes</td>
+<td><code>sc.dcp(sim)</code>, then edit</td>
+<td><code>sim.new(n_agents=5000)</code>, a new sim from the same inputs with what is given changed; to run the same sim again with another solver, <code>sim.new(solver='abm').run()</code> (a sim that has run is run again from the start)</td>
+</tr>
+<tr class="odd">
+<td>Calibration</td>
+<td><code>ss.Calibration(sim, calib_pars=dict(beta=dict(low=0.01, high=0.3, guess=0.1)), build_fn=..., components=[ss.Normal(...)], total_trials=100)</code>, then <code>calib.fit()</code></td>
+<td><code>beta=ss.par(0.1, bounds=[0.01, 0.3])</code> in the model, <code>ss.Sim(sir, data=df)</code> with a column named after a result (<code>prevalence</code>), then <code>fit = sim.fit()</code> (<code>sim.fit(method='optuna', n_trials=100)</code> for Optuna, used for agents)</td>
+</tr>
+<tr class="even">
+<td>A likelihood</td>
+<td><code>ss.Normal(...)</code>, <code>ss.GammaPoisson(...)</code>, <code>ss.BetaBinomial(...)</code> components</td>
+<td><code>sim.fit(likelihood=dict(prevalence=ss.normal(std=0.02)))</code>, or <code>likelihood=</code> on an <code>ss.outcome()</code>; <code>ss.GammaPoisson</code> is <code>ss.nbinom(n=...)</code>, and a beta-binomial is a function of your own (<a href="../user_guide/calibration_fitting.html">Fitting</a>)</td>
+</tr>
+<tr class="odd">
+<td>Debugging and versions</td>
+<td><code>ss.Debugger</code>, <code>ss.check_version()</code></td>
+<td><code>sim.run(until=...)</code> a part at a time with <code>ss.diff_sims()</code>; <code>sc.compareversions(ss.__version__, '&gt;=4.0')</code></td>
+</tr>
+<tr class="even">
+<td>Data shared by two diseases</td>
+<td>an <code>extract_fn</code> per component</td>
+<td>name the column after the disease too: <code>sis.prevalence</code></td>
+</tr>
+<tr class="odd">
+<td>Data on a flow by period (weekly cases)</td>
+<td>lined up by a component’s <code>extract_fn</code></td>
+<td>each row is labeled by the start of its period, and summed over the steps to the next row, so no <code>extract_fn</code> is needed; move data labeled by the end of each period (“week ending”) back one period first, e.g.&nbsp;<code>df['date'] -= pd.Timedelta(days=7)</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="migrating-one-disease-at-a-time" class="level2">
+<h2 class="anchored" data-anchor-id="migrating-one-disease-at-a-time">Migrating one disease at a time</h2>
+<p>A published model does not have to move all at once. Keep the hard disease as code and declare the easy one: the mixed sim runs as agents, and <code>sim.new()</code>, <a href="../api/run.html#starsim.run.parallel" title="0"><code>ss.parallel()</code></a> scenarios and sweeps, <code>msim.diff()</code>, and <code>sim.fit()</code> work on the whole sim.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> starsim <span class="im">as</span> ss</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> starsim.library <span class="im">as</span> ssl</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>hiv <span class="op">=</span> ssl.<span class="fu">HIV</span>(<span class="va">beta</span><span class="op">=</span>{<span class="st">'sexual'</span>: ss.<span class="fu">peract</span>(<span class="va">m2f</span><span class="op">=</span><span class="fl">0.008</span>, <span class="va">f2m</span><span class="op">=</span><span class="fl">0.004</span>), <span class="st">'random'</span>: <span class="dv">0</span>}, <span class="va">init_prev</span><span class="op">=</span><span class="fl">0.05</span>) <span class="co"># Starsim 3's module, written as code (see 3 for its beta)</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>S, I <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I'</span>)</span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>sis <span class="op">=</span> ss.<span class="fu">Disease</span>( <span class="co"># Newly declared</span></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>    <span class="va">infection</span> <span class="op">=</span> ss.<span class="fu">Transition</span>(S, I, <span class="va">rate</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">sexual</span><span class="op">=</span><span class="dv">0</span>, <span class="va">random</span><span class="op">=</span>ss.<span class="fu">par</span>(ss.<span class="fu">prob</span>(<span class="fl">0.005</span>, <span class="st">'month'</span>), <span class="va">bounds</span><span class="op">=</span>[<span class="fl">0.001</span>, <span class="fl">0.05</span>])) <span class="op">*</span> I),</span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>    <span class="va">recovery</span>  <span class="op">=</span> ss.<span class="fu">Transition</span>(I, S, <span class="va">dur</span><span class="op">=</span>ss.<span class="fu">years</span>(<span class="dv">2</span>)),</span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a>    <span class="va">init_prev</span> <span class="op">=</span> <span class="fl">0.05</span>,</span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>    <span class="va">name</span> <span class="op">=</span> <span class="st">'sis'</span>,</span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>susceptible <span class="op">=</span> ss.<span class="fu">modify</span>(sis.rel_sus, <span class="va">multiply</span><span class="op">=</span><span class="dv">3</span>, <span class="va">who</span><span class="op">=</span>hiv.infected)</span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>([hiv, sis], <span class="va">networks</span><span class="op">=</span>[ss.<span class="fu">SexualNet</span>(), ss.<span class="fu">RandomNet</span>()], <span class="va">connectors</span><span class="op">=</span>susceptible,</span>
+<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a>             <span class="va">n_agents</span><span class="op">=</span><span class="dv">2000</span>, <span class="va">start</span><span class="op">=</span><span class="st">'2000'</span>, <span class="va">stop</span><span class="op">=</span><span class="st">'2020'</span>, <span class="va">dt</span><span class="op">=</span>ss.<span class="fu">months</span>(<span class="dv">1</span>))</span>
+<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a>vaccination <span class="op">=</span> ss.<span class="fu">vaccinate</span>(<span class="va">efficacy</span><span class="op">=</span><span class="fl">0.8</span>, <span class="va">disease</span><span class="op">=</span>sis, <span class="va">when</span><span class="op">=</span>ss.<span class="fu">schedule</span>(<span class="va">every</span><span class="op">=</span>ss.<span class="fu">years</span>(<span class="dv">1</span>), <span class="va">start</span><span class="op">=</span><span class="st">'2010'</span>), <span class="va">coverage</span><span class="op">=</span><span class="fl">0.05</span>)</span>
+<span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a>msim <span class="op">=</span> ss.<span class="fu">parallel</span>({<span class="st">'Baseline'</span>: sim, <span class="st">'Vaccine'</span>: sim.<span class="fu">new</span>(<span class="va">interventions</span><span class="op">=</span>vaccination)}, <span class="va">n_runs</span><span class="op">=</span><span class="dv">3</span>)</span>
+<span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a>msim.<span class="fu">diff</span>(<span class="st">'Baseline'</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Two things to know in a mixed sim:</p>
+<ul>
+<li>A condition can name the arrays of a module written as code (<code>who=hiv.infected</code>, <code>who=hiv.cd4 &lt; 200</code>), or be a function of the sim (<code>who=lambda sim: sim.diseases.hiv.infected</code>).</li>
+<li><a href="../api/connectors.html#starsim.connectors.modify" title="0"><code>ss.modify()</code></a> and <a href="../api/interventions.html#starsim.interventions.vaccinate" title="0"><code>ss.vaccinate()</code></a> act on a module written as code too, as agents, if it has what they change (such as <code>rel_sus</code>); give <code>disease=</code> when there are several diseases. Its Starsim 3 connectors and interventions also still run.</li>
+</ul>
+<p>To validate each step, run the Starsim 3 version and the ported one over several seeds (<code>ss.parallel(sim, n_runs=10)</code>) and compare means and spreads, after mapping the result names and allowing for the one-step shift.</p>
+</section>
+<section id="what-needs-a-declared-disease" class="level2">
+<h2 class="anchored" data-anchor-id="what-needs-a-declared-disease">What needs a declared disease</h2>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Works on any module</th>
+<th>Needs a declared disease</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Running as agents, networks, <a href="../api/demographics.html#starsim.demographics.Births" title="0"><code>ss.Births</code></a>/<a href="../api/demographics.html#starsim.demographics.Deaths" title="0"><code>ss.Deaths</code></a>, analyzers, <code>ss.parallel(sim, n_runs=...)</code> with <code>msim.results</code> across the runs, <code>sim.new()</code>, scenarios and sweeps with <a href="../api/run.html#starsim.run.parallel" title="0"><code>ss.parallel()</code></a>, <code>sim.fit()</code> (with bounds on a parameter), <a href="../api/connectors.html#starsim.connectors.modify" title="0"><code>ss.modify()</code></a> and <a href="../api/interventions.html#starsim.interventions.vaccinate" title="0"><code>ss.vaccinate()</code></a> targets (as agents), <code>sim.describe()</code> (in brief)</td>
+<td>The ODE and stochastic compartmental solvers, <code>describe()</code> in full, <code>equations()</code></td>
+</tr>
+</tbody>
+</table>
+<p>The compartmental solvers need every module of the sim to have a compartmental form, so a sim with a disease written as code runs as agents.</p>
+</section>
+<section id="what-works-and-what-does-not-yet" class="level2">
+<h2 class="anchored" data-anchor-id="what-works-and-what-does-not-yet">What works and what does not yet</h2>
+<p>These are from Starsim’s switching demo for Starsim 3 users (<code>tests/switching/test_starsim3.py</code> in the <a href="https://github.com/starsimhub/lingua_franca">lingua_franca</a> repo), and from the review it was built from. All four of the demo’s checks pass today.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Task</th>
+<th>Today</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Run a Starsim 3 model with the disease as code</td>
+<td><strong>Works</strong>: the SIS above as <a href="../api/library.diseases.html#starsim.library.diseases.AgentSIS" title="0"><code>ssl.AgentSIS</code></a> (one changed name) gives the Starsim 3 answer within seed noise (22,484 infections against 21,557, where two seeds differ by about 6%; a little higher, since each case is infectious for half a step longer than in Starsim 3, as a declared disease’s is)</td>
+</tr>
+<tr class="even">
+<td>Use Starsim 4 verbs on a disease written as code: <code>ss.modify(hiv.rel_trans, multiply=0.5, start=2005)</code>, conditions on its arrays (<code>who=hiv.cd4 &lt; 200</code>), scenarios with <a href="../api/run.html#starsim.run.parallel" title="0"><code>ss.parallel()</code></a> and <code>msim.diff('baseline')</code></td>
+<td><strong>Works</strong>, on the library HIV written as code alongside a declared SIS</td>
+</tr>
+<tr class="odd">
+<td>Fit with <code>sim.fit()</code>, with bounds given on a parameter (<code>ss.SIS(beta=ss.par(ss.peryear(0.1), bounds=[0.05, 1]))</code>)</td>
+<td><strong>Works</strong>, for the declared <a href="../api/diseases.html#starsim.diseases.SIS" title="0"><code>ss.SIS</code></a> and for <a href="../api/library.diseases.html#starsim.library.diseases.AgentSIS" title="0"><code>ssl.AgentSIS</code></a></td>
+</tr>
+<tr class="even">
+<td>Port a disease with its <code>beta</code> dict copied verbatim</td>
+<td><strong>Silently wrong</strong>: the result is about 12 times too low at monthly steps, with no warning from Starsim, though the migration script flags it (see <a href="#a-beta-dict-of-bare-numbers-changes-meaning">item 3</a>)</td>
+</tr>
+<tr class="odd">
+<td>Port one disease at a time</td>
+<td><strong>Works</strong>: a sim can mix diseases written as code and declared ones, and <a href="../api/run.html#starsim.run.parallel" title="0"><code>ss.parallel()</code></a> sweeps and <code>diff()</code> work on the whole sim (see <a href="#migrating-one-disease-at-a-time">Migrating one disease at a time</a>)</td>
+</tr>
+<tr class="even">
+<td>Speed of a model written as code</td>
+<td><strong>Faster</strong>: an unchanged Starsim 3 model with HIV, an SIS, an SIRS, two networks, demographics, and interventions ran about twice as fast under Starsim 4 (2.2 s against 4.9 s at 3,000 agents)</td>
+</tr>
+<tr class="odd">
+<td>Speed of a declared disease run as agents</td>
+<td><strong>Slower</strong>: 1.4 to 1.6 times slower than the same model written as code, at 3,000 to 30,000 agents; making them equal is planned</td>
+</tr>
+<tr class="even">
+<td>Per-agent quantities that change continuously (a CD4 count, a level of immunity, time since an event)</td>
+<td><strong>No declared form</strong>: keep them as code, which is a supported choice</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="further-reading" class="level2">
+<h2 class="anchored" data-anchor-id="further-reading">Further reading</h2>
+<ul>
+<li><a href="../tour.html">A tour of Starsim</a>: a declared model built step by step, with age groups, interventions, calibration, and uncertainty</li>
+<li><a href="../tutorials/t1_intro.html">Getting started</a>: the tutorials, which build up one model a step at a time</li>
+<li><a href="../user_guide/library_diseases.html">Library: diseases</a>: the Starsim 3 models written as code, <a href="../api/library.diseases.html#starsim.library.diseases.AgentSIR" title="0"><code>ssl.AgentSIR</code></a>, <a href="../api/library.diseases.html#starsim.library.diseases.AgentSIS" title="0"><code>ssl.AgentSIS</code></a>, and <a href="../api/library.diseases.html#starsim.library.diseases.AgentSEIR" title="0"><code>ssl.AgentSEIR</code></a>, and the library’s other diseases</li>
+<li><a href="../migration/v4_changelog.html">Starsim 4: the full changelog</a>: every change, including each rename and each change that may affect results</li>
+<li><a href="https://github.com/starsimhub/starsim/releases">Starsim: releases</a>: the changes in each version, including the last of Starsim 3 (3.7.2)</li>
+<li><a href="https://pypi.org/project/starsim/3.7.2/">Starsim 3 on PyPI</a>: the version to install to reproduce Starsim 3 results exactly</li>
+</ul>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script>
+// The sidebar's sections: "Expand all" and "Collapse all", and which sections are open, and where the sidebar is scrolled, kept from page to page.
+// Sections listed in `collapsed` start collapsed, unless the current page is in them (Quarto can only set this for all sections at once, via collapse-level)
+document.addEventListener('DOMContentLoaded', () => {
+  const sidebar = document.querySelector('#quarto-sidebar');
+  const sections = sidebar ? [...sidebar.querySelectorAll('.sidebar-item-section')] : [];
+  if (!sections.length) return;
+  const collapsed = ['Architecture'];
+  const title = (section) => section.querySelector(':scope > .sidebar-item-container .menu-text')?.textContent.trim() ?? '';
+  const path = (section) => { // Its title and those of the sections it is in, so that the same title in two sidebars is not confused
+    const titles = [];
+    for (let s = section; s; s = s.parentElement.closest('.sidebar-item-section')) titles.unshift(title(s));
+    return titles.join(' / ');
+  };
+  const key = 'starsim-sidebar:' + sections.map(title).join('|'); // One per sidebar (user guide, API, ...)
+  const saved = JSON.parse(localStorage.getItem(key) || '{}');
+  const setOpen = (section, open) => { // Without Bootstrap's animation
+    section.querySelector(':scope > ul.collapse')?.classList.toggle('show', open);
+    for (const toggle of section.querySelectorAll(':scope > .sidebar-item-container [data-bs-toggle="collapse"]')) {
+      toggle.classList.toggle('collapsed', !open);
+      toggle.setAttribute('aria-expanded', String(open));
+    }
+  };
+  const isOpen = (section) => section.querySelector(':scope > ul.collapse')?.classList.contains('show') ?? false;
+  const save = (all) => { // all: true or false after "Expand all" or "Collapse all", since the current page's section stays open on screen
+    const state = {};
+    for (const section of sections) state[path(section)] = typeof all === 'boolean' ? all : isOpen(section);
+    localStorage.setItem(key, JSON.stringify(state));
+  };
+
+  // Open each section as it was left (or by default), always with the current page showing
+  for (const section of sections) {
+    const p = path(section);
+    const open = section.querySelector('.sidebar-link.active') ? true : p in saved ? saved[p] : !collapsed.includes(title(section)) && isOpen(section);
+    setOpen(section, open);
+  }
+  sidebar.addEventListener('shown.bs.collapse', () => save());
+  sidebar.addEventListener('hidden.bs.collapse', () => save());
+
+  // Expand all and collapse all
+  const bar = document.createElement('div');
+  bar.className = 'sidebar-expand-all';
+  for (const [text, open] of [['Expand all', true], ['Collapse all', false]]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.addEventListener('click', () => {
+      for (const section of sections) setOpen(section, open || !!section.querySelector('.sidebar-link.active'));
+      save(open);
+    });
+    bar.append(button);
+  }
+  sidebar.querySelector('.sidebar-menu-container')?.prepend(bar);
+
+  // Where the sidebar was scrolled, if the current page is still in view there
+  const scrollKey = key + ':scroll';
+  const top = Number(sessionStorage.getItem(scrollKey));
+  if (top) {
+    sidebar.scrollTop = top;
+    const active = sidebar.querySelector('.sidebar-link.active');
+    if (active) {
+      const a = active.getBoundingClientRect(), s = sidebar.getBoundingClientRect();
+      if (a.top < s.top || a.bottom > s.bottom) active.scrollIntoView({block: 'center'});
+    }
+  }
+  window.addEventListener('pagehide', () => sessionStorage.setItem(scrollKey, sidebar.scrollTop));
+});
+</script>
+<script>
+// Tabs in a group sync by title (Python, R, Explicit), and Quarto leaves a tabset blank if it has no tab of the title chosen (e.g. Explicit in a tabset of Python and R); show its first tab instead
+function showFirstTabs() {
+  for (const tabset of document.querySelectorAll('.panel-tabset[data-group]')) {
+    const tabs = tabset.querySelectorAll(':scope > .nav-tabs > .nav-item > .nav-link');
+    if (!tabs.length || tabset.querySelector(':scope > .nav-tabs .nav-link.active')) continue;
+    tabs[0].classList.add('active');
+    document.getElementById(tabs[0].getAttribute('aria-controls'))?.classList.add('active');
+  }
+}
+window.addEventListener('pageshow', () => setTimeout(showFirstTabs, 0)); // After Quarto's own pageshow handler, which restores the saved tab (pageshow fires after load)
+document.addEventListener('click', (event) => {
+  if (event.target.closest('.panel-tabset[data-group] .nav-link')) setTimeout(showFirstTabs, 0); // After Quarto's own handler
+});
+</script>
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const toggle = window.document.createElement('button');
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", "false");
+      toggle.classList.add('top-right');
+      toggle.classList.add('quarto-color-scheme-toggle');
+      toggle.setAttribute("aria-label", "Toggle dark mode");
+      toggle.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      toggle.appendChild(i);
+      // Put the toggle in a landmark of its own, so that landmark navigation
+      // can reach it.
+      //
+      // The container is always a fresh direct child of body, and the toggle is
+      // never moved into page furniture that the theme or the author controls.
+      // The toggle is positioned against the page, so any ancestor that
+      // establishes a containing block captures it: a positioned element or a
+      // grid for position: absolute, and transform, filter, will-change or
+      // contain for position: fixed. A direct child of body has none of these
+      // to inherit, and the shift when one appears is silent and visual.
+      //
+      // ARIA says a document should have at most one banner, and axe reports a
+      // duplicate whether or not the banners carry distinct labels. So use a
+      // header when the page has no banner yet, and a named region otherwise.
+      //
+      // A header is a banner wherever it sits, unless it is inside sectioning
+      // content, so this cannot just look at the children of body: a custom
+      // page layout wraps the title block header in a plain div. An explicit
+      // role="banner" always counts.
+      const sectioning = 'article, aside, main, nav, section, [role="article"], [role="complementary"], [role="main"], [role="navigation"], [role="region"]';
+      const hasBanner = Array.from(
+        window.document.querySelectorAll('header:not([role]), [role="banner"]')
+      ).some(function(el) {
+        return el.hasAttribute("role") || el.closest(sectioning) === null;
+      });
+      const container = window.document.createElement(hasBanner ? "div" : "header");
+      if (hasBanner) {
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Toggle dark mode");
+      }
+      container.classList.add('quarto-color-scheme-toggle-container');
+      container.appendChild(toggle);
+      window.document.body.appendChild(container);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/docs\.starsim\.org");
+      const newWindowLabel = "(opens in a new tab)";
+      const newWindowNoteId = "quarto-ext-newwindow-label";
+      // Links reference one hidden label through aria-describedby, so the
+      // announcement never changes their accessible name.
+      var describeNewWindow = (link) => {
+        if (!window.document.getElementById(newWindowNoteId)) {
+          var newWindowNote = window.document.createElement("span");
+          newWindowNote.id = newWindowNoteId;
+          newWindowNote.hidden = true;
+          newWindowNote.textContent = newWindowLabel;
+          window.document.body.appendChild(newWindowNote);
+        }
+        var describedBy = (link.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+        if (!describedBy.includes(newWindowNoteId)) {
+          describedBy.push(newWindowNoteId);
+          link.setAttribute("aria-describedby", describedBy.join(" "));
+        }
+      }
+      var opensNewContext = (link) => {
+        var target = (link.getAttribute("target") || "").toLowerCase();
+        return target !== "" && !["_self", "_parent", "_top"].includes(target);
+      }
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+        if (opensNewContext(link)) {
+          describeNewWindow(link);
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+      &nbsp;
+    </div>   
+    <div class="nav-footer-center">
+<p>Docs built for Starsim v4.0.0 (2026-12-10).<br>© 2023–2026, Gates Foundation. All rights reserved. <a href="https://www.gatesfoundation.org/Privacy-and-Cookies-Notice">Privacy and Cookies Notice</a> | <a href="https://www.gatesfoundation.org/Terms-of-Use">Terms of Use</a></p>
+<div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/starsimhub/starsim/issues/new" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/starsimhub/starsim">
+      <i class="bi bi-github" role="img" aria-label="GitHub">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="mailto:info@starsim.org">
+      <i class="bi bi-envelope-at-fill" role="img">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://starsimhub.slack.com">
+      <i class="bi bi-slack" role="img">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://starsim.org/">
+      <i class="bi bi-globe" role="img">
+</i> 
+    </a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

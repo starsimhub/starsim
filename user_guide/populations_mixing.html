@@ -1,0 +1,2329 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.12.99">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>Mixing – Starsim</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="https://cdn.jsdelivr.net/npm/jquery@3.5.1/dist/jquery.min.js" integrity="sha384-ZvpUoO/+PpLXR1lu4jmpXWu80pZlYUAfxl5NsBMWOEPSjUn/6Z/hRTt8+pR6L4N2" crossorigin="anonymous"></script><script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../user_guide/populations_places.html" rel="next">
+<link href="../user_guide/populations_people.html" rel="prev">
+<link href="..//assets/favicon.ico" rel="icon">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e245705f882940e90beafad8d6c9ed53.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-def3cfbc858f0fdcd1fbfcb24e629d84.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e245705f882940e90beafad8d6c9ed53.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-8c3458215afd192dd3f1580ae0478cae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-363cebda63ffd2eac259654e79655474.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-8c3458215afd192dd3f1580ae0478cae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/quarto-contrib/authorship-1.0.0/authorship.css" rel="stylesheet">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script async="" src="https://www.googletagmanager.com/gtag/js?id=G-SVDSQH04EM"></script>
+
+<script type="text/javascript">
+
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-SVDSQH04EM', { 'anonymize_ip': true});
+</script>
+<script src="https://cdn.jsdelivr.net/npm/requirejs@2.3.6/require.min.js" integrity="sha384-c9c+LnTbwQ3aujuU7ULEPVvgLs+Fn6fJUvIGTsuu1ZcCf11fiEubah0ttpca4ntM sha384-6V1/AdqZRWk1KAlWbKBlGhN7VG4iE/yAZcO6NZPMF8od0vukrvr0tg4qY6NSrItx" crossorigin="anonymous"></script>
+
+<script type="application/javascript">define('jquery', [],function() {return window.jQuery;})</script>
+
+
+<link rel="stylesheet" href="../assets/styles.css">
+<meta property="og:title" content="Mixing – Starsim">
+<meta property="og:description" content="A fast, flexible disease modeling framework, from compartments to agents">
+<meta property="og:image" content="https://docs.starsim.org/user_guide/populations_mixing_files/figure-html/cell-2-output-1.png">
+<meta property="og:site_name" content="Starsim">
+<meta property="og:image:height" content="1132">
+<meta property="og:image:width" content="1516">
+<meta name="twitter:title" content="Mixing – Starsim">
+<meta name="twitter:description" content="A fast, flexible disease modeling framework, from compartments to agents">
+<meta name="twitter:image" content="https://docs.starsim.org/user_guide/populations_mixing_files/figure-html/cell-2-output-1.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+
+<body class="nav-sidebar floating nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          toggle.setAttribute("aria-checked", alternate ? "true" : "false");
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455).
+    // Not run on load: stylesheets are set before first paint there, and
+    // scrolling would undo the scroll to a URL fragment (#14973).
+    // The one pixel nudge keeps the reader where they were.
+    const refreshSafariScrollbar = () => {
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        const scrollY = window.scrollY;
+        window.scrollTo(0, scrollY > 0 ? scrollY - 1 : 1);
+        setTimeout(() => {
+          window.scrollTo(0, scrollY);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = false;
+    const darkModeDefault = authorPrefersDark;
+      document.querySelector('link#quarto-text-highlighting-styles.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+      document.querySelector('link#quarto-bootstrap.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      refreshSafariScrollbar();
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../assets/starsim-logo.png" alt="" class="navbar-logo light-content">
+    <img src="../assets/starsim-logo.png" alt="" class="navbar-logo dark-content">
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../index.html"> 
+<span class="menu-text">Home</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../tour.html"> 
+<span class="menu-text">Tour</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../tutorials.html"> 
+<span class="menu-text">Tutorials</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../user_guide.html" aria-current="page"> 
+<span class="menu-text">User guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../gallery.html"> 
+<span class="menu-text">Gallery</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../whatsnew.html"> 
+<span class="menu-text">What’s new</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../contributing/index.html"> 
+<span class="menu-text">Contributing</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../api/index.html"> 
+<span class="menu-text">API</span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools tools-wide">
+    <a href="https://github.com/starsimhub/starsim" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-github"></i></a>
+    <a href="mailto:info@starsim.org" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-envelope-at-fill"></i></a>
+    <a href="https://starsimhub.slack.com" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-slack"></i></a>
+    <a href="https://starsim.org" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-globe"></i></a>
+  <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../user_guide.html#populations-and-data">Populations and data</a></li><li class="breadcrumb-item"><a href="../user_guide/populations_mixing.html">Mixing</a></li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto" aria-label="Section">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../index.html#top" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><strong>Home</strong></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><strong>User guide</strong></span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#introduction" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-1-label">Introduction</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="false" aria-label="Toggle section: Introduction">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/intro_starsim.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">What is Starsim?</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/intro_concepts.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Conceptual overview</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/intro_faq.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">FAQ</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#building-models" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-2-label">Building models</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="false" aria-label="Toggle section: Building models">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_writing.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Writing models</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_declared.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">What can be declared</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_diseases.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Diseases</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_parameters.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Parameters</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_time.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Time</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_stratification.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Stratification</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_outcomes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Outcomes</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_results.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Results and plotting</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_modules.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Custom modules</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#populations-and-data" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-3-label">Populations and data</span></a>
+            <button type="button" class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="true" aria-label="Toggle section: Populations and data">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/populations_people.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">People and demographics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/populations_mixing.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Mixing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/populations_places.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Places and data</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#interventions-and-analyzers" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-4-label">Interventions and analyzers</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="false" aria-label="Toggle section: Interventions and analyzers">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/interventions_products.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Products</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/interventions_interventions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Interventions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/interventions_analyzers.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Analyzers</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/interventions_connectors.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Connectors</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#running-models" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-5-label">Running models</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" aria-controls="quarto-sidebar-section-5" aria-expanded="false" aria-label="Toggle section: Running models">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-5" aria-labelledby="quarto-sidebar-section-5-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_sim.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Running sims</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_scenarios.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Scenarios</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_solvers.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Solvers and backends</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_performance.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Speed and scale</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_cli.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Command line and options</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_branching.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Branching and rescaling</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_debugging.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Profiling and debugging</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#calibration" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-6-label">Calibration</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-6" aria-controls="quarto-sidebar-section-6" aria-expanded="false" aria-label="Toggle section: Calibration">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-6" aria-labelledby="quarto-sidebar-section-6-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_fitting.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Fitting a model</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_methods.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Fitting methods</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_diagnostics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Fit diagnostics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_gradients.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Gradients</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_optimization.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Optimization</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide/library_index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-7-label">Library</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-7" aria-controls="quarto-sidebar-section-7" aria-expanded="false" aria-label="Toggle section: Library">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-7" aria-labelledby="quarto-sidebar-section-7-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_diseases.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Diseases</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_networks.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Networks</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_mnch.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Maternal-child health</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_econ.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Health economics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_import.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Import/export</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_r.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">R integrations</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#mechanics" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-8-label">Mechanics</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-8" aria-controls="quarto-sidebar-section-8" aria-expanded="false" aria-label="Toggle section: Mechanics">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-8" aria-labelledby="quarto-sidebar-section-8-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/mechanics_indexing.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Array indexing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/mechanics_distributions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Distributions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/mechanics_random.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Random numbers</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide/architecture_index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-9-label">Architecture (for developers)</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-9" aria-controls="quarto-sidebar-section-9" aria-expanded="false" aria-label="Toggle section: Architecture (for developers)">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-9" aria-labelledby="quarto-sidebar-section-9-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/architecture_run.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">From declaration to run</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/architecture_engines.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Engines and transmission</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active" data-toc-expanded="99">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#choosing-how-people-mix" id="toc-choosing-how-people-mix" class="nav-link active" data-scroll-target="#choosing-how-people-mix">Choosing how people mix</a>
+  <ul>
+  <li><a href="#which-solver-runs-it" id="toc-which-solver-runs-it" class="nav-link" data-scroll-target="#which-solver-runs-it">Which solver runs it</a></li>
+  <li><a href="#numbers-of-contacts" id="toc-numbers-of-contacts" class="nav-link" data-scroll-target="#numbers-of-contacts">Numbers of contacts</a></li>
+  </ul></li>
+  <li><a href="#mixing-pools" id="toc-mixing-pools" class="nav-link" data-scroll-target="#mixing-pools">Mixing pools</a></li>
+  <li><a href="#contact-matrices" id="toc-contact-matrices" class="nav-link" data-scroll-target="#contact-matrices">Contact matrices</a>
+  <ul>
+  <li><a href="#a-contact-matrix-by-age" id="toc-a-contact-matrix-by-age" class="nav-link" data-scroll-target="#a-contact-matrix-by-age">A contact matrix by age</a></li>
+  <li><a href="#the-forms-of-a-matrix" id="toc-the-forms-of-a-matrix" class="nav-link" data-scroll-target="#the-forms-of-a-matrix">The forms of a matrix</a></li>
+  <li><a href="#what-a-matrix-acts-on" id="toc-what-a-matrix-acts-on" class="nav-link" data-scroll-target="#what-a-matrix-acts-on">What a matrix acts on</a></li>
+  <li><a href="#contact-matrices-by-setting" id="toc-contact-matrices-by-setting" class="nav-link" data-scroll-target="#contact-matrices-by-setting">Contact matrices by setting</a></li>
+  <li><a href="#contact-matrices-as-agents" id="toc-contact-matrices-as-agents" class="nav-link" data-scroll-target="#contact-matrices-as-agents">Contact matrices as agents</a></li>
+  </ul></li>
+  <li><a href="#networks" id="toc-networks" class="nav-link" data-scroll-target="#networks">Networks</a>
+  <ul>
+  <li><a href="#random-networks" id="toc-random-networks" class="nav-link" data-scroll-target="#random-networks">Random networks</a></li>
+  <li><a href="#sexual-networks" id="toc-sexual-networks" class="nav-link" data-scroll-target="#sexual-networks">Sexual networks</a></li>
+  <li><a href="#mother-to-child-networks" id="toc-mother-to-child-networks" class="nav-link" data-scroll-target="#mother-to-child-networks">Mother-to-child networks</a></li>
+  <li><a href="#working-with-edges" id="toc-working-with-edges" class="nav-link" data-scroll-target="#working-with-edges">Working with edges</a></li>
+  <li><a href="#writing-a-network" id="toc-writing-a-network" class="nav-link" data-scroll-target="#writing-a-network">Writing a network</a></li>
+  </ul></li>
+  <li><a href="#transmission-that-differs-by-route" id="toc-transmission-that-differs-by-route" class="nav-link" data-scroll-target="#transmission-that-differs-by-route">Transmission that differs by route</a></li>
+  <li><a href="#pitfalls" id="toc-pitfalls" class="nav-link" data-scroll-target="#pitfalls">Pitfalls</a></li>
+  <li><a href="#further-reading" id="toc-further-reading" class="nav-link" data-scroll-target="#further-reading">Further reading</a></li>
+  <li><a href="#appendix-every-network" id="toc-appendix-every-network" class="nav-link" data-scroll-target="#appendix-every-network">Appendix: every network</a></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/starsimhub/starsim/issues/new" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+
+<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../user_guide.html#populations-and-data">Populations and data</a></li><li class="breadcrumb-item"><a href="../user_guide/populations_mixing.html">Mixing</a></li></ol></nav>
+<div class="quarto-title">
+<h1 class="title">Mixing</h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<div class="authorship" title="Authorship: Written by AI, with parts adapted from the Starsim 3 user guide page on networks">🧠8% 🤖92%</div>
+<p>A disease model says how infectious people are; the mixing says who meets whom, and how often. This page goes from the simplest mixing to the most detailed: homogeneous mixing, mixing pools, contact matrices between groups (such as age groups), and networks of individual contacts. Everything but networks runs as written as compartments or as agents; networks are about particular people, so only agents run them as written, and a compartmental solver approximates them (<a href="#which-solver-runs-it">below</a>). Movement between places is in <a href="../user_guide/populations_places.html#movement-between-places">Places and data</a>, and the tutorial <a href="../tutorials/t4_mixing.html">T4 – Mixing</a> builds up the same material as a single worked path.</p>
+<section id="choosing-how-people-mix" class="level2">
+<h2 class="anchored" data-anchor-id="choosing-how-people-mix">Choosing how people mix</h2>
+<p>The disease and the mixing are separate: changing from homogeneous mixing to a network does not change the disease. Each way of mixing is a <strong>route</strong> (a path by which infection can pass), given to the sim with <code>networks=</code>, which takes networks and mixing pools alike, singly or as a list:</p>
+<ul>
+<li><strong>No route given</strong>: homogeneous mixing, the assumption of the standard ODE models. The transmission rate β (<code>beta</code>) is a rate per unit time: in <code>S &gt;&gt; I @ beta*I</code>, each susceptible person is infected at a rate of β times the fraction of people who are infectious.</li>
+<li><strong>A mixing pool</strong>, <code>ss.MixingPool(n_contacts=10)</code>: homogeneous mixing with 10 contacts per unit time. β is then per contact, so β × the number of contacts is the transmission rate.</li>
+<li><strong>A contact matrix</strong>, <code>ss.contacts(...)</code>: mixing between groups, such as age groups, with a number of contacts for each pair of groups (see <a href="#a-contact-matrix-by-age">below</a>).</li>
+<li><strong>A network</strong>, such as <code>ss.RandomNet(n_contacts=10)</code> or <a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet()</code></a>: contacts between particular people, with β per contact (or per sex act, on a network with acts).</li>
+</ul>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Warning</span>β changes meaning with the route
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>With no route, β is a rate per person per unit time; with any route (a mixing pool, a contact matrix, or a network), it is a rate per contact. So a β taken from a model without routes, including the default β of a ready-made disease such as <a href="../api/library.diseases.html#starsim.library.diseases.Measles" title="0"><code>ssl.Measles()</code></a>, has to be divided by the number of contacts when a route is added (as in <a href="../tutorials/t4_mixing.html">T4</a>). <code>describe()</code> shows which it is.</p>
+</div>
+</div>
+<p>Which to choose depends on how people meet:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>How people meet</th>
+<th>Use</th>
+<th>Runs as</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Many brief contacts, at random</td>
+<td>No route (homogeneous mixing), or <code>ss.MixingPool()</code></td>
+<td>Compartments or agents</td>
+</tr>
+<tr class="even">
+<td>At random, but more within some groups (e.g.&nbsp;by age)</td>
+<td><code>ss.contacts()</code> with a stratified disease</td>
+<td>Compartments or agents</td>
+</tr>
+<tr class="odd">
+<td>The same few people, again and again (households, partners)</td>
+<td>A network: <code>ss.RandomNet(dynamic=False)</code>, <a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet()</code></a>, or the library’s household networks</td>
+<td>Agents (a compartmental solver approximates it: see <a href="#which-solver-runs-it">below</a>)</td>
+</tr>
+<tr class="even">
+<td>From mother to child</td>
+<td><a href="../api/networks.html#starsim.networks.PrenatalNet" title="0"><code>ss.PrenatalNet()</code></a>, with <a href="../api/demographics.html#starsim.demographics.Pregnancy" title="0"><code>ss.Pregnancy()</code></a></td>
+<td>Agents</td>
+</tr>
+</tbody>
+</table>
+<p>Here is the same disease under three kinds of mixing. With no route, β = 0.05 per day and an infectious period of 10 days give R0 = 0.5; with 10 contacts a day, R0 = 5, and the mixing pool and the random network give nearly the same epidemic:</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset" data-group="language">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Python</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">R</a></li></ul>
+<div class="tab-content" data-group="language">
+<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
+<div id="9aac061e" class="cell" data-execution_count="1">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> starsim <span class="im">as</span> ss</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> starsim.library <span class="im">as</span> ssl</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>S, I, R <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I R'</span>)</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>infection <span class="op">=</span> S <span class="op">&gt;&gt;</span> I <span class="op">@</span> <span class="fl">0.05</span><span class="op">*</span>I       <span class="co"># β = 0.05: per day with no route, per contact with one</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>recovery  <span class="op">=</span> I <span class="op">&gt;&gt;</span> R <span class="op">@</span> ss.<span class="fu">days</span>(<span class="dv">10</span>)  <span class="co"># Infectious for 10 days on average</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>sir <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, recovery, <span class="va">init_prev</span><span class="op">=</span><span class="fl">0.01</span>)</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>kw <span class="op">=</span> <span class="bu">dict</span>(<span class="va">n_agents</span><span class="op">=</span><span class="dv">10_000</span>, <span class="va">stop</span><span class="op">=</span>ss.<span class="fu">days</span>(<span class="dv">120</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>scenarios <span class="op">=</span> {</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Homogeneous mixing'</span>:    ss.<span class="fu">Sim</span>(sir, <span class="op">**</span>kw),</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Mixing pool (10 contacts a day)'</span>: ss.<span class="fu">Sim</span>(sir, <span class="va">networks</span><span class="op">=</span>ss.<span class="fu">MixingPool</span>(<span class="va">n_contacts</span><span class="op">=</span><span class="dv">10</span>), <span class="op">**</span>kw),</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Random network (10 contacts a day)'</span>: ss.<span class="fu">Sim</span>(sir, <span class="va">networks</span><span class="op">=</span>ss.<span class="fu">RandomNet</span>(<span class="va">n_contacts</span><span class="op">=</span><span class="dv">10</span>), <span class="op">**</span>kw),</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>msim <span class="op">=</span> ss.<span class="fu">parallel</span>(scenarios)</span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>msim.<span class="fu">plot</span>(<span class="st">'sir.I'</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="populations_mixing_files/figure-html/cell-2-output-1.png" width="758" height="566" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+</div>
+<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(starsim)</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="fu">states</span>(<span class="st">"S I R"</span>)</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>sir <span class="ot">&lt;-</span> <span class="fu">Disease</span>(</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">infection =</span> <span class="fu">Transition</span>(S, I, <span class="at">rate =</span> <span class="fl">0.05</span> <span class="sc">*</span> I), <span class="co"># β = 0.05: per day with no route, per contact with one</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">recovery  =</span> <span class="fu">Transition</span>(I, R, <span class="at">dur =</span> <span class="fu">days</span>(<span class="dv">10</span>)),  <span class="co"># Infectious for 10 days on average</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">init_prev =</span> <span class="fl">0.01</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>make_sim <span class="ot">&lt;-</span> <span class="cf">function</span>(...) { <span class="co"># A sim with these sim parameters, and any others given</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">Sim</span>(sir, <span class="at">n_agents =</span> <span class="dv">10000</span>, <span class="at">stop =</span> <span class="fu">days</span>(<span class="dv">120</span>), <span class="at">verbose =</span> <span class="dv">0</span>, ...)</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>msim <span class="ot">&lt;-</span> <span class="fu">parallel</span>(<span class="fu">list</span>(</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>  <span class="st">"Homogeneous mixing"</span>                 <span class="ot">=</span> <span class="fu">make_sim</span>(),</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>  <span class="st">"Mixing pool (10 contacts a day)"</span>    <span class="ot">=</span> <span class="fu">make_sim</span>(<span class="at">networks =</span> ss<span class="sc">$</span><span class="fu">MixingPool</span>(<span class="at">n_contacts =</span> <span class="dv">10</span>)),</span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>  <span class="st">"Random network (10 contacts a day)"</span> <span class="ot">=</span> <span class="fu">make_sim</span>(<span class="at">networks =</span> ss<span class="sc">$</span><span class="fu">RandomNet</span>(<span class="at">n_contacts =</span> <span class="dv">10</span>))</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>))</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>msim<span class="sc">$</span><span class="fu">plot</span>(<span class="st">"sir.I"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div>
+</div>
+<p>Transmission along every route is frequency-dependent: what matters is the fraction of a person’s contacts who are infectious (a density-dependent rate is written with the count, <code>ss.perday(3e-5)*I.n</code>; see <a href="../user_guide/building_diseases.html">Diseases</a>). β belongs to the disease, not to the route, and a disease transmits over every route unless given a β of 0 for it (see <a href="#transmission-that-differs-by-route">Transmission that differs by route</a>).</p>
+<section id="which-solver-runs-it" class="level3">
+<h3 class="anchored" data-anchor-id="which-solver-runs-it">Which solver runs it</h3>
+<p>A model whose mixing has a compartmental form (no route, a mixing pool, or a contact matrix) runs as an ODE unless it is given agents. A model with a network runs as agents. A compartmental solver can still be asked for (<code>solver='ode'</code>); it then approximates the network, and says so in one line:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Route</th>
+<th>As agents</th>
+<th>As compartments</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>none given</td>
+<td>exact</td>
+<td>exact</td>
+</tr>
+<tr class="even">
+<td><code>ss.MixingPool(n_contacts=c)</code></td>
+<td>exact</td>
+<td>exact</td>
+</tr>
+<tr class="odd">
+<td><code>ss.networks.MixingPools(...)</code>, <code>ss.contacts(...)</code></td>
+<td>exact</td>
+<td>exact</td>
+</tr>
+<tr class="even">
+<td><code>ss.RandomNet(n_contacts=c)</code></td>
+<td>exact</td>
+<td>homogeneous mixing with <code>c</code> contacts per unit time</td>
+</tr>
+<tr class="odd">
+<td><code>ssl.StaticNet(graph=...)</code></td>
+<td>exact</td>
+<td>homogeneous mixing with the graph’s mean number of contacts</td>
+</tr>
+<tr class="even">
+<td><a href="../api/networks.html#starsim.networks.DegreeNet" title="0"><code>ss.DegreeNet()</code></a>, <a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet()</code></a>, and other partnership networks</td>
+<td>exact</td>
+<td>the partner-change model (partnerships formed at a rate, each with the chance it transmits over its whole length, plus the partners people have when infected, and reinfection within a partnership for a curable infection), which needs the model stratified by sex for <a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet</code></a></td>
+</tr>
+<tr class="odd">
+<td><a href="../api/library.networks.html#starsim.library.networks.ClusterNet" title="0"><code>ssl.ClusterNet</code></a>, <a href="../api/library.networks.html#starsim.library.networks.HybridNet" title="0"><code>ssl.HybridNet</code></a>, <a href="../api/networks.html#starsim.networks.PrenatalNet" title="0"><code>ss.PrenatalNet</code></a>, and other networks with no mean number of contacts</td>
+<td>exact</td>
+<td>none: a compartmental solver raises an error</td>
+</tr>
+</tbody>
+</table>
+<p>The approximations are rough where the network matters most; see <a href="../user_guide/running_solvers.html#contacts-between-particular-people">Solvers and backends</a>. Contact tracing, partner notification, and the transmission tree need a network, and so agents.</p>
+</section>
+<section id="numbers-of-contacts" class="level3">
+<h3 class="anchored" data-anchor-id="numbers-of-contacts">Numbers of contacts</h3>
+<p><code>n_contacts=</code> is a mean on every route, and a distribution gives its shape. For a count of contacts (<a href="../api/networks.html#starsim.networks.RandomNet" title="0"><code>ss.RandomNet</code></a>, mixing pools), a number gives everyone that many; for a target number of partners (<a href="../api/networks.html#starsim.networks.DegreeNet" title="0"><code>ss.DegreeNet</code></a>, <a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet</code></a>) or a size (<a href="../api/library.networks.html#starsim.library.networks.ClusterNet" title="0"><code>ssl.ClusterNet</code></a>’s <code>cluster_size</code>), it is the mean of a Poisson. A distribution says otherwise: <code>ss.poisson(10)</code> for contacts that vary between people, <code>ss.constant(1)</code> for exactly one partner each. A compartmental run uses only the mean.</p>
+</section>
+</section>
+<section id="mixing-pools" class="level2">
+<h2 class="anchored" data-anchor-id="mixing-pools">Mixing pools</h2>
+<p>A mixing pool is homogeneous mixing among a group of people: no individual contacts, but each person has an effective number of contacts in the pool (<code>n_contacts</code>; a distribution is drawn once for each person). With no groups, a pool is everyone. <code>source=</code> and <code>target=</code> restrict it to the people who can infect and the people who can be infected, so a pool can be one group, or one-way between two; each is a condition on people (e.g.&nbsp;<code>ss.person.age &lt; 15</code>), a function of the sim, or UIDs. Each susceptible person in the pool has a hazard of β × the mean infectiousness of the sources × their number of contacts × their <code>rel_sus</code>: the term β × S × I/N of the ODE, applied to each person. Here a flu-like infection spreads through a school, in which children aged 5 to 14 have 10 contacts a day with each other, and the community, in which everyone has 3:</p>
+<div id="b72679aa" class="cell" data-execution_count="2">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>school <span class="op">=</span> ss.<span class="fu">MixingPool</span>(</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    <span class="va">name</span> <span class="op">=</span> <span class="st">'school'</span>,</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="va">source</span> <span class="op">=</span> (ss.person.age <span class="op">&gt;=</span> <span class="dv">5</span>) <span class="op">&amp;</span> (ss.person.age <span class="op">&lt;</span> <span class="dv">15</span>), <span class="co"># Children aged 5-14 infect ...</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="va">target</span> <span class="op">=</span> (ss.person.age <span class="op">&gt;=</span> <span class="dv">5</span>) <span class="op">&amp;</span> (ss.person.age <span class="op">&lt;</span> <span class="dv">15</span>), <span class="co"># ... each other</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="va">n_contacts</span> <span class="op">=</span> ss.<span class="fu">poisson</span>(<span class="va">mean</span><span class="op">=</span><span class="dv">10</span>),    <span class="co"># 10 contacts a day on average</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>community <span class="op">=</span> ss.<span class="fu">MixingPool</span>(<span class="va">n_contacts</span><span class="op">=</span>ss.<span class="fu">poisson</span>(<span class="va">mean</span><span class="op">=</span><span class="dv">3</span>))</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>S, I, R <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I R'</span>)</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>infection <span class="op">=</span> S <span class="op">&gt;&gt;</span> I <span class="op">@</span> <span class="fl">0.03</span><span class="op">*</span>I       <span class="co"># Per contact</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>recovery  <span class="op">=</span> I <span class="op">&gt;&gt;</span> R <span class="op">@</span> ss.<span class="fu">days</span>(<span class="dv">5</span>)</span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>flu <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, recovery, <span class="va">init_prev</span><span class="op">=</span><span class="fl">0.001</span>)</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>flu.<span class="fu">stratify</span>(<span class="va">age</span><span class="op">=</span>[<span class="dv">0</span>, <span class="dv">5</span>, <span class="dv">15</span>]) <span class="co"># Ages 0-4, 5-14, and 15+, for the results</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(flu, <span class="va">networks</span><span class="op">=</span>[school, community], <span class="va">n_agents</span><span class="op">=</span><span class="dv">10_000</span>, <span class="va">stop</span><span class="op">=</span>ss.<span class="fu">days</span>(<span class="dv">120</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>sim.results.flu.infection.<span class="fu">by</span>(<span class="st">'age'</span>).<span class="fu">plot</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="populations_mixing_files/figure-html/cell-3-output-1.png" width="568" height="461" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+<p><code>ss.networks.MixingPools</code> (plural) is a set of pools between groups, with <code>source</code> and <code>target</code> as dicts of groups and <code>n_contacts</code> as a matrix read as a contact survey is: row <code>i</code> is the contacts of a person in target group <code>i</code>, with each source group by column. For mixing by age, the usual case, <code>ss.contacts()</code> makes it from a contact matrix, as below.</p>
+</section>
+<section id="contact-matrices" class="level2">
+<h2 class="anchored" data-anchor-id="contact-matrices">Contact matrices</h2>
+<section id="a-contact-matrix-by-age" class="level3">
+<h3 class="anchored" data-anchor-id="a-contact-matrix-by-age">A contact matrix by age</h3>
+<p>A contact matrix needs groups to act between, so the model is stratified by age first (see <a href="../user_guide/building_stratification.html">Stratification</a>), here with the fraction of the population in each group. <code>ss.contacts()</code> takes the matrix and the lower edge of each of its age groups, and β is per contact:</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset" data-group="language">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-2-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-1" role="tab" aria-controls="tabset-2-1" aria-selected="true" href="">Python</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-2-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-2" role="tab" aria-controls="tabset-2-2" aria-selected="false" href="">R</a></li></ul>
+<div class="tab-content" data-group="language">
+<div id="tabset-2-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-2-1-tab">
+<div id="821386f6" class="cell" data-execution_count="3">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> starsim <span class="im">as</span> ss</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>S, I, R <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I R'</span>)</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>infection <span class="op">=</span> S <span class="op">&gt;&gt;</span> I <span class="op">@</span> <span class="fl">0.03</span><span class="op">*</span>I       <span class="co"># β = 0.03 per contact</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>recovery  <span class="op">=</span> I <span class="op">&gt;&gt;</span> R <span class="op">@</span> ss.<span class="fu">days</span>(<span class="dv">5</span>)   <span class="co"># Infectious for 5 days on average</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>flu <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, recovery, <span class="va">init_prev</span><span class="op">=</span><span class="fl">0.001</span>)</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>flu.<span class="fu">stratify</span>(<span class="va">age</span><span class="op">=</span>{<span class="dv">0</span>: <span class="fl">0.3</span>, <span class="dv">15</span>: <span class="fl">0.6</span>, <span class="dv">65</span>: <span class="fl">0.1</span>}) <span class="co"># Ages 0-14, 15-64, and 65+, with the fraction of people in each</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>contacts <span class="op">=</span> ss.<span class="fu">contacts</span>(<span class="va">ages</span><span class="op">=</span>[<span class="dv">0</span>, <span class="dv">15</span>, <span class="dv">65</span>], <span class="va">matrix</span><span class="op">=</span>[[<span class="dv">10</span>, <span class="dv">4</span>, <span class="fl">0.5</span>], [<span class="dv">2</span>, <span class="dv">8</span>, <span class="fl">0.5</span>], [<span class="fl">1.5</span>, <span class="dv">3</span>, <span class="dv">2</span>]]) <span class="co"># Contacts a day</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(flu, <span class="va">networks</span><span class="op">=</span>contacts, <span class="va">total_pop</span><span class="op">=</span><span class="dv">100_000</span>, <span class="va">stop</span><span class="op">=</span>ss.<span class="fu">days</span>(<span class="dv">150</span>))</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>sim.results.flu.I.<span class="fu">by</span>(<span class="st">'age'</span>).<span class="fu">plot</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Sim: flu, 100,000 people, as an ODE, days 0 to 150
+  Done in 0.0034 s; flu: 67,902 infections; at most 10,741 infectious, on day 40</code></pre>
+</div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="populations_mixing_files/figure-html/cell-4-output-2.png" width="584" height="461" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+</div>
+<div id="tabset-2-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-2-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(starsim)</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="fu">states</span>(<span class="st">"S I R"</span>)</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>flu <span class="ot">&lt;-</span> <span class="fu">Disease</span>(</span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">infection =</span> <span class="fu">Transition</span>(S, I, <span class="at">rate =</span> <span class="fl">0.03</span> <span class="sc">*</span> I), <span class="co"># β = 0.03 per contact</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">recovery  =</span> <span class="fu">Transition</span>(I, R, <span class="at">dur =</span> <span class="fu">days</span>(<span class="dv">5</span>)),   <span class="co"># Infectious for 5 days on average</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">init_prev =</span> <span class="fl">0.001</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>flu<span class="sc">$</span><span class="fu">stratify</span>(<span class="at">age =</span> <span class="fu">list</span>(<span class="st">"0"</span> <span class="ot">=</span> <span class="fl">0.3</span>, <span class="st">"15"</span> <span class="ot">=</span> <span class="fl">0.6</span>, <span class="st">"65"</span> <span class="ot">=</span> <span class="fl">0.1</span>)) <span class="co"># Ages 0-14, 15-64, and 65+, with the fraction of people in each</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>age_contacts <span class="ot">&lt;-</span> <span class="fu">contacts</span>(<span class="at">ages =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">15</span>, <span class="dv">65</span>), <span class="at">matrix =</span> <span class="fu">rbind</span>(<span class="fu">c</span>(<span class="dv">10</span>, <span class="dv">4</span>, <span class="fl">0.5</span>), <span class="fu">c</span>(<span class="dv">2</span>, <span class="dv">8</span>, <span class="fl">0.5</span>), <span class="fu">c</span>(<span class="fl">1.5</span>, <span class="dv">3</span>, <span class="dv">2</span>))) <span class="co"># Contacts a day</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>sim <span class="ot">&lt;-</span> <span class="fu">Sim</span>(flu, <span class="at">networks =</span> age_contacts, <span class="at">total_pop =</span> <span class="dv">100000</span>, <span class="at">stop =</span> <span class="fu">days</span>(<span class="dv">150</span>))</span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>sim<span class="sc">$</span><span class="fu">run</span>()</span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>sim<span class="sc">$</span>results<span class="sc">$</span>flu<span class="sc">$</span>I<span class="sc">$</span><span class="fu">by</span>(<span class="st">"age"</span>)<span class="sc">$</span><span class="fu">plot</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div>
+</div>
+<p>With a contact matrix, R0 (<code>sim.describe()</code>, or <code>R0()</code>) is β × the infectious period × the largest eigenvalue of the matrix (about 12.2 here, so R0 ≈ 1.8).</p>
+<p><strong>Reciprocity.</strong> Each contact between two groups is counted from both sides, so <em>N</em><sub>i</sub> × <em>C</em><sub>ij</sub> = <em>N</em><sub>j</sub> × <em>C</em><sub>ji</sub>. Starsim uses a matrix as given, with each row as the contacts of a person in that group, and says so in a note when it is not reciprocal for the sizes of the model’s groups.</p>
+</section>
+<section id="the-forms-of-a-matrix" class="level3">
+<h3 class="anchored" data-anchor-id="the-forms-of-a-matrix">The forms of a matrix</h3>
+<p><code>ss.contacts()</code> takes a matrix and what it is over. A matrix given by position says what it is over with <code>ages=</code> or <code>dims=</code> (or by being a place’s); one given by keyword is over the model’s stratification of that name:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Form</th>
+<th>Example</th>
+<th>The groups</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A place’s matrix, by name</td>
+<td><code>ss.contacts('Kenya')</code></td>
+<td>5-year age groups, from a published study</td>
+</tr>
+<tr class="even">
+<td>A matrix with its own age groups</td>
+<td><code>ss.contacts(matrix, ages=[0, 15, 65])</code></td>
+<td>The matrix’s own, given by their lower edges; they need not be the model’s</td>
+</tr>
+<tr class="odd">
+<td>A matrix over one of the model’s stratifications</td>
+<td><code>ss.contacts(age=matrix)</code>, <code>ss.contacts(risk=matrix)</code></td>
+<td>The levels of the model’s stratification by that name, in order</td>
+</tr>
+<tr class="even">
+<td>A matrix for each of several stratifications</td>
+<td><code>ss.contacts(age=..., risk=...)</code>, or <code>ss.contacts(matrix, ages=[0, 15, 65], risk=...)</code></td>
+<td>Every combination of their levels, with the product of the entries for each</td>
+</tr>
+<tr class="odd">
+<td>One matrix over several stratifications together</td>
+<td><code>ss.contacts(matrix, dims=['sex', 'risk'])</code>, with an axis for each, rows before columns (e.g.&nbsp;shape 2 × 2 × 2 × 2)</td>
+<td>Every combination of their levels</td>
+</tr>
+</tbody>
+</table>
+<p>Everyone mixing with everyone is not a matrix: it is <code>ss.MixingPool(n_contacts=10)</code>, with 10 contacts per person per unit time.</p>
+<p>A matrix with its own age groups suits data from a study. In a compartmental run it is aggregated to the model’s age groups, weighted by population; as agents, each person is counted in the matrix’s group for their age. Groups need not be ages: here 20% of people are at high risk, with four times as many contacts with each other as people at low risk have:</p>
+<div id="15702509" class="cell" data-execution_count="4">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>S, I <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I'</span>)</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>infection <span class="op">=</span> S <span class="op">&gt;&gt;</span> I <span class="op">@</span> <span class="fl">0.05</span><span class="op">*</span>I</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>recovery  <span class="op">=</span> I <span class="op">&gt;&gt;</span> S <span class="op">@</span> ss.<span class="fu">days</span>(<span class="dv">10</span>) <span class="co"># No lasting immunity</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>sis <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, recovery, <span class="va">init_prev</span><span class="op">=</span><span class="fl">0.01</span>)</span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>sis.<span class="fu">stratify</span>(<span class="va">risk</span><span class="op">=</span>{<span class="st">'low'</span>: <span class="fl">0.8</span>, <span class="st">'high'</span>: <span class="fl">0.2</span>})</span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>mixing <span class="op">=</span> ss.<span class="fu">contacts</span>(<span class="va">risk</span><span class="op">=</span>[[<span class="dv">2</span>, <span class="dv">1</span>], [<span class="dv">4</span>, <span class="dv">8</span>]]) <span class="co"># Reciprocal: 80% × 1 = 20% × 4</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(sis, <span class="va">networks</span><span class="op">=</span>mixing, <span class="va">total_pop</span><span class="op">=</span><span class="dv">100_000</span>, <span class="va">stop</span><span class="op">=</span>ss.<span class="fu">days</span>(<span class="dv">200</span>))</span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a>sim.results.sis.I.<span class="fu">by</span>(<span class="st">'risk'</span>).<span class="fu">plot</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Sim: sis, 100,000 people, as an ODE, days 0 to 200
+  Done in 0.0026 s; sis: 1,028,384 infections; at most 53,280 infectious, on day 200</code></pre>
+</div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="populations_mixing_files/figure-html/cell-5-output-2.png" width="592" height="461" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>The entries of a matrix are contacts per unit time, in the sim’s unit unless <code>unit=</code> says otherwise (e.g.&nbsp;<code>unit='day'</code>, so that in a sim in years, 10 is not taken as 10 contacts a year). A country’s matrix is always contacts a day.</p>
+</section>
+<section id="what-a-matrix-acts-on" class="level3">
+<h3 class="anchored" data-anchor-id="what-a-matrix-acts-on">What a matrix acts on</h3>
+<p>The rate of the infection says what the matrix multiplies: the fraction of each group who are infectious, their number, or their number as a fraction of everyone. With <em>C</em> the matrix, <em>I</em><sub>j</sub> and <em>N</em><sub>j</sub> the number infectious and the number of people in group <em>j</em>, and <em>N</em> everyone:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>The rate</th>
+<th>The force of infection on group <em>i</em></th>
+<th>The matrix is</th>
+<th>As in</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>beta*I</code></td>
+<td>β Σ<sub>j</sub> <em>C</em><sub>ij</sub> <em>I</em><sub>j</sub> / <em>N</em><sub>j</sub></td>
+<td>Contacts per person with each group, and β is per contact</td>
+<td>Contact surveys and the matrices of countries; frequency-dependent models</td>
+</tr>
+<tr class="even">
+<td><code>beta*I.n</code></td>
+<td>β Σ<sub>j</sub> <em>C</em><sub>ij</sub> <em>I</em><sub>j</sub></td>
+<td>A rate for each pair of people (density-dependent)</td>
+<td>Lloyd &amp; Jansen (2004), and metapopulation models in densities</td>
+</tr>
+<tr class="odd">
+<td><code>beta*I.frac</code>, or <code>beta*I.n/N</code></td>
+<td>β Σ<sub>j</sub> <em>C</em><sub>ij</sub> <em>I</em><sub>j</sub> / <em>N</em></td>
+<td>A rate on the fraction of everyone who are infectious in each group</td>
+<td>Keeling &amp; Rohani (2008), chapter 3; the WAIFW (who acquires infection from whom) matrices of Bjørnstad (2018)</td>
+</tr>
+</tbody>
+</table>
+<p>So a matrix from a textbook goes in as given, with the rate written as the textbook writes it. Keeling &amp; Rohani’s Program 3.1, an SIS in a high- and a low-risk group whose β acts on fractions of the whole population, is:</p>
+<div id="503e72a8" class="cell" data-execution_count="5">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>beta <span class="op">=</span> np.<span class="fu">array</span>([[<span class="dv">10</span>, <span class="fl">0.1</span>], [<span class="fl">0.1</span>, <span class="dv">1</span>]]) <span class="co"># Per year: row i is the group infected, column j the group infecting</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>S, I <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I'</span>)</span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>sis <span class="op">=</span> ss.<span class="fu">Disease</span>(S <span class="op">&gt;&gt;</span> I <span class="op">@</span> I.frac, I <span class="op">&gt;&gt;</span> S <span class="op">@</span> ss.<span class="fu">peryear</span>(<span class="dv">1</span>), <span class="va">init</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">I</span><span class="op">=</span>ss.<span class="fu">by</span>(<span class="va">risk</span><span class="op">=</span>[<span class="fl">1e-5</span><span class="op">/</span><span class="fl">0.2</span>, <span class="fl">1e-3</span><span class="op">/</span><span class="fl">0.8</span>])))</span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>sis.<span class="fu">stratify</span>(<span class="va">risk</span><span class="op">=</span>{<span class="st">'high'</span>: <span class="fl">0.2</span>, <span class="st">'low'</span>: <span class="fl">0.8</span>})</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(sis, <span class="va">networks</span><span class="op">=</span>ss.<span class="fu">contacts</span>(<span class="va">risk</span><span class="op">=</span>beta), <span class="va">total_pop</span><span class="op">=</span><span class="dv">1</span>, <span class="va">stop</span><span class="op">=</span><span class="dv">15</span>, <span class="va">unit</span><span class="op">=</span><span class="st">'year'</span>)</span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Infectious at year 15, as fractions of everyone:'</span>, sim.results.sis.I.<span class="fu">by</span>(<span class="st">'risk'</span>).values[<span class="op">-</span><span class="dv">1</span>].<span class="bu">round</span>(<span class="dv">6</span>)) <span class="co"># The book's 0.100132 and 0.026810</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Sim: sis, in proportions (total_pop=1), as an ODE, years 0 to 15
+  Done in 0.0018 s; sis: 1.06 infections; at most 0.127 infectious, on year 15
+Infectious at year 15, as fractions of everyone: [0.100136 0.02681 ]</code></pre>
+</div>
+</div>
+<p><code>equations()</code> says what a matrix acts on in each rate. In a model with places, <em>N</em> is everyone in the same place. A weighted count works the same way: <code>beta*I.n_infectious</code> weights each group by its infectiousness (<code>rel_trans</code>).</p>
+</section>
+<section id="contact-matrices-by-setting" class="level3">
+<h3 class="anchored" data-anchor-id="contact-matrices-by-setting">Contact matrices by setting</h3>
+<p>A country’s contact matrix can be split by setting: <code>ss.contacts('Kenya', layer=['home', 'school', 'work', 'community'])</code> gives a matrix for each, named after it, which together make up the whole (<code>layer='all'</code>, the default). <code>study=</code> picks the study they come from (see <a href="../user_guide/populations_places.html#appendix-the-data">Places and data</a>). Each layer can then be changed on its own with <a href="../api/connectors.html#starsim.connectors.modify" title="0"><code>ss.modify()</code></a> (see <a href="../user_guide/interventions_interventions.html">Interventions</a>); here schools close from day 10:</p>
+<div id="7b7952b9" class="cell" data-execution_count="6">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>S, I, R <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I R'</span>)</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>infection <span class="op">=</span> S <span class="op">&gt;&gt;</span> I <span class="op">@</span> <span class="fl">0.03</span><span class="op">*</span>I</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>recovery  <span class="op">=</span> I <span class="op">&gt;&gt;</span> R <span class="op">@</span> ss.<span class="fu">days</span>(<span class="dv">5</span>)</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>flu <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, recovery, <span class="va">init_prev</span><span class="op">=</span><span class="fl">0.001</span>)</span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>flu.<span class="fu">stratify</span>(<span class="va">age</span><span class="op">=</span>[<span class="dv">0</span>, <span class="dv">5</span>, <span class="dv">15</span>, <span class="dv">65</span>]) <span class="co"># The fractions in each come from the population</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>layers <span class="op">=</span> ss.<span class="fu">contacts</span>(<span class="st">'Kenya'</span>, <span class="va">layer</span><span class="op">=</span>[<span class="st">'home'</span>, <span class="st">'school'</span>, <span class="st">'work'</span>, <span class="st">'community'</span>])</span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>home, school, work, community <span class="op">=</span> layers</span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>closure <span class="op">=</span> ss.<span class="fu">modify</span>(school, <span class="va">multiply</span><span class="op">=</span><span class="dv">0</span>, <span class="va">start</span><span class="op">=</span>ss.<span class="fu">days</span>(<span class="dv">10</span>)) <span class="co"># No school contacts from day 10</span></span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a>kw <span class="op">=</span> <span class="bu">dict</span>(<span class="va">people</span><span class="op">=</span>ss.<span class="fu">population</span>(<span class="st">'Kenya'</span>), <span class="va">networks</span><span class="op">=</span>layers, <span class="va">stop</span><span class="op">=</span>ss.<span class="fu">days</span>(<span class="dv">100</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a>scenarios <span class="op">=</span> {</span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Schools open'</span>: ss.<span class="fu">Sim</span>(flu, <span class="op">**</span>kw),</span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Schools closed from day 10'</span>: ss.<span class="fu">Sim</span>(flu, <span class="va">interventions</span><span class="op">=</span>closure, <span class="op">**</span>kw),</span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a>msim <span class="op">=</span> ss.<span class="fu">parallel</span>(scenarios)</span>
+<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a>msim.<span class="fu">plot</span>(<span class="st">'flu.I'</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="populations_mixing_files/figure-html/cell-7-output-1.png" width="758" height="566" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>Each layer’s matrix is also a table by age group (<code>ss.internals.data.contacts('Kenya', layer='school')</code>), which <code>ss.contacts()</code> also takes, e.g.&nbsp;after changing it.</p>
+</section>
+<section id="contact-matrices-as-agents" class="level3">
+<h3 class="anchored" data-anchor-id="contact-matrices-as-agents">Contact matrices as agents</h3>
+<p>Everything above runs as agents too: given <code>n_agents</code>, the matrix works as a set of mixing pools, one for each pair of groups (<code>ss.networks.MixingPools</code>), not as a network of particular contacts. Everyone in an age group then has the mean number of contacts; for contacts that differ between people, give a distribution whose parameters are the matrix, here a lognormal with a standard deviation of half the mean:</p>
+<div id="65068891" class="cell" data-execution_count="7">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>C <span class="op">=</span> ss.internals.data.<span class="fu">contacts</span>(<span class="st">'Kenya'</span>) <span class="co"># The mean contacts a day, by 5-year age group</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>mixing <span class="op">=</span> ss.<span class="fu">contacts</span>(ss.<span class="fu">lognormal</span>(<span class="va">mean</span><span class="op">=</span>C, <span class="va">std</span><span class="op">=</span>C<span class="op">*</span><span class="fl">0.5</span>))</span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>S, I, R <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I R'</span>)</span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>flu <span class="op">=</span> ss.<span class="fu">Disease</span>(S <span class="op">&gt;&gt;</span> I <span class="op">@</span> <span class="fl">0.03</span><span class="op">*</span>I, I <span class="op">&gt;&gt;</span> R <span class="op">@</span> ss.<span class="fu">days</span>(<span class="dv">5</span>), <span class="va">init_prev</span><span class="op">=</span><span class="fl">0.001</span>)</span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(flu, <span class="va">people</span><span class="op">=</span>ss.<span class="fu">population</span>(<span class="st">'Kenya'</span>, <span class="va">n_agents</span><span class="op">=</span><span class="dv">10_000</span>), <span class="va">networks</span><span class="op">=</span>mixing, <span class="va">stop</span><span class="op">=</span>ss.<span class="fu">days</span>(<span class="dv">100</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>).<span class="fu">run</span>()</span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>sim.results.flu.I.<span class="fu">plot</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="populations_mixing_files/figure-html/cell-8-output-1.png" width="619" height="461" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>Each person draws their contacts when they enter an age group, and keeps them while they are in it. Any distribution of values that are not negative will do (e.g.&nbsp;<code>ss.poisson(C)</code>); a compartmental run uses the means.</p>
+</section>
+</section>
+<section id="networks" class="level2">
+<h2 class="anchored" data-anchor-id="networks">Networks</h2>
+<section id="random-networks" class="level3">
+<h3 class="anchored" data-anchor-id="random-networks">Random networks</h3>
+<p><a href="../api/networks.html#starsim.networks.RandomNet" title="0"><code>ss.RandomNet</code></a> pairs people at random, with <code>n_contacts</code> contacts per person. By default the contacts are redrawn every step; with <code>dynamic=False</code>, they are made once at the start and kept, and with <code>dur=</code>, each lasts that long and is then replaced. <code>who=</code> restricts the network to some people. Several networks can be given together, each with its own name, as a layered population: here households (fully connected clusters of about three people, <a href="../api/library.networks.html#starsim.library.networks.ClusterNet" title="0"><code>ssl.ClusterNet</code></a>) and contacts at work among adults:</p>
+<div id="cc052539" class="cell" data-execution_count="8">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>households <span class="op">=</span> ssl.<span class="fu">ClusterNet</span>(<span class="va">cluster_size</span><span class="op">=</span>ss.<span class="fu">poisson</span>(<span class="dv">3</span>))</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>work <span class="op">=</span> ss.<span class="fu">RandomNet</span>(<span class="va">n_contacts</span><span class="op">=</span><span class="dv">10</span>, <span class="va">who</span><span class="op">=</span>(ss.person.age <span class="op">&gt;=</span> <span class="dv">20</span>) <span class="op">&amp;</span> (ss.person.age <span class="op">&lt;</span> <span class="dv">65</span>), <span class="va">dynamic</span><span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>S, I <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I'</span>)</span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>infection <span class="op">=</span> S <span class="op">&gt;&gt;</span> I <span class="op">@</span> <span class="fl">0.02</span><span class="op">*</span>I       <span class="co"># Per contact, per day</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>recovery  <span class="op">=</span> I <span class="op">&gt;&gt;</span> S <span class="op">@</span> ss.<span class="fu">days</span>(<span class="dv">10</span>)  <span class="co"># No lasting immunity</span></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>sis <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, recovery, <span class="va">init_prev</span><span class="op">=</span><span class="fl">0.01</span>)</span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> <span class="fu">make_sim</span>(networks):</span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> ss.<span class="fu">Sim</span>(sis, <span class="va">networks</span><span class="op">=</span>networks, <span class="va">n_agents</span><span class="op">=</span><span class="dv">2000</span>, <span class="va">stop</span><span class="op">=</span>ss.<span class="fu">days</span>(<span class="dv">200</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a>msim <span class="op">=</span> ss.<span class="fu">parallel</span>({<span class="st">'Work only'</span>: <span class="fu">make_sim</span>(work), <span class="st">'Households and work'</span>: <span class="fu">make_sim</span>([households, work])})</span>
+<span id="cb13-13"><a href="#cb13-13" aria-hidden="true" tabindex="-1"></a>msim.<span class="fu">plot</span>(<span class="st">'sis.I'</span>)</span>
+<span id="cb13-14"><a href="#cb13-14" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Number of households:'</span>, msim.sims[<span class="dv">1</span>].networks.households.n_clusters)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="populations_mixing_files/figure-html/cell-9-output-1.png" width="758" height="566" class="figure-img"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Number of households: 614</code></pre>
+</div>
+</div>
+<p>The same β applies on every layer unless it is given by route. <a href="../api/library.networks.html#starsim.library.networks.HybridNet" title="0"><code>ssl.HybridNet</code></a> gives the four layers of <a href="https://covasim.org/">Covasim</a> in one: households (<code>h</code>), schools (<code>s</code>), workplaces (<code>w</code>), and the community (<code>c</code>); once in a sim, it becomes four networks, each reached on its own, e.g.&nbsp;<code>sim.networks.s</code>.</p>
+</section>
+<section id="sexual-networks" class="level3">
+<h3 class="anchored" data-anchor-id="sexual-networks">Sexual networks</h3>
+<p><a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet</code></a> is a network of partnerships between two groups of people: by default a man and a woman, or two men (<code>between='mm'</code>), or any two groups by name, such as female sex workers and their clients (<code>between=('fsw', 'client')</code>). A partnership lasts <code>dur</code> (a distribution; a single duration sets the mean of the default one, as for any parameter that is a distribution), and has <code>acts</code> sex acts per unit time, for a probability of transmission per act.</p>
+<p>By default, people with no partner are paired on every step, so nobody has more than one partner at a time. With <code>n_contacts=</code>, the mean number of partners at a time is a target instead, and so are <code>concurrency=</code> (the fraction with two or more), <code>max_contacts=</code>, and <code>match=</code> (the fraction of partnerships within the same level of a property, e.g.&nbsp;<code>match=dict(risk=0.8)</code>). <code>net.check()</code> runs the sim again and compares the network it makes with each target. With a number of partners for each level of a property (<code>n_contacts=ss.by(risk=[0.6, 2])</code>), <code>concurrency=</code> is the fraction over everyone, so the levels with more partners have more of it.</p>
+<div id="40a7c7ec" class="cell" data-execution_count="9">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>net <span class="op">=</span> ss.<span class="fu">SexualNet</span>(<span class="va">n_contacts</span><span class="op">=</span><span class="fl">1.2</span>, <span class="va">concurrency</span><span class="op">=</span><span class="fl">0.1</span>, <span class="va">dur</span><span class="op">=</span>ss.<span class="fu">years</span>(<span class="dv">2</span>))</span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(<span class="va">n_agents</span><span class="op">=</span><span class="dv">2000</span>, <span class="va">networks</span><span class="op">=</span>net, <span class="va">start</span><span class="op">=</span><span class="dv">2000</span>, <span class="va">stop</span><span class="op">=</span><span class="dv">2010</span>, <span class="va">dt</span><span class="op">=</span>ss.<span class="fu">months</span>(<span class="dv">1</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>sim.networks.net.<span class="fu">check</span>(<span class="va">output</span><span class="op">=</span><span class="va">True</span>) <span class="co"># Named after its variable, net</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stderr">
+<pre><code>/home/runner/work/starsim/starsim/starsim/networks.py:1846: RuntimeWarning: 
+the network "net" has concurrency 0.08, against a target of 0.1
+  ss.warn(f'the network "{self.name}" has {name} {row.realized:.3g}, against a target of {row.target:.3g}')</code></pre>
+</div>
+<div class="cell-output cell-output-display" data-execution_count="9">
+<div>
+
+
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th">target</th>
+<th data-quarto-table-cell-role="th">realized</th>
+<th data-quarto-table-cell-role="th">spread</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">mean_degree</th>
+<td>1.2</td>
+<td>1.105285</td>
+<td>0.063118</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">concurrency</th>
+<td>0.1</td>
+<td>0.080009</td>
+<td>0.007168</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">max_contacts</th>
+<td>NaN</td>
+<td>9.333333</td>
+<td>2.516611</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">dur</th>
+<td>24.0</td>
+<td>23.829823</td>
+<td>0.073696</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+</div>
+</div>
+<p><a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet</code></a> is <a href="../api/networks.html#starsim.networks.DegreeNet" title="0"><code>ss.DegreeNet</code></a> between men and women, with an age of debut and participation. Partnerships that are not sexual, such as needle sharing, are <a href="../api/networks.html#starsim.networks.DegreeNet" title="0"><code>ss.DegreeNet</code></a> itself, which takes the same targets among anyone (or the people that <code>who=</code> gives, or between two groups with <code>between=</code>).</p>
+</section>
+<section id="mother-to-child-networks" class="level3">
+<h3 class="anchored" data-anchor-id="mother-to-child-networks">Mother-to-child networks</h3>
+<p>Transmission from mother to child needs pregnancy (<a href="../api/demographics.html#starsim.demographics.Pregnancy" title="0"><code>ss.Pregnancy</code></a>; see <a href="../user_guide/populations_people.html#pregnancy">People and demographics</a>), which adds and removes the one-way edges from mother to child: <a href="../api/networks.html#starsim.networks.PrenatalNet" title="0"><code>ss.PrenatalNet</code></a> while the child is in the womb, <a href="../api/networks.html#starsim.networks.BreastfeedingNet" title="0"><code>ss.BreastfeedingNet</code></a> while the mother breastfeeds, and <a href="../api/networks.html#starsim.networks.PostnatalNet" title="0"><code>ss.PostnatalNet</code></a> for a period after birth (<code>dur=</code>). Here a chronic infection passes through partnerships, to children before birth, and through breastfeeding:</p>
+<div id="c733894d" class="cell" data-execution_count="10">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a>S, I <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I'</span>)</span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>beta <span class="op">=</span> <span class="bu">dict</span>(</span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>    <span class="va">sexualnet</span>        <span class="op">=</span> ss.<span class="fu">peract</span>(<span class="va">m2f</span><span class="op">=</span><span class="fl">0.002</span>, <span class="va">f2m</span><span class="op">=</span><span class="fl">0.001</span>), <span class="co"># Chance of infection per sex act</span></span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>    <span class="va">prenatalnet</span>      <span class="op">=</span> ss.<span class="fu">permonth</span>(<span class="fl">0.03</span>),               <span class="co"># Rate of infection per month of pregnancy</span></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>    <span class="va">breastfeedingnet</span> <span class="op">=</span> ss.<span class="fu">permonth</span>(<span class="fl">0.008</span>),              <span class="co"># Rate of infection per month of breastfeeding</span></span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a>infection <span class="op">=</span> S <span class="op">&gt;&gt;</span> I <span class="op">@</span> beta<span class="op">*</span>I</span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>chronic <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, <span class="va">init_prev</span><span class="op">=</span>ss.<span class="fu">by</span>(<span class="va">age</span><span class="op">=</span>[<span class="dv">0</span>, <span class="fl">0.1</span>])) <span class="co"># 10% of adults, and no children, at the start</span></span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a>chronic.<span class="fu">stratify</span>(<span class="va">age</span><span class="op">=</span>[<span class="dv">0</span>, <span class="dv">15</span>]) <span class="co"># Children (0-14) and adults (15+)</span></span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a>pregnancy <span class="op">=</span> ss.<span class="fu">Pregnancy</span>(<span class="va">fertility_rate</span><span class="op">=</span>ss.<span class="fu">peryear</span>(<span class="fl">0.1</span>)) <span class="co"># 100 conceptions per 1,000 women a year</span></span>
+<span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a>deaths <span class="op">=</span> ss.<span class="fu">death</span>(<span class="va">rate</span><span class="op">=</span>ss.<span class="fu">peryear</span>(<span class="fl">0.01</span>))                 <span class="co"># 10 deaths per 1,000 people a year</span></span>
+<span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(chronic, <span class="va">networks</span><span class="op">=</span>[ss.<span class="fu">SexualNet</span>(), ss.<span class="fu">PrenatalNet</span>(), ss.<span class="fu">BreastfeedingNet</span>()], <span class="va">demographics</span><span class="op">=</span>[pregnancy, deaths],</span>
+<span id="cb17-14"><a href="#cb17-14" aria-hidden="true" tabindex="-1"></a>             <span class="va">analyzers</span><span class="op">=</span><span class="st">'infection_log'</span>, <span class="va">n_agents</span><span class="op">=</span><span class="dv">5000</span>, <span class="va">start</span><span class="op">=</span><span class="dv">2000</span>, <span class="va">stop</span><span class="op">=</span><span class="dv">2020</span>, <span class="va">dt</span><span class="op">=</span>ss.<span class="fu">months</span>(<span class="dv">1</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb17-15"><a href="#cb17-15" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb17-16"><a href="#cb17-16" aria-hidden="true" tabindex="-1"></a>sim.results.chronic.I.<span class="fu">select</span>(<span class="va">age</span><span class="op">=</span><span class="st">'0-14'</span>).<span class="fu">plot</span>()</span>
+<span id="cb17-17"><a href="#cb17-17" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(sim.analyzers.infection_log.log.<span class="fu">to_df</span>().network.<span class="fu">value_counts</span>())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="populations_mixing_files/figure-html/cell-11-output-1.png" width="565" height="461" class="figure-img"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output cell-output-stdout">
+<pre><code>network
+sexualnet           408
+prenatalnet          66
+breastfeedingnet     14
+Name: count, dtype: int64</code></pre>
+</div>
+</div>
+</section>
+<section id="working-with-edges" class="level3">
+<h3 class="anchored" data-anchor-id="working-with-edges">Working with edges</h3>
+<p>A network keeps its edges as arrays: <code>p1</code> (the first person in each edge), <code>p2</code> (the second), and <code>weight</code> (a multiplier on the chance each edge transmits, 1 by default), reached as <code>net.edges</code> or as <code>net['p1']</code>. <code>net.find_contacts(uids)</code> gives the contacts of some people, <code>net.to_df()</code> the edges as a table, and a network can be made from a table of edges with <code>from_df()</code>:</p>
+<div id="579f7223" class="cell" data-execution_count="11">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(<span class="va">n_agents</span><span class="op">=</span><span class="dv">1000</span>, <span class="va">networks</span><span class="op">=</span>ss.<span class="fu">RandomNet</span>(<span class="va">n_contacts</span><span class="op">=</span><span class="dv">4</span>), <span class="va">stop</span><span class="op">=</span>ss.<span class="fu">days</span>(<span class="dv">10</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>net <span class="op">=</span> sim.networks.randomnet</span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Edges:'</span>, <span class="bu">len</span>(net))</span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Contacts of person 0:'</span>, net.<span class="fu">find_contacts</span>([<span class="dv">0</span>]))</span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a>custom <span class="op">=</span> ss.<span class="fu">Network</span>(<span class="va">name</span><span class="op">=</span><span class="st">'custom'</span>).<span class="fu">from_df</span>(<span class="bu">dict</span>(<span class="va">p1</span><span class="op">=</span>[<span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">2</span>], <span class="va">p2</span><span class="op">=</span>[<span class="dv">1</span>, <span class="dv">2</span>, <span class="dv">3</span>]))</span>
+<span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a>custom.<span class="fu">to_df</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Edges: 2000
+Contacts of person 0: [ 98 138 474 518 540 714]</code></pre>
+</div>
+<div class="cell-output cell-output-display" data-execution_count="11">
+<div>
+
+
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th">p1</th>
+<th data-quarto-table-cell-role="th">p2</th>
+<th data-quarto-table-cell-role="th">weight</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">0</th>
+<td>0</td>
+<td>1</td>
+<td>1.0</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">1</th>
+<td>1</td>
+<td>2</td>
+<td>1.0</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">2</th>
+<td>2</td>
+<td>3</td>
+<td>1.0</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+</div>
+</div>
+<p><code>net.remove_edges()</code> removes edges by a condition on them (e.g.&nbsp;<code>net['p1'] &lt; 100</code>), <code>net.to_graph()</code> gives the network as a NetworkX graph, and <code>net.plot()</code> draws it. For a network of partnerships, <code>net.degrees(uids)</code> gives the number of partners each person has now, and <code>memory=</code> (e.g.&nbsp;<code>ss.SexualNet(memory=ss.years(1))</code>) keeps partnerships that ended within that time, so that contact tracing (the <code>trace=</code> of a delivery: see <a href="../user_guide/interventions_interventions.html">Interventions</a>) also reaches recent past partners.</p>
+</section>
+<section id="writing-a-network" class="level3">
+<h3 class="anchored" data-anchor-id="writing-a-network">Writing a network</h3>
+<p>A network written as code is a subclass of one of the networks in the <a href="#appendix-every-network">appendix</a> (usually <a href="../api/networks.html#starsim.networks.DynamicNetwork" title="0"><code>ss.DynamicNetwork</code></a>, for partnerships that form and end, or <a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet</code></a>) that overrides how edges are made. The methods it can override:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Method</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>add_pairs()</code></td>
+<td>Makes new edges; the main method to override</td>
+</tr>
+<tr class="even">
+<td><code>end_pairs()</code></td>
+<td>Ends edges, e.g.&nbsp;those whose duration is over</td>
+</tr>
+<tr class="odd">
+<td><code>step()</code></td>
+<td>Called every step; by default ends, then adds, pairs. On <a href="../api/networks.html#starsim.networks.DegreeNet" title="0"><code>ss.DegreeNet</code></a> or <a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet</code></a>, a <code>step()</code> of your own forms all the partnerships: the base forms none, not even those it starts with, unless your <code>step()</code> calls <code>super().step()</code></td>
+</tr>
+<tr class="even">
+<td><code>init_post()</code></td>
+<td>Sets the network up once the people exist</td>
+</tr>
+<tr class="odd">
+<td><code>find_contacts()</code></td>
+<td>Gives the contacts of some people</td>
+</tr>
+</tbody>
+</table>
+<p><a href="../user_guide/building_modules.html">Custom modules</a> has the general pattern, and the tutorial <a href="../tutorials/t8_modules.html">T8 – Custom modules</a> writes a network step by step.</p>
+</section>
+</section>
+<section id="transmission-that-differs-by-route" class="level2">
+<h2 class="anchored" data-anchor-id="transmission-that-differs-by-route">Transmission that differs by route</h2>
+<p>How infectious someone is can depend on the route: HIV, for example, passes far more readily through a shared needle than through sex. The disease then gives one β for each route, as a dict keyed by the route’s name (the network’s name: its variable’s, else its class’s in lower case; see <a href="../user_guide/building_writing.html#names">Names</a>), with a value for every route. On a network with directions, β takes a value for each: <code>ss.peract(m2f=..., f2m=...)</code> is a probability per act from men to women and from women to men. On a network without acts, β is a rate for each contact with an infectious person, e.g.&nbsp;<code>ss.peryear(0.2)</code>. The infection log (<a href="../api/analyzers.html#starsim.analyzers.infection_log" title="0"><code>ss.infection_log</code></a>; see <a href="../user_guide/interventions_analyzers.html#the-infection-log">Analyzers</a>) records the route of each infection:</p>
+<div id="fab8bfd8" class="cell" data-execution_count="12">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>S, I <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I'</span>)</span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>beta <span class="op">=</span> <span class="bu">dict</span>(<span class="va">randomnet</span><span class="op">=</span>ss.<span class="fu">peryear</span>(<span class="fl">0.2</span>), <span class="va">sexualnet</span><span class="op">=</span>ss.<span class="fu">peract</span>(<span class="va">m2f</span><span class="op">=</span><span class="fl">0.01</span>, <span class="va">f2m</span><span class="op">=</span><span class="fl">0.005</span>))</span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>infection <span class="op">=</span> S <span class="op">&gt;&gt;</span> I <span class="op">@</span> beta<span class="op">*</span>I</span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>recovery  <span class="op">=</span> I <span class="op">&gt;&gt;</span> S <span class="op">@</span> ss.<span class="fu">years</span>(<span class="dv">1</span>)</span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>sis <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, recovery, <span class="va">init_prev</span><span class="op">=</span><span class="fl">0.05</span>)</span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(sis, <span class="va">networks</span><span class="op">=</span>[ss.<span class="fu">RandomNet</span>(), ss.<span class="fu">SexualNet</span>()], <span class="va">analyzers</span><span class="op">=</span><span class="st">'infection_log'</span>, <span class="va">n_agents</span><span class="op">=</span><span class="dv">2000</span>, <span class="va">start</span><span class="op">=</span><span class="dv">2000</span>, <span class="va">stop</span><span class="op">=</span><span class="dv">2020</span>, <span class="va">dt</span><span class="op">=</span>ss.<span class="fu">months</span>(<span class="dv">1</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a>log <span class="op">=</span> sim.analyzers.infection_log.log.<span class="fu">to_df</span>()</span>
+<span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Infections by route:'</span>)</span>
+<span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(log.network.<span class="fu">value_counts</span>()) <span class="co"># The seeds at the start have no route</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Infections by route:
+network
+randomnet    17693
+sexualnet     2711
+Name: count, dtype: int64</code></pre>
+</div>
+</div>
+</section>
+<section id="pitfalls" class="level2">
+<h2 class="anchored" data-anchor-id="pitfalls">Pitfalls</h2>
+<ul>
+<li><strong>β changes meaning when a route is added.</strong> With no route, β is a rate per unit time; with a mixing pool, contact matrix, or network, it is a rate per contact, so a contact with an infectious person infects with probability 1 − e^−β·dt over a step (give <code>ss.probperweek()</code> and the like for a chance per contact over a time; <code>ss.peract()</code> for one per act). Adding <code>networks=ss.RandomNet(n_contacts=10)</code> to a model fitted with homogeneous mixing multiplies its R0 by 10. Check the R0 that the sim prints.</li>
+<li><strong>A probability per act needs acts.</strong> <code>ss.peract()</code> on a route without acts (a random network, a mixing pool, a mother-to-child network) raises an error; give a rate per contact instead.</li>
+<li><strong>A contact matrix needs groups.</strong> A matrix with its own age groups, on a model with no age groups, stratifies it by the matrix’s groups, with the fraction in each from the world’s population, a guess that <code>describe()</code> marks; give the fractions (or a named population) if they matter.</li>
+</ul>
+</section>
+<section id="further-reading" class="level2">
+<h2 class="anchored" data-anchor-id="further-reading">Further reading</h2>
+<ul>
+<li>The API reference: <a href="../api/networks.html">Networks</a></li>
+<li><a href="https://epimodel.github.io/EpiModel/articles/Intro.html">EpiModel: Network models</a>: stochastic network models of HIV and other STIs, estimated with exponential random graph models</li>
+<li><a href="https://docs.covasim.org/tutorials/tut_people.html">Covasim: Population structures</a>: the households, schools, workplaces, and community that <a href="../api/library.networks.html#starsim.library.networks.HybridNet" title="0"><code>ssl.HybridNet</code></a> copies</li>
+<li><a href="https://doi.org/10.1371/journal.pcbi.1009098">Prem et al.&nbsp;2021: Projecting contact matrices in 177 geographical regions</a>: the source of the contact matrices by country</li>
+<li><a href="https://epiforecasts.io/socialmixr/">socialmixr: Contact matrices from surveys</a>: an R package for making contact matrices from the POLYMOD and other contact surveys</li>
+</ul>
+</section>
+<section id="appendix-every-network" class="level2">
+<h2 class="anchored" data-anchor-id="appendix-every-network">Appendix: every network</h2>
+<p>The networks and mixing pools in Starsim, with their main parameters (see <a href="../api/networks.html">Networks</a> for all of them):</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Network</th>
+<th>What it is</th>
+<th>Main parameters</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="../api/networks.html#starsim.networks.RandomNet" title="0"><code>ss.RandomNet</code></a></td>
+<td>Contacts at random, redrawn each step, lasting, or made once</td>
+<td><code>n_contacts</code>, <code>dur</code>, <code>dynamic</code>, <code>who</code>, <code>method</code>, <code>memory</code></td>
+</tr>
+<tr class="even">
+<td><a href="../api/networks.html#starsim.networks.DegreeNet" title="0"><code>ss.DegreeNet</code></a></td>
+<td>Partnerships among anyone, or between two groups, with targets for the number of partners</td>
+<td><code>between</code>, <code>who</code>, <code>dur</code>, <code>acts</code>, <code>n_contacts</code>, <code>concurrency</code>, <code>max_contacts</code>, <code>match</code>, <code>memory</code></td>
+</tr>
+<tr class="odd">
+<td><a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet</code></a></td>
+<td>Partnerships between two groups (men and women by default): <a href="../api/networks.html#starsim.networks.DegreeNet" title="0"><code>ss.DegreeNet</code></a> with sexual debut and participation</td>
+<td><code>between</code>, <code>dur</code>, <code>acts</code>, <code>debut</code>, <code>participation</code>, <code>n_contacts</code>, <code>concurrency</code>, <code>max_contacts</code>, <code>match</code>, <code>memory</code></td>
+</tr>
+<tr class="even">
+<td><a href="../api/networks.html#starsim.networks.PrenatalNet" title="0"><code>ss.PrenatalNet</code></a></td>
+<td>Mother and unborn child, from <a href="../api/demographics.html#starsim.demographics.Pregnancy" title="0"><code>ss.Pregnancy</code></a></td>
+<td>none</td>
+</tr>
+<tr class="odd">
+<td><a href="../api/networks.html#starsim.networks.BreastfeedingNet" title="0"><code>ss.BreastfeedingNet</code></a></td>
+<td>Mother and child while she breastfeeds, from <a href="../api/demographics.html#starsim.demographics.Pregnancy" title="0"><code>ss.Pregnancy</code></a></td>
+<td>none</td>
+</tr>
+<tr class="even">
+<td><a href="../api/networks.html#starsim.networks.PostnatalNet" title="0"><code>ss.PostnatalNet</code></a></td>
+<td>Mother and child after birth</td>
+<td><code>dur</code></td>
+</tr>
+<tr class="odd">
+<td><code>ss.MixingPool</code></td>
+<td>Homogeneous mixing within a group, or from one group to another</td>
+<td><code>source</code>, <code>target</code>, <code>n_contacts</code></td>
+</tr>
+<tr class="even">
+<td><code>ss.networks.MixingPools</code></td>
+<td>Mixing between several groups</td>
+<td><code>source</code>, <code>target</code>, <code>n_contacts</code> (a matrix, or a distribution of matrices, e.g.&nbsp;<code>ss.poisson(M)</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>ss.contacts()</code></td>
+<td>A contact matrix (returns <code>ss.networks.MixingPools</code>)</td>
+<td>see <a href="#the-forms-of-a-matrix">The forms of a matrix</a></td>
+</tr>
+<tr class="even">
+<td><a href="../api/networks.html#starsim.networks.Network" title="0"><code>ss.Network</code></a>, <a href="../api/networks.html#starsim.networks.DynamicNetwork" title="0"><code>ss.DynamicNetwork</code></a></td>
+<td>The base classes, for a network of your own (see <a href="#writing-a-network">above</a>) or one made from a table of edges (<code>from_df()</code>)</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>The library (<code>import starsim.library as ssl</code>) has more:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Network</th>
+<th>What it is</th>
+<th>Main parameters</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="../api/library.networks.html#starsim.library.networks.ClusterNet" title="0"><code>ssl.ClusterNet</code></a></td>
+<td>Fully connected clusters, such as households</td>
+<td><code>cluster_size</code>, <code>dynamic</code>, <code>who</code></td>
+</tr>
+<tr class="even">
+<td><a href="../api/library.networks.html#starsim.library.networks.HouseholdNet" title="0"><code>ssl.HouseholdNet</code></a></td>
+<td>Households from survey data (such as the DHS), which also sets each person’s age and sex to match; with <a href="../api/demographics.html#starsim.demographics.Pregnancy" title="0"><code>ss.Pregnancy</code></a>, newborns join their mother’s household</td>
+<td><code>dhs_data</code>, <code>dynamic</code></td>
+</tr>
+<tr class="odd">
+<td><a href="../api/library.networks.html#starsim.library.networks.HybridNet" title="0"><code>ssl.HybridNet</code></a></td>
+<td>Households, schools, workplaces, and community, as in Covasim</td>
+<td><code>household_size</code>, <code>n_contacts</code>, <code>school_ages</code>, <code>work_ages</code>, <code>clustered</code></td>
+</tr>
+<tr class="even">
+<td><a href="../api/library.networks.html#starsim.library.networks.StaticNet" title="0"><code>ssl.StaticNet</code></a></td>
+<td>A fixed network from a NetworkX graph (such as one of <a href="https://networkx.org/documentation/stable/reference/generators.html">its generators</a>), by default an Erdős–Rényi graph (each pair of people connected with a probability)</td>
+<td><code>graph</code>, <code>p</code>, <code>n_contacts</code></td>
+</tr>
+<tr class="odd">
+<td><a href="../api/library.networks.html#starsim.library.networks.GeoNet" title="0"><code>ssl.GeoNet</code></a></td>
+<td>People in real places, with contacts falling off with distance</td>
+<td><code>places</code>, <code>local</code>, <code>c</code>, <code>n_contacts</code></td>
+</tr>
+<tr class="even">
+<td><a href="../api/library.networks.html#starsim.library.networks.GridNet" title="0"><code>ssl.GridNet</code></a></td>
+<td>People on a square grid</td>
+<td><code>diagonal</code>, <code>periodic</code></td>
+</tr>
+<tr class="odd">
+<td><a href="../api/library.networks.html#starsim.library.networks.SmallWorldNet" title="0"><code>ssl.SmallWorldNet</code></a>, <a href="../api/library.networks.html#starsim.library.networks.ScaleFreeNet" title="0"><code>ssl.ScaleFreeNet</code></a></td>
+<td>The classic small-world and scale-free graphs</td>
+<td><code>n_contacts</code>, <code>rewire</code>; <code>n_contacts</code></td>
+</tr>
+<tr class="even">
+<td><a href="../api/library.networks.html#starsim.library.networks.DiskNet" title="0"><code>ssl.DiskNet</code></a></td>
+<td>People who move in a plane, in contact within a radius</td>
+<td><code>n_contacts</code>, <code>r</code>, <code>v</code></td>
+</tr>
+<tr class="odd">
+<td><a href="../api/library.networks.html#starsim.library.networks.NullNet" title="0"><code>ssl.NullNet</code></a></td>
+<td>No contacts, for testing</td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
+
+
+</section>
+
+</main> <!-- /main -->
+<script>
+// The sidebar's sections: "Expand all" and "Collapse all", and which sections are open, and where the sidebar is scrolled, kept from page to page.
+// Sections listed in `collapsed` start collapsed, unless the current page is in them (Quarto can only set this for all sections at once, via collapse-level)
+document.addEventListener('DOMContentLoaded', () => {
+  const sidebar = document.querySelector('#quarto-sidebar');
+  const sections = sidebar ? [...sidebar.querySelectorAll('.sidebar-item-section')] : [];
+  if (!sections.length) return;
+  const collapsed = ['Architecture'];
+  const title = (section) => section.querySelector(':scope > .sidebar-item-container .menu-text')?.textContent.trim() ?? '';
+  const path = (section) => { // Its title and those of the sections it is in, so that the same title in two sidebars is not confused
+    const titles = [];
+    for (let s = section; s; s = s.parentElement.closest('.sidebar-item-section')) titles.unshift(title(s));
+    return titles.join(' / ');
+  };
+  const key = 'starsim-sidebar:' + sections.map(title).join('|'); // One per sidebar (user guide, API, ...)
+  const saved = JSON.parse(localStorage.getItem(key) || '{}');
+  const setOpen = (section, open) => { // Without Bootstrap's animation
+    section.querySelector(':scope > ul.collapse')?.classList.toggle('show', open);
+    for (const toggle of section.querySelectorAll(':scope > .sidebar-item-container [data-bs-toggle="collapse"]')) {
+      toggle.classList.toggle('collapsed', !open);
+      toggle.setAttribute('aria-expanded', String(open));
+    }
+  };
+  const isOpen = (section) => section.querySelector(':scope > ul.collapse')?.classList.contains('show') ?? false;
+  const save = (all) => { // all: true or false after "Expand all" or "Collapse all", since the current page's section stays open on screen
+    const state = {};
+    for (const section of sections) state[path(section)] = typeof all === 'boolean' ? all : isOpen(section);
+    localStorage.setItem(key, JSON.stringify(state));
+  };
+
+  // Open each section as it was left (or by default), always with the current page showing
+  for (const section of sections) {
+    const p = path(section);
+    const open = section.querySelector('.sidebar-link.active') ? true : p in saved ? saved[p] : !collapsed.includes(title(section)) && isOpen(section);
+    setOpen(section, open);
+  }
+  sidebar.addEventListener('shown.bs.collapse', () => save());
+  sidebar.addEventListener('hidden.bs.collapse', () => save());
+
+  // Expand all and collapse all
+  const bar = document.createElement('div');
+  bar.className = 'sidebar-expand-all';
+  for (const [text, open] of [['Expand all', true], ['Collapse all', false]]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.addEventListener('click', () => {
+      for (const section of sections) setOpen(section, open || !!section.querySelector('.sidebar-link.active'));
+      save(open);
+    });
+    bar.append(button);
+  }
+  sidebar.querySelector('.sidebar-menu-container')?.prepend(bar);
+
+  // Where the sidebar was scrolled, if the current page is still in view there
+  const scrollKey = key + ':scroll';
+  const top = Number(sessionStorage.getItem(scrollKey));
+  if (top) {
+    sidebar.scrollTop = top;
+    const active = sidebar.querySelector('.sidebar-link.active');
+    if (active) {
+      const a = active.getBoundingClientRect(), s = sidebar.getBoundingClientRect();
+      if (a.top < s.top || a.bottom > s.bottom) active.scrollIntoView({block: 'center'});
+    }
+  }
+  window.addEventListener('pagehide', () => sessionStorage.setItem(scrollKey, sidebar.scrollTop));
+});
+</script>
+<script>
+// Tabs in a group sync by title (Python, R, Explicit), and Quarto leaves a tabset blank if it has no tab of the title chosen (e.g. Explicit in a tabset of Python and R); show its first tab instead
+function showFirstTabs() {
+  for (const tabset of document.querySelectorAll('.panel-tabset[data-group]')) {
+    const tabs = tabset.querySelectorAll(':scope > .nav-tabs > .nav-item > .nav-link');
+    if (!tabs.length || tabset.querySelector(':scope > .nav-tabs .nav-link.active')) continue;
+    tabs[0].classList.add('active');
+    document.getElementById(tabs[0].getAttribute('aria-controls'))?.classList.add('active');
+  }
+}
+window.addEventListener('pageshow', () => setTimeout(showFirstTabs, 0)); // After Quarto's own pageshow handler, which restores the saved tab (pageshow fires after load)
+document.addEventListener('click', (event) => {
+  if (event.target.closest('.panel-tabset[data-group] .nav-link')) setTimeout(showFirstTabs, 0); // After Quarto's own handler
+});
+</script>
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const toggle = window.document.createElement('button');
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", "false");
+      toggle.classList.add('top-right');
+      toggle.classList.add('quarto-color-scheme-toggle');
+      toggle.setAttribute("aria-label", "Toggle dark mode");
+      toggle.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      toggle.appendChild(i);
+      // Put the toggle in a landmark of its own, so that landmark navigation
+      // can reach it.
+      //
+      // The container is always a fresh direct child of body, and the toggle is
+      // never moved into page furniture that the theme or the author controls.
+      // The toggle is positioned against the page, so any ancestor that
+      // establishes a containing block captures it: a positioned element or a
+      // grid for position: absolute, and transform, filter, will-change or
+      // contain for position: fixed. A direct child of body has none of these
+      // to inherit, and the shift when one appears is silent and visual.
+      //
+      // ARIA says a document should have at most one banner, and axe reports a
+      // duplicate whether or not the banners carry distinct labels. So use a
+      // header when the page has no banner yet, and a named region otherwise.
+      //
+      // A header is a banner wherever it sits, unless it is inside sectioning
+      // content, so this cannot just look at the children of body: a custom
+      // page layout wraps the title block header in a plain div. An explicit
+      // role="banner" always counts.
+      const sectioning = 'article, aside, main, nav, section, [role="article"], [role="complementary"], [role="main"], [role="navigation"], [role="region"]';
+      const hasBanner = Array.from(
+        window.document.querySelectorAll('header:not([role]), [role="banner"]')
+      ).some(function(el) {
+        return el.hasAttribute("role") || el.closest(sectioning) === null;
+      });
+      const container = window.document.createElement(hasBanner ? "div" : "header");
+      if (hasBanner) {
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Toggle dark mode");
+      }
+      container.classList.add('quarto-color-scheme-toggle-container');
+      container.appendChild(toggle);
+      window.document.body.appendChild(container);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/docs\.starsim\.org");
+      const newWindowLabel = "(opens in a new tab)";
+      const newWindowNoteId = "quarto-ext-newwindow-label";
+      // Links reference one hidden label through aria-describedby, so the
+      // announcement never changes their accessible name.
+      var describeNewWindow = (link) => {
+        if (!window.document.getElementById(newWindowNoteId)) {
+          var newWindowNote = window.document.createElement("span");
+          newWindowNote.id = newWindowNoteId;
+          newWindowNote.hidden = true;
+          newWindowNote.textContent = newWindowLabel;
+          window.document.body.appendChild(newWindowNote);
+        }
+        var describedBy = (link.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+        if (!describedBy.includes(newWindowNoteId)) {
+          describedBy.push(newWindowNoteId);
+          link.setAttribute("aria-describedby", describedBy.join(" "));
+        }
+      }
+      var opensNewContext = (link) => {
+        var target = (link.getAttribute("target") || "").toLowerCase();
+        return target !== "" && !["_self", "_parent", "_top"].includes(target);
+      }
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+        if (opensNewContext(link)) {
+          describeNewWindow(link);
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<nav class="page-navigation" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+      <a href="../user_guide/populations_people.html" class="pagination-link" aria-label="People and demographics">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">People and demographics</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../user_guide/populations_places.html" class="pagination-link" aria-label="Places and data">
+        <span class="nav-page-text">Places and data</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+      &nbsp;
+    </div>   
+    <div class="nav-footer-center">
+<p>Docs built for Starsim v4.0.0 (2026-12-10).<br>© 2023–2026, Gates Foundation. All rights reserved. <a href="https://www.gatesfoundation.org/Privacy-and-Cookies-Notice">Privacy and Cookies Notice</a> | <a href="https://www.gatesfoundation.org/Terms-of-Use">Terms of Use</a></p>
+<div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/starsimhub/starsim/issues/new" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/starsimhub/starsim">
+      <i class="bi bi-github" role="img" aria-label="GitHub">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="mailto:info@starsim.org">
+      <i class="bi bi-envelope-at-fill" role="img">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://starsimhub.slack.com">
+      <i class="bi bi-slack" role="img">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://starsim.org/">
+      <i class="bi bi-globe" role="img">
+</i> 
+    </a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

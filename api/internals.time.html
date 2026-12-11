@@ -1,0 +1,2725 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.12.99">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>internals.time – Starsim</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../api/internals.timeline.html" rel="next">
+<link href="../api/internals.progress.html" rel="prev">
+<link href="..//assets/favicon.ico" rel="icon">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e245705f882940e90beafad8d6c9ed53.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-def3cfbc858f0fdcd1fbfcb24e629d84.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e245705f882940e90beafad8d6c9ed53.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-8c3458215afd192dd3f1580ae0478cae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-363cebda63ffd2eac259654e79655474.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-8c3458215afd192dd3f1580ae0478cae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script async="" src="https://www.googletagmanager.com/gtag/js?id=G-SVDSQH04EM"></script>
+
+<script type="text/javascript">
+
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-SVDSQH04EM', { 'anonymize_ip': true});
+</script>
+
+
+<link rel="stylesheet" href="../assets/styles.css">
+<meta property="og:title" content="Starsim">
+<meta property="og:description" content="A fast, flexible disease modeling framework, from compartments to agents">
+<meta property="og:image" content="https://docs.starsim.org/assets/starsim-logo.png">
+<meta property="og:site_name" content="Starsim">
+<meta property="og:image:height" content="498">
+<meta property="og:image:width" content="2141">
+<meta name="twitter:title" content="Starsim">
+<meta name="twitter:description" content="A fast, flexible disease modeling framework, from compartments to agents">
+<meta name="twitter:image" content="https://docs.starsim.org/assets/starsim-logo.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+
+<body class="nav-sidebar floating nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          toggle.setAttribute("aria-checked", alternate ? "true" : "false");
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455).
+    // Not run on load: stylesheets are set before first paint there, and
+    // scrolling would undo the scroll to a URL fragment (#14973).
+    // The one pixel nudge keeps the reader where they were.
+    const refreshSafariScrollbar = () => {
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        const scrollY = window.scrollY;
+        window.scrollTo(0, scrollY > 0 ? scrollY - 1 : 1);
+        setTimeout(() => {
+          window.scrollTo(0, scrollY);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = false;
+    const darkModeDefault = authorPrefersDark;
+      document.querySelector('link#quarto-text-highlighting-styles.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+      document.querySelector('link#quarto-bootstrap.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      refreshSafariScrollbar();
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../assets/starsim-logo.png" alt="" class="navbar-logo light-content">
+    <img src="../assets/starsim-logo.png" alt="" class="navbar-logo dark-content">
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../index.html"> 
+<span class="menu-text">Home</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../tour.html"> 
+<span class="menu-text">Tour</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../tutorials.html"> 
+<span class="menu-text">Tutorials</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../user_guide.html"> 
+<span class="menu-text">User guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../gallery.html"> 
+<span class="menu-text">Gallery</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../whatsnew.html"> 
+<span class="menu-text">What’s new</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../contributing/index.html"> 
+<span class="menu-text">Contributing</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../api/index.html" aria-current="page"> 
+<span class="menu-text">API</span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools tools-wide">
+    <a href="https://github.com/starsimhub/starsim" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-github"></i></a>
+    <a href="mailto:info@starsim.org" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-envelope-at-fill"></i></a>
+    <a href="https://starsimhub.slack.com" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-slack"></i></a>
+    <a href="https://starsim.org" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-globe"></i></a>
+  <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../api/internals.arrays.html"><strong>Internals</strong></a></li><li class="breadcrumb-item"><a href="../api/internals.time.html">time</a></li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto" aria-label="Section">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../index.html#top" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><strong>Home</strong></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><strong>API</strong></span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-1-label"><strong>Starsim</strong></span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/analyzers.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">analyzers</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/connectors.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">connectors</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/demographics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">demographics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/diseases.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">diseases</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/distributions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">distributions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/geo.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">geo</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/interventions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">interventions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/networks.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">networks</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/people.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">people</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/products.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">products</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/results.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">results</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/run.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">run</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/settings.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">settings</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/sim.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">sim</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/strains.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">strains</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/utils.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">utils</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-2-label"><strong>Converters</strong></span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/converters.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">converters</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-3-label"><strong>Internals</strong></span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.arrays.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">arrays</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.by.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">by</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.conditions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">conditions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.dates.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">dates</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.data.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">data</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.debugtools.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">debugtools</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.dimensions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">dimensions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.display.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">display</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.dists.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">dists</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.errors.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">errors</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.expressions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">expressions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.fitting.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">fitting</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.gradients.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">gradients</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.graph.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">graph</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.loop.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">loop</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.modules.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">modules</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.parameters.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">parameters</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.progress.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">progress</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.time.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">time</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.timeline.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">timeline</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/internals.transitions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">transitions</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-4-label"><strong>Library</strong></span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/library.diseases.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">diseases</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/library.econ.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">econ</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/library.mnch.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">mnch</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/library.networks.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">networks</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/library.surveillance.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">surveillance</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" aria-controls="quarto-sidebar-section-5" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-5-label"><strong>Solvers</strong></span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-5" aria-labelledby="quarto-sidebar-section-5-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.agents.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">agents</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.build.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">build</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.choose.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">choose</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.compartmental.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">compartmental</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.deliveries.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">deliveries</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.engine.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">engine</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.joint_states.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">joint_states</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.contact_rates.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">mixing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/solvers.particles.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">particles</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active" data-toc-expanded="99">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#starsim.internals.time" id="toc-starsim.internals.time" class="nav-link active" data-scroll-target="#starsim.internals.time">internals.time</a>
+  <ul>
+  <li><a href="#classes" id="toc-classes" class="nav-link" data-scroll-target="#classes">Classes</a>
+  <ul>
+  <li><a href="#starsim.internals.time.Duration" id="toc-starsim.internals.time.Duration" class="nav-link" data-scroll-target="#starsim.internals.time.Duration">Duration</a>
+  <ul class="collapse">
+  <li><a href="#attributes" id="toc-attributes" class="nav-link" data-scroll-target="#attributes">Attributes</a></li>
+  <li><a href="#methods" id="toc-methods" class="nav-link" data-scroll-target="#methods">Methods</a>
+  <ul class="collapse">
+  <li><a href="#starsim.internals.time.Duration.arange" id="toc-starsim.internals.time.Duration.arange" class="nav-link" data-scroll-target="#starsim.internals.time.Duration.arange">arange</a></li>
+  <li><a href="#starsim.internals.time.Duration.to_dt" id="toc-starsim.internals.time.Duration.to_dt" class="nav-link" data-scroll-target="#starsim.internals.time.Duration.to_dt">to_dt</a></li>
+  </ul></li>
+  </ul></li>
+  <li><a href="#starsim.internals.time.Rate" id="toc-starsim.internals.time.Rate" class="nav-link" data-scroll-target="#starsim.internals.time.Rate">Rate</a>
+  <ul class="collapse">
+  <li><a href="#attributes-1" id="toc-attributes-1" class="nav-link" data-scroll-target="#attributes-1">Attributes</a></li>
+  <li><a href="#methods-1" id="toc-methods-1" class="nav-link" data-scroll-target="#methods-1">Methods</a>
+  <ul class="collapse">
+  <li><a href="#starsim.internals.time.Rate.to" id="toc-starsim.internals.time.Rate.to" class="nav-link" data-scroll-target="#starsim.internals.time.Rate.to">to</a></li>
+  <li><a href="#starsim.internals.time.Rate.to_dt" id="toc-starsim.internals.time.Rate.to_dt" class="nav-link" data-scroll-target="#starsim.internals.time.Rate.to_dt">to_dt</a></li>
+  <li><a href="#starsim.internals.time.Rate.to_events" id="toc-starsim.internals.time.Rate.to_events" class="nav-link" data-scroll-target="#starsim.internals.time.Rate.to_events">to_events</a></li>
+  <li><a href="#starsim.internals.time.Rate.to_prob" id="toc-starsim.internals.time.Rate.to_prob" class="nav-link" data-scroll-target="#starsim.internals.time.Rate.to_prob">to_prob</a></li>
+  </ul></li>
+  </ul></li>
+  <li><a href="#starsim.internals.time.TimePar" id="toc-starsim.internals.time.TimePar" class="nav-link" data-scroll-target="#starsim.internals.time.TimePar">TimePar</a>
+  <ul class="collapse">
+  <li><a href="#methods-2" id="toc-methods-2" class="nav-link" data-scroll-target="#methods-2">Methods</a>
+  <ul class="collapse">
+  <li><a href="#starsim.internals.time.TimePar.replace" id="toc-starsim.internals.time.TimePar.replace" class="nav-link" data-scroll-target="#starsim.internals.time.TimePar.replace">replace</a></li>
+  <li><a href="#starsim.internals.time.TimePar.set_default_dur" id="toc-starsim.internals.time.TimePar.set_default_dur" class="nav-link" data-scroll-target="#starsim.internals.time.TimePar.set_default_dur">set_default_dur</a></li>
+  <li><a href="#starsim.internals.time.TimePar.to" id="toc-starsim.internals.time.TimePar.to" class="nav-link" data-scroll-target="#starsim.internals.time.TimePar.to">to</a></li>
+  <li><a href="#starsim.internals.time.TimePar.to_array" id="toc-starsim.internals.time.TimePar.to_array" class="nav-link" data-scroll-target="#starsim.internals.time.TimePar.to_array">to_array</a></li>
+  <li><a href="#starsim.internals.time.TimePar.to_base" id="toc-starsim.internals.time.TimePar.to_base" class="nav-link" data-scroll-target="#starsim.internals.time.TimePar.to_base">to_base</a></li>
+  <li><a href="#starsim.internals.time.TimePar.to_dt" id="toc-starsim.internals.time.TimePar.to_dt" class="nav-link" data-scroll-target="#starsim.internals.time.TimePar.to_dt">to_dt</a></li>
+  </ul></li>
+  </ul></li>
+  <li><a href="#starsim.internals.time.days" id="toc-starsim.internals.time.days" class="nav-link" data-scroll-target="#starsim.internals.time.days">days</a></li>
+  <li><a href="#starsim.internals.time.dimless" id="toc-starsim.internals.time.dimless" class="nav-link" data-scroll-target="#starsim.internals.time.dimless">dimless</a></li>
+  <li><a href="#starsim.internals.time.freq" id="toc-starsim.internals.time.freq" class="nav-link" data-scroll-target="#starsim.internals.time.freq">freq</a></li>
+  <li><a href="#starsim.internals.time.freqperday" id="toc-starsim.internals.time.freqperday" class="nav-link" data-scroll-target="#starsim.internals.time.freqperday">freqperday</a></li>
+  <li><a href="#starsim.internals.time.freqpermonth" id="toc-starsim.internals.time.freqpermonth" class="nav-link" data-scroll-target="#starsim.internals.time.freqpermonth">freqpermonth</a></li>
+  <li><a href="#starsim.internals.time.freqperweek" id="toc-starsim.internals.time.freqperweek" class="nav-link" data-scroll-target="#starsim.internals.time.freqperweek">freqperweek</a></li>
+  <li><a href="#starsim.internals.time.freqperyear" id="toc-starsim.internals.time.freqperyear" class="nav-link" data-scroll-target="#starsim.internals.time.freqperyear">freqperyear</a></li>
+  <li><a href="#starsim.internals.time.months" id="toc-starsim.internals.time.months" class="nav-link" data-scroll-target="#starsim.internals.time.months">months</a></li>
+  <li><a href="#starsim.internals.time.per" id="toc-starsim.internals.time.per" class="nav-link" data-scroll-target="#starsim.internals.time.per">per</a></li>
+  <li><a href="#starsim.internals.time.peract" id="toc-starsim.internals.time.peract" class="nav-link" data-scroll-target="#starsim.internals.time.peract">peract</a>
+  <ul class="collapse">
+  <li><a href="#parameters-11" id="toc-parameters-11" class="nav-link" data-scroll-target="#parameters-11">Parameters</a></li>
+  <li><a href="#examples-2" id="toc-examples-2" class="nav-link" data-scroll-target="#examples-2">Examples</a></li>
+  <li><a href="#attributes-2" id="toc-attributes-2" class="nav-link" data-scroll-target="#attributes-2">Attributes</a></li>
+  <li><a href="#methods-3" id="toc-methods-3" class="nav-link" data-scroll-target="#methods-3">Methods</a>
+  <ul class="collapse">
+  <li><a href="#starsim.internals.time.peract.check" id="toc-starsim.internals.time.peract.check" class="nav-link" data-scroll-target="#starsim.internals.time.peract.check">check</a></li>
+  <li><a href="#starsim.internals.time.peract.resolve" id="toc-starsim.internals.time.peract.resolve" class="nav-link" data-scroll-target="#starsim.internals.time.peract.resolve">resolve</a></li>
+  </ul></li>
+  </ul></li>
+  <li><a href="#starsim.internals.time.perday" id="toc-starsim.internals.time.perday" class="nav-link" data-scroll-target="#starsim.internals.time.perday">perday</a></li>
+  <li><a href="#starsim.internals.time.permonth" id="toc-starsim.internals.time.permonth" class="nav-link" data-scroll-target="#starsim.internals.time.permonth">permonth</a></li>
+  <li><a href="#starsim.internals.time.perweek" id="toc-starsim.internals.time.perweek" class="nav-link" data-scroll-target="#starsim.internals.time.perweek">perweek</a></li>
+  <li><a href="#starsim.internals.time.peryear" id="toc-starsim.internals.time.peryear" class="nav-link" data-scroll-target="#starsim.internals.time.peryear">peryear</a></li>
+  <li><a href="#starsim.internals.time.prob" id="toc-starsim.internals.time.prob" class="nav-link" data-scroll-target="#starsim.internals.time.prob">prob</a></li>
+  <li><a href="#starsim.internals.time.probperday" id="toc-starsim.internals.time.probperday" class="nav-link" data-scroll-target="#starsim.internals.time.probperday">probperday</a></li>
+  <li><a href="#starsim.internals.time.probpermonth" id="toc-starsim.internals.time.probpermonth" class="nav-link" data-scroll-target="#starsim.internals.time.probpermonth">probpermonth</a></li>
+  <li><a href="#starsim.internals.time.probperweek" id="toc-starsim.internals.time.probperweek" class="nav-link" data-scroll-target="#starsim.internals.time.probperweek">probperweek</a></li>
+  <li><a href="#starsim.internals.time.probperyear" id="toc-starsim.internals.time.probperyear" class="nav-link" data-scroll-target="#starsim.internals.time.probperyear">probperyear</a></li>
+  <li><a href="#starsim.internals.time.weeks" id="toc-starsim.internals.time.weeks" class="nav-link" data-scroll-target="#starsim.internals.time.weeks">weeks</a></li>
+  <li><a href="#starsim.internals.time.years" id="toc-starsim.internals.time.years" class="nav-link" data-scroll-target="#starsim.internals.time.years">years</a></li>
+  </ul></li>
+  <li><a href="#functions" id="toc-functions" class="nav-link" data-scroll-target="#functions">Functions</a>
+  <ul>
+  <li><a href="#starsim.internals.time.assume_cal_year" id="toc-starsim.internals.time.assume_cal_year" class="nav-link" data-scroll-target="#starsim.internals.time.assume_cal_year">assume_cal_year</a>
+  <ul class="collapse">
+  <li><a href="#parameters-13" id="toc-parameters-13" class="nav-link" data-scroll-target="#parameters-13">Parameters</a></li>
+  </ul></li>
+  <li><a href="#starsim.internals.time.get_dur_class" id="toc-starsim.internals.time.get_dur_class" class="nav-link" data-scroll-target="#starsim.internals.time.get_dur_class">get_dur_class</a>
+  <ul class="collapse">
+  <li><a href="#parameters-14" id="toc-parameters-14" class="nav-link" data-scroll-target="#parameters-14">Parameters</a></li>
+  </ul></li>
+  <li><a href="#starsim.internals.time.get_rate_class" id="toc-starsim.internals.time.get_rate_class" class="nav-link" data-scroll-target="#starsim.internals.time.get_rate_class">get_rate_class</a>
+  <ul class="collapse">
+  <li><a href="#parameters-15" id="toc-parameters-15" class="nav-link" data-scroll-target="#parameters-15">Parameters</a></li>
+  </ul></li>
+  <li><a href="#starsim.internals.time.get_unit_class" id="toc-starsim.internals.time.get_unit_class" class="nav-link" data-scroll-target="#starsim.internals.time.get_unit_class">get_unit_class</a>
+  <ul class="collapse">
+  <li><a href="#parameters-16" id="toc-parameters-16" class="nav-link" data-scroll-target="#parameters-16">Parameters</a></li>
+  </ul></li>
+  <li><a href="#starsim.internals.time.incompatible" id="toc-starsim.internals.time.incompatible" class="nav-link" data-scroll-target="#starsim.internals.time.incompatible">incompatible</a></li>
+  <li><a href="#starsim.internals.time.is_number" id="toc-starsim.internals.time.is_number" class="nav-link" data-scroll-target="#starsim.internals.time.is_number">is_number</a></li>
+  <li><a href="#starsim.internals.time.normalize_unit" id="toc-starsim.internals.time.normalize_unit" class="nav-link" data-scroll-target="#starsim.internals.time.normalize_unit">normalize_unit</a></li>
+  <li><a href="#starsim.internals.time.type_str" id="toc-starsim.internals.time.type_str" class="nav-link" data-scroll-target="#starsim.internals.time.type_str">type_str</a></li>
+  <li><a href="#starsim.internals.time.warn_ambiguous" id="toc-starsim.internals.time.warn_ambiguous" class="nav-link" data-scroll-target="#starsim.internals.time.warn_ambiguous">warn_ambiguous</a></li>
+  <li><a href="#starsim.internals.time.wrong_dimension" id="toc-starsim.internals.time.wrong_dimension" class="nav-link" data-scroll-target="#starsim.internals.time.wrong_dimension">wrong_dimension</a></li>
+  </ul></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/starsimhub/starsim/issues/new" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../api/internals.arrays.html"><strong>Internals</strong></a></li><li class="breadcrumb-item"><a href="../api/internals.time.html">time</a></li></ol></nav></header>
+
+
+
+
+
+<section id="starsim.internals.time" class="level1">
+<h1>internals.time</h1>
+<p><a href="../api/internals.time.html#starsim.internals.time" title="0"><code>internals.time</code></a></p>
+<p>Durations and rates, each with its unit (<code>ss.days</code>, <code>ss.peryear</code>, <code>ss.probperyear</code>, …); plotting them with Matplotlib is in <code>dates.py</code></p>
+<p>Units are kept with the values so that a module, whatever its timestep, reads a parameter correctly, and mistakes such as adding a rate to a duration raise an error.</p>
+<p>Hierarchy of TimePars:</p>
+<pre><code>TimePar  # All time parameters
+├── Duration  # All durations, units of *time*
+│   ├── days  # Duration with units of days
+│   ├── weeks
+│   ├── months
+│   ├── years
+│   └── datedur  # Calendar durations, used inside Starsim (ss.internals.dates.datedur); whole ss.months() and ss.years() added to a date follow the calendar
+└── Rate  # All rates, units of *per* (e.g. per time or per event)
+    ├── per  # Probability rates over time (e.g., death rate per year)
+    │   ├── perday
+    │   ├── perweek
+    │   ├── permonth
+    │   └── peryear
+    ├── prob  # Unitless probability (e.g., probability of death per infection)
+    │   ├── probperday
+    │   ├── probperweek
+    │   ├── probpermonth
+    │   └── probperyear
+    └── freq  # Number of events (e.g., number of acts per year)
+        ├── freqperday
+        ├── freqperweek
+        ├── freqpermonth
+        └── freqperyear</code></pre>
+<p>A <code>per</code> and a <code>freq</code> have the same dimension, and differ in what they give times a duration: a <code>per</code> is a hazard, so <code>rate*dt</code> is the probability of the event in <code>dt</code>, and a <code>freq</code> is an expected count, so <code>freq*dt</code> is the number of events in <code>dt</code> (as <code>rate.to_events(dt)</code> is for either). In a distribution (e.g.&nbsp;<code>ss.poisson(ss.freqperyear(3))</code>), a rate is the number per step, except as a probability (the <code>p</code> of <a href="../api/distributions.html#starsim.distributions.bernoulli" title="0"><code>ss.bernoulli()</code></a>).</p>
+<p>The units have one-unit instances, <code>ss.day</code>, <code>ss.week</code>, <code>ss.month</code>, and <code>ss.year</code> (e.g.&nbsp;<code>ss.prob(0.1, ss.year)</code>).</p>
+<p>Used with: agents and compartments; declared and coded modules</p>
+<section id="classes" class="level2">
+<h2 class="anchored" data-anchor-id="classes">Classes</h2>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#starsim.internals.time.Duration">Duration</a></td>
+<td>Base class for durations: <code>isinstance(x, ss.Duration)</code> is true for any duration</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.Rate">Rate</a></td>
+<td>A value per unit of time, e.g.&nbsp;2 per day: the base class of rates, probabilities, and frequencies</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.TimePar">TimePar</a></td>
+<td>Parent class for all TimePars – dur, Rate, etc.</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.days">days</a></td>
+<td>A duration in days, e.g.&nbsp;<code>ss.days(6)</code></td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.dimless">dimless</a></td>
+<td>A plain number that came from multiplying a rate by a duration, e.g.&nbsp;<code>ss.peryear(0.1) * ss.days(3)</code></td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.freq">freq</a></td>
+<td>Class for the number of events (rather than probability) in a specified period</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.freqperday">freqperday</a></td>
+<td>A number of events per day, e.g.&nbsp;<code>ss.freqperday(2)</code></td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.freqpermonth">freqpermonth</a></td>
+<td>A number of events per month, e.g.&nbsp;<code>ss.freqpermonth(2)</code></td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.freqperweek">freqperweek</a></td>
+<td>A number of events per week, e.g.&nbsp;<code>ss.freqperweek(2)</code></td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.freqperyear">freqperyear</a></td>
+<td>A number of events per year, e.g.&nbsp;<code>ss.freqperyear(2)</code></td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.months">months</a></td>
+<td>A duration in months, e.g.&nbsp;<code>ss.months(6)</code></td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.per">per</a></td>
+<td>An instantaneous rate (a hazard) of an event, e.g.&nbsp;<code>ss.per(0.8, ss.years(1))</code> (or <code>ss.peryear(0.8)</code>)</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.peract">peract</a></td>
+<td>A probability per act, for a transmission over a network that defines acts (e.g.&nbsp;<a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet</code></a>)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.perday">perday</a></td>
+<td>An instantaneous rate per day, e.g.&nbsp;<code>ss.perday(0.1)</code></td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.permonth">permonth</a></td>
+<td>An instantaneous rate per month, e.g.&nbsp;<code>ss.permonth(0.1)</code></td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.perweek">perweek</a></td>
+<td>An instantaneous rate per week, e.g.&nbsp;<code>ss.perweek(0.1)</code></td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.peryear">peryear</a></td>
+<td>An instantaneous rate per year, e.g.&nbsp;<code>ss.peryear(0.1)</code></td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.prob">prob</a></td>
+<td>The probability of an event occurring during a period of time, e.g.&nbsp;<code>ss.prob(0.8, ss.years(1))</code> (or <code>ss.probperyear(0.8)</code>)</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.probperday">probperday</a></td>
+<td>A probability per day, e.g.&nbsp;<code>ss.probperday(0.1)</code></td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.probpermonth">probpermonth</a></td>
+<td>A probability per month, e.g.&nbsp;<code>ss.probpermonth(0.1)</code></td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.probperweek">probperweek</a></td>
+<td>A probability per week, e.g.&nbsp;<code>ss.probperweek(0.1)</code></td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.probperyear">probperyear</a></td>
+<td>A probability per year, e.g.&nbsp;<code>ss.probperyear(0.1)</code></td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.weeks">weeks</a></td>
+<td>A duration in weeks, e.g.&nbsp;<code>ss.weeks(6)</code></td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.years">years</a></td>
+<td>A duration in years, e.g.&nbsp;<code>ss.years(5)</code>; the default unit</td>
+</tr>
+</tbody>
+</table>
+<section id="starsim.internals.time.Duration" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.Duration">Duration</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L415-L668" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">Duration</span>(<span class="va">value</span><span class="op">=</span><span class="dv">1</span>, <span class="va">base</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Base class for durations: <code>isinstance(x, ss.Duration)</code> is true for any duration</p>
+<p>To make one, use <code>ss.years()</code>, <code>ss.days()</code>, etc. (or <code>ss.Duration(3, 'years')</code> for a unit given as a string). They can be interconverted using <code>.to()</code>, e.g.&nbsp;<code>ss.years(3).to('days')</code>.</p>
+<section id="attributes" class="level4">
+<h4 class="anchored" data-anchor-id="attributes">Attributes</h4>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#starsim.internals.time.Duration.days">days</a></td>
+<td>The duration in days: an int for a whole number of days (as for <code>pd.Timedelta.days</code>, e.g.&nbsp;for <code>pd.date_range(periods=...)</code>), otherwise a float</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="methods" class="level4">
+<h4 class="anchored" data-anchor-id="methods">Methods</h4>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#starsim.internals.time.Duration.arange">arange</a></td>
+<td>Construct an array of dur instances</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.Duration.to_dt">to_dt</a></td>
+<td>Convert this duration to a number of timesteps; see <code>TimePar.to_dt()</code></td>
+</tr>
+</tbody>
+</table>
+<section id="starsim.internals.time.Duration.arange" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.Duration.arange">arange</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L645-L668" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>internals.time.Duration.<span class="fu">arange</span>(start, stop, <span class="va">step</span><span class="op">=</span><span class="fl">1.0</span>, <span class="va">inclusive</span><span class="op">=</span><span class="va">True</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Construct an array of dur instances</p>
+<section id="parameters" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters">Parameters</h6>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 7%">
+<col style="width: 53%">
+<col style="width: 28%">
+<col style="width: 10%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>start</td>
+<td><code>float</code> / <code>ss</code>.<code>Duration</code></td>
+<td>Starting point, e.g., ss.years(0)</td>
+<td><em>required</em></td>
+</tr>
+<tr class="even">
+<td>stop</td>
+<td><code>float</code> / <code>ss</code>.<code>Duration</code></td>
+<td>Ending point, e.g.&nbsp;ss.years(20)</td>
+<td><em>required</em></td>
+</tr>
+<tr class="odd">
+<td>step</td>
+<td><code>float</code> / <code>ss</code>.<code>Duration</code></td>
+<td>Step size, e.g.&nbsp;ss.years(2)</td>
+<td><code>1.0</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="starsim.internals.time.Duration.to_dt" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.Duration.to_dt">to_dt</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L503-L510" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>internals.time.Duration.<span class="fu">to_dt</span>(<span class="va">dt</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Convert this duration to a number of timesteps; see <code>TimePar.to_dt()</code></p>
+<section id="parameters-1" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-1">Parameters</h6>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 10%">
+<col style="width: 19%">
+<col style="width: 52%">
+<col style="width: 14%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>dt</td>
+<td><code>ss.Duration</code></td>
+<td>the timestep; if None, the module’s <code>dt</code></td>
+<td><code>None</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+</section>
+</section>
+<section id="starsim.internals.time.Rate" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.Rate">Rate</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L671-L973" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">Rate</span>(value, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A value per unit of time, e.g.&nbsp;2 per day: the base class of rates, probabilities, and frequencies</p>
+<ul>
+<li>self.value - the numerator (e.g., 2) - a scalar float</li>
+<li>self.unit - the denominator (e.g., 1 day) - a dur object</li>
+</ul>
+<p>It exists so that a rate converts correctly to a different unit or timestep.</p>
+<section id="attributes-1" class="level4">
+<h4 class="anchored" data-anchor-id="attributes-1">Attributes</h4>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#starsim.internals.time.Rate.rate">rate</a></td>
+<td>The instantaneous rate; an alias to <code>self.value</code>, except for <code>ss.prob</code>, where it is <code>-log(1-value)</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="methods-1" class="level4">
+<h4 class="anchored" data-anchor-id="methods-1">Methods</h4>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#starsim.internals.time.Rate.to">to</a></td>
+<td>Convert this rate to one with a different denominator: a rate class (e.g.&nbsp;<code>ss.permonth</code>), or a duration</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.Rate.to_dt">to_dt</a></td>
+<td>Convert this rate to its per-timestep value; see <code>TimePar.to_dt()</code></td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.Rate.to_events">to_events</a></td>
+<td>Simple multiplication: calculate the number of events over the time period</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.Rate.to_prob">to_prob</a></td>
+<td>Convert from one time probability to another</td>
+</tr>
+</tbody>
+</table>
+<section id="starsim.internals.time.Rate.to" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.Rate.to">to</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L776-L801" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>internals.time.Rate.<span class="fu">to</span>(unit)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Convert this rate to one with a different denominator: a rate class (e.g.&nbsp;<code>ss.permonth</code>), or a duration unit (e.g.&nbsp;<code>'month'</code> or <code>ss.months</code>) for the rate class of the same kind (<code>ss.peryear(1).to('month')</code> is <code>permonth(0.0833)</code>)</p>
+<p>For <code>ss.prob</code>, the conversion is through the underlying rate, as for <code>prob.to_prob()</code>: <code>ss.probperyear(0.5).to(ss.probpermonth)</code> is <code>probpermonth(0.0561)</code>, not 0.0417.</p>
+<section id="parameters-2" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-2">Parameters</h6>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 6%">
+<col style="width: 23%">
+<col style="width: 58%">
+<col style="width: 9%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>unit</td>
+<td><code>str</code> / <code>type</code></td>
+<td>the rate class or duration unit to convert to, e.g.&nbsp;<code>ss.permonth</code> or ‘month’</td>
+<td><em>required</em></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="starsim.internals.time.Rate.to_dt" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.Rate.to_dt">to_dt</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L767-L774" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>internals.time.Rate.<span class="fu">to_dt</span>(<span class="va">dt</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Convert this rate to its per-timestep value; see <code>TimePar.to_dt()</code></p>
+<section id="parameters-3" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-3">Parameters</h6>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 10%">
+<col style="width: 19%">
+<col style="width: 52%">
+<col style="width: 14%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>dt</td>
+<td><code>ss.Duration</code></td>
+<td>the timestep; if None, the module’s <code>dt</code></td>
+<td><code>None</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="starsim.internals.time.Rate.to_events" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.Rate.to_events">to_events</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L956-L973" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>internals.time.Rate.<span class="fu">to_events</span>(<span class="va">dur</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Simple multiplication: calculate the number of events over the time period</p>
+<section id="parameters-4" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-4">Parameters</h6>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 10%">
+<col style="width: 24%">
+<col style="width: 49%">
+<col style="width: 13%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>dur</td>
+<td><code>ss.Duration</code>/float</td>
+<td>the period; if None, the default duration</td>
+<td><code>None</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="starsim.internals.time.Rate.to_prob" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.Rate.to_prob">to_prob</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L907-L954" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>internals.time.Rate.<span class="fu">to_prob</span>(<span class="va">dur</span><span class="op">=</span><span class="va">None</span>, <span class="va">scale</span><span class="op">=</span><span class="fl">1.0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Convert from one time probability to another</p>
+<section id="parameters-5" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-5">Parameters</h6>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 6%">
+<col style="width: 14%">
+<col style="width: 67%">
+<col style="width: 9%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>dur</td>
+<td><code>ss.Duration</code></td>
+<td>the duration over which to convert the probability to</td>
+<td><code>None</code></td>
+</tr>
+<tr class="even">
+<td>scale</td>
+<td><code>float</code></td>
+<td>an optional additional multiplicative scale factor to incorporate in the calculation</td>
+<td><code>1.0</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="examples" class="level6 doc-section doc-section-examples">
+<h6 class="doc-section doc-section-examples anchored" data-anchor-id="examples">Examples</h6>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>p_month <span class="op">=</span> ss.<span class="fu">probpermonth</span>(<span class="fl">0.05</span>)</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>p_year <span class="op">=</span> p_month.<span class="fu">to_prob</span>(ss.year) <span class="co"># Slightly less than 0.05*12</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+</section>
+</section>
+<section id="starsim.internals.time.TimePar" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.TimePar">TimePar</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L150-L412" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">TimePar</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Parent class for all TimePars – dur, Rate, etc.</p>
+<p>It holds what durations and rates share: a value, a unit, conversion, and arithmetic.</p>
+<section id="methods-2" class="level4">
+<h4 class="anchored" data-anchor-id="methods-2">Methods</h4>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#starsim.internals.time.TimePar.replace">replace</a></td>
+<td>Return a copy of this TimePar with a different value</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.TimePar.set_default_dur">set_default_dur</a></td>
+<td>Set the default duration, e.g.&nbsp;<code>module.dt</code>, so <code>.to_dt()</code> and <code>.to_prob()</code> can be used with no input</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.TimePar.to">to</a></td>
+<td>Convert this TimePar to one of a different class</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.TimePar.to_array">to_array</a></td>
+<td>Force conversion to an array</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.TimePar.to_base">to_base</a></td>
+<td>Class method to convert another TimePar object to this TimePar’s base units</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.TimePar.to_dt">to_dt</a></td>
+<td>Resolve this timepar against the timestep, returning a plain number of timesteps</td>
+</tr>
+</tbody>
+</table>
+<section id="starsim.internals.time.TimePar.replace" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.TimePar.replace">replace</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L319-L337" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>internals.time.TimePar.<span class="fu">replace</span>(value)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Return a copy of this TimePar with a different value</p>
+<p>Copying rather than constructing a new object preserves the base as well as the class, so <code>ss.perweek(0.1).replace(0.2)</code> is a rate per week, not per year. Analogous to <code>ss.date.replace()</code>.</p>
+<section id="parameters-6" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-6">Parameters</h6>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 11%">
+<col style="width: 46%">
+<col style="width: 23%">
+<col style="width: 16%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>value</td>
+<td><code>float</code> / <code>array</code></td>
+<td>the value to use</td>
+<td><em>required</em></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="example" class="level6 doc-section doc-section-example">
+<h6 class="doc-section doc-section-example anchored" data-anchor-id="example">Example</h6>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>ss.<span class="fu">years</span>(<span class="dv">5</span>).<span class="fu">replace</span>(<span class="dv">6</span>) <span class="co"># Returns ss.years(6)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="starsim.internals.time.TimePar.set_default_dur" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.TimePar.set_default_dur">set_default_dur</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L349-L357" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>internals.time.TimePar.<span class="fu">set_default_dur</span>(dur)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Set the default duration, e.g.&nbsp;<code>module.dt</code>, so <code>.to_dt()</code> and <code>.to_prob()</code> can be used with no input</p>
+<section id="parameters-7" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-7">Parameters</h6>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 12%">
+<col style="width: 22%">
+<col style="width: 31%">
+<col style="width: 18%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>dur</td>
+<td><code>ss.Duration</code></td>
+<td>the default duration</td>
+<td><em>required</em></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="starsim.internals.time.TimePar.to" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.TimePar.to">to</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L339-L347" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>internals.time.TimePar.<span class="fu">to</span>(unit)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Convert this TimePar to one of a different class</p>
+<section id="parameters-8" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-8">Parameters</h6>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 8%">
+<col style="width: 29%">
+<col style="width: 48%">
+<col style="width: 12%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>unit</td>
+<td><code>str</code> / <code>type</code></td>
+<td>the unit to convert to, e.g.&nbsp;‘year’ or <code>ss.years</code></td>
+<td><em>required</em></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="starsim.internals.time.TimePar.to_array" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.TimePar.to_array">to_array</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L259-L261" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a>internals.time.TimePar.<span class="fu">to_array</span>(<span class="op">*</span>args, <span class="op">**</span>kwargs)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Force conversion to an array</p>
+</section>
+<section id="starsim.internals.time.TimePar.to_base" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.TimePar.to_base">to_base</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L400-L412" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a>internals.time.TimePar.<span class="fu">to_base</span>(other)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Class method to convert another TimePar object to this TimePar’s base units</p>
+<section id="parameters-9" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-9">Parameters</h6>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 12%">
+<col style="width: 16%">
+<col style="width: 31%">
+<col style="width: 18%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>other</td>
+<td><code>TimePar</code></td>
+<td>the value to convert</td>
+<td><em>required</em></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="starsim.internals.time.TimePar.to_dt" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.TimePar.to_dt">to_dt</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L374-L398" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb18"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a>internals.time.TimePar.<span class="fu">to_dt</span>(<span class="va">dt</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Resolve this timepar against the timestep, returning a plain number of timesteps (for a duration) or the per-timestep value (for a rate)</p>
+<p>This is the conversion that must happen before a timepar can be used in timestep arithmetic, e.g.&nbsp;when scheduling a future event in a state array. Without it, the unit is silently discarded and the value is interpreted as a number of timesteps regardless of its units.</p>
+<section id="parameters-10" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-10">Parameters</h6>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 6%">
+<col style="width: 11%">
+<col style="width: 72%">
+<col style="width: 8%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>dt</td>
+<td><code>ss.Duration</code></td>
+<td>the timestep to resolve against; if not supplied, use the module’s <code>dt</code> (set during initialization)</td>
+<td><code>None</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="examples-1" class="level6 doc-section doc-section-examples">
+<h6 class="doc-section doc-section-examples anchored" data-anchor-id="examples-1">Examples</h6>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb19"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Inside a module with dt = ss.months(1)</span></span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="va">self</span>.ti_clearance[uids] <span class="op">=</span> <span class="va">self</span>.ti_infected[uids] <span class="op">+</span> <span class="va">self</span>.pars.dur_persist.<span class="fu">to_dt</span>() <span class="co"># ✓ Right</span></span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="va">self</span>.ti_clearance[uids] <span class="op">=</span> <span class="va">self</span>.ti_infected[uids] <span class="op">+</span> <span class="va">self</span>.pars.dur_persist <span class="co"># × WRONG -- discards the unit</span></span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Standalone, with an explicit timestep</span></span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a>ss.<span class="fu">years</span>(<span class="dv">100</span>).<span class="fu">to_dt</span>(ss.<span class="fu">months</span>(<span class="dv">1</span>)) <span class="co"># 1200.0</span></span>
+<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a>ss.<span class="fu">peryear</span>(<span class="fl">0.1</span>).<span class="fu">to_dt</span>(ss.<span class="fu">months</span>(<span class="dv">1</span>)) <span class="co"># 0.00830...  (a per-timestep probability)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+</section>
+</section>
+<section id="starsim.internals.time.days" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.days">days</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1314-L1316" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">days</span>(<span class="va">value</span><span class="op">=</span><span class="dv">1</span>, <span class="va">base</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A duration in days, e.g.&nbsp;<code>ss.days(6)</code></p>
+</section>
+<section id="starsim.internals.time.dimless" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.dimless">dimless</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L92-L108" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">dimless</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A plain number that came from multiplying a rate by a duration, e.g.&nbsp;<code>ss.peryear(0.1) * ss.days(3)</code></p>
+<p>It behaves exactly as a NumPy float (and any arithmetic on it gives one), but remembers the two values it came from, so that a <code>rate=</code> or <code>dur=</code> slot can refuse it with a <code>TypeError</code> rather than taking it as a rate or a duration.</p>
+</section>
+<section id="starsim.internals.time.freq" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.freq">freq</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1126-L1140" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb22"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">freq</span>(value, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Class for the number of events (rather than probability) in a specified period</p>
+<p>The same dimension as <code>ss.per</code>, but by default multiplication returns a number of events rather than a probability: <code>ss.freqperday(0.1) * ss.days(3)</code> is 0.3. Use <code>ss.freq</code> for events (e.g., number of acts per year) and <code>ss.per</code> for hazards (e.g., the rate of death per year); adding one to the other is an error. As the rate of a declared transition, a <code>freq</code> is a hazard, the same as a <code>per</code> of the same value.</p>
+</section>
+<section id="starsim.internals.time.freqperday" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.freqperday">freqperday</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1353-L1355" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">freqperday</span>(value, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A number of events per day, e.g.&nbsp;<code>ss.freqperday(2)</code></p>
+</section>
+<section id="starsim.internals.time.freqpermonth" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.freqpermonth">freqpermonth</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1359-L1361" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">freqpermonth</span>(value, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A number of events per month, e.g.&nbsp;<code>ss.freqpermonth(2)</code></p>
+</section>
+<section id="starsim.internals.time.freqperweek" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.freqperweek">freqperweek</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1356-L1358" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb25"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">freqperweek</span>(value, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A number of events per week, e.g.&nbsp;<code>ss.freqperweek(2)</code></p>
+</section>
+<section id="starsim.internals.time.freqperyear" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.freqperyear">freqperyear</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1362-L1364" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb26"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">freqperyear</span>(value, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A number of events per year, e.g.&nbsp;<code>ss.freqperyear(2)</code></p>
+</section>
+<section id="starsim.internals.time.months" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.months">months</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1308-L1310" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb27"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">months</span>(<span class="va">value</span><span class="op">=</span><span class="dv">1</span>, <span class="va">base</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A duration in months, e.g.&nbsp;<code>ss.months(6)</code></p>
+</section>
+<section id="starsim.internals.time.per" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.per">per</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1105-L1123" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb28"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">per</span>(value, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>An instantaneous rate (a hazard) of an event, e.g.&nbsp;<code>ss.per(0.8, ss.years(1))</code> (or <code>ss.peryear(0.8)</code>)</p>
+<p>Times a number (e.g.&nbsp;a relative rate), the rate is scaled. Times a duration, it is the probability of the event in that duration, <code>1 - exp(-rate*factor)</code>, with <code>factor</code> the duration over the rate’s unit: <code>ss.peryear(0.8)*ss.years(1)</code> is about 55%. Where <code>ss.prob</code> starts from a probability (probability → rate → probability), a <code>per</code> starts from the rate.</p>
+<p><code>ss.per</code> has the same dimension as <code>ss.freq</code>, but times a duration it is a probability rather than a number of events: use <code>ss.per</code> for hazards (e.g.&nbsp;the rate of death per year), and <code>ss.freq</code> for events (e.g.&nbsp;acts per year). A negative rate is allowed only for net migration (<code>ss.migration(rate=ss.peryear(-0.005))</code>); as the rate of a transition or a probability, it is an error (see <code>to_prob()</code>).</p>
+</section>
+<section id="starsim.internals.time.peract" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.peract">peract</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1145-L1260" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb29"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">peract</span>(<span class="va">value</span><span class="op">=</span><span class="va">None</span>, <span class="op">**</span>directions)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A probability per act, for a transmission over a network that defines acts (e.g.&nbsp;<a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet</code></a>)</p>
+<p>It is not a time value: it has no unit and no conversion, so it means the same at any timestep. A partnership with <code>a</code> acts per unit time transmits over a step <code>dt</code> with probability <code>1 − (1 − p)^(a·dt)</code>. Modifiers, <code>rel_trans</code>, <code>rel_sus</code>, and source weights multiply the per-act hazard <code>−ln(1 − p)</code>, so <code>beta=0.03</code> with <code>rel_trans=10</code> is <code>1 − 0.97^10 = 0.263</code> per act.</p>
+<section id="parameters-11" class="level4 doc-section doc-section-parameters">
+<h4 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-11">Parameters</h4>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>value</td>
+<td><code>float</code> / <a href="../api/internals.expressions.html#starsim.internals.expressions.par">par</a> / <code>dict</code></td>
+<td>one probability for every direction of the network; or a dict of a value for each direction, keyed as below</td>
+<td><code>None</code></td>
+</tr>
+<tr class="even">
+<td>**directions</td>
+<td></td>
+<td>a value for each direction of the network, named <code>&lt;side&gt;2&lt;side&gt;</code> from the network’s sides (<code>net.directions</code>), e.g.&nbsp;<code>m2f</code> and <code>f2m</code> on <a href="../api/networks.html#starsim.networks.SexualNet" title="0"><code>ss.SexualNet</code></a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>Each value is a number in [0, 1], an <code>ss.par</code>, an expression of them, an <code>ss.timeseries</code>, or an <code>ss.by</code> over a dimension of the susceptible. A direction can also be written as a pair of sides, <code>{('m', 'f'): 0.3}</code>, which is the same as <code>m2f=0.3</code>. Every direction of the network needs a value (unless one is given for all), and a direction it does not have raises; both are checked when the sim is initialized. On a route without acts (<a href="../api/networks.html#starsim.networks.RandomNet" title="0"><code>ss.RandomNet</code></a>, mixing pools), it raises a <code>ValueError</code>.</p>
+</section>
+<section id="examples-2" class="level4 doc-section doc-section-examples">
+<h4 class="doc-section doc-section-examples anchored" data-anchor-id="examples-2">Examples</h4>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb30"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a>S, I <span class="op">=</span> ss.<span class="fu">states</span>(<span class="dv">2</span>)</span>
+<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a>hiv <span class="op">=</span> ss.<span class="fu">Disease</span>(<span class="va">infection</span><span class="op">=</span>S <span class="op">&gt;&gt;</span> I <span class="op">@</span> <span class="bu">dict</span>(<span class="va">sexualnet</span><span class="op">=</span>ss.<span class="fu">peract</span>(<span class="va">m2f</span><span class="op">=</span><span class="fl">0.001</span>, <span class="va">f2m</span><span class="op">=</span><span class="fl">0.0005</span>), <span class="va">needles</span><span class="op">=</span>ss.<span class="fu">peract</span>(<span class="fl">0.006</span>))<span class="op">*</span>I)</span>
+<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a>syph <span class="op">=</span> ss.<span class="fu">Disease</span>(<span class="va">infection</span><span class="op">=</span>S <span class="op">&gt;&gt;</span> I <span class="op">@</span> ss.<span class="fu">peract</span>({(<span class="st">'m'</span>, <span class="st">'f'</span>): <span class="fl">0.3</span>, (<span class="st">'f'</span>, <span class="st">'m'</span>): <span class="fl">0.15</span>})<span class="op">*</span>I)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="attributes-2" class="level4">
+<h4 class="anchored" data-anchor-id="attributes-2">Attributes</h4>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#starsim.internals.time.peract.pars">pars</a></td>
+<td>The parameters in its values, so they can be fitted</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.peract.values">values</a></td>
+<td>The values, one or one for each direction</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="methods-3" class="level4">
+<h4 class="anchored" data-anchor-id="methods-3">Methods</h4>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#starsim.internals.time.peract.check">check</a></td>
+<td>A probability per act must be in [0, 1]</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.peract.resolve">resolve</a></td>
+<td>The value for each direction of a network, in the order of <code>net.directions</code>; checks the keys against them</td>
+</tr>
+</tbody>
+</table>
+<section id="starsim.internals.time.peract.check" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.peract.check">check</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1209-L1224" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb31"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a>internals.time.peract.<span class="fu">check</span>(val, <span class="va">where</span><span class="op">=</span><span class="st">''</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A probability per act must be in [0, 1]</p>
+</section>
+<section id="starsim.internals.time.peract.resolve" class="level5">
+<h5 class="anchored" data-anchor-id="starsim.internals.time.peract.resolve">resolve</h5>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1226-L1250" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb32"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a>internals.time.peract.<span class="fu">resolve</span>(net)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The value for each direction of a network, in the order of <code>net.directions</code>; checks the keys against them</p>
+<section id="parameters-12" class="level6 doc-section doc-section-parameters">
+<h6 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-12">Parameters</h6>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>net</td>
+<td><a href="../api/networks.html#starsim.networks.Network" title="0"><code>ss.Network</code></a></td>
+<td>the network</td>
+<td><em>required</em></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+</section>
+</section>
+<section id="starsim.internals.time.perday" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.perday">perday</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1325-L1327" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb33"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">perday</span>(value, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>An instantaneous rate per day, e.g.&nbsp;<code>ss.perday(0.1)</code></p>
+</section>
+<section id="starsim.internals.time.permonth" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.permonth">permonth</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1331-L1333" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb34"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">permonth</span>(value, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>An instantaneous rate per month, e.g.&nbsp;<code>ss.permonth(0.1)</code></p>
+</section>
+<section id="starsim.internals.time.perweek" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.perweek">perweek</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1328-L1330" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb35"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">perweek</span>(value, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>An instantaneous rate per week, e.g.&nbsp;<code>ss.perweek(0.1)</code></p>
+</section>
+<section id="starsim.internals.time.peryear" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.peryear">peryear</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1334-L1336" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb36"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">peryear</span>(value, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>An instantaneous rate per year, e.g.&nbsp;<code>ss.peryear(0.1)</code></p>
+</section>
+<section id="starsim.internals.time.prob" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.prob">prob</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L976-L1102" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb37"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">prob</span>(<span class="va">value</span><span class="op">=</span><span class="va">None</span>, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>, <span class="va">rate</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The probability of an event occurring during a period of time, e.g.&nbsp;<code>ss.prob(0.8, ss.years(1))</code> (or <code>ss.probperyear(0.8)</code>)</p>
+<p>Times a duration, it is the probability over that duration, through the underlying constant rate <code>rate = -log(1 - p)</code>: <code>p*ss.years(2)</code> is <code>1 - exp(-2*rate)</code>, 96% (the chance of at least one event in two years), not 160%. Times a number, the rate is scaled rather than the probability, so the result is always a valid probability: <code>p*2</code> is <code>ss.prob(0.96, ss.years(1))</code>, the same as <code>p + p</code> (two competing hazards), and <code>p*0.2</code> is 0.275, not 0.16. A probability of 1 is an infinite rate, so it stays 1 whatever it is multiplied by; as the rate of a declared transition, it moves everyone in the step (as agents, those who arrive in the step too; in compartments, the whole compartment at the start of each step or substep).</p>
+<p>Use <code>ss.per</code> to give the instantaneous rate directly.</p>
+</section>
+<section id="starsim.internals.time.probperday" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.probperday">probperday</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1339-L1341" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb38"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">probperday</span>(<span class="va">value</span><span class="op">=</span><span class="va">None</span>, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>, <span class="va">rate</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A probability per day, e.g.&nbsp;<code>ss.probperday(0.1)</code></p>
+</section>
+<section id="starsim.internals.time.probpermonth" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.probpermonth">probpermonth</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1345-L1347" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb39"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">probpermonth</span>(<span class="va">value</span><span class="op">=</span><span class="va">None</span>, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>, <span class="va">rate</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A probability per month, e.g.&nbsp;<code>ss.probpermonth(0.1)</code></p>
+</section>
+<section id="starsim.internals.time.probperweek" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.probperweek">probperweek</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1342-L1344" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb40"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb40-1"><a href="#cb40-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">probperweek</span>(<span class="va">value</span><span class="op">=</span><span class="va">None</span>, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>, <span class="va">rate</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A probability per week, e.g.&nbsp;<code>ss.probperweek(0.1)</code></p>
+</section>
+<section id="starsim.internals.time.probperyear" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.probperyear">probperyear</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1348-L1350" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb41"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">probperyear</span>(<span class="va">value</span><span class="op">=</span><span class="va">None</span>, <span class="va">unit</span><span class="op">=</span><span class="va">None</span>, <span class="va">rate</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A probability per year, e.g.&nbsp;<code>ss.probperyear(0.1)</code></p>
+</section>
+<section id="starsim.internals.time.weeks" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.weeks">weeks</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1311-L1313" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb42"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb42-1"><a href="#cb42-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">weeks</span>(<span class="va">value</span><span class="op">=</span><span class="dv">1</span>, <span class="va">base</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A duration in weeks, e.g.&nbsp;<code>ss.weeks(6)</code></p>
+</section>
+<section id="starsim.internals.time.years" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.years">years</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1290-L1306" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb43"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">years</span>(<span class="va">value</span><span class="op">=</span><span class="dv">1</span>, <span class="va">base</span><span class="op">=</span><span class="va">None</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A duration in years, e.g.&nbsp;<code>ss.years(5)</code>; the default unit</p>
+</section>
+</section>
+<section id="functions" class="level2">
+<h2 class="anchored" data-anchor-id="functions">Functions</h2>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#starsim.internals.time.assume_cal_year">assume_cal_year</a></td>
+<td>Whether a value should be interpreted as a calendar year – by default, a number of 1800 or more</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.get_dur_class">get_dur_class</a></td>
+<td>Helper function to get a Dur class</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.get_rate_class">get_rate_class</a></td>
+<td>Helper function to get a Rate class</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.get_unit_class">get_unit_class</a></td>
+<td>Take a string or class and return the corresponding TimePar class; which is ‘dur’, ‘rate’, or ‘full’ (either)</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.incompatible">incompatible</a></td>
+<td>Raise a <code>TypeError</code> for two values that cannot be combined, e.g.&nbsp;<code>ss.perday(0.1) + ss.prob(0.1, 'day')</code></td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.is_number">is_number</a></td>
+<td>Whether a value is a plain number or an array of them, not e.g.&nbsp;an array of durations</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.normalize_unit">normalize_unit</a></td>
+<td>Allow either e.g.&nbsp;‘year’ or ‘years’ as input – i.e.&nbsp;add an ‘s’</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.type_str">type_str</a></td>
+<td>A short description of a value’s type, for error messages, e.g.&nbsp;“a rate (ss.perday)”</td>
+</tr>
+<tr class="odd">
+<td><a href="#starsim.internals.time.warn_ambiguous">warn_ambiguous</a></td>
+<td>Warn if a bare number given as a time could be a year or not (above 1000 but below 1800, read as a time from 0)</td>
+</tr>
+<tr class="even">
+<td><a href="#starsim.internals.time.wrong_dimension">wrong_dimension</a></td>
+<td>Raise a <code>TypeError</code> for arithmetic whose result has a time dimension that no type has, e.g.&nbsp;a rate times a rate</td>
+</tr>
+</tbody>
+</table>
+<section id="starsim.internals.time.assume_cal_year" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.assume_cal_year">assume_cal_year</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1268-L1278" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb44"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">assume_cal_year</span>(val)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Whether a value should be interpreted as a calendar year – by default, a number of 1800 or more</p>
+<section id="parameters-13" class="level4 doc-section doc-section-parameters">
+<h4 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-13">Parameters</h4>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 12%">
+<col style="width: 44%">
+<col style="width: 22%">
+<col style="width: 18%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>val</td>
+<td>float/<code>ss.date</code>/<code>ss.Duration</code></td>
+<td>the value</td>
+<td><em>required</em></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="starsim.internals.time.get_dur_class" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.get_dur_class">get_dur_class</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1398-L1405" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb45"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">get_dur_class</span>(unit)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Helper function to get a Dur class</p>
+<section id="parameters-14" class="level4 doc-section doc-section-parameters">
+<h4 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-14">Parameters</h4>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 9%">
+<col style="width: 34%">
+<col style="width: 40%">
+<col style="width: 13%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>unit</td>
+<td><code>str</code> / <code>type</code></td>
+<td>the unit, e.g.&nbsp;‘year’ or <code>ss.years</code></td>
+<td><em>required</em></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="starsim.internals.time.get_rate_class" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.get_rate_class">get_rate_class</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1407-L1414" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb46"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb46-1"><a href="#cb46-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">get_rate_class</span>(unit)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Helper function to get a Rate class</p>
+<section id="parameters-15" class="level4 doc-section doc-section-parameters">
+<h4 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-15">Parameters</h4>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 9%">
+<col style="width: 32%">
+<col style="width: 43%">
+<col style="width: 13%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>unit</td>
+<td><code>str</code> / <code>type</code></td>
+<td>the unit, e.g.&nbsp;‘peryear’ or <code>ss.peryear</code></td>
+<td><em>required</em></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="starsim.internals.time.get_unit_class" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.get_unit_class">get_unit_class</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1371-L1396" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb47"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb47-1"><a href="#cb47-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">get_unit_class</span>(which, unit)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Take a string or class and return the corresponding TimePar class; which is ‘dur’, ‘rate’, or ‘full’ (either)</p>
+<section id="parameters-16" class="level4 doc-section doc-section-parameters">
+<h4 class="doc-section doc-section-parameters anchored" data-anchor-id="parameters-16">Parameters</h4>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 10%">
+<col style="width: 25%">
+<col style="width: 45%">
+<col style="width: 15%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Name</th>
+<th>Type</th>
+<th>Description</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>which</td>
+<td><code>str</code></td>
+<td>‘dur’, ‘rate’, or ‘full’ (either)</td>
+<td><em>required</em></td>
+</tr>
+<tr class="even">
+<td>unit</td>
+<td>str/type/<code>TimePar</code></td>
+<td>the unit, e.g.&nbsp;‘year’ or <code>ss.years</code></td>
+<td><em>required</em></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="starsim.internals.time.incompatible" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.incompatible">incompatible</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L137-L139" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb48"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">incompatible</span>(a, op, b, <span class="va">hint</span><span class="op">=</span><span class="st">''</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Raise a <code>TypeError</code> for two values that cannot be combined, e.g.&nbsp;<code>ss.perday(0.1) + ss.prob(0.1, 'day')</code></p>
+</section>
+<section id="starsim.internals.time.is_number" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.is_number">is_number</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L129-L131" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb49"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb49-1"><a href="#cb49-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">is_number</span>(val)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Whether a value is a plain number or an array of them, not e.g.&nbsp;an array of durations</p>
+</section>
+<section id="starsim.internals.time.normalize_unit" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.normalize_unit">normalize_unit</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L55-L68" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb50"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb50-1"><a href="#cb50-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">normalize_unit</span>(base)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Allow either e.g.&nbsp;‘year’ or ‘years’ as input – i.e.&nbsp;add an ‘s’</p>
+</section>
+<section id="starsim.internals.time.type_str" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.type_str">type_str</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L111-L126" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb51"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb51-1"><a href="#cb51-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">type_str</span>(obj)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A short description of a value’s type, for error messages, e.g.&nbsp;“a rate (ss.perday)”</p>
+</section>
+<section id="starsim.internals.time.warn_ambiguous" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.warn_ambiguous">warn_ambiguous</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L1281-L1286" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb52"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb52-1"><a href="#cb52-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">warn_ambiguous</span>(val, <span class="va">name</span><span class="op">=</span><span class="st">'time'</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Warn if a bare number given as a time could be a year or not (above 1000 but below 1800, read as a time from 0)</p>
+</section>
+<section id="starsim.internals.time.wrong_dimension" class="level3">
+<h3 class="anchored" data-anchor-id="starsim.internals.time.wrong_dimension">wrong_dimension</h3>
+<p><a href="https://github.com/starsimhub/starsim/blob/main/starsim/internals/time.py#L142-L145" class="doc-source-link">Source</a></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb53"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb53-1"><a href="#cb53-1" aria-hidden="true" tabindex="-1"></a>internals.time.<span class="fu">wrong_dimension</span>(a, op, b)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Raise a <code>TypeError</code> for arithmetic whose result has a time dimension that no type has, e.g.&nbsp;a rate times a rate</p>
+
+
+</section>
+</section>
+</section>
+
+</main> <!-- /main -->
+<script>
+// The sidebar's sections: "Expand all" and "Collapse all", and which sections are open, and where the sidebar is scrolled, kept from page to page.
+// Sections listed in `collapsed` start collapsed, unless the current page is in them (Quarto can only set this for all sections at once, via collapse-level)
+document.addEventListener('DOMContentLoaded', () => {
+  const sidebar = document.querySelector('#quarto-sidebar');
+  const sections = sidebar ? [...sidebar.querySelectorAll('.sidebar-item-section')] : [];
+  if (!sections.length) return;
+  const collapsed = ['Architecture'];
+  const title = (section) => section.querySelector(':scope > .sidebar-item-container .menu-text')?.textContent.trim() ?? '';
+  const path = (section) => { // Its title and those of the sections it is in, so that the same title in two sidebars is not confused
+    const titles = [];
+    for (let s = section; s; s = s.parentElement.closest('.sidebar-item-section')) titles.unshift(title(s));
+    return titles.join(' / ');
+  };
+  const key = 'starsim-sidebar:' + sections.map(title).join('|'); // One per sidebar (user guide, API, ...)
+  const saved = JSON.parse(localStorage.getItem(key) || '{}');
+  const setOpen = (section, open) => { // Without Bootstrap's animation
+    section.querySelector(':scope > ul.collapse')?.classList.toggle('show', open);
+    for (const toggle of section.querySelectorAll(':scope > .sidebar-item-container [data-bs-toggle="collapse"]')) {
+      toggle.classList.toggle('collapsed', !open);
+      toggle.setAttribute('aria-expanded', String(open));
+    }
+  };
+  const isOpen = (section) => section.querySelector(':scope > ul.collapse')?.classList.contains('show') ?? false;
+  const save = (all) => { // all: true or false after "Expand all" or "Collapse all", since the current page's section stays open on screen
+    const state = {};
+    for (const section of sections) state[path(section)] = typeof all === 'boolean' ? all : isOpen(section);
+    localStorage.setItem(key, JSON.stringify(state));
+  };
+
+  // Open each section as it was left (or by default), always with the current page showing
+  for (const section of sections) {
+    const p = path(section);
+    const open = section.querySelector('.sidebar-link.active') ? true : p in saved ? saved[p] : !collapsed.includes(title(section)) && isOpen(section);
+    setOpen(section, open);
+  }
+  sidebar.addEventListener('shown.bs.collapse', () => save());
+  sidebar.addEventListener('hidden.bs.collapse', () => save());
+
+  // Expand all and collapse all
+  const bar = document.createElement('div');
+  bar.className = 'sidebar-expand-all';
+  for (const [text, open] of [['Expand all', true], ['Collapse all', false]]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.addEventListener('click', () => {
+      for (const section of sections) setOpen(section, open || !!section.querySelector('.sidebar-link.active'));
+      save(open);
+    });
+    bar.append(button);
+  }
+  sidebar.querySelector('.sidebar-menu-container')?.prepend(bar);
+
+  // Where the sidebar was scrolled, if the current page is still in view there
+  const scrollKey = key + ':scroll';
+  const top = Number(sessionStorage.getItem(scrollKey));
+  if (top) {
+    sidebar.scrollTop = top;
+    const active = sidebar.querySelector('.sidebar-link.active');
+    if (active) {
+      const a = active.getBoundingClientRect(), s = sidebar.getBoundingClientRect();
+      if (a.top < s.top || a.bottom > s.bottom) active.scrollIntoView({block: 'center'});
+    }
+  }
+  window.addEventListener('pagehide', () => sessionStorage.setItem(scrollKey, sidebar.scrollTop));
+});
+</script>
+<script>
+// Tabs in a group sync by title (Python, R, Explicit), and Quarto leaves a tabset blank if it has no tab of the title chosen (e.g. Explicit in a tabset of Python and R); show its first tab instead
+function showFirstTabs() {
+  for (const tabset of document.querySelectorAll('.panel-tabset[data-group]')) {
+    const tabs = tabset.querySelectorAll(':scope > .nav-tabs > .nav-item > .nav-link');
+    if (!tabs.length || tabset.querySelector(':scope > .nav-tabs .nav-link.active')) continue;
+    tabs[0].classList.add('active');
+    document.getElementById(tabs[0].getAttribute('aria-controls'))?.classList.add('active');
+  }
+}
+window.addEventListener('pageshow', () => setTimeout(showFirstTabs, 0)); // After Quarto's own pageshow handler, which restores the saved tab (pageshow fires after load)
+document.addEventListener('click', (event) => {
+  if (event.target.closest('.panel-tabset[data-group] .nav-link')) setTimeout(showFirstTabs, 0); // After Quarto's own handler
+});
+</script>
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const toggle = window.document.createElement('button');
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", "false");
+      toggle.classList.add('top-right');
+      toggle.classList.add('quarto-color-scheme-toggle');
+      toggle.setAttribute("aria-label", "Toggle dark mode");
+      toggle.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      toggle.appendChild(i);
+      // Put the toggle in a landmark of its own, so that landmark navigation
+      // can reach it.
+      //
+      // The container is always a fresh direct child of body, and the toggle is
+      // never moved into page furniture that the theme or the author controls.
+      // The toggle is positioned against the page, so any ancestor that
+      // establishes a containing block captures it: a positioned element or a
+      // grid for position: absolute, and transform, filter, will-change or
+      // contain for position: fixed. A direct child of body has none of these
+      // to inherit, and the shift when one appears is silent and visual.
+      //
+      // ARIA says a document should have at most one banner, and axe reports a
+      // duplicate whether or not the banners carry distinct labels. So use a
+      // header when the page has no banner yet, and a named region otherwise.
+      //
+      // A header is a banner wherever it sits, unless it is inside sectioning
+      // content, so this cannot just look at the children of body: a custom
+      // page layout wraps the title block header in a plain div. An explicit
+      // role="banner" always counts.
+      const sectioning = 'article, aside, main, nav, section, [role="article"], [role="complementary"], [role="main"], [role="navigation"], [role="region"]';
+      const hasBanner = Array.from(
+        window.document.querySelectorAll('header:not([role]), [role="banner"]')
+      ).some(function(el) {
+        return el.hasAttribute("role") || el.closest(sectioning) === null;
+      });
+      const container = window.document.createElement(hasBanner ? "div" : "header");
+      if (hasBanner) {
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Toggle dark mode");
+      }
+      container.classList.add('quarto-color-scheme-toggle-container');
+      container.appendChild(toggle);
+      window.document.body.appendChild(container);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/docs\.starsim\.org");
+      const newWindowLabel = "(opens in a new tab)";
+      const newWindowNoteId = "quarto-ext-newwindow-label";
+      // Links reference one hidden label through aria-describedby, so the
+      // announcement never changes their accessible name.
+      var describeNewWindow = (link) => {
+        if (!window.document.getElementById(newWindowNoteId)) {
+          var newWindowNote = window.document.createElement("span");
+          newWindowNote.id = newWindowNoteId;
+          newWindowNote.hidden = true;
+          newWindowNote.textContent = newWindowLabel;
+          window.document.body.appendChild(newWindowNote);
+        }
+        var describedBy = (link.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+        if (!describedBy.includes(newWindowNoteId)) {
+          describedBy.push(newWindowNoteId);
+          link.setAttribute("aria-describedby", describedBy.join(" "));
+        }
+      }
+      var opensNewContext = (link) => {
+        var target = (link.getAttribute("target") || "").toLowerCase();
+        return target !== "" && !["_self", "_parent", "_top"].includes(target);
+      }
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+        if (opensNewContext(link)) {
+          describeNewWindow(link);
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<nav class="page-navigation" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+      <a href="../api/internals.progress.html" class="pagination-link" aria-label="progress">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">progress</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../api/internals.timeline.html" class="pagination-link" aria-label="timeline">
+        <span class="nav-page-text">timeline</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+      &nbsp;
+    </div>   
+    <div class="nav-footer-center">
+<p>Docs built for Starsim v4.0.0 (2026-12-10).<br>© 2023–2026, Gates Foundation. All rights reserved. <a href="https://www.gatesfoundation.org/Privacy-and-Cookies-Notice">Privacy and Cookies Notice</a> | <a href="https://www.gatesfoundation.org/Terms-of-Use">Terms of Use</a></p>
+<div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/starsimhub/starsim/issues/new" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/starsimhub/starsim">
+      <i class="bi bi-github" role="img" aria-label="GitHub">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="mailto:info@starsim.org">
+      <i class="bi bi-envelope-at-fill" role="img">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://starsimhub.slack.com">
+      <i class="bi bi-slack" role="img">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://starsim.org/">
+      <i class="bi bi-globe" role="img">
+</i> 
+    </a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

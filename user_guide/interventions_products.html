@@ -1,0 +1,2139 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.12.99">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>Products – Starsim</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="https://cdn.jsdelivr.net/npm/jquery@3.5.1/dist/jquery.min.js" integrity="sha384-ZvpUoO/+PpLXR1lu4jmpXWu80pZlYUAfxl5NsBMWOEPSjUn/6Z/hRTt8+pR6L4N2" crossorigin="anonymous"></script><script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../user_guide/interventions_interventions.html" rel="next">
+<link href="../user_guide.qmd#interventions-and-analyzers" rel="prev">
+<link href="..//assets/favicon.ico" rel="icon">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e245705f882940e90beafad8d6c9ed53.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-def3cfbc858f0fdcd1fbfcb24e629d84.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e245705f882940e90beafad8d6c9ed53.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-8c3458215afd192dd3f1580ae0478cae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-363cebda63ffd2eac259654e79655474.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-8c3458215afd192dd3f1580ae0478cae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/quarto-contrib/authorship-1.0.0/authorship.css" rel="stylesheet">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script async="" src="https://www.googletagmanager.com/gtag/js?id=G-SVDSQH04EM"></script>
+
+<script type="text/javascript">
+
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-SVDSQH04EM', { 'anonymize_ip': true});
+</script>
+<script src="https://cdn.jsdelivr.net/npm/requirejs@2.3.6/require.min.js" integrity="sha384-c9c+LnTbwQ3aujuU7ULEPVvgLs+Fn6fJUvIGTsuu1ZcCf11fiEubah0ttpca4ntM sha384-6V1/AdqZRWk1KAlWbKBlGhN7VG4iE/yAZcO6NZPMF8od0vukrvr0tg4qY6NSrItx" crossorigin="anonymous"></script>
+
+<script type="application/javascript">define('jquery', [],function() {return window.jQuery;})</script>
+
+
+<link rel="stylesheet" href="../assets/styles.css">
+<meta property="og:title" content="Products – Starsim">
+<meta property="og:description" content="A fast, flexible disease modeling framework, from compartments to agents">
+<meta property="og:image" content="https://docs.starsim.org/user_guide/interventions_products_files/figure-html/cell-3-output-1.png">
+<meta property="og:site_name" content="Starsim">
+<meta property="og:image:height" content="1132">
+<meta property="og:image:width" content="1516">
+<meta name="twitter:title" content="Products – Starsim">
+<meta name="twitter:description" content="A fast, flexible disease modeling framework, from compartments to agents">
+<meta name="twitter:image" content="https://docs.starsim.org/user_guide/interventions_products_files/figure-html/cell-3-output-1.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+
+<body class="nav-sidebar floating nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          toggle.setAttribute("aria-checked", alternate ? "true" : "false");
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455).
+    // Not run on load: stylesheets are set before first paint there, and
+    // scrolling would undo the scroll to a URL fragment (#14973).
+    // The one pixel nudge keeps the reader where they were.
+    const refreshSafariScrollbar = () => {
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        const scrollY = window.scrollY;
+        window.scrollTo(0, scrollY > 0 ? scrollY - 1 : 1);
+        setTimeout(() => {
+          window.scrollTo(0, scrollY);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = false;
+    const darkModeDefault = authorPrefersDark;
+      document.querySelector('link#quarto-text-highlighting-styles.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+      document.querySelector('link#quarto-bootstrap.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      refreshSafariScrollbar();
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../assets/starsim-logo.png" alt="" class="navbar-logo light-content">
+    <img src="../assets/starsim-logo.png" alt="" class="navbar-logo dark-content">
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../index.html"> 
+<span class="menu-text">Home</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../tour.html"> 
+<span class="menu-text">Tour</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../tutorials.html"> 
+<span class="menu-text">Tutorials</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../user_guide.html" aria-current="page"> 
+<span class="menu-text">User guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../gallery.html"> 
+<span class="menu-text">Gallery</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../whatsnew.html"> 
+<span class="menu-text">What’s new</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../contributing/index.html"> 
+<span class="menu-text">Contributing</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../api/index.html"> 
+<span class="menu-text">API</span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools tools-wide">
+    <a href="https://github.com/starsimhub/starsim" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-github"></i></a>
+    <a href="mailto:info@starsim.org" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-envelope-at-fill"></i></a>
+    <a href="https://starsimhub.slack.com" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-slack"></i></a>
+    <a href="https://starsim.org" title="" class="quarto-navigation-tool px-1" aria-label=""><i class="bi bi-globe"></i></a>
+  <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../user_guide.html#interventions-and-analyzers">Interventions and analyzers</a></li><li class="breadcrumb-item"><a href="../user_guide/interventions_products.html">Products</a></li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto" aria-label="Section">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../index.html#top" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><strong>Home</strong></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><strong>User guide</strong></span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#introduction" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-1-label">Introduction</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="false" aria-label="Toggle section: Introduction">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/intro_starsim.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">What is Starsim?</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/intro_concepts.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Conceptual overview</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/intro_faq.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">FAQ</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#building-models" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-2-label">Building models</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="false" aria-label="Toggle section: Building models">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_writing.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Writing models</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_declared.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">What can be declared</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_diseases.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Diseases</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_parameters.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Parameters</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_time.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Time</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_stratification.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Stratification</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_outcomes.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Outcomes</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_results.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Results and plotting</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/building_modules.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Custom modules</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#populations-and-data" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-3-label">Populations and data</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="false" aria-label="Toggle section: Populations and data">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/populations_people.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">People and demographics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/populations_mixing.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Mixing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/populations_places.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Places and data</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#interventions-and-analyzers" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-4-label">Interventions and analyzers</span></a>
+            <button type="button" class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="true" aria-label="Toggle section: Interventions and analyzers">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/interventions_products.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Products</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/interventions_interventions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Interventions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/interventions_analyzers.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Analyzers</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/interventions_connectors.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Connectors</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#running-models" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-5-label">Running models</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" aria-controls="quarto-sidebar-section-5" aria-expanded="false" aria-label="Toggle section: Running models">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-5" aria-labelledby="quarto-sidebar-section-5-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_sim.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Running sims</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_scenarios.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Scenarios</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_solvers.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Solvers and backends</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_performance.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Speed and scale</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_cli.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Command line and options</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_branching.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Branching and rescaling</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/running_debugging.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Profiling and debugging</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#calibration" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-6-label">Calibration</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-6" aria-controls="quarto-sidebar-section-6" aria-expanded="false" aria-label="Toggle section: Calibration">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-6" aria-labelledby="quarto-sidebar-section-6-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_fitting.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Fitting a model</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_methods.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Fitting methods</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_diagnostics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Fit diagnostics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_gradients.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Gradients</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/calibration_optimization.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Optimization</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide/library_index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-7-label">Library</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-7" aria-controls="quarto-sidebar-section-7" aria-expanded="false" aria-label="Toggle section: Library">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-7" aria-labelledby="quarto-sidebar-section-7-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_diseases.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Diseases</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_networks.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Networks</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_mnch.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Maternal-child health</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_econ.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Health economics</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_import.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Import/export</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/library_r.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">R integrations</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide.html#mechanics" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-8-label">Mechanics</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-8" aria-controls="quarto-sidebar-section-8" aria-expanded="false" aria-label="Toggle section: Mechanics">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-8" aria-labelledby="quarto-sidebar-section-8-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/mechanics_indexing.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Array indexing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/mechanics_distributions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Distributions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/mechanics_random.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Random numbers</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../user_guide/architecture_index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-9-label">Architecture (for developers)</span></a>
+            <button type="button" class="sidebar-item-toggle text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-9" aria-controls="quarto-sidebar-section-9" aria-expanded="false" aria-label="Toggle section: Architecture (for developers)">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-9" aria-labelledby="quarto-sidebar-section-9-label" class="collapse list-unstyled sidebar-section depth1 ">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/architecture_run.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">From declaration to run</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../user_guide/architecture_engines.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Engines and transmission</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active" data-toc-expanded="99">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#vaccines" id="toc-vaccines" class="nav-link active" data-scroll-target="#vaccines">Vaccines</a>
+  <ul>
+  <li><a href="#one-product-several-deliveries" id="toc-one-product-several-deliveries" class="nav-link" data-scroll-target="#one-product-several-deliveries">One product, several deliveries</a></li>
+  </ul></li>
+  <li><a href="#tests-and-what-follows-them" id="toc-tests-and-what-follows-them" class="nav-link" data-scroll-target="#tests-and-what-follows-them">Tests and what follows them</a></li>
+  <li><a href="#treatments" id="toc-treatments" class="nav-link" data-scroll-target="#treatments">Treatments</a>
+  <ul>
+  <li><a href="#treatment-outcomes-and-resistance" id="toc-treatment-outcomes-and-resistance" class="nav-link" data-scroll-target="#treatment-outcomes-and-resistance">Treatment outcomes and resistance</a></li>
+  </ul></li>
+  <li><a href="#writing-a-product-as-code" id="toc-writing-a-product-as-code" class="nav-link" data-scroll-target="#writing-a-product-as-code">Writing a product as code</a></li>
+  <li><a href="#further-reading" id="toc-further-reading" class="nav-link" data-scroll-target="#further-reading">Further reading</a></li>
+  <li><a href="#appendix-reference" id="toc-appendix-reference" class="nav-link" data-scroll-target="#appendix-reference">Appendix: reference</a>
+  <ul>
+  <li><a href="#appendix-every-product-and-its-keywords" id="toc-appendix-every-product-and-its-keywords" class="nav-link" data-scroll-target="#appendix-every-product-and-its-keywords">Every product and its keywords</a></li>
+  <li><a href="#appendix-the-outcomes-of-products-and-deliveries" id="toc-appendix-the-outcomes-of-products-and-deliveries" class="nav-link" data-scroll-target="#appendix-the-outcomes-of-products-and-deliveries">The outcomes of products and deliveries</a></li>
+  <li><a href="#appendix-what-efficacy-and-waning-can-be" id="toc-appendix-what-efficacy-and-waning-can-be" class="nav-link" data-scroll-target="#appendix-what-efficacy-and-waning-can-be">What efficacy and waning can be</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/starsimhub/starsim/issues/new" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+
+<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../user_guide.html#interventions-and-analyzers">Interventions and analyzers</a></li><li class="breadcrumb-item"><a href="../user_guide/interventions_products.html">Products</a></li></ol></nav>
+<div class="quarto-title">
+<h1 class="title">Products</h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<div class="authorship" title="Authorship: Written by AI, with the framing of products and deliveries and the custom product adapted from the Starsim 3 user guide">🧠9% 🤖91%</div>
+<p>Vaccination, screening, and treatment programs have two parts: <strong>what</strong> is given (a vaccine, a test, or a drug: a <strong>product</strong>), and the <strong>delivery</strong>, which says who gets it, when, and how many. Starsim keeps the two apart, so the same vaccine can be given routinely in one scenario and in a campaign in another. This page covers products; deliveries, and changes to parameters that need no product, are on <a href="../user_guide/interventions_interventions.html">Interventions</a>, and costs on <a href="../user_guide/library_econ.html">Health economics</a>. The tutorial <a href="../tutorials/t5_interventions.html">T5 – Interventions and scenarios</a> uses a vaccine for measles, and then tests and treatment (<a href="../tutorials/t5_interventions.html#as-agents">Advanced: interventions as agents</a>).</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Product</th>
+<th>Delivered by</th>
+<th>Main keywords</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="../api/products.html#starsim.products.Vaccine" title="0"><code>ss.Vaccine</code></a></td>
+<td><a href="../api/interventions.html#starsim.interventions.vaccinate" title="0"><code>ss.vaccinate()</code></a></td>
+<td><code>efficacy</code>, <code>waning</code>, <code>leaky</code>, <code>doses</code>, <code>during</code>, <code>cost</code></td>
+</tr>
+<tr class="even">
+<td><a href="../api/products.html#starsim.products.Diagnostic" title="0"><code>ss.Diagnostic</code></a></td>
+<td><a href="../api/interventions.html#starsim.interventions.screen" title="0"><code>ss.screen()</code></a></td>
+<td><code>sensitivity</code>, <code>specificity</code>, <code>result_delay</code>, <code>detects</code>, <code>outcomes</code>, <code>cost</code></td>
+</tr>
+<tr class="odd">
+<td><a href="../api/products.html#starsim.products.Treatment" title="0"><code>ss.Treatment</code></a></td>
+<td><a href="../api/interventions.html#starsim.interventions.treat" title="0"><code>ss.treat()</code></a></td>
+<td><code>cure</code>, <code>efficacy</code>, <code>moves</code>, <code>waning</code>, <code>during</code>, <code>cost</code></td>
+</tr>
+</tbody>
+</table>
+<p>Each delivery (<a href="../api/interventions.html#starsim.interventions.vaccinate" title="0"><code>ss.vaccinate()</code></a>, <a href="../api/interventions.html#starsim.interventions.screen" title="0"><code>ss.screen()</code></a>, <a href="../api/interventions.html#starsim.interventions.treat" title="0"><code>ss.treat()</code></a>) takes the product’s own keywords and makes the product, or takes a product made explicitly, as where one product is given by several deliveries (see <a href="#one-product-several-deliveries">below</a>). Name a delivery after the activity (<code>vaccination</code>, <code>screening</code>), since the product takes the name of the thing (<code>vaccine</code>, <code>test</code>). Every keyword of each product is in the <a href="#appendix-every-product-and-its-keywords">appendix</a>.</p>
+<p>Products run under every solver, but what follows each person’s own history needs agents, and a compartmental run approximates some waning shapes (see <a href="../user_guide/interventions_interventions.html#appendix-what-needs-agents">What needs agents</a>); for any waning shape under every solver, write the protection as states of the disease, and move people into them with an event (see <a href="../user_guide/interventions_interventions.html#events-moves-without-a-product">Interventions</a>).</p>
+<p>The examples on this page use a curable infection with no lasting immunity, as an SIS model run as agents:</p>
+<div id="54ffdf68" class="cell" data-execution_count="1">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> starsim <span class="im">as</span> ss</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>S, I <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I'</span>)</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>infection <span class="op">=</span> S <span class="op">&gt;&gt;</span> I <span class="op">@</span> ss.<span class="fu">peryear</span>(<span class="dv">2</span>)<span class="op">*</span>I  <span class="co"># β = 2 per year</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>recovery  <span class="op">=</span> I <span class="op">&gt;&gt;</span> S <span class="op">@</span> ss.<span class="fu">years</span>(<span class="dv">1</span>)      <span class="co"># Infected for a year on average, then susceptible again</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>sis <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, recovery, <span class="va">init_prev</span><span class="op">=</span><span class="fl">0.1</span>)</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>kw <span class="op">=</span> <span class="bu">dict</span>(<span class="va">n_agents</span><span class="op">=</span><span class="dv">5000</span>, <span class="va">start</span><span class="op">=</span><span class="dv">2000</span>, <span class="va">stop</span><span class="op">=</span><span class="dv">2020</span>, <span class="va">dt</span><span class="op">=</span>ss.<span class="fu">months</span>(<span class="dv">1</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<section id="vaccines" class="level2">
+<h2 class="anchored" data-anchor-id="vaccines">Vaccines</h2>
+<p>A vaccine’s <code>efficacy</code> is its protection against infection: the chance of infection of everyone who holds it is multiplied by 1 − <code>efficacy</code>. A dict gives efficacy against infectiousness, death, any transition, several diseases, or each strain (see the <a href="#appendix-what-efficacy-and-waning-can-be">appendix</a>).</p>
+<p>By default a vaccine is <strong>leaky</strong>: everyone vaccinated is partly protected. With <code>leaky=False</code> it is <strong>all or nothing</strong>: a fraction <code>efficacy</code> of those vaccinated are fully protected, and the rest not at all. <code>waning=</code> is how protection fades: a duration means it is lost after an exponentially distributed time with that mean. Here are all three, given to half of people in 2010:</p>
+<div id="13a8e6bc" class="cell" data-execution_count="2">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>kw_vx <span class="op">=</span> <span class="bu">dict</span>(<span class="va">coverage</span><span class="op">=</span><span class="fl">0.5</span>, <span class="va">when</span><span class="op">=</span><span class="st">'2010'</span>)</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>scenarios <span class="op">=</span> {</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">'No vaccine'</span>:                     ss.<span class="fu">Sim</span>(sis, <span class="op">**</span>kw),</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Leaky (80%)'</span>:                    ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>ss.<span class="fu">vaccinate</span>(<span class="va">efficacy</span><span class="op">=</span><span class="fl">0.8</span>, <span class="op">**</span>kw_vx), <span class="op">**</span>kw),</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">'All or nothing (80%)'</span>:           ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>ss.<span class="fu">vaccinate</span>(<span class="va">efficacy</span><span class="op">=</span><span class="fl">0.8</span>, <span class="va">leaky</span><span class="op">=</span><span class="va">False</span>, <span class="op">**</span>kw_vx), <span class="op">**</span>kw),</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Leaky, waning after 3 years'</span>:    ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>ss.<span class="fu">vaccinate</span>(<span class="va">efficacy</span><span class="op">=</span><span class="fl">0.8</span>, <span class="va">waning</span><span class="op">=</span>ss.<span class="fu">years</span>(<span class="dv">3</span>), <span class="op">**</span>kw_vx), <span class="op">**</span>kw),</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>msim <span class="op">=</span> ss.<span class="fu">parallel</span>(scenarios)</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>msim.<span class="fu">plot</span>(<span class="st">'sis.I'</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="interventions_products_files/figure-html/cell-3-output-1.png" width="758" height="566" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+<p><code>doses=[0.85, 1.0]</code> gives a vaccine in doses, with the fraction of the full protection after each. It is leaky, and does not wane (yet).</p>
+<p><strong>Who is vaccinated again.</strong> A delivery skips people who already hold its product, with two exceptions: with <code>doses=</code>, someone who holds some doses gets the next one (until they have them all); and with a product that fades by a shape or a function (below), a new dose restarts its protection.</p>
+<p>Protection can also fade by its own shape. <code>ss.boxcar(plateau=..., decay=...)</code> is full protection for <code>plateau</code>, then (with <code>decay=</code>) an exponential decline with that mean. Agents follow it exactly; a compartmental run approximates the plateau by a series of levels, each left at a rate, so its end is spread out (<code>stages=</code> sets how many), and says so in a note. Any other shape is a function of the time since delivery, <code>t</code> (a duration, so <code>t.years</code> works in any sim), returning the fraction of protection left; a function of <code>(t, sim, uids)</code> also gets the sim and the people who hold it. A function runs as agents only.</p>
+<div id="311ebd36" class="cell" data-execution_count="3">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>scenarios <span class="op">=</span> {</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Plateau of 2 years, then a decline'</span>: ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>ss.<span class="fu">vaccinate</span>(<span class="va">efficacy</span><span class="op">=</span><span class="fl">0.8</span>, <span class="va">waning</span><span class="op">=</span>ss.<span class="fu">boxcar</span>(<span class="va">plateau</span><span class="op">=</span>ss.<span class="fu">years</span>(<span class="dv">2</span>), <span class="va">decay</span><span class="op">=</span>ss.<span class="fu">years</span>(<span class="dv">3</span>)), <span class="op">**</span>kw_vx), <span class="op">**</span>kw),</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Fading linearly over 5 years'</span>:   ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>ss.<span class="fu">vaccinate</span>(<span class="va">efficacy</span><span class="op">=</span><span class="fl">0.8</span>, <span class="va">waning</span><span class="op">=</span><span class="kw">lambda</span> t: np.<span class="fu">clip</span>(<span class="dv">1</span> <span class="op">-</span> t.years<span class="op">/</span><span class="dv">5</span>, <span class="dv">0</span>, <span class="dv">1</span>), <span class="op">**</span>kw_vx), <span class="op">**</span>kw),</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>msim <span class="op">=</span> ss.<span class="fu">parallel</span>(scenarios)</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>msim.<span class="fu">plot</span>(<span class="st">'sis.I'</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="interventions_products_files/figure-html/cell-4-output-1.png" width="758" height="566" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+<p><code>during=</code> holds a product only while people are in some states: <code>ss.Treatment(efficacy=dict(transmission=0.5), during=sis.I)</code> makes people half as infectious while they are infected, and they stop holding it when they recover.</p>
+<p>The fraction of people holding a product is also a quantity a rate can read: <code>itn.held_frac</code> is the fraction of the people in the same place who hold it, each counted by the protection they have left, and <code>itn.held_frac(fn)</code> counts each by a function of the time since delivery (e.g.&nbsp;the fraction of mosquitoes a net kills). A disease made with the product can use it in any rate, e.g.&nbsp;<code>Sv &gt;&gt; ss.dead @ 1/life + a*kill*itn.held_frac</code>.</p>
+<section id="one-product-several-deliveries" class="level3">
+<h3 class="anchored" data-anchor-id="one-product-several-deliveries">One product, several deliveries</h3>
+<p>A product made on its own can be given by several deliveries, which then share it: a person vaccinated by either holds the same vaccine, and is not protected twice (a delivery skips people who already hold its product; see <a href="#vaccines">who is vaccinated again</a>). Here a vaccine is given routinely to children as they turn one, and in a campaign in 2010, either of the same vaccine or of a vaccine of its own, so that a child reached by both holds two:</p>
+<div id="3db76c10" class="cell" data-execution_count="4">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>kw_births <span class="op">=</span> <span class="bu">dict</span>(kw, <span class="va">demographics</span><span class="op">=</span>[ss.<span class="fu">birth</span>(<span class="va">rate</span><span class="op">=</span>ss.<span class="fu">peryear</span>(<span class="fl">0.03</span>)), ss.<span class="fu">death</span>(<span class="va">rate</span><span class="op">=</span>ss.<span class="fu">peryear</span>(<span class="fl">0.03</span>))])</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>vaccine  <span class="op">=</span> ss.<span class="fu">Vaccine</span>(<span class="va">efficacy</span><span class="op">=</span><span class="fl">0.8</span>)</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>routine  <span class="op">=</span> ss.<span class="fu">vaccinate</span>(vaccine, <span class="va">who</span><span class="op">=</span>ss.<span class="fu">at_age</span>(ss.<span class="fu">years</span>(<span class="dv">1</span>)), <span class="va">start</span><span class="op">=</span><span class="st">'2005'</span>, <span class="va">coverage</span><span class="op">=</span><span class="fl">0.8</span>)</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>campaign <span class="op">=</span> ss.<span class="fu">vaccinate</span>(vaccine, <span class="va">when</span><span class="op">=</span>[<span class="st">'2010'</span>], <span class="va">coverage</span><span class="op">=</span><span class="fl">0.5</span>)</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>separate <span class="op">=</span> ss.<span class="fu">vaccinate</span>(<span class="va">efficacy</span><span class="op">=</span><span class="fl">0.8</span>, <span class="va">when</span><span class="op">=</span>[<span class="st">'2010'</span>], <span class="va">coverage</span><span class="op">=</span><span class="fl">0.5</span>, <span class="va">name</span><span class="op">=</span><span class="st">'campaign'</span>) <span class="co"># Makes a second vaccine</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>scenarios <span class="op">=</span> {</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    <span class="st">'No vaccination'</span>:                     ss.<span class="fu">Sim</span>(sis, <span class="op">**</span>kw_births),</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Routine'</span>:                            ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>routine, <span class="op">**</span>kw_births),</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Routine and campaign, one vaccine'</span>:  ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>[routine, campaign], <span class="op">**</span>kw_births),</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Routine and campaign, two vaccines'</span>: ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>[routine, separate], <span class="op">**</span>kw_births),</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>msim <span class="op">=</span> ss.<span class="fu">parallel</span>(scenarios)</span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>msim.<span class="fu">plot</span>(<span class="st">'sis.I'</span>)</span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> sim <span class="kw">in</span> msim.sims[<span class="dv">2</span>:]:</span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(sim.label, <span class="st">'- doses in the campaign:'</span>, <span class="bu">round</span>(sim.results.campaign.delivered.<span class="bu">sum</span>()), <span class="st">'- routine doses:'</span>, <span class="bu">round</span>(sim.results.routine.delivered.<span class="bu">sum</span>()))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="interventions_products_files/figure-html/cell-5-output-1.png" width="758" height="566" class="figure-img"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Routine and campaign, one vaccine - doses in the campaign: 2530 - routine doses: 1818
+Routine and campaign, two vaccines - doses in the campaign: 2495 - routine doses: 1815</code></pre>
+</div>
+</div>
+</section>
+</section>
+<section id="tests-and-what-follows-them" class="level2">
+<h2 class="anchored" data-anchor-id="tests-and-what-follows-them">Tests and what follows them</h2>
+<p>A test (<a href="../api/products.html#starsim.products.Diagnostic" title="0"><code>ss.Diagnostic</code></a>) has a <code>sensitivity</code>, the chance that someone infected tests positive, and a <code>specificity</code>, the chance that someone not infected tests negative. <a href="../api/interventions.html#starsim.interventions.screen" title="0"><code>ss.screen()</code></a> delivers it, and its <code>positive</code> and <code>negative</code> are the people with each result on that step. What happens to them is another delivery, triggered by <code>when=screening.positive</code>, with its own coverage, so loss to follow-up is explicit. Here half of people are screened each year from 2010, and 80% of those who test positive are treated with a drug that cures 95%. The “Explicit” tab makes the test and the drug as products first, and gives them to the deliveries, which is what the keywords do:</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset" data-group="language">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Python</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">R</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href="">Explicit</a></li></ul>
+<div class="tab-content" data-group="language">
+<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
+<div id="28f877c1" class="cell" data-execution_count="5">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>screening <span class="op">=</span> ss.<span class="fu">screen</span>(<span class="va">sensitivity</span><span class="op">=</span><span class="fl">0.9</span>, <span class="va">specificity</span><span class="op">=</span><span class="fl">0.98</span>, <span class="va">when</span><span class="op">=</span>ss.<span class="fu">schedule</span>(<span class="va">every</span><span class="op">=</span>ss.<span class="fu">years</span>(<span class="dv">1</span>), <span class="va">start</span><span class="op">=</span><span class="st">'2010'</span>), <span class="va">coverage</span><span class="op">=</span><span class="fl">0.5</span>)</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>treatment <span class="op">=</span> ss.<span class="fu">treat</span>(<span class="va">cure</span><span class="op">=</span><span class="fl">0.95</span>, <span class="va">when</span><span class="op">=</span>screening.positive, <span class="va">coverage</span><span class="op">=</span><span class="fl">0.8</span>)</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>[screening, treatment], <span class="op">**</span>kw)</span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">plot</span>(<span class="st">'sis'</span>)</span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Positive tests:'</span>, sim.results.screening.positive.<span class="bu">sum</span>())</span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Treated:'</span>, sim.results.treatment.delivered.<span class="bu">sum</span>())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="interventions_products_files/figure-html/cell-6-output-1.png" width="756" height="566" class="figure-img"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Positive tests: 9725.0
+Treated: 7758.0</code></pre>
+</div>
+</div>
+</div>
+<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(starsim)</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="co"># The SIS model above</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a><span class="fu">states</span>(<span class="st">"S I"</span>)</span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>infection <span class="ot">&lt;-</span> <span class="fu">Transition</span>(S, I, <span class="at">rate =</span> <span class="fu">peryear</span>(<span class="dv">2</span>) <span class="sc">*</span> I) <span class="co"># β = 2 per year</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>recovery  <span class="ot">&lt;-</span> <span class="fu">Transition</span>(I, S, <span class="at">dur =</span> <span class="fu">years</span>(<span class="dv">1</span>))           <span class="co"># Infected for a year on average, then susceptible again</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>sis <span class="ot">&lt;-</span> <span class="fu">Disease</span>(infection, recovery, <span class="at">init_prev =</span> <span class="fl">0.1</span>)</span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>screening <span class="ot">&lt;-</span> ss<span class="sc">$</span><span class="fu">screen</span>(<span class="at">sensitivity =</span> <span class="fl">0.9</span>, <span class="at">specificity =</span> <span class="fl">0.98</span>, <span class="at">when =</span> ss<span class="sc">$</span><span class="fu">schedule</span>(<span class="at">every =</span> <span class="fu">years</span>(<span class="dv">1</span>), <span class="at">start =</span> <span class="st">"2010"</span>), <span class="at">coverage =</span> <span class="fl">0.5</span>)</span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>treatment <span class="ot">&lt;-</span> ss<span class="sc">$</span><span class="fu">treat</span>(<span class="at">cure =</span> <span class="fl">0.95</span>, <span class="at">when =</span> screening<span class="sc">$</span>positive, <span class="at">coverage =</span> <span class="fl">0.8</span>)</span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>sim <span class="ot">&lt;-</span> <span class="fu">Sim</span>(sis, <span class="at">interventions =</span> <span class="fu">list</span>(screening, treatment), <span class="at">n_agents =</span> <span class="dv">5000</span>, <span class="at">start =</span> <span class="dv">2000</span>, <span class="at">stop =</span> <span class="dv">2020</span>, <span class="at">dt =</span> <span class="fu">months</span>(<span class="dv">1</span>), <span class="at">verbose =</span> <span class="dv">0</span>)</span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a>sim<span class="sc">$</span><span class="fu">run</span>()</span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a>sim<span class="sc">$</span><span class="fu">plot</span>(<span class="st">"sis"</span>)</span>
+<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span>(<span class="st">"Positive tests:"</span>, <span class="fu">sum</span>(sim<span class="sc">$</span>results<span class="sc">$</span>screening<span class="sc">$</span>positive<span class="sc">$</span>values), <span class="st">"</span><span class="sc">\n</span><span class="st">"</span>)</span>
+<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a><span class="fu">cat</span>(<span class="st">"Treated:"</span>, <span class="fu">sum</span>(sim<span class="sc">$</span>results<span class="sc">$</span>treatment<span class="sc">$</span>delivered<span class="sc">$</span>values), <span class="st">"</span><span class="sc">\n</span><span class="st">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
+<div id="e6fdaf23" class="cell" data-execution_count="6">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>test <span class="op">=</span> ss.<span class="fu">Diagnostic</span>(<span class="va">sensitivity</span><span class="op">=</span><span class="fl">0.9</span>, <span class="va">specificity</span><span class="op">=</span><span class="fl">0.98</span>) <span class="co"># The product: what the test does</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>drug <span class="op">=</span> ss.<span class="fu">Treatment</span>(<span class="va">cure</span><span class="op">=</span><span class="fl">0.95</span>)</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>screening <span class="op">=</span> ss.<span class="fu">screen</span>(test, <span class="va">when</span><span class="op">=</span>ss.<span class="fu">schedule</span>(<span class="va">every</span><span class="op">=</span>ss.<span class="fu">years</span>(<span class="dv">1</span>), <span class="va">start</span><span class="op">=</span><span class="st">'2010'</span>), <span class="va">coverage</span><span class="op">=</span><span class="fl">0.5</span>) <span class="co"># The delivery: who gets it, and when</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>treatment <span class="op">=</span> ss.<span class="fu">treat</span>(drug, <span class="va">when</span><span class="op">=</span>screening.positive, <span class="va">coverage</span><span class="op">=</span><span class="fl">0.8</span>)</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>[screening, treatment], <span class="op">**</span>kw)</span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">plot</span>(<span class="st">'sis'</span>)</span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Positive tests:'</span>, sim.results.screening.positive.<span class="bu">sum</span>())</span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Treated:'</span>, sim.results.treatment.delivered.<span class="bu">sum</span>())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="interventions_products_files/figure-html/cell-7-output-1.png" width="756" height="566" class="figure-img"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Positive tests: 9725.0
+Treated: 7758.0</code></pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<p>A follow-up can have follow-ups of its own, to any depth. By default a test detects infection with the disease it is given for; <code>detects=</code> takes a condition for anything else. <code>result_delay=</code> is the time from the test to its result. A test’s values can be by the states of several diseases (<code>{hpv16.I: 0.9, 'hpv18.CIN': 0.95}</code>); with <code>disease=[...]</code>, someone is tested once, in the most severe state they are in.</p>
+<p>A test can have more than two outcomes: <code>outcomes=</code> gives them, most severe first, each with its chance for people in each state (<code>None</code> for people in none of them), and the last is everyone the others don’t take. Each outcome is a result of the delivery and an event that can trigger what follows:</p>
+<div id="bc04ad2d" class="cell" data-execution_count="7">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>cytology <span class="op">=</span> ss.<span class="fu">Diagnostic</span>(<span class="va">outcomes</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">high</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">I</span><span class="op">=</span><span class="fl">0.9</span>), <span class="va">low</span><span class="op">=</span>{<span class="st">'I'</span>: <span class="fl">0.05</span>, <span class="va">None</span>: <span class="fl">0.02</span>}, <span class="va">normal</span><span class="op">=</span><span class="va">None</span>)) <span class="co"># Low grade for 2% of those not infected</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>screening <span class="op">=</span> ss.<span class="fu">screen</span>(cytology, <span class="va">when</span><span class="op">=</span>ss.<span class="fu">schedule</span>(<span class="va">every</span><span class="op">=</span>ss.<span class="fu">years</span>(<span class="dv">1</span>), <span class="va">start</span><span class="op">=</span><span class="st">'2010'</span>), <span class="va">coverage</span><span class="op">=</span><span class="fl">0.5</span>)</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>treatment <span class="op">=</span> ss.<span class="fu">treat</span>(<span class="va">cure</span><span class="op">=</span><span class="fl">0.8</span>, <span class="va">when</span><span class="op">=</span>screening.high)</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>[screening, treatment], <span class="op">**</span>kw)</span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'High grade:'</span>, sim.results.screening.high.<span class="bu">sum</span>())</span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Low grade:'</span>, sim.results.screening.low.<span class="bu">sum</span>())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>High grade: 9157.0
+Low grade: 875.0</code></pre>
+</div>
+</div>
+</section>
+<section id="treatments" class="level2">
+<h2 class="anchored" data-anchor-id="treatments">Treatments</h2>
+<p>A treatment’s <code>cure</code> is the chance that it clears the infection, once, when it is given: the person leaves the infected states for the state the disease’s recovery leads to. Its <code>efficacy</code> is what it does for as long as it is held, as for a vaccine: antiretroviral therapy for HIV is <code>efficacy=dict(transmission=0.96, mortality=0.9)</code>. A treatment is given to the people who are infected, unless the delivery says otherwise. <code>cure=</code> can be a number (everyone infected), a dict by state (<code>cure=dict(cin=0.9)</code>, only those in these states; a disease written as code is cured by its <code>clear_infection()</code>), or a dict by what cured people move along: a transition (<code>cure={tb.cure: 0.9}</code>), or a move written with the states (<code>cure={I + CIN &gt;&gt; S: 0.9}</code>).</p>
+<p>Here are the two kinds, each given to infected people at a rate of 50% a year: a cure, and a treatment that cuts how infectious people are by 90% while they are infected:</p>
+<div id="144aa4d7" class="cell" data-execution_count="8">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>cure <span class="op">=</span> ss.<span class="fu">treat</span>(<span class="va">cure</span><span class="op">=</span><span class="fl">0.9</span>, <span class="va">rate</span><span class="op">=</span>ss.<span class="fu">peryear</span>(<span class="fl">0.5</span>))</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>suppress <span class="op">=</span> ss.<span class="fu">treat</span>(<span class="va">efficacy</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">transmission</span><span class="op">=</span><span class="fl">0.9</span>), <span class="va">during</span><span class="op">=</span>sis.I, <span class="va">rate</span><span class="op">=</span>ss.<span class="fu">peryear</span>(<span class="fl">0.5</span>))</span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>scenarios <span class="op">=</span> {</span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">'No treatment'</span>:                ss.<span class="fu">Sim</span>(sis, <span class="op">**</span>kw),</span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Cure'</span>:                        ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>cure, <span class="op">**</span>kw),</span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Less infectious while held'</span>:  ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>suppress, <span class="op">**</span>kw),</span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a>msim <span class="op">=</span> ss.<span class="fu">parallel</span>(scenarios)</span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a>msim.<span class="fu">plot</span>(<span class="st">'sis.I'</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="interventions_products_files/figure-html/cell-9-output-1.png" width="758" height="566" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+<section id="treatment-outcomes-and-resistance" class="level3">
+<h3 class="anchored" data-anchor-id="treatment-outcomes-and-resistance">Treatment outcomes and resistance</h3>
+<p>A treatment that cures has three outcomes on each step, which are results of its delivery and events that can trigger what follows, as a test’s results are: <code>cured</code>, <code>failed</code> (infected, and not cured), and <code>unneeded</code> (given to someone not infected, e.g.&nbsp;after a false positive). <code>ss.treat(..., when=treatment.failed)</code> gives a second-line drug to those the first failed.</p>
+<p>A cure keyed by transitions usually names transitions with a rate of 0 (<code>cure = I &gt;&gt; S @ 0</code>), which only treatment drives, each with its own probability: <code>ss.Treatment(cure={syph.cure_early: 0.98, syph.cure_late: 0.95})</code> cures each stage of syphilis with its own chance, and <code>ss.Treatment(cure={ng.cure: 0.95, ct.cure: 0.95})</code> is one kit that cures two diseases. <code>moves=</code> names transitions the same way for a treatment that is not a cure, such as starting care (<code>ss.Treatment(moves=hiv.start_art)</code>).</p>
+<p>Resistance to a drug is then a transition of the disease, triggered by the drug’s failures. Here a gonorrhea-like infection has a resistant strain (<code>Ir</code>), which arises in 20% of the people the drug fails, and which the drug doesn’t cure:</p>
+<div id="497fed06" class="cell" data-execution_count="9">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>S, I, Ir <span class="op">=</span> ss.<span class="fu">states</span>(<span class="st">'S I Ir'</span>)</span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>infection     <span class="op">=</span> S <span class="op">&gt;&gt;</span> I  <span class="op">@</span> ss.<span class="fu">peryear</span>(<span class="dv">2</span>)<span class="op">*</span>I   <span class="co"># Sensitive infections</span></span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>infection_res <span class="op">=</span> S <span class="op">&gt;&gt;</span> Ir <span class="op">@</span> ss.<span class="fu">peryear</span>(<span class="dv">2</span>)<span class="op">*</span>Ir  <span class="co"># Resistant infections, as transmissible</span></span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>recovery      <span class="op">=</span> I  <span class="op">&gt;&gt;</span> S <span class="op">@</span> ss.<span class="fu">years</span>(<span class="dv">1</span>)</span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>recovery_res  <span class="op">=</span> Ir <span class="op">&gt;&gt;</span> S <span class="op">@</span> ss.<span class="fu">years</span>(<span class="dv">1</span>)</span>
+<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>cure          <span class="op">=</span> I  <span class="op">&gt;&gt;</span> S <span class="op">@</span> <span class="dv">0</span>                 <span class="co"># A rate of 0: only treatment moves people along it</span></span>
+<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a>drug <span class="op">=</span> ss.<span class="fu">Treatment</span>(<span class="va">cure</span><span class="op">=</span>{cure: <span class="fl">0.95</span>})</span>
+<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a>resistance <span class="op">=</span> ss.<span class="fu">Transition</span>(I, Ir, <span class="va">when</span><span class="op">=</span>drug.failed, <span class="va">p</span><span class="op">=</span><span class="fl">0.2</span>) <span class="co"># Resistance arises in 20% of failures</span></span>
+<span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a>ng <span class="op">=</span> ss.<span class="fu">Disease</span>(infection, infection_res, recovery, recovery_res, cure, resistance, <span class="va">init_n</span><span class="op">=</span><span class="bu">dict</span>(<span class="va">I</span><span class="op">=</span><span class="dv">500</span>)) <span class="co"># 500 sensitive infections at the start</span></span>
+<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a>treatment <span class="op">=</span> ss.<span class="fu">treat</span>(drug, <span class="va">start</span><span class="op">=</span><span class="st">'2005'</span>, <span class="va">rate</span><span class="op">=</span>ss.<span class="fu">peryear</span>(<span class="fl">0.5</span>)) <span class="co"># Given to the people in the source of cure, I</span></span>
+<span id="cb14-12"><a href="#cb14-12" aria-hidden="true" tabindex="-1"></a>sim <span class="op">=</span> ss.<span class="fu">Sim</span>(ng, <span class="va">interventions</span><span class="op">=</span>treatment, <span class="va">n_agents</span><span class="op">=</span><span class="dv">5000</span>, <span class="va">start</span><span class="op">=</span><span class="dv">2000</span>, <span class="va">stop</span><span class="op">=</span><span class="dv">2030</span>, <span class="va">dt</span><span class="op">=</span>ss.<span class="fu">months</span>(<span class="dv">1</span>), <span class="va">verbose</span><span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb14-13"><a href="#cb14-13" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">run</span>()</span>
+<span id="cb14-14"><a href="#cb14-14" aria-hidden="true" tabindex="-1"></a>sim.<span class="fu">plot</span>([<span class="st">'ng.I'</span>, <span class="st">'ng.Ir'</span>])</span>
+<span id="cb14-15"><a href="#cb14-15" aria-hidden="true" tabindex="-1"></a>res <span class="op">=</span> sim.results.treatment</span>
+<span id="cb14-16"><a href="#cb14-16" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">'Cured:'</span>, <span class="bu">round</span>(res.cured.<span class="bu">sum</span>()), <span class="st">'- failed:'</span>, <span class="bu">round</span>(res.failed.<span class="bu">sum</span>()), <span class="st">'- resistant infections in 2030:'</span>, <span class="bu">round</span>(sim.results.ng.Ir[<span class="op">-</span><span class="dv">1</span>]))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="interventions_products_files/figure-html/cell-10-output-1.png" width="758" height="566" class="figure-img"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Cured: 8564 - failed: 429 - resistant infections in 2030: 2592</code></pre>
+</div>
+</div>
+<p>A second-line drug (<code>cure={cure_res: 0.9}</code>, triggered by <code>treatment.failed</code> or given to those with <code>Ir</code>) is a second product. Resistance as one of several strains of a disease is on <a href="../user_guide/building_diseases.html#strains">Diseases</a>.</p>
+<p>Every product takes <code>cost=</code>, the cost of each delivery, which is then a result of the delivery (<code>cost</code>); see <a href="../user_guide/library_econ.html">Health economics</a>.</p>
+</section>
+</section>
+<section id="writing-a-product-as-code" class="level2">
+<h2 class="anchored" data-anchor-id="writing-a-product-as-code">Writing a product as code</h2>
+<p>A product whose effect needs code of its own is a subclass of <a href="../api/products.html#starsim.products.Product" title="0"><code>ss.Product</code></a> (or of <a href="../api/products.html#starsim.products.Vaccine" title="0"><code>ss.Vaccine</code></a>, <a href="../api/products.html#starsim.products.Diagnostic" title="0"><code>ss.Diagnostic</code></a>, or <a href="../api/products.html#starsim.products.Treatment" title="0"><code>ss.Treatment</code></a>) with an <code>administer(uids)</code> method, which is called with the people a delivery gave it to on each step. Like any module, it can have parameters of its own (<code>ss.par</code> in its class body), states, and results. Here is a vaccine that protects younger people more: 90% at birth, falling to none at 80:</p>
+<div id="dd5c1389" class="cell" data-execution_count="10">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb16"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> <span class="fu">AgeVaccine</span>(ss.Vaccine):</span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">""" A vaccine whose protection falls with the age at which it is given """</span></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, <span class="va">max_efficacy</span><span class="op">=</span><span class="fl">0.9</span>, <span class="op">**</span>kwargs):</span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>(<span class="va">efficacy</span><span class="op">=</span><span class="va">self</span>.protection_now) <span class="co"># The efficacy is each person's own protection</span></span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.<span class="fu">define_pars</span>(<span class="va">max_efficacy</span><span class="op">=</span>max_efficacy)</span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.<span class="fu">update_pars</span>(<span class="op">**</span>kwargs)</span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.<span class="fu">define_states</span>(ss.<span class="fu">FloatArr</span>(<span class="st">'protection'</span>, <span class="va">default</span><span class="op">=</span><span class="fl">0.0</span>)) <span class="co"># Set when each person is vaccinated</span></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span></span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">protection_now</span>(<span class="va">self</span>):</span>
+<span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span>.protection</span>
+<span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">administer</span>(<span class="va">self</span>, uids):</span>
+<span id="cb16-14"><a href="#cb16-14" aria-hidden="true" tabindex="-1"></a>        age <span class="op">=</span> <span class="va">self</span>.sim.people.age[uids]</span>
+<span id="cb16-15"><a href="#cb16-15" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.protection[uids] <span class="op">=</span> <span class="va">self</span>.pars.max_efficacy <span class="op">*</span> np.<span class="fu">clip</span>(<span class="dv">1</span> <span class="op">-</span> age<span class="op">/</span><span class="dv">80</span>, <span class="dv">0</span>, <span class="dv">1</span>)</span>
+<span id="cb16-16"><a href="#cb16-16" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span></span>
+<span id="cb16-17"><a href="#cb16-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-18"><a href="#cb16-18" aria-hidden="true" tabindex="-1"></a>scenarios <span class="op">=</span> {</span>
+<span id="cb16-19"><a href="#cb16-19" aria-hidden="true" tabindex="-1"></a>    <span class="st">'No vaccine'</span>:                    ss.<span class="fu">Sim</span>(sis, <span class="op">**</span>kw),</span>
+<span id="cb16-20"><a href="#cb16-20" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Vaccine, 90% at every age'</span>:     ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>ss.<span class="fu">vaccinate</span>(<span class="va">efficacy</span><span class="op">=</span><span class="fl">0.9</span>, <span class="va">when</span><span class="op">=</span>[<span class="st">'2010'</span>], <span class="va">coverage</span><span class="op">=</span><span class="fl">0.5</span>), <span class="op">**</span>kw),</span>
+<span id="cb16-21"><a href="#cb16-21" aria-hidden="true" tabindex="-1"></a>    <span class="st">'Vaccine, falling with age'</span>:     ss.<span class="fu">Sim</span>(sis, <span class="va">interventions</span><span class="op">=</span>ss.<span class="fu">vaccinate</span>(<span class="fu">AgeVaccine</span>(), <span class="va">when</span><span class="op">=</span>[<span class="st">'2010'</span>], <span class="va">coverage</span><span class="op">=</span><span class="fl">0.5</span>), <span class="op">**</span>kw),</span>
+<span id="cb16-22"><a href="#cb16-22" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb16-23"><a href="#cb16-23" aria-hidden="true" tabindex="-1"></a>msim <span class="op">=</span> ss.<span class="fu">parallel</span>(scenarios)</span>
+<span id="cb16-24"><a href="#cb16-24" aria-hidden="true" tabindex="-1"></a>msim.<span class="fu">plot</span>(<span class="st">'sis.I'</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="interventions_products_files/figure-html/cell-11-output-1.png" width="758" height="566" class="figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>The product keeps each person’s protection as a state of its own, and its <code>efficacy=</code> reads it, so the vaccine applies the protection as any vaccine does: as a modifier, on top of the disease’s own <code>rel_sus</code>, combining with other effects. Setting <code>sis.rel_sus</code> in <code>administer()</code> directly would work too, but it would change the base value for good, out of sight of <code>sim.what_modifies()</code> (see the warning on <a href="../user_guide/interventions_connectors.html#connectors-written-as-code">Connectors</a>). A product written as code runs as agents. <code>administer()</code> can also return outcomes, as a test does (<code>dict(positive=uids)</code>), which are then results and events of the delivery. An intervention whose logic is not a product at all is a subclass of <a href="../api/interventions.html#starsim.interventions.Intervention" title="0"><code>ss.Intervention</code></a>: see <a href="../user_guide/interventions_interventions.html#writing-an-intervention-as-code">Interventions</a>.</p>
+<p>The API reference for this page: <a href="../api/products.html">Products</a>.</p>
+</section>
+<section id="further-reading" class="level2">
+<h2 class="anchored" data-anchor-id="further-reading">Further reading</h2>
+<ul>
+<li><a href="https://docs.covasim.org/tutorials/tut_interventions.html">Covasim: Interventions</a>: vaccines, testing, tracing, and treatment in an agent-based model of COVID-19</li>
+<li><a href="https://epydemix.readthedocs.io/en/latest/tutorials/09_Vaccinations.html">epydemix: Vaccinations</a>: vaccination in a compartmental model</li>
+<li><a href="https://epimodel.github.io/sismid/4_basic_epimodel/mod4-Vax.html">EpiModel: Vaccination</a>: an all-or-nothing vaccine in a network model</li>
+</ul>
+</section>
+<section id="appendix-reference" class="level2">
+<h2 class="anchored" data-anchor-id="appendix-reference">Appendix: reference</h2>
+<section id="appendix-every-product-and-its-keywords" class="level3">
+<h3 class="anchored" data-anchor-id="appendix-every-product-and-its-keywords">Every product and its keywords</h3>
+<p>From each product’s documentation (the full text is in the API reference, <a href="../api/products.html">Products</a>):</p>
+<div id="09dc5c6d" class="cell" data-execution_count="11">
+<details class="code-fold">
+<summary>The code that makes this list from the docstrings</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> inspect, re</span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pandas <span class="im">as</span> pd</span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> <span class="fu">keywords</span>(cls):</span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>    <span class="co">""" Each keyword in the Args of a class's docstring (and its bases'), with its meaning up to the first semicolon outside brackets """</span></span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a>    rows <span class="op">=</span> {}</span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> base <span class="kw">in</span> inspect.<span class="fu">getmro</span>(cls):</span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> base <span class="kw">in</span> [ss.Module, ss.Product, ss.Intervention, ss.Connector]:</span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span></span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a>        args <span class="op">=</span> (inspect.<span class="fu">getdoc</span>(base) <span class="kw">or</span> <span class="st">''</span>).<span class="fu">partition</span>(<span class="st">'Args:</span><span class="ch">\n</span><span class="st">'</span>)[<span class="dv">2</span>].<span class="fu">split</span>(<span class="st">'</span><span class="ch">\n\n</span><span class="st">'</span>)[<span class="dv">0</span>]</span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a>        <span class="cf">for</span> key, desc <span class="kw">in</span> re.<span class="fu">findall</span>(<span class="vs">r'</span><span class="dv">^</span><span class="vs">    </span><span class="kw">(</span><span class="dv">\w</span><span class="op">+</span><span class="kw">)</span><span class="vs"> </span><span class="ch">\(</span><span class="pp">[^)]</span><span class="op">*</span><span class="ch">\)</span><span class="vs">: </span><span class="kw">(</span><span class="dv">.</span><span class="op">*</span>(?:<span class="ch">\n</span><span class="vs"> </span><span class="op">{8,}</span><span class="dv">.</span><span class="op">*</span>)<span class="op">*</span><span class="kw">)</span><span class="vs">'</span>, args, <span class="va">flags</span><span class="op">=</span>re.M):</span>
+<span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a>            desc <span class="op">=</span> <span class="st">' '</span>.<span class="fu">join</span>(desc.<span class="fu">split</span>())</span>
+<span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a>            depth <span class="op">=</span> <span class="dv">0</span></span>
+<span id="cb17-14"><a href="#cb17-14" aria-hidden="true" tabindex="-1"></a>            <span class="cf">for</span> i, char <span class="kw">in</span> <span class="bu">enumerate</span>(desc):</span>
+<span id="cb17-15"><a href="#cb17-15" aria-hidden="true" tabindex="-1"></a>                depth <span class="op">+=</span> (char <span class="kw">in</span> <span class="st">'(['</span>) <span class="op">-</span> (char <span class="kw">in</span> <span class="st">')]'</span>)</span>
+<span id="cb17-16"><a href="#cb17-16" aria-hidden="true" tabindex="-1"></a>                <span class="cf">if</span> char <span class="op">==</span> <span class="st">';'</span> <span class="kw">and</span> depth <span class="op">==</span> <span class="dv">0</span>:</span>
+<span id="cb17-17"><a href="#cb17-17" aria-hidden="true" tabindex="-1"></a>                    desc <span class="op">=</span> desc[:i]</span>
+<span id="cb17-18"><a href="#cb17-18" aria-hidden="true" tabindex="-1"></a>                    <span class="cf">break</span></span>
+<span id="cb17-19"><a href="#cb17-19" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> key <span class="op">!=</span> <span class="st">'kwargs'</span>:</span>
+<span id="cb17-20"><a href="#cb17-20" aria-hidden="true" tabindex="-1"></a>                rows.<span class="fu">setdefault</span>(key, desc)</span>
+<span id="cb17-21"><a href="#cb17-21" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> pd.<span class="fu">DataFrame</span>(rows.<span class="fu">items</span>(), <span class="va">columns</span><span class="op">=</span>[<span class="st">'Keyword'</span>, <span class="st">'Meaning'</span>]).<span class="fu">set_index</span>(<span class="st">'Keyword'</span>)</span>
+<span id="cb17-22"><a href="#cb17-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-23"><a href="#cb17-23" aria-hidden="true" tabindex="-1"></a>pd.<span class="fu">set_option</span>(<span class="st">'display.max_colwidth'</span>, <span class="va">None</span>)</span>
+<span id="cb17-24"><a href="#cb17-24" aria-hidden="true" tabindex="-1"></a>pd.<span class="fu">concat</span>({<span class="ss">f'ss.</span><span class="sc">{</span>product<span class="sc">.</span><span class="va">__name__</span><span class="sc">}</span><span class="ss">'</span>: <span class="fu">keywords</span>(product) <span class="cf">for</span> product <span class="kw">in</span> [ss.Vaccine, ss.Diagnostic, ss.Treatment, ss.boxcar]})</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output cell-output-display" data-execution_count="11">
+<div>
+
+
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th">Meaning</th>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th">Keyword</th>
+<th data-quarto-table-cell-role="th"></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<th rowspan="8" data-quarto-table-cell-role="th" data-valign="top">ss.Vaccine</th>
+<th data-quarto-table-cell-role="th">efficacy</th>
+<td>protection against acquisition (required)</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">waning</th>
+<td>how protection is lost, as above</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">doses</th>
+<td>for a vaccine given in doses, the relative efficacy after each (e.g. `[0.85, 1.0]`)</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">leaky</th>
+<td>if True (the default), everyone who receives it is partly protected (by `efficacy`)</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">during</th>
+<td>if given, it is held only while people are in these states (e.g. `during=sir.I`): they stop holding it when they leave them</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">cost</th>
+<td>the cost of each delivery</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">name</th>
+<td>the name</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">label</th>
+<td>the label, for plots and printing</td>
+</tr>
+<tr class="odd">
+<th rowspan="8" data-quarto-table-cell-role="th" data-valign="top">ss.Diagnostic</th>
+<th data-quarto-table-cell-role="th">sensitivity</th>
+<td>the probability that someone with the condition tests positive</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">specificity</th>
+<td>the probability that someone without it tests negative</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">outcomes</th>
+<td>instead of sensitivity and specificity, the outcomes in order of severity, most severe first, each with its probability for people in each state (a dict by state, of any disease, as for `sensitivity`; a number is for those with what `detects=` says)</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">result_delay</th>
+<td>the time from the test to its result (agents only)</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">detects</th>
+<td>the condition the test detects (default: being in an infected state of the disease)</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">cost</th>
+<td>the cost of each delivery</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">name</th>
+<td>the name</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">label</th>
+<td>the label, for plots and printing</td>
+</tr>
+<tr class="odd">
+<th rowspan="9" data-quarto-table-cell-role="th" data-valign="top">ss.Treatment</th>
+<th data-quarto-table-cell-role="th">cure</th>
+<td>the probability that treatment cures (1 if neither `cure` nor `efficacy` is given)</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">efficacy</th>
+<td>the effects while it is held, as for `ss.Vaccine` (e.g. `dict(transmission=0.96, mortality=0.9)`)</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">moves</th>
+<td>what it moves people along, instead of a cure by the disease's recovery: transitions of the disease (by name too), or a move written with the states (e.g. `I + CIN &gt;&gt; S`)</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">waning</th>
+<td>as for `ss.Vaccine`, for the effects while held</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">during</th>
+<td>as for `ss.Vaccine`: held (and its effects acting) only while people are in these states, e.g. `during=typhoid.acute`</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">cost</th>
+<td>the cost of each delivery</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">name</th>
+<td>the name</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">doses</th>
+<td>the relative efficacy after each dose</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">label</th>
+<td>the label, for plots and printing</td>
+</tr>
+<tr class="even">
+<th rowspan="3" data-quarto-table-cell-role="th" data-valign="top">ss.boxcar</th>
+<th data-quarto-table-cell-role="th">plateau</th>
+<td>how long protection is full</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">decay</th>
+<td>then, the e-folding time of its exponential decline (the mean time it lasts after the plateau)</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">stages</th>
+<td>the number of levels of the plateau in a compartmental run</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+</div>
+</div>
+</section>
+<section id="appendix-the-outcomes-of-products-and-deliveries" class="level3">
+<h3 class="anchored" data-anchor-id="appendix-the-outcomes-of-products-and-deliveries">The outcomes of products and deliveries</h3>
+<p>Each of these is an event, which can trigger a delivery (<code>when=</code>), and a result of the delivery (the number on each step). Each also remembers, for each person, whether it happened (<code>.ever</code>), how often (<code>.n_times</code>), and how long ago (<code>.since</code>, agents only). An outcome of a product (<code>test.positive</code>) is for any delivery of it, and one of a delivery (<code>screening.positive</code>) for that delivery only.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Event</th>
+<th>Of</th>
+<th>Who it is, on the step</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The delivery itself, e.g.&nbsp;<code>when=vaccination</code></td>
+<td>Every delivery</td>
+<td>The people it reached</td>
+</tr>
+<tr class="even">
+<td><code>positive</code>, <code>negative</code></td>
+<td>A test (<a href="../api/products.html#starsim.products.Diagnostic" title="0"><code>ss.Diagnostic</code></a>)</td>
+<td>Those with each result (after the test’s <code>result_delay=</code>)</td>
+</tr>
+<tr class="odd">
+<td>Each name in <code>outcomes=</code>, e.g.&nbsp;<code>screening.high</code></td>
+<td>A test with <code>outcomes=</code></td>
+<td>Those with that result; <code>positive</code> is any but the last, and <code>negative</code> the last</td>
+</tr>
+<tr class="even">
+<td><code>cured</code>, <code>failed</code>, <code>unneeded</code></td>
+<td>A treatment that cures or moves people (<code>cure=</code> or <code>moves=</code>)</td>
+<td>Those cured; infected and not cured; not infected (or in no source of the transitions it cures along)</td>
+</tr>
+<tr class="odd">
+<td><code>never_ran</code></td>
+<td>A delivery with <code>queue=</code> a duration</td>
+<td>Those still waiting when their time in the queue ran out</td>
+</tr>
+<tr class="even">
+<td><code>held</code> (a condition, not an event)</td>
+<td>A product, e.g.&nbsp;<code>who=vaccine.held</code>, or every product of a kind, <code>ss.Vaccine.held</code></td>
+<td>Those who hold it now (for an all-or-nothing vaccine, those it protects)</td>
+</tr>
+</tbody>
+</table>
+<p>The transitions of a disease (<code>measles.infection</code>, or a branch, <code>tr.to(state)</code>) and the events of <a href="../user_guide/populations_people.html#births-and-deaths">pregnancy</a> (<code>pregnancy.birth</code>) are events in the same way; see <a href="../user_guide/interventions_interventions.html#appendix-who-and-when">Interventions</a>.</p>
+</section>
+<section id="appendix-what-efficacy-and-waning-can-be" class="level3">
+<h3 class="anchored" data-anchor-id="appendix-what-efficacy-and-waning-can-be">What efficacy and waning can be</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Keyword</th>
+<th>Form</th>
+<th>Meaning</th>
+<th>Solvers</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>efficacy=</code></td>
+<td>A number</td>
+<td>Protection against acquisition</td>
+<td>All</td>
+</tr>
+<tr class="even">
+<td></td>
+<td><code>dict(acquisition=..., transmission=..., mortality=...)</code></td>
+<td>Protection against infection, infectiousness when infected, and death from the disease</td>
+<td>All</td>
+</tr>
+<tr class="odd">
+<td></td>
+<td>A dict by transition, e.g.&nbsp;<code>dict(progression=0.5)</code></td>
+<td>Scales the rate of that transition</td>
+<td>All</td>
+</tr>
+<tr class="even">
+<td></td>
+<td>A dict by disease, e.g.&nbsp;<code>dict(hpv16=0.9975, hpv18=0.9975)</code></td>
+<td>Protection against each disease, with <code>disease=[...]</code></td>
+<td>All</td>
+</tr>
+<tr class="odd">
+<td></td>
+<td>An <code>ss.by()</code> over the strains of a disease, one value per strain</td>
+<td>Protection against acquiring each strain</td>
+<td>All</td>
+</tr>
+<tr class="even">
+<td><code>leaky=False</code></td>
+<td>A number</td>
+<td>All or nothing: that fraction fully protected, the rest not at all; only those protected hold it (<code>vx.held</code>), so use the delivery’s <code>ever</code> for everyone who received it</td>
+<td>All</td>
+</tr>
+<tr class="odd">
+<td><code>doses=</code></td>
+<td>A list, e.g.&nbsp;<code>[0.85, 1.0]</code></td>
+<td>The fraction of the full protection after each dose; not with <code>waning=</code> or <code>leaky=False</code> (yet)</td>
+<td>All</td>
+</tr>
+<tr class="even">
+<td><code>waning=</code></td>
+<td>A duration, e.g.&nbsp;<code>ss.years(3)</code></td>
+<td>Protection lost after an exponentially distributed time with that mean</td>
+<td>All</td>
+</tr>
+<tr class="odd">
+<td></td>
+<td><code>ss.boxcar(plateau=..., decay=...)</code></td>
+<td>Full for <code>plateau</code>, then (with <code>decay=</code>) an exponential decline; <code>stages=</code> is the number of levels in a compartmental run</td>
+<td>Agents; approximated by compartments (the end of the plateau is spread out)</td>
+</tr>
+<tr class="even">
+<td></td>
+<td>A function, <code>fn(t)</code> or <code>fn(t, sim, uids)</code></td>
+<td>The fraction of protection left at a time <code>t</code> since delivery</td>
+<td>Agents</td>
+</tr>
+<tr class="odd">
+<td></td>
+<td>A dict by effect, e.g.&nbsp;<code>dict(acquisition=ss.boxcar(plateau=ss.years(1)), transmission=None)</code></td>
+<td>Each effect its own waning</td>
+<td>As its parts</td>
+</tr>
+<tr class="even">
+<td><code>during=</code></td>
+<td>A condition, e.g.&nbsp;<code>sis.I</code></td>
+<td>Held only while people are in these states</td>
+<td>All</td>
+</tr>
+<tr class="odd">
+<td>A move instead of a product</td>
+<td>A move between states as the event’s first argument, e.g.&nbsp;<code>ss.Event(S &gt;&gt; V, ...)</code></td>
+<td>Protection as states of the disease, with any rates of their own</td>
+<td>All</td>
+</tr>
+</tbody>
+</table>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script>
+// The sidebar's sections: "Expand all" and "Collapse all", and which sections are open, and where the sidebar is scrolled, kept from page to page.
+// Sections listed in `collapsed` start collapsed, unless the current page is in them (Quarto can only set this for all sections at once, via collapse-level)
+document.addEventListener('DOMContentLoaded', () => {
+  const sidebar = document.querySelector('#quarto-sidebar');
+  const sections = sidebar ? [...sidebar.querySelectorAll('.sidebar-item-section')] : [];
+  if (!sections.length) return;
+  const collapsed = ['Architecture'];
+  const title = (section) => section.querySelector(':scope > .sidebar-item-container .menu-text')?.textContent.trim() ?? '';
+  const path = (section) => { // Its title and those of the sections it is in, so that the same title in two sidebars is not confused
+    const titles = [];
+    for (let s = section; s; s = s.parentElement.closest('.sidebar-item-section')) titles.unshift(title(s));
+    return titles.join(' / ');
+  };
+  const key = 'starsim-sidebar:' + sections.map(title).join('|'); // One per sidebar (user guide, API, ...)
+  const saved = JSON.parse(localStorage.getItem(key) || '{}');
+  const setOpen = (section, open) => { // Without Bootstrap's animation
+    section.querySelector(':scope > ul.collapse')?.classList.toggle('show', open);
+    for (const toggle of section.querySelectorAll(':scope > .sidebar-item-container [data-bs-toggle="collapse"]')) {
+      toggle.classList.toggle('collapsed', !open);
+      toggle.setAttribute('aria-expanded', String(open));
+    }
+  };
+  const isOpen = (section) => section.querySelector(':scope > ul.collapse')?.classList.contains('show') ?? false;
+  const save = (all) => { // all: true or false after "Expand all" or "Collapse all", since the current page's section stays open on screen
+    const state = {};
+    for (const section of sections) state[path(section)] = typeof all === 'boolean' ? all : isOpen(section);
+    localStorage.setItem(key, JSON.stringify(state));
+  };
+
+  // Open each section as it was left (or by default), always with the current page showing
+  for (const section of sections) {
+    const p = path(section);
+    const open = section.querySelector('.sidebar-link.active') ? true : p in saved ? saved[p] : !collapsed.includes(title(section)) && isOpen(section);
+    setOpen(section, open);
+  }
+  sidebar.addEventListener('shown.bs.collapse', () => save());
+  sidebar.addEventListener('hidden.bs.collapse', () => save());
+
+  // Expand all and collapse all
+  const bar = document.createElement('div');
+  bar.className = 'sidebar-expand-all';
+  for (const [text, open] of [['Expand all', true], ['Collapse all', false]]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.addEventListener('click', () => {
+      for (const section of sections) setOpen(section, open || !!section.querySelector('.sidebar-link.active'));
+      save(open);
+    });
+    bar.append(button);
+  }
+  sidebar.querySelector('.sidebar-menu-container')?.prepend(bar);
+
+  // Where the sidebar was scrolled, if the current page is still in view there
+  const scrollKey = key + ':scroll';
+  const top = Number(sessionStorage.getItem(scrollKey));
+  if (top) {
+    sidebar.scrollTop = top;
+    const active = sidebar.querySelector('.sidebar-link.active');
+    if (active) {
+      const a = active.getBoundingClientRect(), s = sidebar.getBoundingClientRect();
+      if (a.top < s.top || a.bottom > s.bottom) active.scrollIntoView({block: 'center'});
+    }
+  }
+  window.addEventListener('pagehide', () => sessionStorage.setItem(scrollKey, sidebar.scrollTop));
+});
+</script>
+<script>
+// Tabs in a group sync by title (Python, R, Explicit), and Quarto leaves a tabset blank if it has no tab of the title chosen (e.g. Explicit in a tabset of Python and R); show its first tab instead
+function showFirstTabs() {
+  for (const tabset of document.querySelectorAll('.panel-tabset[data-group]')) {
+    const tabs = tabset.querySelectorAll(':scope > .nav-tabs > .nav-item > .nav-link');
+    if (!tabs.length || tabset.querySelector(':scope > .nav-tabs .nav-link.active')) continue;
+    tabs[0].classList.add('active');
+    document.getElementById(tabs[0].getAttribute('aria-controls'))?.classList.add('active');
+  }
+}
+window.addEventListener('pageshow', () => setTimeout(showFirstTabs, 0)); // After Quarto's own pageshow handler, which restores the saved tab (pageshow fires after load)
+document.addEventListener('click', (event) => {
+  if (event.target.closest('.panel-tabset[data-group] .nav-link')) setTimeout(showFirstTabs, 0); // After Quarto's own handler
+});
+</script>
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const toggle = window.document.createElement('button');
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", "false");
+      toggle.classList.add('top-right');
+      toggle.classList.add('quarto-color-scheme-toggle');
+      toggle.setAttribute("aria-label", "Toggle dark mode");
+      toggle.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      toggle.appendChild(i);
+      // Put the toggle in a landmark of its own, so that landmark navigation
+      // can reach it.
+      //
+      // The container is always a fresh direct child of body, and the toggle is
+      // never moved into page furniture that the theme or the author controls.
+      // The toggle is positioned against the page, so any ancestor that
+      // establishes a containing block captures it: a positioned element or a
+      // grid for position: absolute, and transform, filter, will-change or
+      // contain for position: fixed. A direct child of body has none of these
+      // to inherit, and the shift when one appears is silent and visual.
+      //
+      // ARIA says a document should have at most one banner, and axe reports a
+      // duplicate whether or not the banners carry distinct labels. So use a
+      // header when the page has no banner yet, and a named region otherwise.
+      //
+      // A header is a banner wherever it sits, unless it is inside sectioning
+      // content, so this cannot just look at the children of body: a custom
+      // page layout wraps the title block header in a plain div. An explicit
+      // role="banner" always counts.
+      const sectioning = 'article, aside, main, nav, section, [role="article"], [role="complementary"], [role="main"], [role="navigation"], [role="region"]';
+      const hasBanner = Array.from(
+        window.document.querySelectorAll('header:not([role]), [role="banner"]')
+      ).some(function(el) {
+        return el.hasAttribute("role") || el.closest(sectioning) === null;
+      });
+      const container = window.document.createElement(hasBanner ? "div" : "header");
+      if (hasBanner) {
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Toggle dark mode");
+      }
+      container.classList.add('quarto-color-scheme-toggle-container');
+      container.appendChild(toggle);
+      window.document.body.appendChild(container);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/docs\.starsim\.org");
+      const newWindowLabel = "(opens in a new tab)";
+      const newWindowNoteId = "quarto-ext-newwindow-label";
+      // Links reference one hidden label through aria-describedby, so the
+      // announcement never changes their accessible name.
+      var describeNewWindow = (link) => {
+        if (!window.document.getElementById(newWindowNoteId)) {
+          var newWindowNote = window.document.createElement("span");
+          newWindowNote.id = newWindowNoteId;
+          newWindowNote.hidden = true;
+          newWindowNote.textContent = newWindowLabel;
+          window.document.body.appendChild(newWindowNote);
+        }
+        var describedBy = (link.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+        if (!describedBy.includes(newWindowNoteId)) {
+          describedBy.push(newWindowNoteId);
+          link.setAttribute("aria-describedby", describedBy.join(" "));
+        }
+      }
+      var opensNewContext = (link) => {
+        var target = (link.getAttribute("target") || "").toLowerCase();
+        return target !== "" && !["_self", "_parent", "_top"].includes(target);
+      }
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+        if (opensNewContext(link)) {
+          describeNewWindow(link);
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<nav class="page-navigation" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+      <a href="../user_guide.html#interventions-and-analyzers" class="pagination-link" aria-label="Interventions and analyzers">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">Interventions and analyzers</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../user_guide/interventions_interventions.html" class="pagination-link" aria-label="Interventions">
+        <span class="nav-page-text">Interventions</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+      &nbsp;
+    </div>   
+    <div class="nav-footer-center">
+<p>Docs built for Starsim v4.0.0 (2026-12-10).<br>© 2023–2026, Gates Foundation. All rights reserved. <a href="https://www.gatesfoundation.org/Privacy-and-Cookies-Notice">Privacy and Cookies Notice</a> | <a href="https://www.gatesfoundation.org/Terms-of-Use">Terms of Use</a></p>
+<div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/starsimhub/starsim/issues/new" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/starsimhub/starsim">
+      <i class="bi bi-github" role="img" aria-label="GitHub">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="mailto:info@starsim.org">
+      <i class="bi bi-envelope-at-fill" role="img">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://starsimhub.slack.com">
+      <i class="bi bi-slack" role="img">
+</i> 
+    </a>
+  </li>  
+    <li class="nav-item compact">
+    <a class="nav-link" href="https://starsim.org/">
+      <i class="bi bi-globe" role="img">
+</i> 
+    </a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>
