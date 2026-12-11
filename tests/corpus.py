@@ -113,7 +113,7 @@ def cholera(**kwargs):
     return make_sim(cholera, kwargs, unit='day', stop=200, total_pop=10_000)
 
 
-def make_malaria(mortality=ss.days(10)):
+def make_malaria(mortality=ss.days(10), emergence=ss.perday(5_000)):
     """ Ross-Macdonald malaria: humans and mosquitoes as states of one disease """
     a, b, c = 0.3, 0.5, 0.5 # Bites per mosquito per day; probabilities that a bite infects a human, and a mosquito
     Sh, Eh, Ih, Rh = ss.states(4)
@@ -124,7 +124,7 @@ def make_malaria(mortality=ss.days(10)):
         latency    = Eh >> Ih @ ss.days(12),
         recovery   = Ih >> Rh @ ss.days(100),
         waning     = Rh >> Sh @ ss.days(365),
-        emergence  = ss.unborn >> Sv @ ss.perday(5_000),
+        emergence  = ss.unborn >> Sv @ emergence,
         biting     = Sv >> Ev @ a * c * Ih.n / Nh,
         incubation = Ev >> Iv @ ss.days(10),
         mortality  = Sv + Ev + Iv >> ss.dead @ mortality,

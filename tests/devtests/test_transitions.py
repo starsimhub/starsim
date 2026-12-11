@@ -82,7 +82,7 @@ def test_outcomes():
         S, I, R = ss.states(3)
         infection = S >> I @ beta * I
         cases  = ss.outcome(0.5 * infection, delay=ss.days(5))
-        hosp   = ss.outcome(0.05 * infection, delay=ss.days(7), dur=ss.days(10))
+        hosp   = ss.outcome(0.05 * infection, delay=ss.constant(ss.days(7)), dur=ss.days(10)) # A fixed delay (a bare duration is exponential)
         deaths = ss.outcome(0.2 * hosp, delay=ss.lognormal(mean=14, std=5, unit='days'))
         return ss.Disease(infection, I >> R @ ss.days(10), cases, hosp, deaths, prevalence=I/(S + I + R), init_prev=0.01, name='sir')
     pars = dict(total_pop=1e6, start='2020-01-01', stop='2020-06-01', **kw)
@@ -157,7 +157,7 @@ def test_time_values():
         return ss.Disease(infection=ss.Transition(S, I, rate=beta * I), recovery=ss.Transition(I, S, dur=10), init_prev=0.01, name='sis')
     # A seasonal value peaks once a year, under every solver; the ODE takes it at the time of each stage of a step
     for solver in ['ode', 'binomial', 'gillespie', 'abm']:
-        n_I = ss.Sim(make(ss.seasonal(mean=ss.perday(0.3), amplitude=0.5, peak='January')), start=2020, stop=2023, dt=ss.days(1), solver=solver, total_pop=20_000, **kw).run().results.sis.I[366:731]
+        n_I = ss.Sim(make(ss.seasonal(mean=ss.perday(0.3), amplitude=0.5, peak='January')), start=2020, stop=2023, dt=ss.days(1), unit='day', solver=solver, total_pop=20_000, **kw).run().results.sis.I[366:731]
         assert (np.argmax(n_I) < 45 or np.argmax(n_I) > 320) and n_I.max() > 1.5*n_I.min(), solver
     for solver in ['ode', 'binomial']: # A branch whose rate varies in time is a wait at that rate, with its flow recorded
         I, H, R = ss.states('I H R')

@@ -49,7 +49,8 @@ def test_compartmental():
     ro = ode.results.pregnancy
     loss = lambda r: r.miscarriage.sum() + r.stillbirth.sum()
     for key,f in [('conception', lambda r: r.conception.sum()), ('abortion', lambda r: r.abortion.sum()), ('delivery', lambda r: r.delivery.sum()), ('birth', lambda r: r.birth.sum()), ('loss', loss), ('P at the start', lambda r: r.P[0])]:
-        assert np.isclose(f(ra), f(ro), rtol=0.1), f'{key}: agents {f(ra):.0f}, ODE {f(ro):.0f}'
+        rtol = 0.15 if key == 'P at the start' else 0.1 # About 250 pregnant at the start: ±6% between seeds
+        assert np.isclose(f(ra), f(ro), rtol=rtol), f'{key}: agents {f(ra):.0f}, ODE {f(ro):.0f}'
     assert np.isclose(ro.miscarriage.sum()/loss(ro), thr.weeks/40.09, rtol=0.01) # The share of the mean gestation below the threshold, as nothing reads P.time_in
     assert any('small compartmental form' in str(note) for note in ode.notes)
 
@@ -65,7 +66,7 @@ def test_compartmental():
 @sc.timer()
 def test_fertility():
     sc.heading('Testing the TFR and ASFR, with women pregnant at the start (burnin=)')
-    abm = ss.Sim(demographics=ss.Pregnancy(fertility_rate=ss.peryear(0.1), p_abortion=0.1), n_agents=20_000, start=2000, stop=2003, dt=ss.months(1), verbose=0, stratify=strat, aging=False).run() # The TFR: about the fertility rate over the ages women can conceive at, as in Starsim 3
+    abm = ss.Sim(demographics=ss.Pregnancy(fertility_rate=ss.peryear(0.1), p_abortion=0.1), n_agents=20_000, start=2000, stop=2003, dt=ss.months(1), verbose=0, stratify=strat).run() # With aging, as mothers conceive just under 15 (fertility_age='delivery'); the TFR: about the fertility rate over the ages women can conceive at, as in Starsim 3
     tfr = abm.results.pregnancy.tfr[12:24].mean() # Per year at each step, whatever the step
     assert 2.5 < tfr < 3.5, f'TFR {tfr}'
     assert abm.results.pregnancy.tfr.kind == 'ratio' # So it is averaged over time, not summed

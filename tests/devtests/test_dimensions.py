@@ -52,7 +52,7 @@ def test_states():
     sc.heading('Testing dimensions that apply to some states only')
     sims = sc.obj()
     for solver in solvers:
-        malaria = corpus.make_malaria(mortality=ss.days(10)*ss.by(species=[1.0, 0.5])) # Funestus dies twice as fast
+        malaria = corpus.make_malaria(mortality=ss.days(10)*ss.by(species=[1.0, 0.5]), emergence=ss.perday(5_000)*ss.by(species=[0.75, 0.25])) # Funestus dies twice as fast, and emerges a third as fast (a constant inflow into a count is otherwise shared evenly)
         states = malaria.states
         malaria.stratify(species=ss.levels({'gambiae': 0.75, 'funestus': 0.25}, states=[states.Sv, states.Ev, states.Iv]))
         sims[solver] = corpus.run_with(malaria, solver, unit='day', stop=365, total_pop=20_000, stratify=dict(age=[0, 5, 15]))
