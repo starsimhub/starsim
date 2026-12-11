@@ -925,7 +925,7 @@ pub fn time_point(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, t
                   reg: &Register, sh: &Shifts, tally: A3<f64>) -> f64 {
     let whole = solver >= BINOMIAL;
     if sh.to.n0() > 0 {
-        apply_shifts(rng, y, sh, ti, whole, tally);
+        apply_shifts(rng, y, sh, ti, whole, tally, None);
         if (0..sh.due.n0()).any(|k| sh.due.b(k, ti)) {
             wake(w);
         }
@@ -1078,7 +1078,7 @@ pub fn advance(rngs: &[Rng], p: &Program, ys: A3<f64>, latches: A3<f64>, first: 
             }
             if n_sh > 0 {
                 for d in 0..n_sh { tally.plane(d).fill(0.0); }
-                apply_shifts(rng, y, a.sh, ti, a.solver >= BINOMIAL, tally);
+                apply_shifts(rng, y, a.sh, ti, a.solver >= BINOMIAL, tally, None);
                 if (0..a.sh.due.n0()).any(|k| a.sh.due.b(k, ti)) {
                     wake(&w);
                 }

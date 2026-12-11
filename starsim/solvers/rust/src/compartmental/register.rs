@@ -74,9 +74,11 @@ pub fn apply_events(rng: Rng, y: A2<f64>, r: &Register, ti: usize, whole: bool) 
     short
 }
 
-/// The deliveries that happen at time point ti, at the start of the step from it, in order (`apply_shifts()`); tally is deliveries by N_TALLY by groups
-pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, tally: A3<f64>) {
+/// The deliveries that happen at time point ti, at the start of the step from it, in order (`apply_shifts()`); tally is deliveries by N_TALLY by groups; marks, the people events happened to, by event, compartment, and group, move with the rest
+pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, tally: A3<f64>, marks: Option<A3<f64>>) {
     let (nc, ng) = (y.n0(), y.n1());
+    let nm = marks.map_or(0, |m| m.n0());
+    let (_o4, marked) = own2(nm, ng, 0.0);
     let (_o1, arrived) = own1(ng, 0.0);
     let (_o2, before) = own1(ng, 0.0);
     let (_o3, drawn) = own3(2, nc, ng, 0.0); // With a capacity: those reached, and those eligible but not, drawn before anyone moves (see serve())
@@ -99,6 +101,11 @@ pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, t
         arrived.fill(0.0);
         for c in 0..nc {
             before.copy_from(y.row(c)); // Each group's people as they were, so nobody moved into a group is moved on again
+            if let Some(mk) = marks {
+                for i in 0..nm {
+                    marked.row(i).copy_from(mk.plane(i).row(c));
+                }
+            }
             for g in 0..ng {
                 let (a, b);
                 if capped {
@@ -145,10 +152,41 @@ pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, t
                     y.set(c, g, y.at(c, g) - b);
                     y.add(c, rest, b);
                 }
+                if let Some(mk) = marks {
+                    move_marks(mk, marked, c, g, before.at(g), a, m, b, to, miss, rest, moves);
+                }
             }
         }
         if moves {
             enter_state(rng, y, land, arrived, whole);
+        }
+    }
+}
+
+/// For `apply_shifts()`: the people events happened to move with the n people of their group, the same share of them (`move_marks()`)
+#[allow(clippy::too_many_arguments)]
+fn move_marks(marks: A3<f64>, marked: A2<f64>, c: usize, g: usize, n: f64, a: f64, m: f64, b: f64, to: usize, miss: usize, rest: usize, moves: bool) {
+    if n <= 0.0 {
+        return;
+    }
+    for i in 0..marks.n0() {
+        let share = marked.at(i, g)/n;
+        if share <= 0.0 {
+            continue;
+        }
+        if a > 0.0 && (moves || to != g) {
+            marks.add(i, c, g, -share*a);
+            if !moves {
+                marks.add(i, c, to, share*a);
+            }
+        }
+        if m > 0.0 && miss != g {
+            marks.add(i, c, g, -share*m);
+            marks.add(i, c, miss, share*m);
+        }
+        if b > 0.0 && rest != g {
+            marks.add(i, c, g, -share*b);
+            marks.add(i, c, rest, share*b);
         }
     }
 }

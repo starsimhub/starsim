@@ -575,6 +575,12 @@ def test_equilibrium():
     seeded = ss.Sim(measles(init=dict(I=0.01)), total_pop=1e6, stop=ss.days(10), verbose=0).init().diseases.measles
     assert np.allclose(seeded.equilibrium(), m.y, rtol=1e-9) # The same, asked for
     assert np.allclose(measles(init=dict(I=0.01)).equilibrium(), m.y/1e6, rtol=1e-9) # A disease alone: as fractions
+    S, I, R = ss.states('S I R')
+    dense = ss.Disease(S >> I @ ss.perday(0.3)*I.n/1e4, I >> R @ ss.days(10), births=ss.birth(S, rate=ss.peryear(0.02)), deaths=ss.death(rate=ss.peryear(0.02)), init=dict(I=0.01), name='sir')
+    in_sim = ss.Sim(sc.dcp(dense), total_pop=2e4, verbose=0).init().diseases.sir
+    assert np.allclose(dense.equilibrium(total_pop=2e4), in_sim.equilibrium()/2e4) # By density, the number of people matters: given, as a sim's
+    with pytest.raises(ValueError, match='its own number of people'):
+        in_sim.equilibrium(total_pop=1e4)
     agents = ss.Sim(measles(init='equilibrium'), n_agents=10_000, total_pop=1e6, stop=ss.days(1), verbose=0).init()
     assert agents.diseases.measles.I.sum() == round(1e4*m.y[1, 0]/1e6) # The ODE's shares, rounded to agents
 

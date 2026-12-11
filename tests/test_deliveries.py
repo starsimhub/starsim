@@ -258,7 +258,7 @@ def test_deliver():
 
 def test_age_and_birth():
     sc.heading('Testing delivery as people reach an age and at birth, as compartments and agents; and the disease of where=')
-    def make(solver, strata=[0, 0.75, 5], **kwargs):
+    def make(solver, strata=[0, 0.75, 5], order='mcv1 bcg hepb', **kwargs):
         S, I, R = ss.states('S I R')
         sir = ss.Disease(S, I, R, infection=S >> I @ ss.peryear(0.5)*I, recovery=I >> R @ ss.days(8), births=ss.birth(S, rate=ss.peryear(0.03)), init=dict(I=0.001), name='sir')
         if strata is not None:
@@ -266,11 +266,14 @@ def test_age_and_birth():
         mcv1 = ss.vaccinate(efficacy=0.85, who=ss.at_age(ss.months(9)), coverage=0.8, name='mcv1') # On aging into the group that starts at 9 months
         bcg = ss.vaccinate(efficacy=0.5, when='sir.births', coverage=0.6, name='bcg') # A transition by its path
         hepb = ss.vaccinate(efficacy=0.5, who=ss.at_age(0), coverage=0.6, name='hepb') # At birth: newborns, on their first step
-        return ss.Sim(sir, interventions=[mcv1, bcg, hepb], start=2000, stop=2004, dt=ss.weeks(1), solver=solver, total_pop=20_000, verbose=0, rand_seed=2, **kwargs)
+        ivs = dict(mcv1=mcv1, bcg=bcg, hepb=hepb)
+        return ss.Sim(sir, interventions=[ivs[k] for k in order.split()], start=2000, stop=2004, dt=ss.weeks(1), solver=solver, total_pop=20_000, verbose=0, rand_seed=2, **kwargs)
     sims = {solver:make(solver, **(dict(n_agents=20_000) if solver == 'abm' else {})).run() for solver in ['ode', 'abm']}
     for key in ['mcv1', 'bcg', 'hepb']:
         ode, abm = [sim.results[key].delivered.sum() for sim in sims.values()]
         assert np.isclose(ode, abm, rtol=0.1), f'{key}: {ode:n} as compartments, {abm:n} as agents'
+    bcg = make('ode', order='mcv1 hepb bcg').run().results.bcg.delivered.sum() # hepb moves the newborns to other groups first: bcg follows them there
+    assert np.isclose(bcg, sims['abm'].results.bcg.delivered.sum(), rtol=0.1), f'bcg after hepb: {bcg:n} as compartments'
     for sim in sims.values(): # At birth: the share of the newborns
         for key in ['bcg', 'hepb']:
             assert np.isclose(sim.results[key].delivered.sum(), 0.6*sim.results.sir.births.sum(), rtol=0.1), key
@@ -342,8 +345,10 @@ def test_triggered_stages():
         return sim.results.sir.infection.sum()/50_000
     for solver,dur in [('ode', ss.gamma(mean=ss.days(8), std=ss.days(2))), ('binomial', ss.constant(ss.days(8)))]: # Curing from every stage, it was about 0.7
         assert np.isclose(infected(solver, dur), infected(solver, ss.days(8)), rtol=0.1), solver
-    const = ss.constant(ss.days(8)) # As an ODE, cured as they arrive, so they never transmit (cured at the next step, it was 0.45 against 0.38)
-    assert np.isclose(infected('ode', const), infected('binomial', const), rtol=0.05)
+    const = ss.constant(ss.days(8)) # Cured as they arrive, so they never transmit (cured at the next step, it was 0.45 as an ODE and 0.43 by Gillespie, against 0.38)
+    ref = infected('binomial', const)
+    for solver in ['ode', 'gillespie']:
+        assert np.isclose(infected(solver, const), ref, rtol=0.05), solver
     return
 
 

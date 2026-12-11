@@ -809,10 +809,11 @@ class CompartmentalDelivery(sc.prettyobj):
 
     def in_flow(self):
         """
-        For a treatment that cures the people a transition moves, as they arrive (`ss.treat(cure=1.0, when=sir.infection, coverage=0.5)`), as an ODE:
-        the transition, the state it moves people to, the fraction of them cured (by group), and the cure; None for any other delivery. The ODE
-        counts people in the rates from the moment they arrive, so cured at the next step they would have transmitted for part of a step; instead the flow
-        takes them to the cure's state at once (see `ss.solvers.Compartmental.flow_targets()`), as in continuous time, and as agents cure them before they meet anyone
+        For a treatment that cures the people a transition moves, as they arrive (`ss.treat(cure=1.0, when=sir.infection, coverage=0.5)`): the transition (`tr`),
+        the state it moves people to (`x`), the coverage (`cov`), the chance of a cure (`p`, by group), and the cure; None for any other delivery. In compartments
+        people count in the rates from the moment they arrive (an ODE, or Gillespie's events), so cured at the next step they would have transmitted for part of a
+        step; instead the flow takes them to the cure's state at once (see `ss.solvers.Compartmental.init_cures()`), as in continuous time, and as agents cure
+        them before they meet anyone
         """
         if self._in_flow is not False:
             return self._in_flow
@@ -821,27 +822,25 @@ class CompartmentalDelivery(sc.prettyobj):
         eng = self.eng
         leaf = d._trigger
         cure = d.edges[0] if getattr(d, 'edges', None) and len(d.edges) == 1 else None
-        if not isinstance(eng.solver, ss.solvers.ode) or cure is None or d.product.holds or not isinstance(leaf, ss.internals.conditions.Event) or leaf.kind not in ['tr', 'to'] or ss.internals.conditions.modname(leaf.module) != d._dis.name:
+        if cure is None or d.product.holds or not isinstance(leaf, ss.internals.conditions.Event) or leaf.kind not in ['tr', 'to'] or ss.internals.conditions.modname(leaf.module) != d._dis.name:
             return None
         tr = d._dis.graph.transitions.get(leaf.obj.name)
-        dests = [s for s in tr.dest if leaf.kind == 'tr' or s.name == leaf.dst_name] if tr is not None else []
-        if len(dests) != 1 or cure.tr is None or dests[0].name not in [s.name for s in cure.srcs]:
+        if tr is None or len(tr.dest) != 1 or tr.stays or tr.may_die or not tr.dest[0].people or cure.tr is None or cure.tr._ends or tr.dest[0].name not in [s.name for s in cure.srcs]: # Into one state, and cured along a transition into one
             return None
         windowed = d.ti_start > 0 or d.ti_stop < self.sim.t.npts or d._in_rounds or d._when_date is not None or d._or_when is not None or d._delay is not None
         if windowed or not sc.isnumber(d.coverage) or d.rate is not None or d._who_now is not None or d.capacity is not None or d.queue is not None or d._remembers or self.cure_reason(arrivals=True) or self.watched():
             return None
-        x = dests[0].name
-        f = d.coverage*np.broadcast_to(d._edge_prob(cure, eng), self.selector.shape)[self.selector.states.index(x)]
-        self._in_flow = (tr, x, f, cure)
+        x = tr.dest[0].name
+        p = np.broadcast_to(d._edge_prob(cure, eng), self.selector.shape)[self.selector.states.index(x)]
+        self._in_flow = dict(tr=tr, x=x, cov=float(d.coverage), p=np.clip(p, 0, 1), cure=cure)
         return self._in_flow
 
-    def step_flow(self):
-        """ For a treatment the flow takes (see `in_flow()`): its results this step, from the people the transition moved in the last step, as a delivery triggered by it records them """
-        tr, x, f, cure = self.in_flow()
-        d = self.delivery
-        n = np.broadcast_to(self.eng.last_flows.get(tr.name, 0.0), (self.eng.n_groups,))
-        tally = np.zeros((1, ss.solvers.numba.compartmental.N_TALLY, self.eng.n_groups))
-        tally[0, 0], tally[0, 1], tally[0, 2] = n*d.coverage, n, n*f # Reached, eligible, cured
+    def step_flow(self, cu):
+        """ For a treatment the flow takes (see `in_flow()`): its results this step, from the people the transition moved in the last step and the rows its flow recorded them in, as a delivery triggered by it records them """
+        eng = self.eng
+        cured, failed = cu.last
+        tally = np.zeros((1, ss.solvers.numba.compartmental.N_TALLY, eng.n_groups))
+        tally[0, 0], tally[0, 1], tally[0, 2] = cured + failed, eng.last_flows.get(cu.tr.name, 0.0), cured # Reached, eligible, cured
         self.store_shifts(tally, start=self.sim.ti)
         return
 
@@ -873,8 +872,9 @@ class CompartmentalDelivery(sc.prettyobj):
 
     def step_whole(self):
         """ In a run taken a step at a time, take a delivery the kernels can take in a whole run as they do (see `Compartmental.step_shifts()`); returns whether it did """
-        if self.in_flow() is not None:
-            self.step_flow()
+        cu = next((cu for cu in self.eng.cures if cu.delivery is self.delivery), None)
+        if cu is not None:
+            self.step_flow(cu)
             return True
         if self.whole_ok is None:
             self.whole_ok = self.tabulated()
@@ -980,11 +980,13 @@ class CompartmentalDelivery(sc.prettyobj):
                 if start == 0:
                     strata[:] = 0
                 ss.solvers.add_rows(strata, d.rows, tis, vals)
-        if done:
-            res.coverage[:] = np.divide(res.delivered.values, res.eligible.values, out=np.zeros(len(res.coverage)), where=res.eligible.values>0)
+        if done: # Only the time points stored (and their rows), since a run taken a step at a time stores one at a time
+            delivered, eligible = res.delivered.values[tis], res.eligible.values[tis]
+            res.coverage[tis] = np.divide(delivered, eligible, out=np.zeros(len(tis)), where=eligible>0)
             if getattr(res.coverage, 'strata', None) is not None:
-                res.coverage.strata[:] = res.delivered.strata
-                res.coverage._den_strata[:] = res.eligible.strata
+                rows = tis if d.rows is None else np.unique(d.rows[tis])
+                res.coverage.strata[rows] = res.delivered.strata[rows]
+                res.coverage._den_strata[rows] = res.eligible.strata[rows]
         return
 
     def many_shifts(self, tally, tally_g=None, group_ti=None):

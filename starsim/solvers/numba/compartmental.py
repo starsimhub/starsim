@@ -2346,7 +2346,7 @@ def apply_events(rng, y, r, ti, whole):
 
 
 @jit
-def apply_shifts(rng, y, sh, ti, whole, tally):
+def apply_shifts(rng, y, sh, ti, whole, tally, marks=None):
     """
     Apply the deliveries that happen at time point ti, at the start of the step from it, in order
 
@@ -2356,6 +2356,7 @@ def apply_shifts(rng, y, sh, ti, whole, tally):
         ti (int): the time point
         whole (bool): whether the compartments hold whole people, so the people reached are drawn
         tally (array): what each delivery did (see `N_TALLY`), by group (deliveries by N_TALLY by groups); added to
+        marks (array): the people events happened to, by event, compartment, and group (see `ss.solvers.Compartmental.marks`), moved with the rest; changed in place
     """
     nc, ng = y.shape
     arrived = np.zeros(ng) # For a move between states: the people reached, by the group they go to, who land in the state once all have left (as ss.solvers.Compartmental.move_states() moves them)
@@ -2370,6 +2371,8 @@ def apply_shifts(rng, y, sh, ti, whole, tally):
         arrived[:] = 0
         for c in range(nc):
             before = y[c].copy() # Each group's people as they were, so nobody moved into a group is moved on again (a counter up a level)
+            if marks is not None:
+                marked = marks[:, c].copy()
             for g in range(ng):
                 if capped:
                     a, b = drawn[0, c, g], drawn[1, c, g]
@@ -2405,8 +2408,35 @@ def apply_shifts(rng, y, sh, ti, whole, tally):
                 if b > 0 and rest != g:
                     y[c, g] -= b
                     y[c, rest] += b
+                if marks is not None:
+                    move_marks(marks, marked, c, g, before[g], a, m, b, to, miss, rest, moves)
         if moves:
             enter_state(rng, y, sh.land[k], arrived, whole)
+    return
+
+
+@jit
+def move_marks(marks, marked, c, g, n, a, m, b, to, miss, rest, moves):
+    """
+    For `apply_shifts()`: the people events happened to (`marked`, as they were in compartment c, by event and group) move with the n people of
+    their group, the same share of them: of those reached (a), to `to`, or out of the state for a move between states; those not protected (m), to `miss`; the rest (b), to `rest`
+    """
+    if n <= 0:
+        return
+    for i in range(marks.shape[0]):
+        share = marked[i, g]/n
+        if share <= 0:
+            continue
+        if a > 0 and (moves or to != g):
+            marks[i, c, g] -= share*a
+            if not moves:
+                marks[i, c, to] += share*a
+        if m > 0 and miss != g:
+            marks[i, c, g] -= share*m
+            marks[i, c, miss] += share*m
+        if b > 0 and rest != g:
+            marks[i, c, g] -= share*b
+            marks[i, c, rest] += share*b
     return
 
 

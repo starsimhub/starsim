@@ -270,6 +270,7 @@ def compile(check=False, verbose=True):
             y, p = engine.y.copy(), engine.program # And those called on their own
             K.apply_events(engine.make_rng(), y, engine.register, 0, True)
             K.apply_shifts(engine.make_rng(), y, engine.shifts, 0, True, np.zeros((0, K.N_TALLY, y.shape[1])))
+            K.apply_shifts(engine.make_rng(), y, engine.shifts, 0, True, np.zeros((0, K.N_TALLY, y.shape[1])), np.zeros((1, *y.shape))) # With the people events happened to (see Compartmental.marks)
             K.settle_places(y, p, K.workspace(y, p), engine.dt, np.zeros((p.n_trans + p.n_movers, y.shape[1])))
     finally:
         if batch is not None:

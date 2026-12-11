@@ -191,6 +191,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         self.n_groups = sim.groups.n_groups
         self.laid_out = None # The groups it was laid out for, once it is: see build()
         self.last_flows = dict() # The flow along each transition in the last step, by group
+        self.mark_keys = self.marks = None # The events that deliveries are triggered by, as (transition, destination), and the people each happened to in the last step, by compartment and group, followed wherever deliveries move them: see mark_events()
         self.steady = self.last_values = self.step_rows = self.watched = self.splits = self.state_matrix = None
         self.start_deps = self.start_held = self.start_y = self.kept_tables = None # See start_key() and tables() # See settled(), count_deaths(), and count_stocks()
         self.fresh = False
@@ -212,6 +213,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         self._noted_transmit = False # Whether the note on a custom transmit() run as an ODE has been said: see step_transmit()
         self._smooth = None # Whether any value varies smoothly in time, once worked out: see smooth
         self.syncs = [] # Flows synchronized with another module's transitions: see init_syncs()
+        self.cures = [] # Treatments that cure people as a transition moves them, with rows of their own: see init_cures()
         self.cohort = None # Aging by cohort: see init_cohort()
         self.step_parts = None # In a run taken a step at a time, the shifts before the deliveries, then those of each delivery (None if they are to be packed again): see pre_shifts()
         self.branch_par = self.branch_vals = self.branch_key = None # The row of consts of each target and credit whose fraction varies in time, and their values at each step: see init_branches()
@@ -256,6 +258,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         if self.laid_out is None:
             self.build()
         self.init_syncs()
+        self.init_cures()
         self.init_adjust()
         self.init_movers()
         self.init_results()
@@ -906,7 +909,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         self.steady = self.last_values = self.step_rows = self.res_found = None
         self.rng = self.make_rng()
         self.kernel_rng = self.make_rng(stream=1)
-        self.step_parts = self.paused = None
+        self.step_parts = self.paused = self.marks = None
         self.cache.clear()
         if self.latch_on is not None: # Every latch is off at the start
             self.latch_on[:] = 0
@@ -1395,6 +1398,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             for comp in self.state_comps[name]:
                 y = self.y[comp] # A copy, for an engine whose compartments are a view (see ss.solvers.Joint)
                 n = (self.take(y, fracs[comp]) if given is None else given[comp])*moving
+                self.carry_marks(comp, y, n, target)
                 y -= n
                 np.add.at(y, target, n)
                 self.y[comp] = y
@@ -1429,6 +1433,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             fracs = self.comp_fracs(state.name, frac[s], y) if own and given is None else dict.fromkeys(self.state_comps[state.name], frac[s])
             for comp in self.state_comps[state.name]:
                 n = self.take(y[comp], fracs[comp]) if given is None else given[comp]
+                if own:
+                    self.carry_marks(comp, y[comp], n)
                 y[comp] -= n
                 total += n if dim_map is None else n @ dim_map
                 recorded += n if base is None else n @ base # In this module's own groups, before the others' coordinates move
@@ -1491,6 +1497,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             fracs = self.comp_fracs(state.name, frac[s], self.y) if given is None else None
             for comp in self.state_comps[state.name]:
                 n = self.take(self.y[comp], fracs[comp]) if given is None else given[comp]
+                self.carry_marks(comp, self.y[comp], n)
                 self.y[comp] = self.y[comp] - n
                 removed += n
         self.others_follow(removed)
@@ -1563,17 +1570,60 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                     self.newest = False
         return
 
-    def event_frac(self, name, to=None):
-        """ The people who went through a transition in the last step (or one of its branches, `to`), as a fraction of the state they are now in """
+    def event_frac(self, name, to=None, marked=True):
+        """
+        The people who went through a transition in the last step (or one of its branches, `to`), as a fraction of the state they are now in, by group;
+        with `marked`, in the groups that deliveries have moved them to since, if a delivery is triggered by it (see `mark_events()`)
+        """
         tr = self.graph.transitions[name]
         out = self.selector.nobody()
         flow = self.last_flows.get(name)
-        if flow is not None:
-            for dst,p in zip(tr.dest, self.branch_probs(tr)):
-                if dst.people and to in [None, dst.name]:
-                    n = self.count([dst], total=False)
-                    out[self.selector.states.index(dst.name)] = np.clip(np.divide(flow*p, n, out=np.zeros(self.n_groups), where=n>0), 0, 1)
+        key = (name, to)
+        marks = self.marks[self.mark_keys.index(key)] if marked and self.marks is not None and key in self.mark_keys else None
+        if flow is None and marks is None:
+            return out
+        for dst,p in zip(tr.dest, self.branch_probs(tr)):
+            if dst.people and to in [None, dst.name]:
+                n = self.count([dst], total=False)
+                num = flow*p if marks is None else marks[self.state_comps[dst.name]].sum(axis=0)
+                out[self.selector.states.index(dst.name)] = np.clip(np.divide(num, n, out=np.zeros(self.n_groups), where=n>0), 0, 1)
         return out
+
+    def mark_events(self):
+        """
+        After a step: the people each event that a delivery is triggered by happened to (`marks`), by compartment and group, as the same share of
+        each group of the state it moved them to; any move between groups or out of the state before the delivery reads them (by another delivery,
+        in the kernels or here: see `carry_marks()`) takes them along, so the delivery finds them wherever they are, as agents are found
+        """
+        if self.mark_keys is None:
+            keys = []
+            for mod in self.sim.interventions():
+                for cond in [getattr(mod, '_trigger', None), getattr(mod, '_who_now', None)]:
+                    for leaf in ss.internals.conditions.event_leaves(cond):
+                        if isinstance(leaf, ss.internals.conditions.Event) and leaf.kind in ['tr', 'to'] and ss.internals.conditions.modname(leaf.module) == self.mod.name and leaf.obj.name in self.graph.transitions:
+                            keys.append((leaf.obj.name, leaf.dst_name if leaf.kind == 'to' else None))
+            self.mark_keys = list(dict.fromkeys(keys))
+        if not self.mark_keys:
+            return
+        self.marks = np.zeros((len(self.mark_keys), self.n_comps, self.n_groups))
+        for i,(name,to) in enumerate(self.mark_keys):
+            frac = self.event_frac(name, to, marked=False)
+            for s,state in enumerate(self.selector.states):
+                if frac[s].any():
+                    comps = self.state_comps[state]
+                    self.marks[i, comps] = self.y[comps]*frac[s]
+        return
+
+    def carry_marks(self, comp, have, n, target=None):
+        """ The people events happened to (see `mark_events()`) move with the people of their compartment, the same share of each group: n of the `have` there, to the groups `target` (by group), or out of the state """
+        if self.marks is None:
+            return
+        moved = self.marks[:, comp]*np.divide(n, have, out=np.zeros(self.n_groups), where=have > 0)
+        self.marks[:, comp] -= moved
+        if target is not None:
+            for i in range(len(moved)):
+                np.add.at(self.marks[i, comp], target, moved[i])
+        return
 
     def stock(self, state):
         if self.n_groups > 1:
@@ -1962,19 +2012,18 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             flow.targets, flow.credits, flow.recs = [], [], []
             src = None if flow.src is None else flow.state.name
             ps = dest_probs(flow.tr)
-            cures = self.cured_in_flow(flow.tr)
             for dst,p in zip(flow.tr.dest, ps):
                 if self.gives_back(src, dst.name): # In a branching process, they leave the model instead
                     continue
                 comps, credits = self.entry[dst.name]
-                for x,f,cure in cures:
-                    if x == dst.name: # Some of them cured as they arrive (see ss.solvers.CompartmentalDelivery.in_flow()): to the cure's state instead, counted in its transition
-                        cc, ccred = self.entry[cure.dst.name]
-                        n = len(credits)
-                        ends = [(self.tr_index[f'{cure.tr.name}.{cure.dst.name}'], f, n)] if cure.tr._ends else []
-                        sub = n + len(ends)
-                        comps = [(ind, w*(1 - f)) for ind,w in comps] + [(ind, w*f) for ind,w in cc]
-                        credits = [(ind, w*(1 - f), par) for ind,w,par in credits] + [(self.tr_index[cure.tr.name], f, -1)] + ends + [(ind, w*f, par + sub + 1 if par >= 0 else sub) for ind,w,par in ccred]
+                recs = [self.tr_index[f'{flow.tr.name}.{dst.name}'] if (flow.named or flow.tr.stays) and flow.tr._ends else -1]*len(comps) # Also counted in the flow to this destination
+                cu = next((cu for cu in self.cures if cu.tr is flow.tr and cu.x == dst.name), None)
+                if cu is not None: # Some of them treated as they arrive (see init_cures()): those cured go to the cure's state instead, and those treated and not cured stay, each recorded in a row of the treatment's
+                    cc, ccred = self.entry[cu.cure.dst.name]
+                    q = cu.cov*cu.p
+                    credits = [(ind, w*(1 - q), par) for ind,w,par in credits] + [(ind, w*q, par + len(credits) if par >= 0 else -1) for ind,w,par in ccred]
+                    recs = recs + [cu.rows[1]]*len(comps) + [cu.rows[0]]*len(cc)
+                    comps = [(ind, w*(1 - cu.cov)) for ind,w in comps] + [(ind, w*(cu.cov - q)) for ind,w in comps] + [(ind, w*q) for ind,w in cc]
                 syn = self.syncs_of(flow.tr, dst.name)
                 for ind,w in comps:
                     dim_map = self.synced(self.dim_map(src, self.comps[ind].state.name, flow.strain, move=self.moves(flow.tr)), syn) # Moving other modules' coordinates too (a synchronized flow)
@@ -1985,7 +2034,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                         self._landed = True # The map changes with the fractions, so the program is packed again whenever they do
                     else:
                         flow.targets.append((ind, w*p, dim_map)) # (compartment, fraction, where in it)
-                flow.recs += [self.tr_index[f'{flow.tr.name}.{dst.name}'] if (flow.named or flow.tr.stays) and flow.tr._ends else -1]*len(comps) # Also counted in the flow to this destination
+                flow.recs += recs
                 off = len(flow.credits) # Credits are (transition index, weight, parent): the credit it is nested in, -1 for none, or -2 if it overlaps the others (drawn on its own)
                 flow.credits += [(ind, w*p, par + off if par >= 0 else -1) for ind,w,par in credits]
                 flow.credits += [(sy.row, p*sy.mask, -2) for sy in syn] # Moved in another module too
@@ -2003,14 +2052,19 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                 flow.record = self.dim_map(src, flow.tr.dest[0].name)
         return
 
-    def cured_in_flow(self, tr):
-        """ The treatments that cure some of the people a transition moves as they arrive: (the state, the fraction, the cure) for each (see `ss.solvers.CompartmentalDelivery.in_flow()`) """
-        out = []
+    def init_cures(self):
+        """
+        The treatments that cure some of the people a transition moves as they arrive (see `ss.solvers.CompartmentalDelivery.in_flow()`), one for each
+        transition, each with two rows of its own after the transitions: the flow records those it cured, and those it treated and did not cure, in them
+        (see `flow_targets()`), as whole people where the solver keeps them, and after the step counts those cured in the cure's transition (see `take_flows()`)
+        """
+        self.cures = []
         for mod in self.sim.interventions():
             spec = mod.in_compartments.in_flow() if isinstance(mod, ss.Event) and mod._dis is self.mod and mod.in_compartments is not None else None
-            if spec is not None and spec[0] is tr:
-                out.append(spec[1:])
-        return out
+            if spec is not None and not any(cu.tr is spec['tr'] for cu in self.cures): # Any other steps as it is
+                self.cures.append(Bunch(delivery=mod, rows=[self.n_trans, self.n_trans + 1], last=np.zeros((2, self.n_groups)), **spec))
+                self.n_trans += 2
+        return
 
     def as_is(self, dwell):
         """
@@ -3466,7 +3520,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         y = (u*scale).reshape(y0.shape)
         infected = [i for s in self.graph.infected if s.people for i in self.state_comps[s.name]]
         if infected and y0[infected].any() and not y[infected].any(): # Seeded, but nobody infected at the equilibrium
-            ss.warn(f'"{self.mod.name}" starts at its disease-free equilibrium, with nobody infected: with these values, the infection dies out from its start')
+            ss.warn(f'the equilibrium of "{self.mod.name}" is disease-free, with nobody infected: with these values, the infection dies out from where it starts')
         have = y[people].sum(axis=0)
         want = y0[people].sum(axis=0)
         if np.any((have <= 0) & (want > 0)):
@@ -3779,7 +3833,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         if sh.due[:, self.mod.ti].any():
             if self.kernel_rng is None: # Before the engine's first step, which makes it (see init_program())
                 self.kernel_rng = self.make_rng(stream=1)
-            self.kernels().apply_shifts(self.kernel_rng, self.y, sh, self.mod.ti, self.integer, tally)
+            self.kernels().apply_shifts(self.kernel_rng, self.y, sh, self.mod.ti, self.integer, tally, self.marks)
             names = {i:name for name,i in self.tr_index.items()}
             for k in np.flatnonzero((sh.credit >= 0) & sh.due[:, self.mod.ti]): # Those a treatment cured, counted in its transition's flow, as force() counts them
                 name = names[sh.credit[k]]
@@ -4355,6 +4409,9 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
     def take_flows(self, flows):
         """ After a step: the flow along each transition and mover over it, by group, and the people at its end """
         flows = self.count_deaths(flows)
+        for cu in self.cures: # Those a treatment cured as they arrived, counted in its transition's flow (see init_cures())
+            cu.last = flows[cu.rows].copy()
+            flows[self.tr_index[cu.cure.tr.name]] += cu.last[0]
         totals = flows.sum(axis=1).tolist()
         forced = self.forced
         grouped = self.n_groups > 1
@@ -4373,6 +4430,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             for name in list(self.forced):
                 self.add_flow(name, self.forced.pop(name), counted=True) # Counted already, by force()
         self.add_per_births()
+        self.mark_events()
         for i,mover in enumerate(self.movers):
             if mover.name is not None:
                 self.flowcounts[mover.name] += totals[self.n_trans + i]
