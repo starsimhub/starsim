@@ -10,7 +10,7 @@ import sciris as sc
 import starsim as ss
 
 kw = dict(verbose=0)
-E = ss.converters.epiverse
+E = ss.converters.r_epi
 
 
 def has_r_package(pkg):

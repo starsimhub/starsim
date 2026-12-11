@@ -5,7 +5,7 @@ The whole public Starsim API fits in a single file, which makes it possible for 
 tool (an IDE, a documentation search, or an LLM agent) to load the entire map of
 the library in one shot. This script introspects `starsim` and `starsim.library`
 and projects them into three artifacts, all generated from the same data and all
-published with the docs (e.g. <https://starsim.org/v4/llms.txt>):
+published with the docs (e.g. <https://docs.starsim.org/llms.txt>):
 
 - `api.json`: the canonical index, as structured data
 - `llms.txt`: a compact Markdown index (name, signature, summary, default parameters, aliases, and each class's own public methods; for the entries for extending Starsim, only the name, signature, and summary)
@@ -68,13 +68,13 @@ def _converters():
             'In a terminal, `starsim help <term>` looks a name or term up in the docs, and `starsim ai install` installs the skills for AI coding agents.')
 
 links = [ # Extra pointers, following the llms.txt convention
-    ('Documentation', 'https://starsim.org/v4', 'tutorials, user guide, and API reference'), # V4-PREVIEW: restore to https://docs.starsim.org (and in the docstring above) for normal publishing
+    ('Documentation', 'https://docs.starsim.org', 'tutorials, user guide, and API reference'),
     ('Source', 'https://github.com/starsimhub/starsim', 'the Starsim repository'),
     ('Style guide', 'https://github.com/starsimhub/styleguide', 'the Starsim style guide'),
     ('Sciris', 'https://docs.sciris.org/llms.txt', 'the equivalent index for Sciris (`sc`), which Starsim uses extensively'),
 ]
 
-source_url = 'https://raw.githubusercontent.com/starsimhub/starsim/v4/docs' # V4-PREVIEW: use the tag of the version, f'.../v{ss.__version__}/docs', so each index links its own version's pages
+source_url = 'https://raw.githubusercontent.com/starsimhub/starsim/main/docs'
 guide_sections = ['tutorials', 'user_guide'] # The parts of the site to list, by sidebar and folder; a page's source is Markdown, so that is what agents are linked to
 
 # The order the modules are listed in, from most to least commonly used; anything else is appended alphabetically

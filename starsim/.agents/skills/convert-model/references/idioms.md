@@ -16,7 +16,7 @@ What to write for the pieces that `ss.import_from()` lists as not translated (`I
 | An Erlang or gamma duration, or stages | `E >> I @ ss.erlang(k=3, mean=ss.days(10))`, or `stages=3` on the transition |
 | A lognormal or other distribution | `dur=ss.lognormal(mean=ss.days(10), std=ss.days(3))` (agents sample it; compartments use Erlang stages, with a note) |
 | "As soon as", probability 1 at the next step | If it happens on entry, a branch with `p=` and no rate on the transition into the state (nobody waits in it, under every solver). If it waits on a condition (`who=`), a rate of a few per step, such as `rate=ss.perday(5)` for a daily step (99% leave within the step); not a very high rate such as `ss.perday(1e9)`, since a compartmental solver takes as many substeps as the fastest rate needs, and hangs |
-| A delay that is exact (odin's `delay()`, a lag) | `ss.outcome(source, delay=ss.days(14))` for a reported quantity; for people, a fixed dwell (`ss.constant`), which every solver takes exactly, as a conveyor of whole steps |
+| A delay that is exact (odin's `delay()`, a lag) | `ss.outcome(source, delay=ss.constant(14, unit='days'))` for a reported quantity (a plain `ss.days(14)` is exponential); for people, a fixed dwell (`ss.constant`), which every solver takes exactly, as a conveyor of whole steps |
 | Rates that change in time | `ss.timeseries({'2020-01-01': 1, '2020-04-01': 0.5})` as the value of a parameter, `ss.seasonal(mean=, amplitude=, peak=)`, or `ss.modify(sir.pars.beta, multiply=ss.timeseries({...}), when=ss.schedule(start=...))` |
 | A calendar period (on/off) | A parameter that is an `ss.timeseries` of 0 and 1, multiplying the rate (`rate * quarantine_period`); or `ss.modify(..., when=ss.schedule(start=, stop=))` |
 

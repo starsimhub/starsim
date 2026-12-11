@@ -53,8 +53,7 @@ python -c "import jax; print(jax.devices())"  # Whether JAX works, and which dev
 
 The package is in `starsim/`. Each file holds one area, named as users meet it (`sim.py`, `people.py`, `diseases.py`, `networks.py`, `interventions.py`, ...), and its classes and functions are at the top level (`ss.Sim`, `ss.SIR`). The engines and kernels are in `solvers/`, how Starsim works under the hood in `internals/`, the importers and exporters in `converters/`, and the example modules in `library/`. The [architecture overview](../user_guide/architecture_index.qmd) has the full map.
 
-A compact index of the tutorials, the user guide, and the whole public API is in `docs/llms.txt`, built by `python make_api.py` in `docs/` (and at [starsim.org/v4/llms.txt](https://starsim.org/v4/llms.txt)).
-<!-- V4-PREVIEW: restore the link above to docs.starsim.org/llms.txt for normal publishing -->
+A compact index of the tutorials, the user guide, and the whole public API is in `docs/llms.txt`, built by `python make_api.py` in `docs/` (and at [docs.starsim.org/llms.txt](https://docs.starsim.org/llms.txt)).
 
 ## Testing
 

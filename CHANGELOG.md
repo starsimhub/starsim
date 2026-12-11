@@ -4,8 +4,7 @@ All notable changes to the codebase are documented in this file. Changes that ma
 
 ## Version 4.0.0 (2026-12-10)
 
-Starsim 4 adds a way to write models using declared states and transitions, which can then be run as an ODE, as a stochastic compartmental model, or as agents. Models written as "code" (i.e. the Starsim v3 approach, with custom `step()` methods) still run, but their results are slightly different. The [migration guide](https://starsim.org/v4/migration/v3_v4.html) maps Starsim v3 code to Starsim v4, and every change is listed in detail in the [full changelog](https://starsim.org/v4/migration/v4_changelog.html).
-<!-- V4-PREVIEW: restore the two links above to docs.starsim.org for normal publishing -->
+Starsim 4 adds a way to write models using declared states and transitions, which can then be run as an ODE, as a stochastic compartmental model, or as agents. Models written as "code" (i.e. the Starsim v3 approach, with custom `step()` methods) still run, but their results are slightly different. The [migration guide](https://docs.starsim.org/migration/v3_v4.html) maps Starsim v3 code to Starsim v4, and every change is listed in detail in the [full changelog](https://docs.starsim.org/migration/v4_changelog.html).
 
 ### New features
 - **States and transitions**: declare a disease from `ss.State` and `ss.Transition` (`S >> I @ beta*I`), shown with `describe()`, `diagram()` (a figure) and `equations()`, also for a whole sim (`sim.diagram()`), with `R0()` and `Rt()`; diseases can also be written as code, or both.
@@ -20,7 +19,7 @@ Starsim 4 adds a way to write models using declared states and transitions, whic
 - **Fitting**: `ss.outcome()` and `sim.fit()` by optimization, MCMC (with gradients in JAX), particle MCMC (keeping a run with each draw, which `fit.project()` continues), iterated filtering or ABC-SMC; process noise on a rate (`noise=`); `sim.sensitivity_analysis()` and `sim.optimize()`.
 - **Runs**: `ss.parallel()` returns a MultiSim with summaries, bands and comparisons by scenario.
 - **Importing and exporting**: `ss.import_from()` and `ss.export_to()` for 14 frameworks (EMULSION, odin, SBML, SimInf, flepiMoP, summer2, Atomica, camdl, EpiModel, epidemics, epipack, epydemix, epymorph, MEmilio); `python -m starsim.converters.migrate` rewrites Starsim 3 code.
-- **Epiverse-TRACE**: `ss.converters.epiverse` reads parameters from epiparameter (`parameter()`) and contact matrices from socialmixr (`contacts()`), and writes a sim's outbreak as a line list, incidence, and chains of transmission (`linelist()`, `incidence()`, `chains()`, `offspring()`) for Epiverse's R packages; `ss.data.age_edges()` and `ss.contacts()` read age groups labeled as intervals (`'[0,5)'`).
+- **R packages for outbreak analytics**: `ss.converters.r_epi` reads parameters from epiparameter (`parameter()`) and contact matrices from socialmixr (`contacts()`), and writes a sim's outbreak as a line list, incidence, and chains of transmission (`linelist()`, `incidence()`, `chains()`, `offspring()`) for R packages (from Epiverse-TRACE, and incidence2); `ss.data.age_edges()` and `ss.contacts()` read age groups labeled as intervals (`'[0,5)'`).
 - **Library**: `starsim.library` (`ssl`) holds models of many diseases (measles, influenza, RSV, pertussis, polio and typhoid by age, after published models, with their vaccines), maternal and newborn health, more networks, health economics, and pathogen genomes with case and wastewater sampling (`ssl.Genomes`, `ssl.CaseSampler`, `ssl.EnvironmentalSampler`).
 - **Command line and speed**: `starsim init`, `convert`, `help` and `ai`; Numba kernels throughout, with Rust copies that give the same numbers; optional JAX.
 
@@ -39,7 +38,7 @@ Starsim 4 adds a way to write models using declared states and transitions, whic
 - *Regression*: fixes to delays under the chain binomial, outcomes of fractional agents, and smooth time-varying values, among others.
 
 ### Changes that may require migration
-- *Migration*: removed Starsim 3 names have no aliases, only errors naming the replacement; the [migration guide](https://starsim.org/v4/migration/v3_v4.html) and `python -m starsim.converters.migrate` cover them.
+- *Migration*: removed Starsim 3 names have no aliases, only errors naming the replacement; the [migration guide](https://docs.starsim.org/migration/v3_v4.html) and `python -m starsim.converters.migrate` cover them.
 - *Migration*: `ss.Infection` is `ss.AgentDisease`, which transmits in `transmit()`; new infections are counted by `infect()`.
 - *Migration*: `sim.calibrate()` is `sim.fit()`, with a method's settings as keywords (`sim.fit(method='nuts', draws=1000)`).
 - *Migration*: results are named after states and transitions (`sim.results.sir.I`, `infection`, `infection.cum`); `ss.Births` and `ss.Deaths` give `birth` and `death`, the sim gives `birth`, `death`, and `emigration` (each if anything in it makes them) however births and deaths are given, and `ss.Births`, `ss.Deaths`, and `ss.Pregnancy` give the crude rates (`cbr`, `cmr`) (Starsim 3's `new_deaths` and `new_emigrants` are `death` and `emigration`).
@@ -56,8 +55,7 @@ Starsim 4 adds a way to write models using declared states and transitions, whic
 - `pip install starsim` includes the compiled Rust kernels on all major platforms.
 - `import starsim` limits BLAS to one thread (`ss.options.blas_threads`).
 - Fixes from a review of fitting ([#1591](https://github.com/starsimhub/starsim/issues/1591)): the JAX log-density refuses what it would approximate, Optuna scores a stochastic sim by the particle filter, ABC-SMC is refused for an ODE, and chains start apart.
-- The full list of changes is in the [full changelog](https://starsim.org/v4/migration/v4_changelog.html).
-<!-- V4-PREVIEW: restore the links above to docs.starsim.org for normal publishing -->
+- The full list of changes is in the [full changelog](https://docs.starsim.org/migration/v4_changelog.html).
 - *GitHub info*: PR [1437](https://github.com/starsimhub/starsim/pull/1437)
 
 

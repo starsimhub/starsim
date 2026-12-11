@@ -357,6 +357,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         self._phase = (-1, 0) # Where the engine is in a step: see start_phase()
         self.moved_early = None # Moved by code (ss.move()) before the start, so they have no history to fill in: see fire_placed()
         self.state_index = {state.name:i for i,state in enumerate(graph.people_states)}
+        self.source_inds = [self.state_index[state.name] for state in graph.infectious if state.name in self.state_index] # The sources of infection, by index: a state entered from one is not dated midway (see enter())
         self.triggers = [tr for tr in graph.transitions.values() if tr._trigger is not None and not tr._trigger.outcome] # Moved by ss.on(): see triggered(); those on the outcome of a delivery move as it happens (see ss.solvers.deliveries.trigger_moves())
         self.trigger_mods = set().union(*[ss.internals.conditions.module_refs(tr._trigger.x) for tr in self.triggers]) # The modules whose changes they react to
         self._seen = dict() # The events each trigger on an event has seen already

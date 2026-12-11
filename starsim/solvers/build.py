@@ -144,7 +144,7 @@ def background_of(mod):
     def background(tr):
         if getattr(tr, 'every_state', False):
             return True
-        if not tr._inflow or tr.migration or getattr(tr, 'of_population', False):
+        if not tr._inflow or tr.migration or getattr(tr, 'of_population', False) or tr.rate is None: # No rate: born at an event (ss.birth(J, when=farrowing)), as many as it says, which no sim's births replace
             return False
         Count, is_total = ss.internals.expressions.Count, ss.internals.expressions.is_total
         counts = any(isinstance(leaf, Count) and not is_total(leaf, graph.people_states) and any(st.module is mod and st.people for st in leaf.states) for leaf in tr.rate.leaves)

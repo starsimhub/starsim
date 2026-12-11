@@ -212,6 +212,14 @@ def route_mult(engine, name, route, inds, trg):
     return out
 
 
+def plain_par(mod, kind, name):
+    """ Whether a modified quantity is a parameter that only a module's own code reads: any of a module written as code, or one of a declared module that is not a parameter of its model (not an `ss.par`, e.g. `sti.ART`'s efficacy) """
+    if kind != 'par' or mod is None or name not in mod.pars or name == 'n_contacts':
+        return False
+    graph = getattr(mod, 'graph', None)
+    return graph is None or name not in graph.pars
+
+
 def check_applied(sim):
     """
     Raise a `ValueError` for any modifier or efficacy of a product that nothing in the sim would apply, naming it and why
@@ -226,12 +234,12 @@ def check_applied(sim):
         if not mods:
             continue
         mod = modules.get(modname)
-        if getattr(mod, 'graph', None) is not None:
+        if plain_par(mod, kind, name): # Read by the module's own code, declared or not, from self.pars or with current_value()
+            why = ss.solvers.Effects(mod, sim).unapplied_par(name, mods)
+        elif getattr(mod, 'graph', None) is not None:
             why = unapplied(mod.graph, modname, kind, name, mods)
         elif isinstance(mod, ss.Disease):
             why = mod.engine.unapplied(kind, name, mods)
-        elif mod is not None and name in mod.pars and name != 'n_contacts': # A parameter of a module written as code, whose code reads it from self.pars
-            why = ss.solvers.Effects(mod, sim).unapplied_par(name, mods)
         else: # A network's contacts, read by every transmission over it
             continue
         if why:
@@ -598,10 +606,10 @@ class modify(Connector):
         return modname, kind, name
 
     def init_post(self):
-        """ A parameter of a module written as code with no engine of its own (an `ss.Module` or `ss.Connector`), whose code reads it from `self.pars`: written there at the start of each step, as the engine of a disease written as code does """
+        """ A parameter that only a module's own code reads from `self.pars` (of an `ss.Module` or `ss.Connector`, or a plain parameter of a declared module): written there at the start of each step, as the engine of a disease written as code does """
         super().init_post()
         mod = next((mod for mod in self.sim.modules if mod.name == self.target_module), None)
-        if self.target_kind == 'par' and getattr(mod, 'engine', None) is None and self.target_name in getattr(mod, 'pars', {}) and self.target_name != 'n_contacts':
+        if plain_par(mod, self.target_kind, self.target_name) and not isinstance(getattr(mod, 'engine', None), ss.solvers.Undeclared): # A disease written as code has its engine write them
             self.writer = ss.solvers.Effects(mod, self.sim)
             self.writer.init_pars()
         return

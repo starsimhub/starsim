@@ -1,6 +1,6 @@
 # Importing and exporting
 
-Reading models from other frameworks into Starsim, writing Starsim models out to them, and rewriting Starsim 3 code. See the user guide's [Import/export](https://starsim.org/v4/user_guide/library_import.html).
+Reading models from other frameworks into Starsim, writing Starsim models out to them, and rewriting Starsim 3 code. See the user guide's [Import/export](https://docs.starsim.org/user_guide/library_import.html).
 
 ```python
 sim = ss.import_from('model.yaml')                       # The format is told from the file where it can be
@@ -31,7 +31,7 @@ Each importer reads its framework's model into an `ss.converters.Source`, and `c
 
 Some frameworks can't be installed alongside Starsim, so their models are first written as JSON in the framework's own environment. For epipack, epydemix, epymorph, MEmilio, and summer2, the importer does this when it is run as a script there (it needs neither Starsim nor Sciris, so it can be copied anywhere), e.g. `python memilio.py my_model.py model.json`; see the docstring of each. For EpiModel and epidemics, `dump_epimodel.R` and `dump_epidemics.R` do the same in R, and `ss.import_from()` runs them if R is installed.
 
-`epiverse.py` (`ss.converters.epiverse`) connects to the rest of Epiverse-TRACE: parameters from epiparameter and contact matrices from socialmixr in, and a sim's outbreak out as a line list, incidence, and chains of transmission. See the user guide's [Epiverse](https://starsim.org/v4/user_guide/library_epiverse.html).
+`r_epi.py` (`ss.converters.r_epi`) connects to R packages for outbreak analytics, mostly from Epiverse-TRACE: parameters from epiparameter and contact matrices from socialmixr (epiforecasts) in, and a sim's outbreak out as a line list, incidence, and chains of transmission. See the user guide's [R integrations](https://docs.starsim.org/user_guide/library_r.html).
 
 ## Exporting
 
