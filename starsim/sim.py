@@ -1150,8 +1150,7 @@ class Sim(ss.internals.modules.Base):
         if not self.initialized:
             self.init()
         if self._paused():
-            errormsg = 'the steps of this sim so far were taken all at once by the kernels (sim.run(until=) of a sim that runs whole), so it can go on only that way: with sim.run() or sim.run(until=<a time>). To take it a step at a time, call sim.restart() first'
-            raise ss.CapabilityError(errormsg)
+            raise self._paused_error('sim.run_one_step() takes a step in Python')
         t = self.t
         nxt = t.ti + self.started # The next step, which starts at its time point
         self.loop.run(t.tvec[min(nxt, t.npts - 1)], verbose)
@@ -1162,7 +1161,7 @@ class Sim(ss.internals.modules.Base):
         Run the model -- the main method for running a simulation.
 
         Args:
-            until (date/str/float/dur/Expr/func): run the steps up to and including the one that starts at this time (a duration is that long after the start, in a sim with a calendar); or a condition, checked at the end of each step, that stops and finalizes the run once it holds: an expression of the model (`sir.I.n + sir.R.n >= 1000`) or a function of the sim; the results after the stop are NaN, and `sim.stopped` is the last time point with results (the condition held at the end of its step). A sim that runs whole (see `sim.describe()`) is taken up to a time by the kernels, all at once, and goes on from there the same way (e.g. a burn-in in pieces, checked after each), at about the cost of a whole run; a condition steps it in Python
+            until (date/str/float/dur/Expr/func): run the steps up to and including the one that starts at this time (a duration is that long after the start, in a sim with a calendar); or a condition, checked at the end of each step, that stops and finalizes the run once it holds: an expression of the model (`sir.I.n + sir.R.n >= 1000`) or a function of the sim; the results after the stop are NaN, and `sim.stopped` is the last time point with results (the condition held at the end of its step). A sim that runs whole (see `sim.describe()`) is taken up to a time by the kernels, all at once, and goes on from there the same way (e.g. a burn-in in pieces, checked after each), at about the cost of a whole run, and can't then be stepped in Python; to step it in Python from the start (e.g. to look at it between steps), call `sim.run_one_step()` first. A condition steps it in Python
             verbose (int): how much to print: 0 nothing, 1 the solver, notes, and progress (default), 2 everything (e.g. each step)
 
         Returns:
@@ -1289,17 +1288,25 @@ class Sim(ss.internals.modules.Base):
         else:
             reason = self._compiled_reason()
             whole = reason is None
-        if whole and until is not None and (ss.solvers.choose_backend(self)[0] or self.joint_states): # They take a whole run only
-            whole = False
-        why = reason or ('it is being profiled' if profile else 'until= is a condition' if condition else 'until= was given, which JAX and diseases in joint states take a step at a time')
-        if self._paused() and not whole:
-            errormsg = f'the steps of this sim so far were taken all at once by the kernels (sim.run(until=) of a sim that runs whole), so it can go on only that way, but {why}. Continue it with sim.run() or sim.run(until=<a time>), or take it a step at a time from the start: sim.restart(), then sim.run_one_step(), which steps it from then on'
-            raise ss.CapabilityError(errormsg)
+        if whole and (until is not None or self._paused()): # JAX and diseases in joint states take a whole run only, not one in pieces
+            if ss.solvers.choose_backend(self)[0]:
+                whole, reason = False, 'JAX takes only a whole run from the start, not one in pieces (sim.run(until=)), which the compiled backend takes (ss.options.backend="auto")'
+            elif self.joint_states:
+                whole, reason = False, 'diseases in joint states take only a whole run from the start, not one in pieces (sim.run(until=))'
+        if not whole and (self._paused() or ss.options.require_compiled):
+            why = reason or ('it is being profiled' if profile else 'until= is a condition')
+            if self._paused():
+                raise self._paused_error(why)
+            raise ss.CapabilityError(f'ss.options.require_compiled is True, but this sim would be run a step at a time in Python, since {why}')
         if reason is not None and not self.solver.agents and self.declared: # Say once why a compartmental run is taken a step at a time (describe() says it too)
             ss.note(f'run a step at a time, which is much slower than all at once, since {reason}', sim=self, verbose=self.verbose)
-        if ss.options.require_compiled and not whole:
-            raise ss.CapabilityError(f'ss.options.require_compiled is True, but this sim would be run a step at a time in Python, since {why}')
         return whole
+
+    def _paused_error(self, why):
+        """ The error for a sim paused by the kernels (see `_paused()`) that would go on a step at a time, since `why` """
+        errormsg = (f'the steps of this sim so far were taken all at once by the kernels (sim.run(until=) of a sim that runs whole), so it can go on only that way, but {why}. '
+                    'Continue it with sim.run() or sim.run(until=<a time>), or take it a step at a time from the start: sim.restart(), then sim.run_one_step(), which steps it from then on')
+        return ss.CapabilityError(errormsg)
 
     def _condition_holds(self, cond):
         """ Whether a condition given as `sim.run(until=)` holds now: an expression of the declared modules' states (`sir.I.n == 0`), or a function of the sim """
@@ -1419,24 +1426,26 @@ class Sim(ss.internals.modules.Base):
         """
         return ss.internals.gradients.LogDensity(self.new(verbose=0).init(), pars=pars, likelihood=likelihood)
 
-    def restart(self, pars=None, rand_seed=None):
+    def restart(self, pars=None, rand_seed=None, allow_rebuild=None):
         """
         Take a sim back to its start, optionally with new values of its parameters or a new seed, without running it
 
         `sim.run()` does this itself for a finished sim; `restart()` is for running it again with other values or
-        another seed (`sim.restart(pars=dict(beta=0.1), rand_seed=2).run()`), for stepping it yourself from the start
-        (`sim.restart().run(until=2010)`), or for a function that sets the values to try (as for `ss.internals.gradients.Density`).
+        another seed (`sim.restart(pars=dict(beta=0.1), rand_seed=2).run()`), for running it in pieces from the start
+        (`sim.restart().run(until=2010)`, which the kernels take for a sim that runs whole; to step it in Python instead,
+        `sim.restart().run_one_step()`), or for a function that sets the values to try (as for `ss.internals.gradients.Density`).
         The values given are kept for later runs, until changed again.
 
         For a sim that is nothing but compartments (one that runs whole, in one compiled call: see `sim.describe()`), this makes
         repeated runs many times faster; any other sim (or a change the compartments were
         not laid out for, such as a new distribution) is built again, as `sim.new()` would. A sim that is built again only once its
-        values are set (one that now varies in time where it did not, or the reverse) says so in a note (`sim.notes`).
+        values are set (one that now varies in time where it did not, or the reverse) warns, as `allow_rebuild=` says.
         `ss.parallel(sim, n_runs=...)` and `sim.fit()` use it where they can.
 
         Args:
             pars (dict): values of module parameters by name, e.g. `dict(beta=0.1)`; a name that is not a parameter of the sim raises, so a misspelled one is not lost. For one set of values shared by several sims (e.g. a burn-in without treatment, and the main run), keep each sim's own: `{k:v for k,v in values.items() if k in sim.diseases.tb.pars}`
             rand_seed (int): the seed for the next run
+            allow_rebuild (bool): for a sim that runs whole but must be built again for these values (see above), whether to say nothing (True), warn (None, the default), or raise an error (False, after it is built again, so the sim can still be used)
 
         Returns:
             The sim (itself, or itself built again)
@@ -1445,10 +1454,10 @@ class Sim(ss.internals.modules.Base):
             self.init()
         self.loop.index = 0
         def rebuild(why=None):
-            """ Build the sim again, as sim.new() would, with the values of earlier restarts; with a note saying why, for a sim that would otherwise have been restarted """
+            """ Build the sim again, as sim.new() would, with the values of earlier restarts; saying why, as allow_rebuild= says, for a sim that would otherwise have been restarted """
             sim = self.new(pars=sc.mergedicts(self._par_values, pars), inplace=True, rand_seed=sc.ifelse(rand_seed, self.pars.rand_seed))
-            if why is not None:
-                ss.note(f'sim.restart() built the sim again, as sim.new() does, since {why}', sim=sim)
+            if why is not None and allow_rebuild is not True:
+                ss.warn(f'sim.restart() built the sim again, as sim.new() does, which is much slower than restarting it, since {why}. To allow this, pass allow_rebuild=True (to sim.restart(), or ss.parallel())', die=allow_rebuild is False)
             return sim
         if not self._restartable(pars):
             return rebuild()
@@ -1467,7 +1476,9 @@ class Sim(ss.internals.modules.Base):
             varies = lambda raw: isinstance(raw, ss.internals.parameters.TimeValue) or (isinstance(raw, ss.by) and raw.varies)
             for mod in self.declared: # The kernels' program knows which values vary in time from when it was built
                 built = getattr(mod.engine, 'time_pars', None)
-                changed = [name for name,p in mod.graph.pars.items() if built is not None and varies(p.raw) != any(p is q for q in built)]
+                if built is None:
+                    continue
+                changed = [name for name,p in mod.graph.pars.items() if varies(p.raw) != any(p is q for q in built)]
                 if changed:
                     return rebuild(f'whether {sc.strjoin(changed)} of "{mod.name}" {"varies" if len(changed) == 1 else "vary"} in time has changed')
             if any(repr(p.raw) != val for p,val in zip(moving, before)): # The movement between places, worked out again with the new values
@@ -1502,8 +1513,11 @@ class Sim(ss.internals.modules.Base):
         pars = pars or {}
         numbers = all(isinstance(val, (int, float, np.number)) for val in pars.values())
         compiled = (numbers and self._kernels_known) or self._compiled_reason() is None # A number in place of a number does not change how a sim that has been restarted runs
-        structural = any(isinstance(val, ss.Dist) or key in self.pars.bounded() for key,val in pars.items()) # A distribution the compartments were not laid out for, or a sim parameter (e.g. n_agents)
-        return compiled and not structural
+        return compiled and not self._structural(pars)
+
+    def _structural(self, pars):
+        """ Whether these values (a dict by name) need the sim built again, whatever it is: a distribution the compartments were not laid out for, or a sim parameter (e.g. n_agents) """
+        return any(isinstance(val, ss.Dist) or key in self.pars.bounded() for key,val in pars.items())
 
     def finalize(self):
         """ Compute final results """

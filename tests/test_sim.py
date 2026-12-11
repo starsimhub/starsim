@@ -2,6 +2,7 @@
 Test the sim: making it, its modules and their names, settings, saving, and the loop that runs it
 """
 import gc
+import importlib.util
 import threading
 import weakref
 import pytest
@@ -548,9 +549,9 @@ def test_notes():
 def test_run_in_pieces():
     """ A sim that runs whole, run in pieces with until=, is taken by the kernels a piece at a time: the same as a whole run, or a stepped one with a value changed between the pieces """
     S, I, R = ss.states('S I R')
-    def make():
+    def make(solver='binomial'):
         sir = ss.Disease(S >> I @ ss.par(0.3, name='beta')*I, I >> R @ 0.1, init=dict(I=0.01), name='sir')
-        return ss.Sim(sir, unit='day', stop=60, solver='binomial', total_pop=10_000, verbose=0).init()
+        return ss.Sim(sir, unit='day', stop=60, solver=solver, total_pop=10_000, verbose=0).init()
     whole = make().run()
     pieces, stepped = make(), make()
     stepped.run_one_step() # And a step at a time from then on
@@ -561,7 +562,15 @@ def test_run_in_pieces():
     assert pieces._paused() and np.array_equal(pieces.results.sir.I[:21], whole.results.sir.I[:21])
     with pytest.raises(ss.CapabilityError, match='condition'): # It can go on only in the kernels
         pieces.run(until=lambda sim: False)
+    with pytest.raises(ss.CapabilityError, match='run_one_step'):
+        pieces.run_one_step()
     assert np.array_equal(pieces.run().results.sir.I, stepped.run().results.sir.I)
+    if importlib.util.find_spec('jax'): # JAX takes only a whole run: in pieces, it steps (and says so), and a run paused by the kernels can't go on in it
+        paused = make('ode').run(until=ss.days(20))
+        with ss.options.context(backend='jax'):
+            assert any('JAX' in note for note in make('ode').run(until=ss.days(20)).notes)
+            with pytest.raises(ss.CapabilityError, match='JAX'):
+                paused.run()
     return pieces
 
 

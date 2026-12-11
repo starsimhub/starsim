@@ -279,6 +279,9 @@ def test_compartmental():
     for solver in solvers: # Small enough for plain Python
         same(lambda s: models.seir(total_pop=2000, stop=60, rand_seed=s, **how(solver)), compiled + ['python'], seeds=[2])
         same(lambda s: models.seir(total_pop=2000, stop=40, rand_seed=s, branching=True, **how(solver)), compiled + ['python'], seeds=[2]) # A branching process: the count in a flow's own group (ss.solvers.numba.compartmental.GROUP)
+    S, I, R = ss.states('S I R') # The rate of change (ss.solvers.numba.compartmental.deriv()), through the equilibrium a run starts at
+    endemic = lambda: ss.Disease(S >> I @ 0.3*I, I >> R @ 10, births=ss.birth(S, rate=0.002), deaths=ss.death(rate=0.002), init='equilibrium', name='sir')
+    same(lambda s: ss.Sim(endemic(), total_pop=2000, unit='day', stop=20, solver='binomial', rand_seed=s, **kw), compiled + ['python'], seeds=[2])
     if rust:
         for key in ['commute', 'delay', 'biting']:
             for solver in solvers:

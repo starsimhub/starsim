@@ -243,7 +243,7 @@ no_tables = (np.zeros((0, 0, 0)),)*4 # For a step whose program is set already: 
 Workspace = collections.namedtuple('Workspace', ['rates', 'exposures', 'stack', 'groups', 'cells', 'dy', 'df', 'yt', 'chain', 'credits', 'rows']) # The arrays the kernels work in: see workspace()
 RK4, EULER, MAP, BINOMIAL, TAU, GILLESPIE, WHOLE = range(7) # The solvers' codes (see solvers, and ss.solvers.compartmental.solver_code()): the ODE's three integrators (MAP: the discrete-time model, integrator='discrete', whole steps with 1 - exp(-rate*dt) for each compartment's exits), then the stochastic solvers, which move whole people (solver >= BINOMIAL); WHOLE is the chain binomial in whole steps
 IDLE = 5 # The row of a workspace's cells that holds, for the exact solver by place, whether each place can have no event until something changes it (see gillespie_places())
-entries = ['run', 'run_many', 'one_step', 'advance', 'advance_threads', 'apply_events', 'apply_shifts', 'settle_places'] # What the engines call
+entries = ['run', 'run_many', 'one_step', 'deriv', 'advance', 'advance_threads', 'apply_events', 'apply_shifts', 'settle_places'] # What the engines call
 
 
 @jit
@@ -2773,3 +2773,19 @@ def one_step(rng, y, latch, p, dt, solver, n_sub, tables, row):
         set_targets(p)
     step(rng, y, latch, p, workspace(y, p), dt, n_sub, solver, flows, row >= 0)
     return y, flows
+
+
+@jit
+def deriv(rng, ys, latch, p, tables, row):
+    """ The rate of change of each compartment, for each set of compartments of ys (sets by compartments by groups): the first stage of an Euler step of no length, with the values of row `row` of the tables (as in `one_step()`), and the latches as given for each """
+    w = workspace(ys[0], p)
+    flows = np.empty((p.n_trans + p.n_movers, ys.shape[2]))
+    if row >= 0:
+        set_step((p.fixed, p.mult, p.consts, p.rel_trans), row, tables)
+        set_movers(p)
+        set_targets(p)
+    out = np.empty_like(ys)
+    for k in range(len(ys)):
+        step(rng, ys[k].copy(), latch.copy(), p, w, 0.0, 1, EULER, flows, row >= 0)
+        out[k] = w.dy[0]
+    return out

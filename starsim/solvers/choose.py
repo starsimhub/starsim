@@ -518,7 +518,7 @@ def choose_backend(sim):
     `sim.log_density()`, `sim.fit()`), and is worth asking for only for a long run over many groups (it takes about half a
     second to start in a session, and compiles each model; an ODE run in JAX agrees with the compiled backend to about 1e-14).
     With `backend='jax'`, the other solvers are run as under 'auto', since JAX runs only the ODE; an ODE that JAX cannot run
-    (see `why_not()`) is too, with a note.
+    (see `why_not()`) is too, with a warning.
 
     Returns whether to use JAX, and the reason.
     """
@@ -534,7 +534,7 @@ def choose_backend(sim):
         no = why_not(sim, 'jax')
         if no is not None:
             why = f'not JAX, which cannot run this sim, since {no}'
-            ss.note(f'JAX cannot run this sim, since {no}, so it is run as with ss.options.backend="auto"', sim=sim)
+            ss.warn(f'ss.options.backend="jax", but JAX cannot run this sim, since {no}, so the compiled backend runs it; set ss.options.backend="auto" to use it without this warning')
         else:
             use = True
             why = 'JAX, as asked (ss.options.backend="jax")'

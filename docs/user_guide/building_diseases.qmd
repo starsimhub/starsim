@@ -376,6 +376,52 @@ sim$results$measles$infection$resample("month")$plot()
 
 [Time](building_time.qmd#values-that-change-over-time) adds seasonal contacts to a model like this.
 
+### Starting at the equilibrium
+
+A model of an endemic disease often starts where it would settle if it ran for long enough. `init='equilibrium'` starts it there, so no burn-in is needed: the equilibrium is solved for directly, with the values at the start. It is the one the model settles into from its seeding (`init_prev=`, 1% by default): the endemic equilibrium if the infection persists, and the disease-free one, with a warning, if it dies out. Each group keeps its size as given (e.g. by a stratification's fractions), and its people are split among the states as at the equilibrium. As agents, or with a stochastic solver, the shares are the ODE's, rounded to people.
+
+`deriv()` gives what is solved for: the rate of change of each compartment, as in dy/dt, which is zero at the equilibrium.
+
+::: {.panel-tabset group="language"}
+## Python
+
+```{python}
+S, I, R = ss.states('S I R')
+measles = ss.Disease(
+    infection = S >> I @ ss.perday(1.9)*I,
+    recovery  = I >> R @ ss.days(8),
+    births    = ss.birth(S, rate=ss.peryear(0.02)),
+    deaths    = ss.death(rate=ss.peryear(0.02)),
+    init      = 'equilibrium',
+)
+sim = ss.Sim(measles, total_pop=1_000_000, start='2000-01-01', stop='2020-01-01', dt=ss.days(1))
+sim.init()
+print(sim.diseases.measles.y.round()) # S, I, and R: 65,818 susceptible, as (1/8 + μ)/β of everyone
+print(abs(sim.diseases.measles.deriv()).max()) # Zero, up to rounding
+sim.run()
+sim.results.measles.I.plot() # Flat
+```
+
+## R
+
+```r
+states("S I R")
+measles <- Disease(
+  infection = Transition(S, I, rate = perday(1.9) * I),
+  recovery  = Transition(I, R, dur = days(8)),
+  births    = birth(S, rate = peryear(0.02)),
+  deaths    = death(rate = peryear(0.02)),
+  init      = "equilibrium"
+)
+sim <- Sim(measles, total_pop = 1000000, start = "2000-01-01", stop = "2020-01-01", dt = days(1))
+sim$init()
+print(round(sim$diseases$measles$y)) # S, I, and R: 65,818 susceptible, as (1/8 + μ)/β of everyone
+print(max(abs(sim$diseases$measles$deriv()))) # Zero, up to rounding
+sim$run()
+sim$results$measles$I$plot() # Flat
+```
+:::
+
 ## Diseases as classes
 
 `ss.SIR`, `ss.SIS`, and `ss.SEIR` are declared diseases written as classes, with the parameters `beta`, `dur_inf`, `init_prev`, `p_death` (0 by default), and `dur_exp` for the SEIR. The "Explicit" tab shows what `ss.SIR` is:

@@ -71,7 +71,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         results (list): extra results: sums and ratios of states
         outcomes (list): `ss.outcome` objects
         init_prev (float): the initial prevalence, a fraction of people (up to 1), seeded through the transmission (by default 0.01, unless a state is given an initial value)
-        init (dict): the fraction of people who start in each state, e.g. `dict(S=0.90, I=0.01, R=0.09)`, and, for a state that is not people, its amount, which can be read from the people (e.g. `dict(Sv=m*N)`, with `N = (S + I).n`); each value can be an `ss.by` or a function of the sim (in the class form, `init = dict(I=0.01)` in the class body; likewise `init_n` and `init_prev`)
+        init (dict): the fraction of people who start in each state, e.g. `dict(S=0.90, I=0.01, R=0.09)`, and, for a state that is not people, its amount, which can be read from the people (e.g. `dict(Sv=m*N)`, with `N = (S + I).n`); each value can be an `ss.by` or a function of the sim (in the class form, `init = dict(I=0.01)` in the class body; likewise `init_n` and `init_prev`). Or `init='equilibrium'`, to start at the model's equilibrium, with the values at the start: the one it settles into from its seeding (`init_prev`), with each group keeping its size as given (as agents, or with a stochastic solver, the shares of the ODE's, rounded to people); a warning says if that is the disease-free one. See `deriv()` for the rate of change it solves for
         init_n (int/dict): instead, a number of people: one number is seeded through the transmission, as `init_prev` is (e.g. `init_n=10`, a parameter, like `init_prev`); a dict is the number who start in each state, e.g. `dict(I=1)` for one person
         default_state (str/State): the state that everyone not put elsewhere starts in, and is born into (its name, or the state): by default, the one named `S` or `susceptible`, else the first state of people made (in the class form, `default_state = 'N'` in the class body). A state with a name of its own given under another keyword (e.g. `first=S`) raises, rather than being renamed
         strains (Strains): its strains (`ss.Strains`), which share its states; then `dis.strains`
@@ -681,6 +681,32 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             values[row] = spectral_radius(self._ngm(engine, 'R', y=y, note=row == 0))
         timevec = sim.results.timevec[tis]
         return ss.RatioResult(name='Rt', label=f'R over time ({self.name})', module=self.name, scale=False, timevec=timevec, values=values)
+
+    def deriv(self, y=None, t=None):
+        """
+        The rate of change of each compartment, as in dy/dt, when it runs as compartments: the model's right-hand side
+
+        It is worked out exactly, as the solvers work out the rates of a step, from the compartments `y` and the values
+        of the parameters at time `t`, so that the model can be solved in other ways (e.g. for its equilibrium, or with an
+        implicit solver from SciPy). `y`, and what is returned, are laid out as `y` is (see `ss.Disease.y`): a row for each
+        compartment, in the order of the states (`sir.I.rows` gives a state's), and a column for each group. The rate is per unit of the sim's
+        time (e.g. per year, with `unit='year'`). A fixed delay, a capacity, or a probability of 1 over a period has no rate of change, so is refused.
+
+        Args:
+            y (array): the people in each compartment and group (default: as they are now, `sir.y`)
+            t (date/float/`ss.Duration`): the time to take the values of the parameters at, as a time is given anywhere (default: the current time point)
+
+        Example:
+            ```python
+            S, I, R = ss.states(3)
+            sir = ss.Disease(infection=S >> I @ ss.perday(0.3)*I, recovery=I >> R @ ss.days(10), init=dict(I=0.01))
+            sim = ss.Sim(sir, total_pop=1000, stop=ss.days(100)).init()
+            sim.diseases.sir.deriv() # [[-2.97], [1.97], [1.0]] people a day
+            ```
+        """
+        if self.engine is None or self.engine.agents:
+            raise ss.CapabilityError(f'{self.name}.deriv() is the rate of change of its compartments, which a run as agents does not have; run with solver="ode", e.g. ss.Sim(..., solver="ode")')
+        return self.engine.deriv(y, t)
 
     def init_pre(self, sim):
         """ Link the disease to the sim, create its engine and objects, initialize results, and start its infection log if an analyzer needs it (e.g. `ss.infection_log`); see `ss.Module.init_pre()`

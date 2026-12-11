@@ -6,6 +6,7 @@ It exists so that a model with nothing per person can run faster than as agents,
 Used with: compartments; declared modules
 """
 import copy
+import contextlib
 import numpy as np
 import numba as nb
 import sciris as sc
@@ -867,6 +868,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         burnin = self.mod.burnin_plan(self) # People part way through at the start (ss.Pregnancy's burnin=)
         if burnin is not None:
             self.backfill_burnin(burnin)
+        if self.graph.equilibrium: # Its people split among the compartments as at the model's equilibrium, from where they start
+            self.y = self.equilibrium()
         if self.integer: # People are whole; a count that is not people (a reservoir) need not be. Each state keeps its total, so that one index case spread over many groups is not rounded away
             states = [state.name for state in self.graph.people_states]
             totals = self.round_preserving(np.array([self.y[self.state_comps[name]].sum() for name in states]))
@@ -943,7 +946,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         """ The parameters read by the start and the branches (see `start_key()`), or False if something else can change them, or doing it has an effect of its own """
         graph = self.graph
         plain = [track for tracks in self.tracks.values() for track in tracks]
-        if self.joint is not None or self.triggers or self.sim.contact_rates.register is not None or self.mod.burnin_plan(self) is not None or self.branch_adjust:
+        if self.joint is not None or self.triggers or self.sim.contact_rates.register is not None or self.mod.burnin_plan(self) is not None or self.branch_adjust or self.graph.equilibrium:
             return False
         if any(getattr(track, 'apart', False) or getattr(track, 'trigger', False) or getattr(track.tr, '_who_now', None) is not None for track in plain):
             return False
@@ -3297,6 +3300,163 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                         J[1].append(np.repeat(pos[comps, g], len(r)))
                         J[2].append(np.tile(col[r], len(comps)))
         return [sps.csr_matrix((np.concatenate(J[2] or [[]]), (np.concatenate(J[0] or [[]]).astype(int), np.concatenate(J[1] or [[]]).astype(int))), shape=(n, n)) for J in [F, V]]
+
+    #%% The rate of change, and the equilibrium
+
+    @contextlib.contextmanager
+    def program_at(self, t=None):
+        """
+        The program with its values at time `t` (default: the current time point), for `deriv()` and `equilibrium()`: yields the function
+        of the compartments that gives their rate of change, from the kernels (see `ss.solvers.numba.compartmental.deriv()`), and puts
+        the program and the time back as they were afterwards
+        """
+        name = self.mod.name
+        if self.joint is not None:
+            raise ss.CapabilityError(f'"{name}" is tracked jointly with {sc.strjoin(e.mod.name for e in self.joint.engines if e is not self)} (a condition on the states of another disease), so its compartments are not its own and have no rate of change of their own')
+        if self.conveyors:
+            raise ss.CapabilityError(f'"{name}" has a fixed delay or a minimum stay, whose people move all at once at each step rather than at a rate, so its compartments have no rate of change; give it a duration with stages instead, e.g. ss.erlang(k=4, mean=ss.years(1))')
+        tl, sim = self.mod.t, self.sim
+        saved_ti, saved_rates = (sim.t.ti, tl.ti), getattr(self, '_mover_rates', None)
+        if t is None:
+            ti, year = min(max(tl.ti, 0), tl.npts - 1), tl.yearvec[min(max(tl.ti, 0), tl.npts - 1)]
+        else:
+            time = tl.to_time(t, name='t=')
+            ti = ss.connectors.to_ti(sim, t, name='t=')
+            ti -= ti > 0 and not ss.connectors.reached(tl.tvec[ti], time) # The step the time is in, not the next
+            year = tl.yearvec[ti] + (time - tl.tvec[ti]).years
+        p = self.program
+        fields = ss.internals.gradients.diff_fields + ss.internals.gradients.table_fields
+        saved = None if p is None else (p, [getattr(p, f).copy() for f in fields])
+        try:
+            sim.t.ti = tl.ti = ti
+            self.year = year
+            self.cache.clear()
+            self.update_targets()
+            self._mover_rates = self.mover_rates()
+            if self.program is None:
+                self.init_program()
+            name_inf = self.certain()
+            if name_inf is not None:
+                raise ss.CapabilityError(f'"{name_inf}" of "{name}" has a probability of 1 over a period, an infinite rate, so the compartments have no rate of change; give it as a rate')
+            if len(self.program.cap_par):
+                raise ss.CapabilityError(f'A transition of "{name}" has a capacity, which caps its flow at each step rather than as a rate, so the compartments have no rate of change')
+            p = self.refresh_program()
+            kn, latch = self.kernels(), self.latch_on.copy()
+            yield lambda y: kn.deriv(self.kernel_rng, np.ascontiguousarray(y, dtype=float).reshape(-1, *np.shape(y)[-2:]), latch, p, no_tables, -1).reshape(np.shape(y)) # For one set of compartments, or several
+        finally:
+            if saved is not None:
+                self.program = saved[0]
+                for f,val in zip(fields, saved[1]):
+                    getattr(self.program, f)[...] = val
+            sim.t.ti, tl.ti = saved_ti
+            self._mover_rates = saved_rates
+            self.year = None
+            self.cache.clear()
+        return
+
+    def deriv(self, y=None, t=None):
+        """ The rate of change of each compartment in each group at `y` (default: as they are now), with the values at time `t` (default: the current time point): see `ss.Disease.deriv()` """
+        y = self.y if y is None else np.asarray(y, dtype=float)
+        if y.shape != (self.n_comps, self.n_groups):
+            raise ValueError(f'y of "{self.mod.name}" is its compartments by its groups, shape {(self.n_comps, self.n_groups)} (as {self.mod.name}.y is), not {y.shape}')
+        with self.program_at(t) as f:
+            return f(y)
+
+    def components(self):
+        """ The groups that people move between (by transfers, or births into another group), as sets that each keep their own size: the label of each group's set """
+        p = self.program
+        pairs = [p.mov_pair[:, p.mov_rate != 0]]
+        pairs += [np.array(np.nonzero(p.maps[m])) for m in np.unique(p.tgt_map[p.tgt_map >= 0])]
+        rows, cols = np.concatenate(pairs, axis=1)
+        links = sps.coo_array((np.ones(len(rows)), (rows, cols)), shape=(self.n_groups, self.n_groups))
+        return sps.csgraph.connected_components(links, directed=True, connection='weak')[1]
+
+    def equilibrium(self, max_iter=200):
+        """
+        The compartments at the model's equilibrium, with the values at the start (`init='equilibrium'`: see `ss.Disease`)
+
+        It is solved for from the compartments as they start (with the disease's seeding), by pseudo-transient continuation:
+        implicit Euler steps of the shares that grow longer as the model settles, until they are Newton's method, so that it
+        finds the equilibrium that the model goes to from its start. Each set of groups that people move between (by ageing,
+        or births into another group: see `components()`) is held at its size, and its shares settle, with the people of every
+        compartment changing at the same rate (0 in a population of constant size, or the rate it grows at). The size of each
+        group is then put back as it started, with its people split among the compartments as at the equilibrium. If the
+        equilibrium found is unstable (the disease-free one, where the disease would grow), it is moved off it and solved again.
+        """
+        fix = 'Start it from a burn-in instead: run a sim for long enough, and give the shares at its end as init='
+        y0 = self.y.copy()
+        people = np.zeros(self.n_comps, dtype=bool)
+        people[self.people_comps] = True
+        with self.program_at(None) as f:
+            labels = self.components()
+            K = labels.max() + 1
+            member = (labels[None, None, :] == np.arange(K)[:, None, None]) & people[None, :, None] # The people's compartments of each set of groups
+            sizes = np.array([y0[m].sum() for m in member])
+            if np.any(sizes <= 0):
+                raise ValueError(f'"{self.mod.name}" has groups with nobody in them, so it has no equilibrium to start from')
+            scale = np.broadcast_to(sizes[labels], y0.shape).ravel() # The size of the set of each compartment and group (flattened, as are the shares)
+            lab = np.broadcast_to(labels, y0.shape).ravel()
+            rows = [np.flatnonzero((m*np.maximum(y0, 0)).ravel() == (m*np.maximum(y0, 0)).max())[0] for m in member] # The equation of each set replaced by its total: its largest compartment's
+            sums = member.reshape(K, -1).astype(float).T # Each set's people
+            def F(U): # The rate of change of the shares (each set's people summing to 1), for each row of U
+                dz = f((U*scale).reshape(-1, *y0.shape)).reshape(U.shape)/scale
+                growth = (dz @ sums)/(U @ sums) # The rate each set's people grow at, so that their total stays as it is
+                return dz - growth[:, lab]*U
+            def jacobian(u, Fu): # By forward differences, all in one call
+                du = 1e-7*np.maximum(np.abs(u), 1e-6)
+                return ((F(u + np.diag(du)) - Fu)/du[:, None]).T
+            u = (y0.ravel()/scale)
+            Fu = F(u[None])[0]
+            J = jacobian(u, Fu)
+            fastest = max(np.abs(np.diag(J)).max(), 1e-12)
+            h = 0.1/fastest # Implicit Euler steps, from about a tenth of the fastest rate
+            for attempt in range(3):
+                for it in range(max_iter):
+                    A = np.eye(u.size)/h - J
+                    b = Fu.copy()
+                    for m,r in zip(member, rows):
+                        A[r] = m.ravel()
+                        b[r] = 1 - u[m.ravel()].sum()
+                    du = np.linalg.solve(A, b)
+                    falling = (du < 0) & (u > 0)
+                    frac = np.min(0.9*u[falling]/-du[falling], initial=1.0) # So that no compartment loses more than 90% of its people in one step
+                    v = u + min(frac, 1.0)*du
+                    v[v < 1e-15] = 0 # Emptied: less than one person in 1e15
+                    done = frac >= 1 and h*fastest >= 1e6 and np.all(np.abs(du) <= 1e-10*np.abs(v) + 1e-14)
+                    h = min(h*10, 1e12/fastest) if frac >= 1 else h/2 # Longer steps while they keep every compartment from emptying
+                    u, Fu = v, F(v[None])[0]
+                    J = jacobian(u, Fu)
+                    growing = np.linalg.eigvals(J).real.max()
+                    if growing > 1e-9*fastest: # Steps short enough to follow a mode that grows (e.g. the infection, away from the disease-free state), which longer ones would damp
+                        h = min(h, 0.5/growing)
+                    if done:
+                        break
+                else:
+                    raise RuntimeError(f'The equilibrium of "{self.mod.name}" was not found in {max_iter} steps (the rate of change is still {np.abs(Fu).max():.2g} of its people per unit of time). {fix}')
+                vals, vecs = np.linalg.eig(J)
+                k = np.argmax(vals.real)
+                if vals[k].real <= 1e-6*fastest: # Stable
+                    break
+                away = np.abs(vecs[:, k].real) # Unstable (e.g. disease-free, where the disease would grow): off it, the way it is unstable, and again
+                u = u + 1e-3*away/away.max()
+                Fu, h = F(u[None])[0], 0.1/fastest
+                J = jacobian(u, Fu)
+            else:
+                raise RuntimeError(f'The equilibrium of "{self.mod.name}" that was found is unstable, so the model would not stay there. {fix}')
+        y = (u*scale).reshape(y0.shape)
+        infected = [i for s in self.graph.infected if s.people for i in self.state_comps[s.name]]
+        if infected and y0[infected].any() and not y[infected].any(): # Seeded, but nobody infected at the equilibrium
+            ss.warn(f'"{self.mod.name}" starts at its disease-free equilibrium, with nobody infected: with these values, the infection dies out from its start')
+        have = y[people].sum(axis=0)
+        want = y0[people].sum(axis=0)
+        if np.any((have <= 0) & (want > 0)):
+            raise RuntimeError(f'At the equilibrium of "{self.mod.name}", some of its groups have nobody in them, though they start with people. {fix}')
+        apart = np.abs(have - want)/sizes[labels]
+        if apart.max() > 0.01: # Sizes given (e.g. by a stratification's fractions) that the model does not keep: kept, but the start is not quite steady
+            g, groups = np.argmax(apart), self.sim.groups
+            where = ', '.join(f'{strat.name}={strat.labels[lev]}' for strat,lev in zip(groups.strats, groups.group_levels[g]) if lev >= 0)
+            ss.note(f'"{self.mod.name}" starts with the shares of its equilibrium in each group, and with the sizes of the groups as given, which are not those of the equilibrium ({where}: {want[g]/sizes[labels[g]]:.1%} of its people as given, {have[g]/sizes[labels[g]]:.1%} at the equilibrium), so its start is not quite steady', sim=self.sim)
+        return y*np.divide(want, have, out=np.zeros_like(want), where=have > 0)[None, :]
 
     #%% A whole run in the kernels
 
