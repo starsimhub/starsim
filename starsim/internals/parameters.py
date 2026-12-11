@@ -869,8 +869,9 @@ class Now(TimeValue):
     The time now, as a number, for a rate that is a function of time: `ss.now`
 
     It is read as a bare time is (see `ss.timeseries`): in a sim with a calendar, the year as a decimal (2020.5 is the middle
-    of 2020); otherwise, the time in the sim's unit from 0. Like `ss.timeseries`, it is taken at each stage of an ODE step and
-    at the middle of a chain-binomial substep, and it can be used wherever a number can, with arithmetic and NumPy functions.
+    of 2020); otherwise, the time in the sim's unit from 0. Like `ss.timeseries`, it is taken once a step, at the middle of the
+    step (and at the middle of a chain-binomial substep), so a formula that changes quickly needs a step short enough to follow
+    it. It can be used wherever a number can, with arithmetic and NumPy functions.
 
     Examples:
         ```python

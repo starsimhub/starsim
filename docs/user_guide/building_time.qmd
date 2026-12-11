@@ -380,7 +380,7 @@ msim.results.measles.infection.resample('year').plot()
 
 :::
 
-**A formula in the time now**, `ss.now`, is a value that is a function of time and of parameters, such as a decline or a logistic ramp. `ss.now` is read as a bare time is: in a sim with a calendar, the year with decimals (2020.5 is the middle of 2020); otherwise, the time in the sim's unit from 0. It goes wherever a parameter does, with arithmetic and NumPy functions, and every solver takes it as it takes a time series, so the run stays in compiled code and a fit can change the formula's parameters cheaply:
+**A formula in the time now**, `ss.now`, is a value that is a function of time and of parameters, such as a decline or a logistic ramp. `ss.now` is read as a bare time is: in a sim with a calendar, the year with decimals (2020.5 is the middle of 2020); otherwise, the time in the sim's unit from 0. It goes wherever a parameter does, with arithmetic and NumPy functions, and every solver takes it as it takes a time series, so the run stays in compiled code and a fit can change the formula's parameters cheaply. Like a time series, it is taken once a step, at the middle of the step (and at the middle of a chain-binomial substep), even with the ODE, which otherwise takes as many small steps inside each time step as it needs; so a formula that changes quickly needs a step short enough to follow it:
 
 ```{python}
 beta0 = ss.par(ss.perday(2.5), name='beta0')
