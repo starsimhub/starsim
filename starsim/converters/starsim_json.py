@@ -54,7 +54,7 @@ settings = ['label', 'n_agents', 'total_pop', 'start', 'stop', 'dur', 'dt', 'uni
 module_keys = ['networks', 'demographics', 'interventions', 'analyzers', 'connectors']
 values = ['par', 'seasonal', 'peract', 'timeseries', 'by', 'Rate', 'date', 'dur', 'ode', 'binomial', 'abm', 'levels'] # Starsim's values that can be written as calls, besides typed quantities and distributions (a solver with options, e.g. ode(integrator='euler'), is ss.solvers')
 dist_names = sorted(name for name in dir(ss) if isinstance(getattr(ss, name), type) and issubclass(getattr(ss, name), ss.Dist) and name != 'Dist')
-constants = dict(pi='np.pi', inf='np.inf', nan='np.nan', unborn='ss.unborn', dead='ss.dead', outside='ss.outside', stay='ss.stay')
+constants = dict(pi='np.pi', inf='np.inf', nan='np.nan', unborn='ss.unborn', dead='ss.dead', outside='ss.outside', stay='ss.stay', now='ss.now')
 
 
 #%% Writing

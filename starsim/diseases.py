@@ -38,8 +38,9 @@ def check_stratify(stratify, where):
 
 
 def spectral_radius(matrix):
-    """ The largest absolute eigenvalue of a matrix: the reproduction number of a next-generation matrix (see `ss.Disease.R0()`) """
-    return float(np.max(np.abs(np.linalg.eigvals(matrix))))
+    """ The largest absolute eigenvalue of a matrix: the reproduction number of a next-generation matrix (see `ss.Disease.R0()`), from its rows that are not zero (those where infection puts people), which have its eigenvalues that are not """
+    rows = np.flatnonzero(np.any(matrix != 0, axis=1))
+    return float(np.max(np.abs(np.linalg.eigvals(matrix[np.ix_(rows, rows)])), initial=0.0))
 
 
 class Disease(ss.Module, metaclass=BuiltAfterInit):
@@ -541,6 +542,65 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         if R0 == 0 and missed: # E.g. S >> E @ beta*I with E not marked infected, so no new infection is counted until it reaches I
             ss.note(f'R0 of "{self.name}" is 0, since infection moves people into {sc.strjoin(missed)}, which {"is" if len(missed) == 1 else "are"} not marked infected; mark {"it" if len(missed) == 1 else "them"} so, e.g. ss.State("{next(iter(missed))}", infected=True)', sim=self.sim)
         return R0
+
+    def set_R0(self, R0, par='beta', rtol=1e-6, max_iter=20):
+        """
+        Scale a parameter (by default β) so that the disease's `R0()` is the one given
+
+        Where R0 is proportional to the parameter, as in most models, one scaling does it; otherwise (e.g. through a
+        vector, where R0 goes as its square root) it is solved for, by Newton's method on a log scale. As with `R0()`,
+        a disease in an initialized sim is set for the sim's model, with its mixing and groups, so set it on the sim's copy
+        (`sim.diseases.sir.set_R0(2.5)`); a disease on its own is set for homogeneous mixing.
+
+        Args:
+            R0 (float): the target R0
+            par (str): the parameter to scale, e.g. `'beta'`, or the name of another (`'beta_water'`)
+            rtol (float): the relative tolerance on R0
+            max_iter (int): the most times to work out R0 before raising an error
+
+        Returns:
+            The factor the parameter was scaled by
+
+        Example:
+            ```python
+            import starsim.library as ssl
+            covid = ssl.COVID()
+            covid.set_R0(2.5)
+            covid.R0() # 2.5
+            ```
+        """
+        if not R0 > 0:
+            errormsg = f'set_R0() of "{self.name}" needs an R0 above 0, not {R0}'
+            raise ValueError(errormsg)
+        if par not in self.pars:
+            errormsg = f'"{self.name}" has no parameter "{par}" to set R0 with; its parameters are {sc.strjoin(self.pars.keys())}'
+            raise KeyError(errormsg)
+        log_target = np.log(R0)
+        scale, power = 1.0, 1.0 # The factor so far, and how R0 goes with it (R0 ∝ scale**power), first taken as proportional
+        last = None
+        for i in range(max_iter):
+            current = self.R0()
+            if current <= 0:
+                errormsg = f'R0 of "{self.name}" is {current}, so it cannot be scaled to {R0} by "{par}"'
+                raise ValueError(errormsg)
+            if abs(current/R0 - 1) <= rtol:
+                return scale
+            if last is not None: # Estimate how R0 goes with the parameter from the last two steps
+                d_scale = np.log(scale) - last[0]
+                power = (np.log(current) - last[1])/d_scale if d_scale else 0.0
+                if abs(power) < 1e-9:
+                    errormsg = f'R0 of "{self.name}" does not change with "{par}", so it cannot be set by it; give the parameter that sets transmission, e.g. set_R0({R0}, par="...")'
+                    raise ValueError(errormsg)
+            last = (np.log(scale), np.log(current))
+            factor = np.exp((log_target - np.log(current))/power)
+            value = self.pars[par]
+            if isinstance(value, ss.par): # Scale the value it holds, keeping its type (e.g. ss.perday), whatever the sim's unit
+                value.value = value.value*factor
+            else:
+                self.pars[par] = value*factor
+            scale *= factor
+        errormsg = f'set_R0() of "{self.name}" did not reach R0 = {R0} by scaling "{par}" in {max_iter} tries (R0 is {current})'
+        raise RuntimeError(errormsg)
 
     def _ngm(self, engine, what, y=None, note=True):
         """

@@ -5,6 +5,8 @@ Test calibration
 #%% Imports and settings
 import starsim as ss
 import starsim.internals.fitting
+import os
+import tempfile
 import numpy as np
 import pandas as pd
 import sciris as sc
@@ -259,6 +261,26 @@ def test_smc():
     with pytest.warns(ss.errors.NotConverged):
         short = sim.fit(method='smc', samples=50, workers=1, max_runs=200)
     assert not short.converged and short.diagnostics.beta < 1
+    with tempfile.TemporaryDirectory() as folder: # Stopped by max_runs= with storage=, and resumed: the same as the fit straight through
+        storage = os.path.join(folder, 'smc.obj')
+        with pytest.warns(ss.errors.NotConverged):
+            sim.fit(method='smc', samples=200, max_moves=4, workers=1, max_runs=700, storage=storage)
+        resumed = sim.fit(method='smc', samples=200, max_moves=4, workers=1, storage=storage)
+    assert np.array_equal(resumed.samples.beta, fit.samples.beta) and resumed.diagnostics.log_evidence == fit.diagnostics.log_evidence
+    with pytest.warns(ss.errors.NotConverged, match='max_time'): # And by max_time=
+        short = sim.fit(method='smc', samples=50, workers=1, max_time=0)
+    assert not short.converged and short.diagnostics.beta < 1
+
+    # A prior that is not a product of one per parameter, by a penalty (here, ruling out beta > 0.4): the posterior and evidence under the prior it makes, uniform on [0.1, 0.4]
+    keep = grid <= 0.4
+    cdf = np.cumsum(np.exp(loglik[keep] - loglik.max()))
+    lo, hi = np.interp([0.025, 0.975], cdf/cdf[-1], grid[keep])
+    log_evidence = spsp.logsumexp(loglik[keep]) + np.log(grid[1] - grid[0]) - np.log(0.3)
+    fit = sim.fit(method='smc', samples=200, max_moves=4, workers=1, penalty=lambda pars: np.inf if pars['beta'] > 0.4 else 0)
+    t = fit.table
+    assert fit.samples.beta.max() <= 0.4
+    assert abs(t.lower[0] - lo) < 0.003 and abs(t.upper[0] - hi) < 0.003, (t.lower[0], t.upper[0], lo, hi)
+    assert abs(fit.diagnostics.log_evidence - log_evidence) < 0.5, (fit.diagnostics.log_evidence, log_evidence)
 
     # It needs a likelihood
     with pytest.raises(ValueError):

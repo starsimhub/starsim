@@ -279,7 +279,7 @@ The UN's rates are net, so emigrants are chosen at random. For movement between 
 
 ### Aging
 
-People age if the model has births or deaths (or with `aging=True` in the sim). As agents, each person ages by their own age. In a compartmental model stratified by age, people move to the next age group *at a rate*, one over the group's width (or, for a named population, set by its age pyramid), as most compartmental models do. This spreads each cohort's ages: some children leave a 0-4 group in their first year, so over many years wide groups move people into the older groups too early (in one test, three groups gave 50% more deaths after 20 years than agents).
+People age if the model has births or deaths (or with `aging=True` in the sim). As agents, each person ages by their own age. In a compartmental model stratified by age, people move to the next age group *at a rate*, one over the group's width (or, for a named population, set by its age pyramid), as most compartmental models do. This spreads each cohort's ages: some children leave a 0-4 group in their first year, so over many years wide groups move people into the older groups too early (in one test, three groups gave 50% more deaths after 20 years than agents). Newborns go into the youngest group; for an ageing rate of your own (e.g. from data by year), see [Moving between groups](building_stratification.qmd#moving-between-groups).
 
 For precision, use groups of mixed widths: narrow where rates change quickly with age (the young, often), and wide where they don't. Groups of a few months for infants and wider ones for adults are close to agents at little cost:
 

@@ -164,6 +164,16 @@ def test_solver_table():
                 assert abs(got[key] - expected) <= allowed*expected, f'{name} under {solver}: {key} is {got[key]:n}, against {expected:n}'
 
 
+def test_fractional_delay():
+    sc.heading('A fixed delay that is not a whole number of steps keeps its mean, and R0 with it (#1651)')
+    for dur in [0.5, 1.5]: # R0 = 2, below a step and between two
+        S, I, R = ss.states('S I R')
+        dis = ss.Disease(S >> I @ ss.perday(2/dur)*I, I >> R @ ss.constant(ss.days(dur)), init_n=dict(I=20), name='sir')
+        sim = ss.Sim(dis, solver='ode', total_pop=10_000, unit='day', stop=200, **kw).init()
+        assert np.isclose(sim.diseases.sir.R0(), 2)
+        assert abs(sim.run().results.sir.R[-1]/10_000 - 0.7968) < 0.01 # The final size of R0 = 2
+
+
 if __name__ == '__main__':
     for name,test in list(globals().items()):
         if name.startswith('test_'):

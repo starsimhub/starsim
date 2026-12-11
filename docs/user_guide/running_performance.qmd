@@ -256,6 +256,8 @@ Making sims in parallel copies each one back to the main process, which takes ti
 
 Starsim sets NumPy's linear algebra library (BLAS) to one thread when imported; for large matrix calculations of your own, `ss.options.blas_threads` gives it more (see [Command line and options](running_cli.qmd#options)).
 
+The workers of `ss.parallel()` and of `sim.fit()` each use one thread. So do the workers of a pool of your own (Python's `multiprocessing` or `concurrent.futures`, or `sc.parallelize()`) for a compartmental sim or one of fewer than 200,000 agents, since BLAS has one thread and Starsim starts none for them, so there is no need to set `OMP_NUM_THREADS` and the like. For larger agent-based sims, each worker would share its passes over the agents between as many threads as there are cores, so set `ss.options.threads = 1` before starting the pool (or `STARSIM_THREADS=1` in the environment).
+
 ## On a cluster
 
 ### With Dask

@@ -165,9 +165,7 @@ class Expr:
             return BinOp('*', -1, inputs[0])
         elif name == 'clip':
             return as_expr(inputs[0]).clip(*inputs[1:])
-        elif name in Func.names:
-            return Func(name, *inputs)
-        return NotImplemented
+        return Func(name, *inputs) # Or a TypeError naming the functions a rate can use
 
     def clip(self, min=None, max=None, out=None):
         """
@@ -359,10 +357,18 @@ class par(Nameable, Expr):
 
     @value.setter
     def value(self, value):
-        """ A new value; one written in terms of this parameter (`sir.pars.beta = sir.pars.beta*2`) is in terms of its current value; a bare number in place of a typed value keeps its unit (`unit_of`), whatever the sim's `unit=` (see `ss.solvers.build.bare_units()`) """
+        """
+        A new value; one written in terms of this parameter (`sir.pars.beta = sir.pars.beta*2`) is in terms of its current value. A bare
+        number in place of a typed value keeps its unit (`unit_of`), whatever the sim's `unit=` (see `ss.solvers.build.bare_units()`); once
+        the model is built, it is in the sim's unit, as code reads the value (see `run_value()`), so the value read can be set back
+        """
         if isinstance(value, Expr) and any(node is self for node in nodes(value)):
             value = folded(substitute(value, {id(self):par.inline(self.value)}))
         old = self.__dict__.get('_value')
+        module = self.__dict__.get('module') # Not yet set while it is made
+        sim = getattr(module, 'sim', None)
+        if sc.isnumber(value) and isinstance(old, ss.TimePar) and has_values(sim) and sim.unit_base is not None: # E.g. 219 for sir.pars.beta*2 in a sim in years, when beta is ss.perday(0.3)
+            value = old.to(sim.unit_base).replace(value).to(type(old))
         if not sc.isnumber(value):
             self.__dict__.pop('unit_of', None)
         elif isinstance(old, ss.TimePar):
@@ -370,6 +376,8 @@ class par(Nameable, Expr):
         elif isinstance(old, ss.Dist) and isinstance(first := next(iter(old.pars.values()), None), ss.Duration): # E.g. a lognormal duration: a bare number is its duration, in its unit
             self.__dict__['unit_of'] = type(first)
         self.__dict__['_value'] = value
+        if (cache := getattr(getattr(module, 'engine', None), 'cache', None)) is not None: # Values worked out from the old one, read again
+            cache.clear()
 
     @property
     def raw(self):
@@ -400,6 +408,7 @@ class par(Nameable, Expr):
 def value_str(val):
     """ String representation of a parameter value """
     if isinstance(val, float): return f'{val:n}'
+    elif isinstance(val, ss.timeseries): return ss.internals.display.timeseries_str(val) # In a line, however many values it has
     elif isinstance(val, ss.internals.parameters.TimeValue): return repr(val)
     elif callable(val) and not isinstance(val, ss.Dist): return getattr(val, '__name__', 'function').replace('<lambda>', 'a lambda function')
     elif isinstance(val, ss.TimePar): return repr(val)
@@ -408,12 +417,14 @@ def value_str(val):
 
 
 def rounded(v):
-    """ Numbers to six significant figures, in a list or a dict as given, as `value_str()` shows the values of an `ss.by` """
+    """ As text, numbers to six significant figures and time series in a line (see `value_str()`), in a list or a dict as given, as `value_str()` shows the values of an `ss.by` """
     if isinstance(v, dict):
-        return {k:rounded(x) for k,x in v.items()}
+        return '{' + ', '.join(f'{k!r}: {rounded(x)}' for k,x in v.items()) + '}'
     elif isinstance(v, (list, tuple, np.ndarray)):
-        return [rounded(x) for x in v]
-    return float(f'{v:.6g}') if isinstance(v, (float, np.floating)) else v
+        return '[' + ', '.join(rounded(x) for x in v) + ']'
+    elif isinstance(v, (float, np.floating)):
+        return repr(float(f'{v:.6g}'))
+    return value_str(v) if isinstance(v, ss.timeseries) else repr(v)
 
 
 def is_one(expr):
@@ -599,11 +610,35 @@ class Func(Expr):
 
     It exists so that NumPy functions keep working on expressions.
     """
-    names = dict(exp=1, log=1, sqrt=1, absolute=1, sin=1, cos=1, expit=1, minimum=2, maximum=2, less=2, less_equal=2, greater=2, greater_equal=2, latch=2) # The functions, and how many arguments each takes (expit is SciPy's, from scipy.special; latch(on, off) is 1 from when `on` holds until `off` does, made from a modifier's until=: see ss.solvers.Compartmental.inline_modifiers())
+    lowered = dict( # The functions written with those every backend has (in `names`), so every solver has them too; each is shown as itself, e.g. heaviside(x, 1) (expit is SciPy's, from scipy.special)
+        expit = lambda x: 1/(1 + np.exp(-x)),
+        heaviside = lambda x, h: Func('greater', x, 0) + h*(Func('greater_equal', x, 0) - Func('greater', x, 0)),
+        sign = lambda x: Func('greater', x, 0) - Func('less', x, 0),
+        tanh = lambda x: 2/(1 + np.exp(-2*x)) - 1,
+        sinh = lambda x: (np.exp(x) - np.exp(-x))/2,
+        cosh = lambda x: (np.exp(x) + np.exp(-x))/2,
+        tan = lambda x: np.sin(x)/np.cos(x),
+        exp2 = lambda x: 2**x,
+        expm1 = lambda x: np.exp(x) - 1,
+        log2 = lambda x: np.log(x)/np.log(2),
+        log10 = lambda x: np.log(x)/np.log(10),
+        log1p = lambda x: np.log(1 + x),
+        square = lambda x: x*x,
+        reciprocal = lambda x: 1/x,
+        fabs = lambda x: np.absolute(x),
+        fmin = lambda x, y: np.minimum(x, y),
+        fmax = lambda x, y: np.maximum(x, y),
+        hypot = lambda x, y: np.sqrt(x*x + y*y),
+        float_power = lambda x, y: x**y,
+    )
+    names = dict(exp=1, log=1, sqrt=1, absolute=1, sin=1, cos=1, minimum=2, maximum=2, less=2, less_equal=2, greater=2, greater_equal=2, latch=2) | {k:f.__code__.co_argcount for k,f in lowered.items()} # The functions, and how many arguments each takes (latch(on, off) is 1 from when `on` holds until `off` does, made from a modifier's until=: see ss.solvers.Compartmental.inline_modifiers())
 
     def __init__(self, name, *args):
-        if self.names.get(name) != len(args):
+        if name not in self.names:
             errormsg = f'np.{name}() cannot be used in a rate; the functions that can are {sc.strjoin(f"np.{k}()" for k in self.names if k not in ["expit", "latch"])}, np.clip(), and SciPy\'s expit()'
+            raise TypeError(errormsg)
+        if self.names[name] != len(args):
+            errormsg = f'np.{name}() takes {self.names[name]} argument{"s" if self.names[name] != 1 else ""} in a rate, not {len(args)}'
             raise TypeError(errormsg)
         self.name = name
         self.args = [as_expr(arg) for arg in args]
@@ -612,6 +647,14 @@ class Func(Expr):
     @property
     def leaves(self):
         return [leaf for arg in self.args for leaf in arg.leaves]
+
+    def lower(self):
+        """ The function written with those every backend has (see `lowered`), made once; or itself if it is one of them """
+        if self.name not in self.lowered:
+            return self
+        if '_lower' not in self.__dict__:
+            self._lower = self.lowered[self.name](*self.args)
+        return self._lower
 
 
 class HeldFrac(Shared, Expr):
@@ -1178,12 +1221,12 @@ def evaluate(expr, ctx):
     if isinstance(expr, BinOp):
         a, b = evaluate(expr.a, ctx), evaluate(expr.b, ctx)
         return divide(a, b, getattr(ctx, 'xp', np)) if expr.op == '/' else arith[expr.op](a, b)
+    elif isinstance(expr, Func) and expr.name in Func.lowered: # E.g. expit(x), as 1/(1 + exp(-x)), as every backend works it out
+        return evaluate(expr.lower(), ctx)
     elif isinstance(expr, Func):
         xp = getattr(ctx, 'xp', np) # A context can give another NumPy, e.g. jax.numpy
         args = [evaluate(arg, ctx) for arg in expr.args]
-        if expr.name == 'expit': # The logistic function, 1/(1 + exp(-x)), which NumPy does not have
-            return 1/(1 + xp.exp(-args[0]))
-        elif expr.name == 'latch': # Whether it is on: from the engine, which remembers it
+        if expr.name == 'latch': # Whether it is on: from the engine, which remembers it
             return ctx.latch(expr, *args)
         return 1.0*getattr(xp, expr.name)(*args) # A comparison is 1 or 0
     elif isinstance(expr, (Prop, ss.internals.conditions.Cond)): # A condition is 1 or 0 for each person, as in a rate: its leaves are evaluated as who= evaluates them (see ss.internals.conditions.Selector.leaf())

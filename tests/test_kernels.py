@@ -103,7 +103,9 @@ def test_seasonal_steps():
         S, I, R = ss.states('S I R')
         sir = ss.Disease(infection=ss.Transition(S, I, rate=beta * I), recovery=ss.Transition(I, R, rate=ss.perday(0.25)), init_n=dict(I=100), name='sir')
         return ss.Sim(sir, unit='day', start='2020-01-01', stop='2020-02-15', total_pop=1e6, **kw)
-    assert np.allclose(sim().run(until='2020-02-15').results.sir.I, sim().run().results.sir.I, rtol=1e-9)
+    stepped = sim()
+    stepped.run_one_step() # And a step at a time from then on
+    assert np.allclose(stepped.run().results.sir.I, sim().run().results.sir.I, rtol=1e-9)
     return
 
 

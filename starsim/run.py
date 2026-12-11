@@ -1298,13 +1298,8 @@ class RestartedSims(ByScenario, cabc.Sequence):
 
 
 def base_values(sim, keys):
-    """ The values of the parameters named in `keys` that the sim was built with, which each set of values of `restart_runs()` starts from; or None if one can't be found this way (e.g. a value for one level) """
-    if not keys:
-        return {}
-    try:
-        found = ss.internals.gradients.find_pars(sim, keys)
-    except ValueError:
-        return None
+    """ The values of the parameters named in `keys` that the sim was built with, which each set of values of `restart_runs()` starts from (a name the sim doesn't have is left to `sim.restart()` to refuse) """
+    found = ss.internals.gradients.declared_pars(sim, lambda mod, name, p: name in keys or f'{mod.name}.{name}' in keys)
     return {key:sc.dcp(p.raw) for key,p in found.items()}
 
 
@@ -1347,8 +1342,6 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None):
     sets = [None if p is None else {k:v for k,v in p.items() if k != 'rand_seed'} or None for p in sets] # A seed given is the seed of its runs, not a parameter
     keys = sorted({key for p in sets if p is not None for key in p})
     bases = [base_values(sim, keys) for sim in runners] # Each set starts from the values the sim was built with, not from the set before
-    if any(base is None for base in bases):
-        return None
     sets = [[sc.mergedicts(base, p) or None for p in sets] for base in bases]
     values = sc.ddict(list)
     groups = sc.ddict(list) # By the model's own groups (see ss.results.fold_deliveries())

@@ -119,7 +119,7 @@ modeling = '''
     Sim MultiSim parallel demo
     People population
     Disease SIR SIS SEIR State states pars par Transition move birth death lifetable immigration emigration migration outcome
-    on attr mother ref transfer levels by timeseries seasonal Strains immunity
+    on attr mother ref transfer levels by timeseries seasonal now Strains immunity
     RandomNet DegreeNet SexualNet PrenatalNet PostnatalNet BreastfeedingNet MixingPool contacts
     Births Deaths Pregnancy preterm
     Event Delivery at_age capacity vaccinate screen treat Vaccine Diagnostic Treatment boxcar modify infection_log

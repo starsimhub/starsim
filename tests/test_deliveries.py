@@ -265,13 +265,15 @@ def test_age_and_birth():
             sir.stratify(age=strata)
         mcv1 = ss.vaccinate(efficacy=0.85, who=ss.at_age(ss.months(9)), coverage=0.8, name='mcv1') # On aging into the group that starts at 9 months
         bcg = ss.vaccinate(efficacy=0.5, when='sir.births', coverage=0.6, name='bcg') # A transition by its path
-        return ss.Sim(sir, interventions=[mcv1, bcg], start=2000, stop=2004, dt=ss.weeks(1), solver=solver, total_pop=20_000, verbose=0, rand_seed=2, **kwargs)
+        hepb = ss.vaccinate(efficacy=0.5, who=ss.at_age(0), coverage=0.6, name='hepb') # At birth: newborns, on their first step
+        return ss.Sim(sir, interventions=[bcg, mcv1, hepb], start=2000, stop=2004, dt=ss.weeks(1), solver=solver, total_pop=20_000, verbose=0, rand_seed=2, **kwargs)
     sims = {solver:make(solver, **(dict(n_agents=20_000) if solver == 'abm' else {})).run() for solver in ['ode', 'abm']}
-    for key in ['mcv1', 'bcg']:
+    for key in ['mcv1', 'bcg', 'hepb']:
         ode, abm = [sim.results[key].delivered.sum() for sim in sims.values()]
         assert np.isclose(ode, abm, rtol=0.1), f'{key}: {ode:n} as compartments, {abm:n} as agents'
     for sim in sims.values(): # At birth: the share of the newborns
-        assert np.isclose(sim.results.bcg.delivered.sum(), 0.6*sim.results.sir.births.sum(), rtol=0.1)
+        for key in ['bcg', 'hepb']:
+            assert np.isclose(sim.results[key].delivered.sum(), 0.6*sim.results.sir.births.sum(), rtol=0.1), key
     assert make('ode').init().interventions.mcv1.tabulated # As people reach an age: taken by the kernels, so it does not make the run stepped
     with pytest.raises(ss.CapabilityError): # at_age= never switches to agents: it needs an age group that starts at the age
         make('auto', strata=[0, 1, 5]).init()
@@ -330,6 +332,19 @@ def test_treat_in_kernels():
     return whole
 
 
+def test_triggered_stages():
+    sc.heading('Testing a treatment triggered by infection, with a staged infectious period: it cures those just infected (the first stages), as agents do')
+    def infected(solver, dur):
+        S, I, R = ss.states('S I R')
+        sir = ss.Disease(S, I, R, infection=S >> I @ ss.perday(2.5/8)*I, recovery=I >> R @ dur, init=dict(I=0.001), name='sir')
+        tx = ss.treat(cure=1.0, when=sir.infection, coverage=0.5, name='tx')
+        sim = ss.Sim(sir, interventions=tx, dur=ss.days(365), dt=ss.days(1), solver=solver, total_pop=50_000, verbose=0, rand_seed=1).run()
+        return sim.results.sir.infection.sum()/50_000
+    for solver,dur in [('ode', ss.gamma(mean=ss.days(8), std=ss.days(2))), ('binomial', ss.constant(ss.days(8)))]: # Curing from every stage, it was about 0.7
+        assert np.isclose(infected(solver, dur), infected(solver, ss.days(8)), rtol=0.1), solver
+    return
+
+
 def test_whole_and_stepped():
     sc.heading('Testing deliveries in stochastic compartments: n= moves exactly that many, and a run taken a step at a time is the same as a whole one')
     for solver in ['binomial', 'gillespie']:
@@ -357,11 +372,14 @@ def test_whole_and_stepped():
             sir = ss.Disease(S >> I @ 0.5*I, I >> R @ ss.days(7), init=dict(I=0.01), name='sir')
             return ss.Sim(sir, solver=solver, total_pop=20_000, dur=ss.days(60), rand_seed=3, verbose=0, interventions=ss.vaccinate(efficacy=0.9, coverage=0.3, when=ss.days(10), name='vx'))
         whole = make().run()
-        split = make()
-        split.run(until=ss.days(40))
-        split.run()
-        for mod,key in [('sir', 'infection'), ('vx', 'delivered')]:
-            assert np.array_equal(whole.results[mod][key].values, split.results[mod][key].values), f'{solver}: {mod}.{key}'
+        for stepped in [False, True]: # Paused and taken on by the kernels, or a step at a time
+            split = make()
+            if stepped:
+                split.run_one_step()
+            split.run(until=ss.days(40))
+            split.run()
+            for mod,key in [('sir', 'infection'), ('vx', 'delivered')]:
+                assert np.array_equal(whole.results[mod][key].values, split.results[mod][key].values), f'{solver}, stepped={stepped}: {mod}.{key}'
 
     vx = lambda: ss.vaccinate(efficacy=0.85, who=ss.at_age(ss.years(1)), coverage=0.8, name='vx')
     def make(ivs=None): # With aging by cohort, which a stepped run takes before the interventions, as the kernels do
@@ -370,6 +388,7 @@ def test_whole_and_stepped():
         return ss.Sim(sir, interventions=ivs or vx(), start=2000, stop=2010, dt=ss.years(1), solver='ode', total_pop=1000, aging='cohort', verbose=0)
     whole = make().run()
     split = make()
+    split.run_one_step() # A step at a time
     split.run(until=2005)
     split.run()
     assert np.array_equal(whole.results.vx.delivered.values, split.results.vx.delivered.values)
@@ -384,6 +403,7 @@ def test_whole_and_stepped():
         return ss.Sim(sir, interventions=[first, second, sia], start=2000, stop=2004, dt=ss.weeks(1), solver='binomial', total_pop=10_000, verbose=0)
     whole = program().run()
     split = program()
+    split.run_one_step() # A step at a time
     split.run(until=2002)
     split.run()
     dims = [s.name for s in whole.groups.strats if s.owner]

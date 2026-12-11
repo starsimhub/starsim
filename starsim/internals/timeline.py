@@ -580,7 +580,7 @@ class Timeline:
         years = self.yearvec[-1] - self.yearvec[0] if len(self.yearvec) else 0
         if max_years and years > max_years and (sim is None or self is getattr(sim, 't', None)): # The sim's own run, not each module's
             warnmsg = f'start={self.start!r} and stop={self.stop!r} give a run of {years:,.0f} years, which is probably not what was meant (a stop meant as a year, or a time in another unit?). '
-            warnmsg += 'Set ss.options.max_years = 0 to turn off this warning.'
+            warnmsg += 'If it is meant to be this long (e.g. a burn-in), turn off this warning for this sim with "with ss.options.context(max_years=0): sim.init()", or for every sim with ss.options.max_years = 0.'
             ss.warn(warnmsg)
 
         # Check that the vectors built are the same length (the others are made from yearvec)

@@ -4,6 +4,7 @@ Run tests of disease models
 
 # %% Imports and settings
 import pytest
+from unittest import mock
 import sciris as sc
 import numpy as np
 import starsim as ss
@@ -95,6 +96,13 @@ def test_sis():
     assert isinstance(ode.solver, ss.solvers.ode) and np.isclose(ode.results.sis.prevalence[-1], 0.6, atol=0.01) # Endemic at 1 - 1/R0
     rt = ode.diseases.sis.Rt()
     assert np.isclose(rt[0], 2.5, rtol=0.01) and np.isclose(rt[-1], 1, atol=0.01) # R0 at the start, 1 at the endemic state
+    year = ss.Sim(ss.SIS(beta=ss.perday(0.01)), unit='year', verbose=0).init().diseases.sis # A rate per day in a sim in years keeps its unit
+    year.set_R0(4)
+    assert np.isclose(year.R0(), 4) and isinstance(year.pars.beta.raw, ss.perday)
+    before = year.pars.beta*1 # Per year, the sim's unit, as code reads it
+    year.pars.beta = year.pars.beta*2 # And set back as that
+    assert np.isclose(year.R0(), 8) and isinstance(year.pars.beta.raw, ss.perday)
+    assert np.isclose(year.pars.beta*1, 2*before), 'Expected the value set to be read back, not one cached from before'
     sis = ss.SIS(beta=ss.peryear(0.5), dur_inf=ss.years(5))
     cut = lambda: ss.modify(sis.pars.beta, multiply=0.3, start=0, stop=1)
     assert np.isclose(ss.Sim(sis, interventions=cut(), stop=10).init().diseases.sis.R0(), 2.5) # An intervention from the start is left out of R0, but a connector is part of the model
@@ -534,6 +542,20 @@ def test_rel_dists():
 
 
 @sc.timer()
+def test_R0_staged_groups():
+    sc.heading('R0() of a model with Erlang stages and many age groups works out the rates of infection once for each state and group, not each compartment (#1641)')
+    S, E, I, R = ss.states('S E I R')
+    gamma = lambda mean: ss.gamma(mean=ss.days(mean), std=ss.days(1.5))
+    seir = ss.Disease(S >> E @ ss.perday(0.2)*I, E >> I @ gamma(6), I >> R @ gamma(8), init=dict(I=0.001), name='seir')
+    seir.stratify(age={a:1/18 for a in range(0, 90, 5)})
+    sim = ss.Sim(seir, solver='ode', unit='day', stop=365, aging=True, verbose=0).init()
+    with mock.patch.object(ss.solvers.Compartmental, 'flow_base', autospec=True, side_effect=ss.solvers.Compartmental.flow_base) as calls:
+        assert np.isclose(sim.diseases.seir.R0(), 1.6)
+    assert calls.call_count < len(sim.diseases.seir.engine.comps)*18 # Each perturbation evaluates the rates
+    return
+
+
+@sc.timer()
 def test_coded_strains_checks():
     sc.heading('A disease written as code with no networks is an error, not silence; strains are only for a declared disease')
     with pytest.raises(ValueError, match='no one'):
@@ -561,4 +583,5 @@ if __name__ == '__main__':
     test_derived_results()
     test_declared_transmit()
     test_rel_dists()
+    test_R0_staged_groups()
     test_coded_strains_checks()

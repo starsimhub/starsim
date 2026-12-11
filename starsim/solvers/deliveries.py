@@ -367,6 +367,17 @@ def carry_moved(owner, outcome, eng, before):
     return
 
 
+def just_moved(delivery):
+    """ Whether a delivery reaches only the people a transition or a move between states just moved: triggered by such events, or by the events of deliveries that are """
+    leaves = ss.internals.conditions.event_leaves(delivery._trigger)
+    for leaf in leaves:
+        if leaf.op == 'event': # Of a delivery or a product
+            owner = delivery._selector.module(ss.internals.conditions.modname(leaf.args[0]))
+            if not isinstance(owner, ss.Event) or owner is delivery or not just_moved(owner):
+                return False
+    return bool(leaves)
+
+
 def water_fill(amount, n, keys):
     """
     Take `n` people from cells holding `amount` each: whole cells in the order of their keys (lowest first, the first key before the second), and pro rata within a tie
@@ -543,6 +554,20 @@ class CompartmentalDelivery(sc.prettyobj):
 
     #%% Choosing
 
+    def receive(self, sel, all_now):
+        """
+        Offer it to the people who arrived (see `ss.Event._receive()`). The people a transition (or a move between states) just moved,
+        and those of a delivery triggered by such an event, have been in their state least, so they are taken from where people
+        enter it first, as agents are the very people (see `ss.solvers.Compartmental.tiers()`), unless everyone eligible arrives now
+        """
+        eng = self.eng
+        eng.newest = not all_now and just_moved(self.delivery)
+        try:
+            self.delivery._receive(sel)
+        finally:
+            eng.newest = False
+        return
+
     def reach(self, sel, p):
         """ Those reached of the people selected, each with chance `p`: that fraction of them, or, where the solver keeps whole numbers, whole people drawn from them (a selection that is whole already is not drawn again) """
         p = np.clip(p, 0, 1)
@@ -674,8 +699,9 @@ class CompartmentalDelivery(sc.prettyobj):
         if home.integer: # Exactly the whole people reached
             given = home.whole_moves(chosen, home.selector.states)
             C = np.array([given[c] for c in rows])
-        else:
-            C = home.y[rows]*np.clip(chosen[state_of], 0, 1) # The people chosen, by compartment and group
+        else: # The people chosen, by compartment and group
+            fracs = {c:f for s,name in enumerate(home.selector.states) for c,f in home.comp_fracs(name, np.clip(chosen[s], 0, 1), home.y).items()}
+            C = np.array([home.y[c]*fracs[c] for c in rows])
         U = C.copy() # Of them, those in no source of any disease's moves so far
         cur = home
         parts = []

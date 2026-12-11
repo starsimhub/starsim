@@ -257,7 +257,7 @@ def compile(check=False, verbose=True):
             with part('starsim.solvers.numba.compartmental.run'):
                 make().run() # A whole run, in one call: run(), which has every solver's code
             with part('starsim.solvers.numba.compartmental.one_step'):
-                make().run(until=1) # A run taken a step at a time: one_step()
+                make().run_one_step() # A run taken a step at a time: one_step()
             sim = make().init()
             engine = sim.diseases[0].engine
             engine.init_program()

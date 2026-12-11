@@ -289,6 +289,7 @@ def test_compartmental():
             same(lambda s: models.towns(stop=30, **how(solver), branching=True, rand_seed=s), compiled, seeds=[0])
         def stepped(seed):
             sim = models.seir(solver='binomial', rand_seed=seed)
+            sim.run_one_step() # And a step at a time from then on
             sim.run(until=50)
             return sim
         same(stepped, compiled, seeds=[0])

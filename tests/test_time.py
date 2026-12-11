@@ -137,8 +137,9 @@ def test_arithmetic():
                 assert np.isclose(out, expected), f'{row} gave {out}, not {expected}'
     ts = ss.timeseries({'2020-01-01': 1.0, '2020-03-01': 0.5})
     assert isinstance(r(0.1) * ts, ss.internals.expressions.Expr) # A rate times a time series is a rate that varies in time
-    out = ss.peryear(ts) # A time series in a type is one of values of that type
-    assert isinstance(out, ss.timeseries) and [type(v) for v in out.values] == [ss.peryear]*2
+    out = ss.peryear(ts) # A time series in a type is one of values of that type, held as one array of them
+    assert isinstance(out, ss.timeseries) and [type(v) for v in out.values] == [ss.peryear]*2 and isinstance(out.values, ss.peryear)
+    assert 'timeseries(10 values' in ss.internals.expressions.value_str(ss.timeseries(np.arange(2000, 2010), np.ones(10))) # In a line, however many values it has (as in describe())
 
     # The slot is checked: a rate times a duration, or a duration, is not a rate, and a rate is not a dwell time
     S, I, R = ss.states('S I R')
@@ -356,6 +357,30 @@ def test_schedule():
 
 
 @sc.timer()
+def test_now():
+    """ ss.now, the time in a rate, is the same as a linear time series of the time, under each solver; NumPy functions of it in a rate """
+    year = ss.timeseries([2000, 2010], [2000, 2010], interpolation='linear')
+    def make(t, solver):
+        S, I = ss.states(2)
+        beta = 0.3*0.5**((t - 2000)/5)*(1 + np.tanh(t - 2005)) + 0.1*np.heaviside(t - 2003, 1)
+        sis = ss.Disease(infection=S >> I @ beta*I.frac, recovery=I >> S @ ss.peryear(0.2), init_prev=0.1, name='sis')
+        return ss.Sim(sis, start=2000, stop=2010, dt=0.25, solver=solver, n_agents=500, total_pop=1e4, rand_seed=2, verbose=0).run()
+    for solver in ['ode', 'binomial', 'abm']:
+        assert np.array_equal(make(ss.now, solver).results.sis.prevalence, make(year, solver).results.sis.prevalence)
+    assert 'heaviside(now - 2003, 1)' in str(make(ss.now, 'ode').diseases.sis.infection.rate)
+
+    # With no calendar, the time in the sim's unit from 0
+    S, I = ss.states(2)
+    sis = ss.Disease(infection=S >> I @ 0.3*np.exp(-ss.now/30)*I.frac, recovery=I >> S @ 0.1, init_prev=0.1, name='sis')
+    sim = ss.Sim(sis, start=0, stop=60, dt=1, unit='day', verbose=0).init()
+    assert np.allclose(ss.now.series(sim.t.yearvec, sim, None), np.arange(61))
+
+    # A NumPy function a rate cannot use says which it can
+    with pytest.raises(TypeError, match='heaviside'):
+        np.arctan(ss.now)
+    return
+
+
 def test_time_regressions():
     sc.heading('Testing fixed bugs in time, dates, and timelines')
     # A sim with no calendar has its times as numbers, not dates in the year 10 AD, and they can be added to
@@ -399,5 +424,6 @@ if __name__ == '__main__':
     test_timeline()
     test_sim_times()
     test_schedule()
+    test_now()
     test_time_regressions()
     T.toc()

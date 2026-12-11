@@ -105,7 +105,8 @@ class Intervention(ss.Module):
         reaching = None
         if isinstance(who, at_age): # Those who reached the age on this step (in the step before it, as their age now is at most a step past it)
             age = ss.years(who.age).value if isinstance(who.age, ss.TimePar) else who.age
-            reaching = (sim.people.age.raw >= age) & (sim.people.age.raw < age + sim.t.dt_year)
+            upper = age + sim.t.dt_year if age else 1.5*sim.t.dt_year # Newborns, a step old on their first step, reach age 0 then (to the nearest step)
+            reaching = (sim.people.age.raw >= age) & (sim.people.age.raw < upper)
             who = who.who
             if who is None:
                 return ss.uids(np.flatnonzero(reaching & alive))
@@ -169,10 +170,10 @@ class at_age:
     """
     Who an event reaches: people as they reach an age, as its `who=`; e.g. `ss.vaccinate(who=ss.at_age(ss.months(9)))`
 
-    Each person is reached once, at the first step on which they are that age or older; not those already past it when the
-    event starts, nor (as agents) those who arrive past it later, e.g. immigrants. As compartments, people reach it by aging into
-    the age group it starts, so the sim needs age groups with an edge at the age (an error otherwise). Join it to other
-    conditions with `&`, e.g. `ss.at_age(ss.years(9)) & ss.person.female`.
+    Each person is reached once, at the first step on which they are that age or older (newborns reach `ss.at_age(0)` on
+    their first step); not those already past it when the event starts, nor (as agents) those who arrive past it later, e.g.
+    immigrants. As compartments, people reach it by aging into the age group it starts, so the sim needs age groups with an
+    edge at the age (an error otherwise). Join it to other conditions with `&`, e.g. `ss.at_age(ss.years(9)) & ss.person.female`.
 
     Args:
         age (dur/float): the age (a bare number is in years)
@@ -1087,7 +1088,10 @@ class Event(ss.products.EventSource, Intervention):
             return
         if self._at_age is not None and self._remembers: # Only if it keeps who was offered it (not a rate among those eligible)
             self._skip_past()
-        self._receive(self._arrivals(all_now))
+        if self.in_compartments is not None: # Those a transition just moved are found where they are (see ss.solvers.CompartmentalDelivery.receive())
+            self.in_compartments.receive(self._arrivals(all_now), all_now)
+        else:
+            self._receive(self._arrivals(all_now))
         return
 
     def _arrivals(self, all_now=False):
@@ -1135,19 +1139,23 @@ class Event(ss.products.EventSource, Intervention):
         """
         For `at_age=`: the people already past the age are recorded as offered it, so only those who reach the age get it: on its
         first step, everyone past it (as agents, older by more than a step; in a compartmental run, everyone in an age group at or
-        above it); and as agents, on each step after, the agents who have arrived since (e.g. immigrants made by `people.grow()`)
+        above it); and as agents, on each step after, the agents who have arrived since past it (e.g. immigrants made by `people.grow()`).
+        Those who arrived have aged a step since, so they arrived past it if they are now older by a step and a half (to the nearest step):
+        not newborns, who arrive at age 0, so `ss.at_age(0)` reaches them on their first step, as in a compartmental run.
         """
         selector = self._selector
         if self.started and not selector.abm:
             return
         new = None
+        steps = 1.0*selector.abm # As agents, older by more than a step
         if self.started: # Only the agents who have arrived since its last step
             new = selector.nobody()
             new[self._seen:] = True
+            steps = 1.5
         self.started = True
         if selector.abm:
             self._seen = self.sim.people.uid.len_used
-        past = selector.select(ss.internals.conditions.Cond('people', 'age') >= self._age_years + self.t.dt_year*selector.abm)
+        past = selector.select(ss.internals.conditions.Cond('people', 'age') >= self._age_years + steps*self.t.dt_year)
         if new is not None:
             if not new.any():
                 return

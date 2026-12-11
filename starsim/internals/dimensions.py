@@ -140,6 +140,10 @@ class Strat:
             fractions = None
         self.fractions_given = fractions is not None or self.joint is not None
         if fractions is not None:
+            pars = [val for val in sc.tolist(fractions) if isinstance(val, ss.internals.expressions.Expr)]
+            if pars:
+                errormsg = f'the split of "{name}" is laid out when the sim is built, so it is numbers, not parameters ({pars[0]!r}); for another split, build the sim with it (e.g. from a function that makes the sim). To go on from where a run got to, pause it with sim.run(until=) and continue it'
+                raise TypeError(errormsg)
             fractions = np.array(fractions, dtype=float)
             if len(fractions) != self.n:
                 raise ValueError(f'the fractions of "{name}" have {len(fractions)} entries, but it has {self.n} levels ({sc.strjoin(self.labels)}).')

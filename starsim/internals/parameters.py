@@ -64,13 +64,13 @@ class Pars(sc.obj):
     def bind(self, module):
         """
         Bind the values that vary (`ss.timeseries`, `ss.seasonal`, `ss.by`) to the module, now and when set later, so that once its model is
-        built (from `init_post()` on), arithmetic on one (`self.pars.emergence * n`, `np.exp(-self.pars.k)`) is done on its value now (see `now()`), as for a
+        built (from `init_post()` on), arithmetic on one (`self.pars.emergence * n`, `np.exp(-self.pars.k)`) is done on its value now (see `value_now()`), as for a
         declared parameter (`ss.par`); before then, it builds an expression, as in a rate. One of typed values is typed now, as a typed value in the
         parameters is, so `self.pars.rate.to_prob()` works on either
         """
         self.setattribute('_module', module)
         for key,val in self.items():
-            bind(val, module, key)
+            dict.__setitem__(self, key, bind(val, module, key))
         return self
 
     def changed(self):
@@ -163,7 +163,7 @@ class Pars(sc.obj):
             self.update({key:value})
             return
         if self._module is not None: # E.g. a new time series set by an intervention
-            bind(value, self._module, key)
+            value = bind(value, self._module, key)
         return super().__setitem__(key, value)
 
     def __reduce_ex__(self, protocol):
@@ -395,16 +395,18 @@ def const_value(val):
 
 
 def bind(val, module, key):
-    """ Bind a value that varies (`ss.timeseries`, `ss.seasonal`, `ss.by`), or a parameter that its module's model does not use (e.g. one kept for its code), to the module whose parameter it is (see `Pars.bind()`) """
+    """ Bind a value that varies (`ss.timeseries`, `ss.seasonal`, `ss.by`), or a parameter that its module's model does not use (e.g. one kept for its code), to the module whose parameter it is (see `Pars.bind()`); returns the value to keep """
+    if val is now: # The one ss.now is shared by every model, so each module binds a copy of its own
+        val = Now()
     if isinstance(val, (TimeValue, by)):
         val.module = module
     elif isinstance(val, ss.par) and val.module is None:
         val.module = module
         val.name = val.name or key
-    return
+    return val
 
 
-def now(val):
+def value_now(val):
     """
     The value now of a value that varies, bound to a module (see `Pars.bind()`) whose sim is initialized; else None. If its values are
     typed (e.g. `ss.timeseries({2000: ss.peryear(0.1), 2010: ss.peryear(0.2)})`), it is typed (an `ss.peryear`), as a typed value in a
@@ -435,9 +437,9 @@ typed_attrs = {'to', 'to_dt', 'to_prob', 'to_events', 'value', 'rate', 'years', 
 
 
 def typed_attr(val, attr):
-    """ A typed value's own attribute (e.g. `.to_prob()`) of a value that varies, on its value now (see `now()`); for `__getattr__()` """
+    """ A typed value's own attribute (e.g. `.to_prob()`) of a value that varies, on its value now (see `value_now()`); for `__getattr__()` """
     if attr in typed_attrs:
-        out = now(val)
+        out = value_now(val)
         if isinstance(out, ss.TimePar):
             return getattr(out, attr)
     raise AttributeError(f"'{type(val).__name__}' object has no attribute '{attr}'")
@@ -501,7 +503,7 @@ class TimeValue:
 
     def _operand(self):
         """ What arithmetic is done on: its value now, in a module's parameters once the sim is initialized (see `Pars.bind()`), else itself, in an expression """
-        val = now(self)
+        val = value_now(self)
         return as_expr(self) if val is None else val
 
     # Arithmetic gives an expression, for a rate, e.g. 2 * ss.seasonal(...) or beta * ss.timeseries(...); or a value (see _operand())
@@ -626,8 +628,8 @@ class timeseries(TimeValue):
             if len(data) != len(values):
                 errormsg = f'ss.timeseries() was given {len(data)} times but {len(values)} values; give one value for each time'
                 raise ValueError(errormsg)
-            times, vals = as_numbers(data), as_numbers(values)
-            data = dict(zip(data, values)) if times is None or vals is None else None
+            times, vals = sc.ifelse(as_numbers(data), list(data)), values if isinstance(values, ss.TimePar) else as_numbers(values) # Numbers of one type (e.g. ss.peryear(array)) are kept as they are, as one array
+            data = dict(zip(data, values)) if vals is None else None
         if isinstance(data, str):
             data = sc.dataframe.read_csv(data) if data.endswith('.csv') else sc.dataframe.read_excel(data)
         if isinstance(data, pd.DataFrame) and data.shape[1] == 1: # e.g. read with index_col=0: the index is the times
@@ -643,7 +645,7 @@ class timeseries(TimeValue):
         self.values = vals.astype(float) if isinstance(vals, np.ndarray) else vals
         self.interpolation = interpolation
         self.period = period
-        self._years = None # The times as years, worked out for the sim it is used in
+        self._years = None # The times as years, worked out for the sim it is used in, held weakly: in an array of objects (e.g. an ss.by() table), which the garbage collector cannot see into, it would keep the sim alive
         return
 
     def __repr__(self):
@@ -651,7 +653,7 @@ class timeseries(TimeValue):
 
     @property
     def typed(self):
-        return [] if isinstance(self.values, np.ndarray) else self.values # Plain numbers are not typed
+        return [] if isinstance(self.values, np.ndarray) else [self.values] if isinstance(self.values, ss.TimePar) else self.values # Plain numbers are not typed
 
     def map(self, func):
         """
@@ -660,6 +662,8 @@ class timeseries(TimeValue):
         Args:
             func (func): the function, called on each value
         """
+        if isinstance(self.values, (np.ndarray, ss.TimePar)) and isinstance(func, type) and issubclass(func, ss.TimePar): # Numbers given a type, e.g. ss.peryear(ts): one array of that type, not a typed value for each time
+            return timeseries(self.times, func(sc.dcp(self.values)), interpolation=self.interpolation, period=self.period)
         return timeseries(dict(zip(self.times, [func(v) for v in self.values])), interpolation=self.interpolation, period=self.period)
 
     def years(self, sim):
@@ -669,11 +673,11 @@ class timeseries(TimeValue):
         Args:
             sim (`ss.Sim`): the sim
         """
-        if self._years is None or self._years[0] is not sim:
+        if self._years is None or self._years[0]() is not sim:
             key = self.times.astype(float).tobytes() if isinstance(self.times, np.ndarray) else None # Bare numbers, worked out once for each sim, since a model can have thousands of time series with the same times
             shared = shared_years.setdefault(sim, {})
             if key in shared:
-                self._years = (sim, shared[key])
+                self._years = (weakref.ref(sim), shared[key])
                 return shared[key]
             if isinstance(self.times, np.ndarray) and sim.t.calendar is None: # Bare numbers with no calendar: times in the sim's unit from 0, all at once
                 out = sim.t.unit(self.times.astype(float)).to('year').value
@@ -696,7 +700,7 @@ class timeseries(TimeValue):
                 ss.warn(f'ss.timeseries() has the bare time{"s" if len(early) > 1 else ""} {sc.strjoin(early)}, read as {"years" if len(early) > 1 else "the year"} {sc.strjoin(early)}, long before the sim starts ({sim.t.start}): {ss.internals.timeline.how_bare(sim.t)}')
             elif len(out) > 1 and (out[-1] < start or out[0] > stop) and any(sc.isnumber(time) for time in self.times): # Bare times all outside the run: the value is flat over it
                 ss.note(f'every time of an ss.timeseries ({self.times[0]} to {self.times[-1]}) is outside the run, so its value is the same throughout: {ss.internals.timeline.how_bare(sim.t)}', sim=sim)
-            self._years = (sim, np.array(out, dtype=float))
+            self._years = (weakref.ref(sim), np.array(out, dtype=float))
             if key is not None:
                 shared[key] = self._years[1]
         return self._years[1]
@@ -733,7 +737,7 @@ class timeseries(TimeValue):
             year (float): the year, as a decimal
             sim (`ss.Sim`): the sim
         """
-        vals = self.values if isinstance(self.values, np.ndarray) else [const_value(v) for v in self.values]
+        vals = self.values if isinstance(self.values, (np.ndarray, ss.TimePar)) else [const_value(v) for v in self.values]
         year, i, j, w = self.weights(year, sim)
         i, j, w = int(i), int(j), float(w)
         if w == 0: # At or outside the times given, or with interpolation='step'
@@ -742,7 +746,7 @@ class timeseries(TimeValue):
 
     def series(self, years, sim, convert):
         """ As `TimeValue.series()`, converting each value once rather than at each time """
-        if isinstance(self.values, np.ndarray): # Plain numbers: converted as one array
+        if isinstance(self.values, np.ndarray) or (isinstance(self.values, ss.TimePar) and not isinstance(self.values, ss.prob)): # Plain numbers, or numbers of one type: converted as one array
             vals = np.asarray(convert(self.values), dtype=float)
         else:
             vals = [const_value(v) for v in self.values]
@@ -751,6 +755,9 @@ class timeseries(TimeValue):
             vals = np.array([convert(v) for v in vals], dtype=float) # Converted once, rather than at each time
         year, i, j, w = self.weights(np.asarray(years, dtype=float), sim)
         return vals[i]*(1 - w) + vals[j]*w
+
+    def __getstate__(self): # The cached times belong to one sim
+        return self.__dict__ | dict(_years=None)
 
     def __deepcopy__(self, memo): # The cached times belong to one sim
         new = object.__new__(type(self))
@@ -855,3 +862,45 @@ class seasonal(TimeValue):
         if self.period is not None:
             out['period'] = ss.internals.display.quantity_json(self.period, 'dur', None)
         return dict(seasonal=out)
+
+
+class Now(TimeValue):
+    """
+    The time now, as a number, for a rate that is a function of time: `ss.now`
+
+    It is read as a bare time is (see `ss.timeseries`): in a sim with a calendar, the year as a decimal (2020.5 is the middle
+    of 2020); otherwise, the time in the sim's unit from 0. Like `ss.timeseries`, it is taken at each stage of an ODE step and
+    at the middle of a chain-binomial substep, and it can be used wherever a number can, with arithmetic and NumPy functions.
+
+    Examples:
+        ```python
+        beta = beta0 * frac**((ss.now - 1950)/69) # Falls by a factor of frac over 69 years
+        ramp = 1/(1 + np.exp((m - ss.now)/2)) # A logistic ramp, halfway at the year m
+        S, I = ss.states(2)
+        sis = ss.Disease(infection=S >> I @ beta*ramp*I, recovery=ss.Transition(I, S, dur=10), init_prev=0.01)
+        ```
+    """
+    def __repr__(self):
+        return 'now'
+
+    def at(self, year, sim):
+        """
+        The time at a year, as a number: the year itself in a sim with a calendar, else the time in the sim's unit
+
+        Args:
+            year (float/array): the year or years, as decimals (from 0 in a sim with no calendar)
+            sim (`ss.Sim`): the sim
+        """
+        if sim.t.calendar is not None:
+            return year
+        return year/sim.t.unit(1).to('year').value
+
+    def series(self, years, sim, convert):
+        """ As `TimeValue.series()`; the time is a number, so nothing is converted """
+        return np.asarray(self.at(np.asarray(years, dtype=float), sim), dtype=float)
+
+    def to_json(self):
+        return 'now'
+
+
+now = Now() # The time now, in a rate: see Now
