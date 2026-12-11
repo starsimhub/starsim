@@ -266,7 +266,7 @@ def test_age_and_birth():
         mcv1 = ss.vaccinate(efficacy=0.85, who=ss.at_age(ss.months(9)), coverage=0.8, name='mcv1') # On aging into the group that starts at 9 months
         bcg = ss.vaccinate(efficacy=0.5, when='sir.births', coverage=0.6, name='bcg') # A transition by its path
         hepb = ss.vaccinate(efficacy=0.5, who=ss.at_age(0), coverage=0.6, name='hepb') # At birth: newborns, on their first step
-        return ss.Sim(sir, interventions=[bcg, mcv1, hepb], start=2000, stop=2004, dt=ss.weeks(1), solver=solver, total_pop=20_000, verbose=0, rand_seed=2, **kwargs)
+        return ss.Sim(sir, interventions=[mcv1, bcg, hepb], start=2000, stop=2004, dt=ss.weeks(1), solver=solver, total_pop=20_000, verbose=0, rand_seed=2, **kwargs)
     sims = {solver:make(solver, **(dict(n_agents=20_000) if solver == 'abm' else {})).run() for solver in ['ode', 'abm']}
     for key in ['mcv1', 'bcg', 'hepb']:
         ode, abm = [sim.results[key].delivered.sum() for sim in sims.values()]
@@ -342,6 +342,8 @@ def test_triggered_stages():
         return sim.results.sir.infection.sum()/50_000
     for solver,dur in [('ode', ss.gamma(mean=ss.days(8), std=ss.days(2))), ('binomial', ss.constant(ss.days(8)))]: # Curing from every stage, it was about 0.7
         assert np.isclose(infected(solver, dur), infected(solver, ss.days(8)), rtol=0.1), solver
+    const = ss.constant(ss.days(8)) # As an ODE, cured as they arrive, so they never transmit (cured at the next step, it was 0.45 against 0.38)
+    assert np.isclose(infected('ode', const), infected('binomial', const), rtol=0.05)
     return
 
 

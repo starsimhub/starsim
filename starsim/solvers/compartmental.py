@@ -213,7 +213,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         self._smooth = None # Whether any value varies smoothly in time, once worked out: see smooth
         self.syncs = [] # Flows synchronized with another module's transitions: see init_syncs()
         self.cohort = None # Aging by cohort: see init_cohort()
-        self.step_parts = self.shifted = None # In a run taken a step at a time, the shifts before the deliveries and the deliveries (None if they are to be packed again), and the time point step_shifts() last took the deliveries at: see pre_shifts()
+        self.step_parts = None # In a run taken a step at a time, the shifts before the deliveries, then those of each delivery (None if they are to be packed again): see pre_shifts()
         self.branch_par = self.branch_vals = self.branch_key = None # The row of consts of each target and credit whose fraction varies in time, and their values at each step: see init_branches()
         self.foreign_pars = dict() # Counts of other diseases' states, as values worked out each step: see flatten_rates()
         self.latches = [] # The latches in the rates (a modifier's until=: see inline_modifiers()), and the row of the program's latch of each, by id (see flatten_rates())
@@ -906,7 +906,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         self.steady = self.last_values = self.step_rows = self.res_found = None
         self.rng = self.make_rng()
         self.kernel_rng = self.make_rng(stream=1)
-        self.step_parts = self.shifted = self.paused = None
+        self.step_parts = self.paused = None
         self.cache.clear()
         if self.latch_on is not None: # Every latch is off at the start
             self.latch_on[:] = 0
@@ -1962,10 +1962,19 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             flow.targets, flow.credits, flow.recs = [], [], []
             src = None if flow.src is None else flow.state.name
             ps = dest_probs(flow.tr)
+            cures = self.cured_in_flow(flow.tr)
             for dst,p in zip(flow.tr.dest, ps):
                 if self.gives_back(src, dst.name): # In a branching process, they leave the model instead
                     continue
                 comps, credits = self.entry[dst.name]
+                for x,f,cure in cures:
+                    if x == dst.name: # Some of them cured as they arrive (see ss.solvers.CompartmentalDelivery.in_flow()): to the cure's state instead, counted in its transition
+                        cc, ccred = self.entry[cure.dst.name]
+                        n = len(credits)
+                        ends = [(self.tr_index[f'{cure.tr.name}.{cure.dst.name}'], f, n)] if cure.tr._ends else []
+                        sub = n + len(ends)
+                        comps = [(ind, w*(1 - f)) for ind,w in comps] + [(ind, w*f) for ind,w in cc]
+                        credits = [(ind, w*(1 - f), par) for ind,w,par in credits] + [(self.tr_index[cure.tr.name], f, -1)] + ends + [(ind, w*f, par + sub + 1 if par >= 0 else sub) for ind,w,par in ccred]
                 syn = self.syncs_of(flow.tr, dst.name)
                 for ind,w in comps:
                     dim_map = self.synced(self.dim_map(src, self.comps[ind].state.name, flow.strain, move=self.moves(flow.tr)), syn) # Moving other modules' coordinates too (a synchronized flow)
@@ -1993,6 +2002,15 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             elif self.enters(flow.tr, flow.state): # Recorded at the level people arrive at, e.g. E -> I where only I has a clinical status
                 flow.record = self.dim_map(src, flow.tr.dest[0].name)
         return
+
+    def cured_in_flow(self, tr):
+        """ The treatments that cure some of the people a transition moves as they arrive: (the state, the fraction, the cure) for each (see `ss.solvers.CompartmentalDelivery.in_flow()`) """
+        out = []
+        for mod in self.sim.interventions():
+            spec = mod.in_compartments.in_flow() if isinstance(mod, ss.Event) and mod._dis is self.mod and mod.in_compartments is not None else None
+            if spec is not None and spec[0] is tr:
+                out.append(spec[1:])
+        return out
 
     def as_is(self, dwell):
         """
@@ -3371,11 +3389,11 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         links = sps.coo_array((np.ones(len(rows)), (rows, cols)), shape=(self.n_groups, self.n_groups))
         return sps.csgraph.connected_components(links, directed=True, connection='weak')[1]
 
-    def equilibrium(self, max_iter=200):
+    def equilibrium(self, y=None, t=None, max_iter=200):
         """
-        The compartments at the model's equilibrium, with the values at the start (`init='equilibrium'`: see `ss.Disease`)
+        The compartments at the model's equilibrium, from `y` (default: as they are now), with the values at time `t` (default: the current time point): see `ss.Disease.equilibrium()`, and `init='equilibrium'` in `ss.Disease`
 
-        It is solved for from the compartments as they start (with the disease's seeding), by pseudo-transient continuation:
+        It is solved for from the compartments given (at the start, with the disease's seeding), by pseudo-transient continuation:
         implicit Euler steps of the shares that grow longer as the model settles, until they are Newton's method, so that it
         finds the equilibrium that the model goes to from its start. Each set of groups that people move between (by ageing,
         or births into another group: see `components()`) is held at its size, and its shares settle, with the people of every
@@ -3384,10 +3402,12 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         equilibrium found is unstable (the disease-free one, where the disease would grow), it is moved off it and solved again.
         """
         fix = 'Start it from a burn-in instead: run a sim for long enough, and give the shares at its end as init='
-        y0 = self.y.copy()
+        y0 = self.y.copy() if y is None else np.array(y, dtype=float)
+        if y0.shape != (self.n_comps, self.n_groups):
+            raise ValueError(f'y of "{self.mod.name}" is its compartments by its groups, shape {(self.n_comps, self.n_groups)} (as {self.mod.name}.y is), not {y0.shape}')
         people = np.zeros(self.n_comps, dtype=bool)
         people[self.people_comps] = True
-        with self.program_at(None) as f:
+        with self.program_at(t) as f:
             labels = self.components()
             K = labels.max() + 1
             member = (labels[None, None, :] == np.arange(K)[:, None, None]) & people[None, :, None] # The people's compartments of each set of groups
@@ -3687,7 +3707,9 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         rows = [] # Each delivery, and for routine delivery that records who has been offered it, the new spells of being eligible before it (and after a transfer), each as a delivery that reaches nobody: see CompartmentalDelivery.respell()
         skips = [] # For who=ss.at_age(), as ss.Event._skip_past(): on the first step it is due, those eligible (already past the age) are recorded as offered it, reaching nobody, before anyone moves up an age group (so those who reach the age in the first move get it)
         shift_of = []
+        bounds = [] # The rows of each delivery, from its first to the last
         for mod in self.deliveries:
+            row = len(rows)
             due, sel_k, cov_k, to, rest, take, miss, land, cap, credit = mod.in_compartments.shifts()
             none = (np.arange(ng), np.ones(ng), np.arange(ng)) # Reaching nobody, nobody goes to `to` or `miss`
             nothing = (np.full(npts, np.inf), -1) # No capacity, and no flow credited
@@ -3702,6 +3724,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             rows.append((due, sel_k, cov_k, to, rest, take, miss, land, cap, credit))
             if respell is not None and mod.product is None and mod.changes: # A transfer ends the spell of those it moves
                 rows.append(rows[-2])
+            bounds.append((row, len(rows)))
         A = int(self.cohort.due.max()) if self.cohort is not None else 0 # Aging by cohort first, as agents age at the end of the step before: a row for each group people move up at once
         S = len(skips)
         shift_of = [k + S + A for k in shift_of]
@@ -3724,29 +3747,30 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                     sel[k, comp], cov[k, comp] = sel_k[s], cov_k[s]
         self.shifts, self.shift_of = ss.solvers.numba.compartmental.Shifts(due=due, sel=sel, cov=cov, to=to, rest=rest, take=take, miss=miss, land=land, cap=cap, credit=credit), shift_of
         self.n_pre = S + A
+        self.shift_rows = [slice(S + A + a, S + A + b) for a,b in bounds]
         return self.shifts
 
     def pre_shifts(self):
         """
         In a run taken a step at a time (e.g. `sim.run(until=)`), at the start of the step, before the interventions: the shifts that come before
         the deliveries in a whole run (see `init_shifts()`), those already past an age a delivery is given at, and the cohort move; so every
-        intervention sees the people aged, whatever its order. The deliveries the kernels take are packed apart, for `step_shifts()`
+        intervention sees the people aged, whatever its order. Each delivery the kernels take is packed apart, for `step_shifts()`
         """
         if self.step_parts is None: # As a whole run packs them at its start (see run_args())
             sh = self.init_shifts()
-            self.step_parts = [ss.solvers.numba.compartmental.Shifts(**{k:getattr(sh, k)[part] for k in sh._fields}) for part in [slice(None, self.n_pre), slice(self.n_pre, None)]]
+            self.step_parts = [ss.solvers.numba.compartmental.Shifts(**{k:getattr(sh, k)[part] for k in sh._fields}) for part in [slice(None, self.n_pre), *self.shift_rows]]
         self.take_shifts(self.step_parts[0])
         return
 
-    def step_shifts(self):
-        """ In a run taken a step at a time, take this step's deliveries that the kernels take in a whole run, as they do, from the same generator, so that stepping gives the same run (see `pre_shifts()`) """
-        ti = self.mod.ti
-        if self.shifted == ti: # Taken already, by the first of these deliveries to step
-            return
-        tally = self.take_shifts(self.step_parts[1])
-        for k,mod in enumerate(self.deliveries):
-            mod.in_compartments.store_shifts(tally[self.shift_of[k] - self.n_pre][None], start=ti)
-        self.shifted = ti
+    def step_shifts(self, mod):
+        """
+        In a run taken a step at a time, take a delivery that the kernels take in a whole run, when it steps, as they do, from the same generator:
+        each in the order of the interventions, as a whole run takes them, so stepping gives the same run, and a delivery that steps in Python
+        between them acts between them (see `pre_shifts()`)
+        """
+        k = self.deliveries.index(mod)
+        tally = self.take_shifts(self.step_parts[1 + k])
+        mod.in_compartments.store_shifts(tally[self.shift_of[k] - self.shift_rows[k].start][None], start=self.mod.ti)
         return
 
     def take_shifts(self, sh):

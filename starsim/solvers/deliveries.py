@@ -414,6 +414,7 @@ class CompartmentalDelivery(sc.prettyobj):
     def __init__(self, delivery):
         self.delivery = delivery
         self.whole_ok = None # Whether the kernels take it, once worked out (see step_whole())
+        self._in_flow = False # The flow that cures it, once worked out (see in_flow())
         for e in getattr(delivery, 'edges', []): # As agents, it is held to the capacity (see ss.solvers.Agents.force())
             if getattr(e.tr, 'capacity', None) is not None:
                 raise ss.CapabilityError(f'"{delivery.name}" cures along "{e.dis}.{e.tr.name}", which has a capacity, which a cure does not take in compartments; run it with solver="abm"')
@@ -781,7 +782,6 @@ class CompartmentalDelivery(sc.prettyobj):
         product = d.product
         cures = product is not None and not product.holds and bool(d.edges) # A treatment that cures, and is not held
         moves = (product is None and (d.move_states is None or self.plain_move())) or (product is not None and product.holds and not d.edges) or cures # A move between states only within each group, a product that is held (all or nothing too), or a cure; not a treatment that is held and cures
-        watched = d.name in [ss.utils.own_name(sim.modules, ss.internals.conditions.modname(leaf.args[0])) for mod in sim.interventions() if isinstance(mod, ss.Event) for leaf in ss.internals.conditions.event_leaves(mod._trigger)] or any(o is not None for o in d._needs) # Its events are read, which the kernels do not keep (whether it happened, .ever, is a level they move people to: see shifts())
         coverage = d.coverage.raw if isinstance(d.coverage, ss.par) else d.coverage # A parameter (e.g. to fit or sweep) is fixed for the run if its value is
         fixed = coverage is None or sc.isnumber(coverage) or isinstance(coverage, ss.by)
         typed = d.rate is None or (isinstance(d.rate, ss.TimePar) and not d._in_rounds) # A rate among those eligible, the same fraction at each step
@@ -797,14 +797,59 @@ class CompartmentalDelivery(sc.prettyobj):
         why = self.cure_reason() if cures else None
         if why:
             return why
-        if watched:
+        if self.watched():
             return 'has events that other modules read'
         return None
 
-    def cure_reason(self):
+    def watched(self):
+        """ Whether its events are read, which the kernels do not keep (whether it happened, .ever, is a level they move people to: see shifts()) """
+        d = self.delivery
+        sim = self.sim
+        return d.name in [ss.utils.own_name(sim.modules, ss.internals.conditions.modname(leaf.args[0])) for mod in sim.interventions() if isinstance(mod, ss.Event) for leaf in ss.internals.conditions.event_leaves(mod._trigger)] or any(o is not None for o in d._needs)
+
+    def in_flow(self):
+        """
+        For a treatment that cures the people a transition moves, as they arrive (`ss.treat(cure=1.0, when=sir.infection, coverage=0.5)`), as an ODE:
+        the transition, the state it moves people to, the fraction of them cured (by group), and the cure; None for any other delivery. The ODE
+        counts people in the rates from the moment they arrive, so cured at the next step they would have transmitted for part of a step; instead the flow
+        takes them to the cure's state at once (see `ss.solvers.Compartmental.flow_targets()`), as in continuous time, and as agents cure them before they meet anyone
+        """
+        if self._in_flow is not False:
+            return self._in_flow
+        self._in_flow = None
+        d = self.delivery
+        eng = self.eng
+        leaf = d._trigger
+        cure = d.edges[0] if getattr(d, 'edges', None) and len(d.edges) == 1 else None
+        if not isinstance(eng.solver, ss.solvers.ode) or cure is None or d.product.holds or not isinstance(leaf, ss.internals.conditions.Event) or leaf.kind not in ['tr', 'to'] or ss.internals.conditions.modname(leaf.module) != d._dis.name:
+            return None
+        tr = d._dis.graph.transitions.get(leaf.obj.name)
+        dests = [s for s in tr.dest if leaf.kind == 'tr' or s.name == leaf.dst_name] if tr is not None else []
+        if len(dests) != 1 or cure.tr is None or dests[0].name not in [s.name for s in cure.srcs]:
+            return None
+        windowed = d.ti_start > 0 or d.ti_stop < self.sim.t.npts or d._in_rounds or d._when_date is not None or d._or_when is not None or d._delay is not None
+        if windowed or not sc.isnumber(d.coverage) or d.rate is not None or d._who_now is not None or d.capacity is not None or d.queue is not None or d._remembers or self.cure_reason(arrivals=True) or self.watched():
+            return None
+        x = dests[0].name
+        f = d.coverage*np.broadcast_to(d._edge_prob(cure, eng), self.selector.shape)[self.selector.states.index(x)]
+        self._in_flow = (tr, x, f, cure)
+        return self._in_flow
+
+    def step_flow(self):
+        """ For a treatment the flow takes (see `in_flow()`): its results this step, from the people the transition moved in the last step, as a delivery triggered by it records them """
+        tr, x, f, cure = self.in_flow()
+        d = self.delivery
+        n = np.broadcast_to(self.eng.last_flows.get(tr.name, 0.0), (self.eng.n_groups,))
+        tally = np.zeros((1, ss.solvers.numba.compartmental.N_TALLY, self.eng.n_groups))
+        tally[0, 0], tally[0, 1], tally[0, 2] = n*d.coverage, n, n*f # Reached, eligible, cured
+        self.store_shifts(tally, start=self.sim.ti)
+        return
+
+    def cure_reason(self, arrivals=False):
         """
         Why the kernels cannot take a treatment that cures, as words after "a delivery that", or None if they can: as a move between states (see `shifts()`), of one
-        disease along one transition within each group, with a fixed chance that is the same in each of its sources, to people who are all in them
+        disease along one transition within each group, with a fixed chance that is the same in each of its sources, to people who are all in them (as are those
+        a transition moves into one, with `arrivals`: see `in_flow()`)
         """
         d = self.delivery
         eng, selector = self.eng, self.selector
@@ -822,16 +867,19 @@ class CompartmentalDelivery(sc.prettyobj):
         if not np.all(p[rows] == p[rows[0]]):
             return 'cures with a chance that differs between the states it cures'
         sel = d._default_eligible() if d._who_now is None else selector.select(d._who_now)
-        if np.any(sel*(1 - selector.in_states(srcs)) > 0):
+        if not arrivals and np.any(sel*(1 - selector.in_states(srcs)) > 0):
             return 'treats people outside the states it cures'
         return None
 
     def step_whole(self):
         """ In a run taken a step at a time, take a delivery the kernels can take in a whole run as they do (see `Compartmental.step_shifts()`); returns whether it did """
+        if self.in_flow() is not None:
+            self.step_flow()
+            return True
         if self.whole_ok is None:
             self.whole_ok = self.tabulated()
         if self.whole_ok:
-            self.eng.step_shifts()
+            self.eng.step_shifts(self.delivery)
         return self.whole_ok
 
     def plain_move(self):

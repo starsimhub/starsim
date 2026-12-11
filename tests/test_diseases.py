@@ -557,7 +557,7 @@ def test_R0_staged_groups():
 
 @sc.timer()
 def test_equilibrium():
-    sc.heading("deriv() is the model's right-hand side, and init='equilibrium' starts at its root: the endemic one of an SIR with births, under every solver")
+    sc.heading("deriv() is the model's right-hand side, and equilibrium() its root, where init='equilibrium' starts: the endemic one of an SIR with births, under every solver")
     def measles(beta=1.9, **kwargs):
         S, I, R = ss.states('S I R')
         return ss.Disease(infection=S >> I @ ss.perday(beta)*I, recovery=I >> R @ ss.days(8), births=ss.birth(S, rate=ss.peryear(0.02)),
@@ -572,6 +572,9 @@ def test_equilibrium():
     S_eq = (1/8 + mu)/1.9
     assert np.allclose(m.y[:, 0], 1e6*np.array([S_eq, mu*(1 - S_eq)/(1/8 + mu), 1 - S_eq - mu*(1 - S_eq)/(1/8 + mu)]), rtol=1e-9)
     assert np.abs(m.deriv()).max() < 1e-6
+    seeded = ss.Sim(measles(init=dict(I=0.01)), total_pop=1e6, stop=ss.days(10), verbose=0).init().diseases.measles
+    assert np.allclose(seeded.equilibrium(), m.y, rtol=1e-9) # The same, asked for
+    assert np.allclose(measles(init=dict(I=0.01)).equilibrium(), m.y/1e6, rtol=1e-9) # A disease alone: as fractions
     agents = ss.Sim(measles(init='equilibrium'), n_agents=10_000, total_pop=1e6, stop=ss.days(1), verbose=0).init()
     assert agents.diseases.measles.I.sum() == round(1e4*m.y[1, 0]/1e6) # The ODE's shares, rounded to agents
 
