@@ -509,6 +509,27 @@ def test_loop_order():
     return moved
 
 
+def test_named_steps():
+    sc.heading('Testing naming deliveries: an outcome by path, a mark with two diseases, and clashing names')
+    for kw in [dict(n_agents=1000), dict(total_pop=1000)]:
+        out = []
+        for when in ['screen.positive', None]: # A delivery named by path can come before it, as one given as an object can come after it
+            screen = ss.screen(sensitivity=0.9, coverage=0.5, when=ss.schedule(every=ss.days(10)), name='screen')
+            treatment = ss.treat(cure=0.9, when=when or screen.positive, name='treatment')
+            sim = ss.Sim(make_sir(), interventions=[treatment, screen] if when else [screen, treatment], stop=40, unit='day', rand_seed=1, verbose=0, **kw).run()
+            out.append(sim.results.treatment.delivered.sum())
+        assert out[0] == out[1] > 0
+    with pytest.raises(ValueError, match='did you mean positive'):
+        ss.Sim(make_sir(), interventions=[ss.treat(cure=0.9, when='screen.postive'), ss.screen(sensitivity=0.9, when=[5], name='screen')])
+    mark = ss.Delivery(dict(flagged=True), coverage=0.5, when=[5], name='mark') # Marks are the sim's, so need no disease=
+    vx = ss.vaccinate(efficacy=0.9, who='mark.flagged', when=[7], disease='sis')
+    sim = ss.Sim([make_sir(), make_sis()], interventions=[mark, vx], total_pop=1000, stop=10, verbose=0).run()
+    assert np.isclose(sim.results.vx.delivered.sum(), sim.results.mark.delivered.sum()) and sim.results.vx.delivered.sum() > 0
+    with pytest.raises(ValueError, match='outcome called eligible'):
+        ss.Sim(make_sir(), interventions=ss.screen(ss.Diagnostic(outcomes=dict(eligible={'I': 1}, other=None)), when=[5]), total_pop=1000, stop=10).init()
+    return sim
+
+
 def test_delay():
     sc.heading('Testing delay= on a triggered step: a treatment three months after the test, fixed or drawn per person, as agents')
     def make(delay=ss.months(3), **kwargs):

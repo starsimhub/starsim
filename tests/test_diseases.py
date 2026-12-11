@@ -3,6 +3,7 @@ Run tests of disease models
 """
 
 # %% Imports and settings
+import warnings
 import pytest
 from unittest import mock
 import sciris as sc
@@ -587,6 +588,10 @@ def test_equilibrium():
     with pytest.warns(RuntimeWarning, match='disease-free'): # R0 < 1: the infection dies out
         sim = ss.Sim(measles(beta=0.1, init='equilibrium'), total_pop=1e6, stop=ss.days(10), verbose=0).init()
     assert sim.diseases.measles.y[1, 0] == 0
+    with warnings.catch_warnings(): # Said once for the sim: a fit's restarts often find it, so after the first it is a note
+        warnings.simplefilter('error')
+        sim.restart() # Solved again
+    assert any('disease-free' in note for note in sim.notes)
     return
 
 

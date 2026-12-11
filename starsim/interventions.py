@@ -761,7 +761,8 @@ class Event(ss.products.EventSource, Intervention):
                 self.disease = owners[0]
         if self._disease is None: # The product's, or the first its conditions name
             self.disease = ss.utils.own_name(sim.diseases(), self._guess_disease())
-        if self._disease is None and self.product is None and self.move is None and self.move_states is None and len(declared) > 1: # A step with no product or move (a visit) acts on no disease: the one its trigger is of, or the first
+        marks = self.move is not None and not any(strat.name in self.move for mod in sim.declared for strat in mod.graph.strats) # Only marks (e.g. dict(vaccinated=True)), which are the sim's, not any disease's
+        if self._disease is None and self.product is None and (self.move is None or marks) and self.move_states is None and len(declared) > 1: # A step with no product or move (a visit), or with only marks, acts on no disease: the one its trigger is of, or the first
             self.disease = self._trigger_disease(sim) or declared[0]
         if self._disease is None and len(declared) > 1: # The disease of the step that triggers it
             self.disease = self._trigger_disease(sim)
@@ -923,6 +924,11 @@ class Event(ss.products.EventSource, Intervention):
         super().init_results()
         self.by_edge = dict() # For a treatment that moves people along several transitions: the results for each, as {key: {(disease, transition): result}}
         results = self._result_list()
+        names = [res.name for res in results]
+        clash = sorted({name for name in names if names.count(name) > 1 or name in self.results})
+        if clash: # E.g. a test with an outcome called eligible
+            errormsg = f'"{self.name}" has {"outcomes" if len(clash) > 1 else "an outcome"} called {sc.strjoin(clash)}, the name{"s" if len(clash) > 1 else ""} of its own results ({sc.strjoin(dict.fromkeys(names + list(self.results.keys())))}); name the outcome otherwise'
+            raise ValueError(errormsg)
         self.define_results(*results)
         ss.results.in_people(*results)
         for key,parts in self.by_edge.items():
@@ -1467,7 +1473,7 @@ class Delivery(Event):
             instead take the product's own keywords and make it, e.g. `ss.vaccinate(efficacy=0.9, ...)`
         who (Cond/func/at_age): who is eligible, as for `ss.Event`
         when (date/list/dur/event/func/schedule): when it is delivered, as for `ss.Event`: in rounds (times, or `ss.schedule()`, e.g. with `every=`),
-            on an event (with `ss.on(event, delay=...)` for a time after it, which is the time from the trigger to delivery, drawn per person
+            on an event (an outcome of another delivery, which may also be named by path for one made later, e.g. `when='screening.positive'`; with `ss.on(event, delay=...)` for a time after it, which is the time from the trigger to delivery, drawn per person
             if a distribution, agents only), or with none, routinely: each person is offered it once per spell of eligibility, at its first step (so again if they stop being eligible and become so again)
         start (date/float/dur): the start of a window it is delivered in, with any `when=`, as for `ss.Event`: e.g. `when=onset, start=2001`, on an event from 2001
         stop (date/float/dur): the end of the window, likewise

@@ -200,6 +200,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         self.latch_on = None # The value of each latch in the rates (a modifier's until=), by group, which the run remembers from step to step as it does y (see ss.solvers.numba.compartmental.step())
         self.whole = None # Why the kernels cannot take the whole run in one call, as far as it is fixed when the sim is initialized (False if nothing stops them): see kernel_reason()
         self.given = None # The output of a run taken elsewhere, for run_all() to use: see ss.internals.gradients
+        self.warned_free = False # Whether equilibrium() has warned that the equilibrium is disease-free (see there)
         self.paused = None # The time point a whole run paused at, taken by the kernels up to sim.run(until=), and what it has added up so far: see run_parts() and store_parts()
         self.jax_run = None # The run in JAX, if one has been made: see ss.internals.gradients
         self.joint = next((c for c in sim.joint_states if module.name in c.names), None)
@@ -3060,6 +3061,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         groups, as rows of consts for the kernels to set them from at each step (see `ss.solvers.numba.compartmental.set_targets()`)
         """
         npts, ng = self.mod.t.npts, self.n_groups
+        now = (self.entry, self._target_key, [(flow.targets, flow.credits, flow.recs) for flow in self.flows]) # The targets as they are now, which the program holds, put back afterwards (rather than worked out again)
         self.cache.clear()
         self.cache.update(self.time_series(self.time_pars + [par for par in self.branch_pars() if not any(par is p for p in self.time_pars)]))
         self.cache['series'] = True # So the tape, which is for one step, is not used (see tape_values())
@@ -3069,8 +3071,9 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         tws = steps([item[1] for flow in self.flows for item in flow.targets + self.emptied(flow)])
         cws = steps([item[1] for flow in self.flows for item in flow.credits])
         self.cache.clear()
-        self._target_key = None
-        self.update_targets(pack=False) # Back to the values now, which the program holds
+        self.entry, self._target_key, targets = now
+        for flow,(tgts, creds, recs) in zip(self.flows, targets):
+            flow.targets, flow.credits, flow.recs = tgts, creds, recs
         vary = lambda ws: np.flatnonzero(np.any(ws != ws[:1], axis=(0, 2)))
         vt, vc = vary(tws), vary(cws)
         return vt, vc, np.concatenate([tws[:, vt], cws[:, vc]], axis=1)
@@ -3519,8 +3522,13 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                 raise RuntimeError(f'The equilibrium of "{self.mod.name}" that was found is unstable, so the model would not stay there. {fix}')
         y = (u*scale).reshape(y0.shape)
         infected = [i for s in self.graph.infected if s.people for i in self.state_comps[s.name]]
-        if infected and y0[infected].any() and not y[infected].any(): # Seeded, but nobody infected at the equilibrium
-            ss.warn(f'the equilibrium of "{self.mod.name}" is disease-free, with nobody infected: with these values, the infection dies out from where it starts')
+        if infected and y0[infected].any() and not y[infected].any(): # Seeded, but nobody infected at the equilibrium: said once for the sim (a fit's restarts often find it), then as a note
+            msg = f'the equilibrium of "{self.mod.name}" is disease-free, with nobody infected: with these values, the infection dies out from where it starts'
+            if self.warned_free:
+                ss.note(msg, sim=self.sim)
+            else:
+                ss.warn(msg + ' (said once for this sim)')
+                self.warned_free = True
         have = y[people].sum(axis=0)
         want = y0[people].sum(axis=0)
         if np.any((have <= 0) & (want > 0)):

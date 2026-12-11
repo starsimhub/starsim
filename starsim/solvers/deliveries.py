@@ -214,11 +214,26 @@ def order_steps(mods):
         if getattr(obj, 'name', None): # A copy of the delivery, e.g. after a deep copy of the interventions
             return find(obj.name)
         return []
+    def outcome_path(c):
+        """ A path in a trigger to an outcome of a delivery (`when='screening.positive'`), as the event it is, which a delivery made after this one can be named by """
+        path = getattr(c, 'path', None)
+        if not (isinstance(c, ss.internals.conditions.Event) and c.kind == 'tr' and path is not None):
+            return c
+        name, outcome = path.args
+        found = find(name)
+        if not found:
+            return c # A disease's transition, found when the sim is initialized (see ss.internals.conditions.check_path_events())
+        names = found[0].outcome_names()
+        if outcome not in names:
+            errormsg = f'when="{name}.{outcome}" is a path to an outcome of "{name}", which has the outcomes {sc.strjoin(names) if names else "none"}{ss.internals.expressions.did_you_mean(outcome, names)}'
+            raise ValueError(errormsg)
+        return ss.internals.conditions.Cond('event', name, outcome)
     deps = {}
     for i,m in enumerate(mods):
         deps[i] = set()
         if not isinstance(m, ss.Event) or not isinstance(m._trigger, ss.internals.conditions.Cond):
             continue
+        m._trigger = ss.internals.expressions.transform(m._trigger, outcome_path)
         for leaf in ss.internals.conditions.event_leaves(m._trigger):
             if leaf.op != 'event':
                 continue
