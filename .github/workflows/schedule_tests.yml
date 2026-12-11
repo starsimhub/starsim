@@ -8,5 +8,40 @@ on:
 jobs:
   ci-tests:
     uses: ./.github/workflows/tests.yml
+  devtests:
+    name: Developer tests
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v7
+      - uses: actions/setup-python@master
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - uses: ./.github/actions/install
+        with:
+          extras: '[dev]'
+      - name: Run developer tests
+        working-directory: ./tests
+        run: pytest devtests -n auto --durations=0
+  rust_twin:
+    name: Rust's kernels against Numba's
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v7
+      - uses: actions/setup-python@master
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - uses: ./.github/actions/install
+        with:
+          extras: '[dev]'
+          numba: true
+      - name: Run every compartmental kernel call of these tests through both # See tests/devtests/rust_twin.py
+        working-directory: ./tests
+        run: python -m pytest -p devtests.rust_twin test_kernels.py test_dimensions.py test_deliveries.py -n logical
   downstream-tests:
     uses: ./.github/workflows/test_downstream.yml
