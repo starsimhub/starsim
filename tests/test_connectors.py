@@ -257,6 +257,24 @@ def test_coded():
         assert wealth.pars.rate == 1
 
 
+def test_declared_plain():
+    sc.heading('ss.modify() reaches a plain parameter of a declared module, read by its own code: in self.pars, and for each person with allow_modifiers')
+    class Treated(ss.SIR): # Declared, with code that reads two plain parameters (not ss.par)
+        allow_modifiers = ('eff',)
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.define_pars(scale=1.0, eff=0.5)
+            self.seen = []
+        def step(self):
+            super().step()
+            self.seen.append((self.pars.scale, self.current_value('eff', ss.uids([0, 1]))))
+    mods = [ss.modify('sir.pars.scale', multiply=2, when=ss.schedule(start=2)), ss.modify('sir.pars.eff', set=0.9, who=lambda sim: sim.people.uid < 1)]
+    sim = ss.Sim(diseases=Treated(name='sir'), connectors=mods, n_agents=100, unit='year', stop=3, verbose=0).run()
+    scales, effs = zip(*sim.diseases.sir.seen)
+    assert scales == (1, 1, 2, 2) and all(list(e) == [0.9, 0.5] for e in effs), sim.diseases.sir.seen
+    assert sim.diseases.sir.pars.scale == 1 # Back to its base value after the run
+
+
 def test_modifier_tables():
     sc.heading('Modifiers that depend only on time are worked out before a compartmental run, span by span, and kept for a rerun until something they depend on changes')
     def make(start=40, cut=0.5, beta=0.3, **kwargs):
