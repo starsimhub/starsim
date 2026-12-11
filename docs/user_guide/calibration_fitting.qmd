@@ -130,7 +130,7 @@ Every parameter with `bounds` is fitted, wherever it is: a rate, a fraction, a d
 - `pars=` fits only the parameters named, keeping the others at their values: `sim.fit(pars=['beta'])`.
 - Wide positive bounds (the high end 10 or more times the low end) are searched on a log scale, since going from 0.01 to 0.02 doubles transmission, but going from 0.11 to 0.12 hardly changes it. The fit says which.
 - A prior, `ss.par(1.5, bounds=[0.5, 4], prior=ss.normal(2, 0.3))`, is used by the methods that use likelihoods; without one, the prior is uniform over the bounds.
-- `penalty=` adds a function of the values to what a best fit minimizes, e.g. to keep a curve smooth: `sim.fit(penalty=lambda pars: 10*np.sum(np.diff(pars['curve'], 2)**2))`.
+- `penalty=` adds a function of the values to what a best fit minimizes, e.g. to keep a curve smooth: `sim.fit(penalty=lambda pars: 10*np.sum(np.diff(pars['curve'], 2)**2))`. With `'smc'`, `'pmcmc'` or `'abc-smc'`, it is minus the log of a factor of the prior, for a prior that is not a product of one per parameter: `penalty=lambda pars: np.inf if pars['a'] > pars['b'] else 0` keeps `a` below `b`, and values that the prior rules out are not run.
 - The start date (when an outbreak was introduced) is fitted as a sim parameter, `ss.Sim(start=ss.par('2024-01-10', bounds=['2024-01-01', '2024-02-01']))`; `fit.pars.start` is a date.
 
 ### A value that isn't a parameter

@@ -105,7 +105,8 @@ class Intervention(ss.Module):
         reaching = None
         if isinstance(who, at_age): # Those who reached the age on this step (in the step before it, as their age now is at most a step past it)
             age = ss.years(who.age).value if isinstance(who.age, ss.TimePar) else who.age
-            reaching = (sim.people.age.raw >= age) & (sim.people.age.raw < age + sim.t.dt_year)
+            upper = age + sim.t.dt_year if age else 1.5*sim.t.dt_year # Newborns, a step old on their first step, reach age 0 then (to the nearest step)
+            reaching = (sim.people.age.raw >= age) & (sim.people.age.raw < upper)
             who = who.who
             if who is None:
                 return ss.uids(np.flatnonzero(reaching & alive))
@@ -169,10 +170,10 @@ class at_age:
     """
     Who an event reaches: people as they reach an age, as its `who=`; e.g. `ss.vaccinate(who=ss.at_age(ss.months(9)))`
 
-    Each person is reached once, at the first step on which they are that age or older; not those already past it when the
-    event starts, nor (as agents) those who arrive past it later, e.g. immigrants. As compartments, people reach it by aging into
-    the age group it starts, so the sim needs age groups with an edge at the age (an error otherwise). Join it to other
-    conditions with `&`, e.g. `ss.at_age(ss.years(9)) & ss.person.female`.
+    Each person is reached once, at the first step on which they are that age or older (newborns reach `ss.at_age(0)` on
+    their first step); not those already past it when the event starts, nor (as agents) those who arrive past it later, e.g.
+    immigrants. As compartments, people reach it by aging into the age group it starts, so the sim needs age groups with an
+    edge at the age (an error otherwise). Join it to other conditions with `&`, e.g. `ss.at_age(ss.years(9)) & ss.person.female`.
 
     Args:
         age (dur/float): the age (a bare number is in years)
@@ -760,7 +761,8 @@ class Event(ss.products.EventSource, Intervention):
                 self.disease = owners[0]
         if self._disease is None: # The product's, or the first its conditions name
             self.disease = ss.utils.own_name(sim.diseases(), self._guess_disease())
-        if self._disease is None and self.product is None and self.move is None and self.move_states is None and len(declared) > 1: # A step with no product or move (a visit) acts on no disease: the one its trigger is of, or the first
+        marks = self.move is not None and not any(strat.name in self.move for mod in sim.declared for strat in mod.graph.strats) # Only marks (e.g. dict(vaccinated=True)), which are the sim's, not any disease's
+        if self._disease is None and self.product is None and (self.move is None or marks) and self.move_states is None and len(declared) > 1: # A step with no product or move (a visit), or with only marks, acts on no disease: the one its trigger is of, or the first
             self.disease = self._trigger_disease(sim) or declared[0]
         if self._disease is None and len(declared) > 1: # The disease of the step that triggers it
             self.disease = self._trigger_disease(sim)
@@ -922,6 +924,11 @@ class Event(ss.products.EventSource, Intervention):
         super().init_results()
         self.by_edge = dict() # For a treatment that moves people along several transitions: the results for each, as {key: {(disease, transition): result}}
         results = self._result_list()
+        names = [res.name for res in results]
+        clash = sorted({name for name in names if names.count(name) > 1 or name in self.results})
+        if clash: # E.g. a test with an outcome called eligible
+            errormsg = f'"{self.name}" has {"outcomes" if len(clash) > 1 else "an outcome"} called {sc.strjoin(clash)}, the name{"s" if len(clash) > 1 else ""} of its own results ({sc.strjoin(dict.fromkeys(names + list(self.results.keys())))}); name the outcome otherwise'
+            raise ValueError(errormsg)
         self.define_results(*results)
         ss.results.in_people(*results)
         for key,parts in self.by_edge.items():
@@ -1087,7 +1094,10 @@ class Event(ss.products.EventSource, Intervention):
             return
         if self._at_age is not None and self._remembers: # Only if it keeps who was offered it (not a rate among those eligible)
             self._skip_past()
-        self._receive(self._arrivals(all_now))
+        if self.in_compartments is not None: # Those a transition just moved are found where they are (see ss.solvers.CompartmentalDelivery.receive())
+            self.in_compartments.receive(self._arrivals(all_now), all_now)
+        else:
+            self._receive(self._arrivals(all_now))
         return
 
     def _arrivals(self, all_now=False):
@@ -1135,19 +1145,23 @@ class Event(ss.products.EventSource, Intervention):
         """
         For `at_age=`: the people already past the age are recorded as offered it, so only those who reach the age get it: on its
         first step, everyone past it (as agents, older by more than a step; in a compartmental run, everyone in an age group at or
-        above it); and as agents, on each step after, the agents who have arrived since (e.g. immigrants made by `people.grow()`)
+        above it); and as agents, on each step after, the agents who have arrived since past it (e.g. immigrants made by `people.grow()`).
+        Those who arrived have aged a step since, so they arrived past it if they are now older by a step and a half (to the nearest step):
+        not newborns, who arrive at age 0, so `ss.at_age(0)` reaches them on their first step, as in a compartmental run.
         """
         selector = self._selector
         if self.started and not selector.abm:
             return
         new = None
+        steps = 1.0*selector.abm # As agents, older by more than a step
         if self.started: # Only the agents who have arrived since its last step
             new = selector.nobody()
             new[self._seen:] = True
+            steps = 1.5
         self.started = True
         if selector.abm:
             self._seen = self.sim.people.uid.len_used
-        past = selector.select(ss.internals.conditions.Cond('people', 'age') >= self._age_years + self.t.dt_year*selector.abm)
+        past = selector.select(ss.internals.conditions.Cond('people', 'age') >= self._age_years + steps*self.t.dt_year)
         if new is not None:
             if not new.any():
                 return
@@ -1459,7 +1473,7 @@ class Delivery(Event):
             instead take the product's own keywords and make it, e.g. `ss.vaccinate(efficacy=0.9, ...)`
         who (Cond/func/at_age): who is eligible, as for `ss.Event`
         when (date/list/dur/event/func/schedule): when it is delivered, as for `ss.Event`: in rounds (times, or `ss.schedule()`, e.g. with `every=`),
-            on an event (with `ss.on(event, delay=...)` for a time after it, which is the time from the trigger to delivery, drawn per person
+            on an event (an outcome of another delivery, which may also be named by path for one made later, e.g. `when='screening.positive'`; with `ss.on(event, delay=...)` for a time after it, which is the time from the trigger to delivery, drawn per person
             if a distribution, agents only), or with none, routinely: each person is offered it once per spell of eligibility, at its first step (so again if they stop being eligible and become so again)
         start (date/float/dur): the start of a window it is delivered in, with any `when=`, as for `ss.Event`: e.g. `when=onset, start=2001`, on an event from 2001
         stop (date/float/dur): the end of the window, likewise

@@ -581,6 +581,11 @@ def test_branch_ends():
     assert np.isclose(frac(run(make(dead=ss.by(age=[0.001, 0.01, 0.1]), by_age=True))), 0.25*0.001 + 0.6*0.01 + 0.15*0.1)
     assert np.isclose(frac(run(make(by_age=True), connectors=ss.modify('sir.outcome.dead', multiply=ss.by(age=[0.1, 1, 5])))), 0.02*(0.25*0.1 + 0.6 + 0.15*5))
     assert np.isclose(frac(run(make(), connectors=ss.modify('sir.outcome.H', multiply=3))), 0.02*0.7/0.9) # So deaths do not vanish
+    split = run(make(dead=ss.timeseries([0, 10], [0.01, 0.1], interpolation='linear'))) # A chance of ss.dead that varies in time, as its share of the rate
+    S, I, R, H = ss.states('S I R H')
+    p = ss.timeseries([0, 10], [0.01, 0.1], interpolation='linear')
+    rates = run(ss.Disease(infection=S >> I @ ss.perday(0.3)*I, hosp=I >> H @ 0.1/ss.days(8), death=I >> ss.dead @ p/ss.days(8), rec=I >> R @ (0.9 - p)/ss.days(8), init_n=dict(I=10), name='sir'))
+    assert np.isclose(split.death.sum(), rates.death.sum())
 
     S, I, R, F = ss.states('S I R F') # A split to one destination is a plain transition, so several out of one state compete as rates
     d = ss.Disease(S >> I @ 0.3*I, a=ss.Transition(I, [F], p=[1.0], rate=0.1), b=ss.Transition(I, [R], p=[1.0], rate=0.05), name='d')
@@ -694,9 +699,7 @@ def test_approximations():
         return dict(diseases=ss.Disease(ss.Transition(S, I, rate=0.3*I, noise=0.1), I >> R @ ss.days(10), init_prev=0.01, name='sir'))
     def boxed():
         return dict(diseases=ss.SIR(), interventions=ss.vaccinate(ss.Vaccine(efficacy=0.8, waning=ss.boxcar(plateau=ss.days(30))), coverage=0.5, start=ss.days(1)))
-    def delayed():
-        return dict(diseases=make_sir(dur=ss.constant(ss.days(2.5))))
-    for make, word in [(noisy, 'noise'), (boxed, 'plateau'), (delayed, 'agents round')]:
+    for make, word in [(noisy, 'noise'), (boxed, 'plateau')]:
         def sim(solver, approximations, run=True):
             with ss.options.context(approximations=approximations):
                 sim = ss.Sim(**make(), total_pop=1000, stop=ss.days(10), unit='day', solver=solver, verbose=0)

@@ -220,7 +220,7 @@ self.ti_clearance[uids] = self.ti_infected[uids] + 1 + self.pars.dur_persist
 
 Declare such a state as an `ss.TimeArr`, and take the move when `self.ti_clearance.due()`, which rounds a time between steps up or down at random in proportion, so the duration keeps its mean, as a declared disease's does (see `ss.AgentDisease`).
 
-Why the `+ 1`, and why `ss.AgentDisease` says to use `+ 0.5` for a latent period: someone infected during a step can transmit only from the next step's transmission, so an infectious stay starts there, at `self.ti + 1 + dur`. A latent stay doesn't transmit, so it starts when the infection happened, which on average is halfway through the step: `self.ti + 0.5 + dur`. These two numbers are what make a coded disease give the same results as the same model declared, and as the ODE.
+Why the `+ 1`, and why `ss.AgentDisease` says to use `+ 0.5` for a latent period: someone infected during a step can transmit only from the next step's transmission, so an infectious stay starts there, at `self.ti + 1 + dur`. A latent stay doesn't transmit, so it starts when the infection happened, which on average is halfway through the step: `self.ti + 0.5 + dur`. These two numbers are what make a coded disease give the same results as the same model declared. With a latent stay, they also give the ODE's timing; an infectious stay entered straight from infection (an SIR) starts half a step after the infection on average, so each generation is half a step late, as above: with daily steps and a 4-day infectious period, an SIR as agents peaks about 5 days after the ODE (with the same final size), and about 1.5 days after it with steps of a quarter of a day.
 
 A coded disease that writes `self.ti + dur` instead isn't wrong: it counts the step of infection as part of the stay, as Starsim 3 did, which is a slightly different modeling choice. Its infectious stays are a step shorter (no one transmits in the step they were infected in), and its latent stays half a step shorter. This matters little when the step is small against the stays, but not otherwise: with daily steps, a 5-day infectious period written this way acts like a 4-day one. To run a declared model as a discrete-time model instead, as a plain coded model would usually be written (everything read at the start of a step and taking effect at its end, every stay a whole number of steps), use `solver=ss.solvers.abm(stepping='wholestep')`, which on average gives `ss.solvers.ode(integrator='discrete')`. Its stays run about half a step longer per stage than the default's.
 
@@ -267,7 +267,7 @@ print(sim.t.timevec[:4])
 
 ## Values that change over time
 
-Any value in a model (a rate, a fraction, a starting value, an intervention's coverage) can change over time, in one of three ways.
+Any value in a model (a rate, a fraction, a starting value, an intervention's coverage) can change over time, in one of four ways.
 
 **A time series**, `ss.timeseries()`, gives the value at some times, and holds each until the next (`interpolation='step'`, the default), interpolates between them (`'linear'`), or changes in an S-shaped curve (`'cosine'`). With `period=`, it repeats. Here, in the endemic measles model of [Diseases](building_diseases.qmd#starting-values-births-and-deaths), β is higher during school terms than in the summer holiday:
 
@@ -379,6 +379,18 @@ msim.results.measles.infection.resample('year').plot()
 ```
 
 :::
+
+**A formula in the time now**, `ss.now`, is a value that is a function of time and of parameters, such as a decline or a logistic ramp. `ss.now` is read as a bare time is: in a sim with a calendar, the year with decimals (2020.5 is the middle of 2020); otherwise, the time in the sim's unit from 0. It goes wherever a parameter does, with arithmetic and NumPy functions, and every solver takes it as it takes a time series, so the run stays in compiled code and a fit can change the formula's parameters cheaply:
+
+```{python}
+beta0 = ss.par(ss.perday(2.5), name='beta0')
+half_life = ss.par(10.0, name='half_life') # Years
+declining = beta0 * 0.5**((ss.now - 2000)/half_life) # Halves every half_life years from 2000
+sim = ss.Sim(make_measles(declining), total_pop=1_000_000, start='2000-01-01', stop='2020-01-01', dt=ss.days(1), verbose=0).run()
+sim.results.measles.infection.resample('year').plot()
+```
+
+A NumPy function of an expression is itself an expression; the ones a rate can use are `np.exp()`, `np.log()`, `np.sqrt()`, `np.sin()`, `np.cos()`, `np.tanh()` and the others written with these, `np.minimum()`, `np.maximum()`, `np.clip()`, `np.heaviside()`, `np.sign()`, comparisons, and SciPy's `expit()`; any other raises an error that lists them all.
 
 **A function of the sim**, as in the "Explicit" tab, is worked out at each step and can use anything the sim knows: the date, the number of people in a state, or a result. It returns a typed value (`ss.perday(...)`), so that its unit is known. A time series or a seasonal cycle is better where it will do: the run can then be taken in one call to compiled code rather than a step at a time, `describe()` can print it, and it is kept when the model is saved.
 

@@ -180,7 +180,7 @@ def build(dis, args, members, pars, kwargs, names=None, strains=None):
     instance = any(key in kwargs for key in ['init_prev', 'init', 'init_n']) # Starting values given to the instance replace the class's, as they do the default 1%
     for key in ['init_prev', 'init', 'init_n']: # Or in the class body, e.g. init = dict(I=0.01), as for default_state below
         given = getattr(type(dis), key, None)
-        if not instance and (isinstance(given, dict) or sc.isnumber(given)):
+        if not instance and (isinstance(given, dict) or sc.isnumber(given) or given == 'equilibrium'):
             kwargs[key] = dict(given) if isinstance(given, dict) else given
     init_prev = kwargs.pop('init_prev', None)
     init = kwargs.pop('init', None)

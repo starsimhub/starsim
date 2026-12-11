@@ -408,10 +408,10 @@ class Result(ss.internals.arrays.BaseArr):
 
     def _total(self, keep, keep_den):
         """ The value of some of the groups: for a ratio, the numerator and denominator are each added up over the groups, then divided """
-        values = self.strata[..., keep].sum(axis=-1)
+        values = group_sum(self.strata, keep)
         if self._den_strata is None:
             return values
-        denom = self._den_strata[..., keep_den].sum(axis=-1)
+        denom = group_sum(self._den_strata, keep_den)
         return np.divide(values, denom, out=np.zeros(values.shape), where=denom!=0)
 
     def _group_parts(self, out, keep, keep_den, columns=None):
@@ -419,7 +419,7 @@ class Result(ss.internals.arrays.BaseArr):
         if self.parts is None or self._den_strata is None:
             return None
         pairs = [(keep, keep_den)] if columns is None else list(zip(keep, keep_den))
-        sums = [np.stack([arr[..., k].sum(axis=-1) for k in ks], axis=-1) for arr,ks in [(self.strata, [p[0] for p in pairs]), (self._den_strata, [p[1] for p in pairs])]]
+        sums = [np.stack([group_sum(arr, k) for k in ks], axis=-1) for arr,ks in [(self.strata, [p[0] for p in pairs]), (self._den_strata, [p[1] for p in pairs])]]
         return tuple(part._like(vals if columns is not None else vals[..., 0], columns=columns, runs=self.runs, timevec=out.timevec) for part,vals in zip(self.parts, sums))
 
     def _parts_after(self, func):
@@ -1390,6 +1390,14 @@ class RatioResult(Result):
             raise TypeError(errormsg)
         self.parts = None if numerator is None else (numerator, denominator)
         return
+
+
+def group_sum(arr, keep):
+    """ The sum over some groups (the last axis of `arr`, those `keep` is True for), as a product with the mask rather than by taking them out first, which copies them """
+    arr = np.asarray(arr)
+    if arr.dtype.kind != 'f': # Whole numbers stay whole
+        return arr[..., keep].sum(axis=-1)
+    return arr @ np.asarray(keep, dtype=arr.dtype)
 
 
 def fold_deliveries(sim):

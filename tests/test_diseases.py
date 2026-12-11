@@ -3,7 +3,9 @@ Run tests of disease models
 """
 
 # %% Imports and settings
+import warnings
 import pytest
+from unittest import mock
 import sciris as sc
 import numpy as np
 import starsim as ss
@@ -95,6 +97,13 @@ def test_sis():
     assert isinstance(ode.solver, ss.solvers.ode) and np.isclose(ode.results.sis.prevalence[-1], 0.6, atol=0.01) # Endemic at 1 - 1/R0
     rt = ode.diseases.sis.Rt()
     assert np.isclose(rt[0], 2.5, rtol=0.01) and np.isclose(rt[-1], 1, atol=0.01) # R0 at the start, 1 at the endemic state
+    year = ss.Sim(ss.SIS(beta=ss.perday(0.01)), unit='year', verbose=0).init().diseases.sis # A rate per day in a sim in years keeps its unit
+    year.set_R0(4)
+    assert np.isclose(year.R0(), 4) and isinstance(year.pars.beta.raw, ss.perday)
+    before = year.pars.beta*1 # Per year, the sim's unit, as code reads it
+    year.pars.beta = year.pars.beta*2 # And set back as that
+    assert np.isclose(year.R0(), 8) and isinstance(year.pars.beta.raw, ss.perday)
+    assert np.isclose(year.pars.beta*1, 2*before), 'Expected the value set to be read back, not one cached from before'
     sis = ss.SIS(beta=ss.peryear(0.5), dur_inf=ss.years(5))
     cut = lambda: ss.modify(sis.pars.beta, multiply=0.3, start=0, stop=1)
     assert np.isclose(ss.Sim(sis, interventions=cut(), stop=10).init().diseases.sis.R0(), 2.5) # An intervention from the start is left out of R0, but a connector is part of the model
@@ -534,6 +543,59 @@ def test_rel_dists():
 
 
 @sc.timer()
+def test_R0_staged_groups():
+    sc.heading('R0() of a model with Erlang stages and many age groups works out the rates of infection once for each state and group, not each compartment (#1641)')
+    S, E, I, R = ss.states('S E I R')
+    gamma = lambda mean: ss.gamma(mean=ss.days(mean), std=ss.days(1.5))
+    seir = ss.Disease(S >> E @ ss.perday(0.2)*I, E >> I @ gamma(6), I >> R @ gamma(8), init=dict(I=0.001), name='seir')
+    seir.stratify(age={a:1/18 for a in range(0, 90, 5)})
+    sim = ss.Sim(seir, solver='ode', unit='day', stop=365, aging=True, verbose=0).init()
+    with mock.patch.object(ss.solvers.Compartmental, 'flow_base', autospec=True, side_effect=ss.solvers.Compartmental.flow_base) as calls:
+        assert np.isclose(sim.diseases.seir.R0(), 1.6)
+    assert calls.call_count < len(sim.diseases.seir.engine.comps)*18 # Each perturbation evaluates the rates
+    return
+
+
+@sc.timer()
+def test_equilibrium():
+    sc.heading("deriv() is the model's right-hand side, and equilibrium() its root, where init='equilibrium' starts: the endemic one of an SIR with births, under every solver")
+    def measles(beta=1.9, **kwargs):
+        S, I, R = ss.states('S I R')
+        return ss.Disease(infection=S >> I @ ss.perday(beta)*I, recovery=I >> R @ ss.days(8), births=ss.birth(S, rate=ss.peryear(0.02)),
+                          deaths=ss.death(rate=ss.peryear(0.02)), name='measles', **kwargs)
+    sim = ss.Sim(measles(init=dict(I=0.01)), total_pop=1000, stop=ss.days(10), verbose=0).init()
+    m = sim.diseases.measles
+    mu, S, I, R = 0.02/365, *m.y[:, 0]
+    assert np.allclose(m.deriv()[:, 0], [mu*1000 - 1.9*S*I/1000 - mu*S, 1.9*S*I/1000 - I/8 - mu*I, I/8 - mu*R]) # Exact, per day
+
+    sim = ss.Sim(measles(init='equilibrium'), total_pop=1e6, stop=ss.days(100), verbose=0).init()
+    m = sim.diseases.measles
+    S_eq = (1/8 + mu)/1.9
+    assert np.allclose(m.y[:, 0], 1e6*np.array([S_eq, mu*(1 - S_eq)/(1/8 + mu), 1 - S_eq - mu*(1 - S_eq)/(1/8 + mu)]), rtol=1e-9)
+    assert np.abs(m.deriv()).max() < 1e-6
+    seeded = ss.Sim(measles(init=dict(I=0.01)), total_pop=1e6, stop=ss.days(10), verbose=0).init().diseases.measles
+    assert np.allclose(seeded.equilibrium(), m.y, rtol=1e-9) # The same, asked for
+    assert np.allclose(measles(init=dict(I=0.01)).equilibrium(), m.y/1e6, rtol=1e-9) # A disease alone: as fractions
+    S, I, R = ss.states('S I R')
+    dense = ss.Disease(S >> I @ ss.perday(0.3)*I.n/1e4, I >> R @ ss.days(10), births=ss.birth(S, rate=ss.peryear(0.02)), deaths=ss.death(rate=ss.peryear(0.02)), init=dict(I=0.01), name='sir')
+    in_sim = ss.Sim(sc.dcp(dense), total_pop=2e4, verbose=0).init().diseases.sir
+    assert np.allclose(dense.equilibrium(total_pop=2e4), in_sim.equilibrium()/2e4) # By density, the number of people matters: given, as a sim's
+    with pytest.raises(ValueError, match='its own number of people'):
+        in_sim.equilibrium(total_pop=1e4)
+    agents = ss.Sim(measles(init='equilibrium'), n_agents=10_000, total_pop=1e6, stop=ss.days(1), verbose=0).init()
+    assert agents.diseases.measles.I.sum() == round(1e4*m.y[1, 0]/1e6) # The ODE's shares, rounded to agents
+
+    with pytest.warns(RuntimeWarning, match='disease-free'): # R0 < 1: the infection dies out
+        sim = ss.Sim(measles(beta=0.1, init='equilibrium'), total_pop=1e6, stop=ss.days(10), verbose=0).init()
+    assert sim.diseases.measles.y[1, 0] == 0
+    with warnings.catch_warnings(): # Said once for the sim: a fit's restarts often find it, so after the first it is a note
+        warnings.simplefilter('error')
+        sim.restart() # Solved again
+    assert any('disease-free' in note for note in sim.notes)
+    return
+
+
+@sc.timer()
 def test_coded_strains_checks():
     sc.heading('A disease written as code with no networks is an error, not silence; strains are only for a declared disease')
     with pytest.raises(ValueError, match='no one'):
@@ -561,4 +623,6 @@ if __name__ == '__main__':
     test_derived_results()
     test_declared_transmit()
     test_rel_dists()
+    test_R0_staged_groups()
+    test_equilibrium()
     test_coded_strains_checks()

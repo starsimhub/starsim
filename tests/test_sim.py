@@ -2,11 +2,13 @@
 Test the sim: making it, its modules and their names, settings, saving, and the loop that runs it
 """
 import gc
+import importlib.util
 import threading
 import weakref
 import pytest
 import warnings
 import numpy as np
+import pandas as pd
 import starsim as ss
 import starsim.library as ssl
 import sciris as sc
@@ -162,7 +164,7 @@ def test_pars():
     with pytest.raises(sc.KeyNotFoundError, match='total_pop'): # Other frameworks' names
         ss.Sim(diseases='sis', N=1000).init()
     sim.diseases.sis.beta = 0.2 # Directly
-    assert sim.diseases.sis.pars.beta.value == 0.2 and ss.SIS(beta=0.3).beta.value == 0.3 # Each module has its own, not the class's
+    assert sim.diseases.sis.pars.beta.value == ss.perday(0.2) and ss.SIS(beta=0.3).beta.value == 0.3 # Each module has its own, not the class's; once built, a bare number is in the sim's unit (here days)
     with pytest.raises(RuntimeError):
         sim.pars.rand_seed = 2 # The sim's settings are its run's: sim.new(rand_seed=2)
     with pytest.raises(ValueError, match='whole number'):
@@ -544,6 +546,34 @@ def test_notes():
 
 #%% The loop
 
+def test_run_in_pieces():
+    """ A sim that runs whole, run in pieces with until=, is taken by the kernels a piece at a time: the same as a whole run, or a stepped one with a value changed between the pieces """
+    S, I, R = ss.states('S I R')
+    def make(solver='binomial'):
+        sir = ss.Disease(S >> I @ ss.par(0.3, name='beta')*I, I >> R @ 0.1, init=dict(I=0.01), name='sir')
+        return ss.Sim(sir, unit='day', stop=60, solver=solver, total_pop=10_000, verbose=0).init()
+    whole = make().run()
+    pieces, stepped = make(), make()
+    stepped.run_one_step() # And a step at a time from then on
+    for sim in [pieces, stepped]:
+        sim.run(until=ss.days(20))
+        assert sim.ti == 20 and not sim.complete
+        sim.diseases.sir.pars.beta = 0.2
+    assert pieces._paused() and np.array_equal(pieces.results.sir.I[:21], whole.results.sir.I[:21])
+    with pytest.raises(ss.CapabilityError, match='condition'): # It can go on only in the kernels
+        pieces.run(until=lambda sim: False)
+    with pytest.raises(ss.CapabilityError, match='run_one_step'):
+        pieces.run_one_step()
+    assert np.array_equal(pieces.run().results.sir.I, stepped.run().results.sir.I)
+    if importlib.util.find_spec('jax'): # JAX takes only a whole run: in pieces, it steps (and says so), and a run paused by the kernels can't go on in it
+        paused = make('ode').run(until=ss.days(20))
+        with ss.options.context(backend='jax'):
+            assert any('JAX' in note for note in make('ode').run(until=ss.days(20)).notes)
+            with pytest.raises(ss.CapabilityError, match='JAX'):
+                paused.run()
+    return pieces
+
+
 def test_loop():
     """ A manual run matches an automatic one, and a run split in two; every module sees the step's time index; insertions run once per step; profiling """
     pars = dict(dur=ss.years(5), dt=ss.weeks(1), n_agents=100, diseases='sis', networks='random', rand_seed=1, verbose=0)
@@ -612,6 +642,11 @@ def test_memory_cleanup():
     del sim
     gc.collect()
     assert ref() is None, 'Exception-path sim was not collectable'
+
+    # Time series in the table of an ss.by() (an array of objects, which the garbage collector cannot see into) do not keep their sim alive (#1660)
+    ts = lambda: ss.peryear(ss.timeseries({2000: 0.01, 2050: 0.02}))
+    death = lambda: ss.death(rate=ss.by(pd.DataFrame(dict(sex=['female', 'male'], value=[ts(), ts()]))))
+    assert collectable(lambda: ss.Sim(ss.SIR(), demographics=death(), solver='ode', start=2000, stop=2002, verbose=0).stratify(sex=['female', 'male']).run()), 'Sim with time series by sex was not collectable'
 
     # A shrunk sim refers to itself nowhere, so it is freed as soon as it is deleted
     S, I, R = ss.states('S I R')

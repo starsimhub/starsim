@@ -534,7 +534,8 @@ class Run(sc.prettyobj):
                         y, flows = sub(s, (y, flows))
                         return s + 1, y, flows
                     y, flows = sub(0, (y, flows))
-                    _, y_end, flows = lax.while_loop(lambda carry: carry[0] < n, body, (1, y, flows))
+                    count = jnp.where(fast, 1, n) if rk4 else n # A step by Dormand-Prince takes none of these: under vmap, both branches of the lax.cond() below are taken, so they would be worked out and thrown away
+                    _, y_end, flows = lax.while_loop(lambda carry: carry[0] < count, body, (1, y, flows))
                 return y_end, flows, need
 
             def dormand_prince(y):
@@ -571,7 +572,8 @@ class Run(sc.prettyobj):
                     return ~(carry[1] >= dt*(1 - 1e-12))
 
                 dy0, df0 = derivs(y, h_fast)
-                carry = (jnp.asarray(0), jnp.asarray(0.0), jnp.asarray(h_fast, dtype=y.dtype), y, jnp.zeros((self.nflows, self.ng)), dy0, df0, jnp.asarray(False))
+                t0 = jnp.where(fast, 0.0, dt) # A step that is not by Dormand-Prince takes no attempts (as for count in substeps())
+                carry = (jnp.asarray(0), jnp.asarray(t0, dtype=y.dtype), jnp.asarray(h_fast, dtype=y.dtype), y, jnp.zeros((self.nflows, self.ng)), dy0, df0, jnp.asarray(False))
                 if clamp and self.fixed: # A loop with a fixed count, for reverse mode, the attempts after the last skipped
                     carry = lax.fori_loop(0, n_max, lambda s, c: lax.cond(going(c), attempt, lambda c: c, c), carry)
                 else:

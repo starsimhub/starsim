@@ -201,6 +201,8 @@ def malaria(): # The square root of the classical Ross-Macdonald value, m·a²·
     dis = ssl.Malaria()
     sim = ss.Sim(dis, total_pop=10_000, unit='day', stop=400, verbose=0).run()
     assert np.isclose(dis.R0(), np.sqrt(10.09*0.5**2*0.5*0.8/(0.033*0.143)), rtol=0.01)
+    dis.set_R0(3, par='a') # R0 goes as the biting rate a (squared under the root), so it is solved for
+    assert np.isclose(dis.R0(), 3)
     assert sim.results.malaria.prevalence.max() > 0.5, 'Expected malaria to take off'
 
 

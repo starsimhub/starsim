@@ -160,6 +160,7 @@ Where a value is given decides what it means; the form it takes is free. Each of
 | A value for each group | `ss.by(age=[2.5, 1.9, 1.0])` | One value for each age group (or other group) |
 | A time series | `ss.timeseries({'2025-01-01': 1.9, '2025-03-01': 1.2})` | Changes over time, from given values |
 | A seasonal cycle | `ss.seasonal(mean=1.9, amplitude=0.2, peak='March')` | A yearly cycle around a mean |
+| A function of time | `beta0 * 0.5**((ss.now - 2000)/10)` | A formula in the time now (`ss.now`, the year) and parameters |
 | A function of the sim | `lambda sim: 1.9 if sim.now < ss.date('2025-03-01') else 1.2` | Worked out at each step |
 | A distribution | `ss.lognormal(mean=ss.days(8), std=ss.days(2))` | Varies between people |
 | A function of the sim and the people | `lambda sim, uids: ...` | One value for each person (agents only) |
@@ -255,7 +256,7 @@ The values can also be given by label (`ss.by(age={'0-14': 2.5, ...})`), as a ta
 
 ### Values that change over time
 
-Contact patterns, reporting, and treatment change over time, and so do the parameters that stand for them. A value can be a time series (`ss.timeseries()`), held or interpolated between given dates; a smooth yearly cycle (`ss.seasonal()`); or a function of the sim, worked out at each step. Each goes wherever a number would, in a rate, a fraction, or a starting value. [Time](building_time.qmd#values-that-change-over-time) covers them, with examples of measles with and without school terms. A change made by an intervention, from a date or when a condition holds (`ss.modify()`), is covered in [Interventions](interventions_interventions.qmd).
+Contact patterns, reporting, and treatment change over time, and so do the parameters that stand for them. A value can be a time series (`ss.timeseries()`), held or interpolated between given dates; a smooth yearly cycle (`ss.seasonal()`); a formula in the time now (`ss.now`); or a function of the sim, worked out at each step. Each goes wherever a number would, in a rate, a fraction, or a starting value. [Time](building_time.qmd#values-that-change-over-time) covers them, with examples of measles with and without school terms. A change made by an intervention, from a date or when a condition holds (`ss.modify()`), is covered in [Interventions](interventions_interventions.qmd).
 
 ### Values that vary between people
 

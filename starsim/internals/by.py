@@ -211,7 +211,7 @@ class by:
         over different dimensions (each group's value the product); otherwise an expression (e.g. tables by different bins, or a table times a count)
         """
         func = arith[op] if not reflected else (lambda a,b: arith[op](b, a))
-        val = ss.internals.parameters.now(self)
+        val = ss.internals.parameters.value_now(self)
         if val is not None: # In a module's parameters, once the model is built: its value now (see Pars.bind())
             return func(val, other)
         elif sc.isnumber(other) and not self.varies and (self.table is not None or self.array is not None or len(self.dims) == 1): # A value that varies in time times a number is an expression, so the whole is (below)
@@ -243,7 +243,7 @@ class by:
 
     def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
         """ NumPy arithmetic as above, and a NumPy function of it an expression, e.g. np.minimum(by, 1); or of its value now (see Pars.bind()) """
-        val = ss.internals.parameters.now(self)
+        val = ss.internals.parameters.value_now(self)
         if val is not None:
             return getattr(ufunc, method)(*[val if x is self else x for x in inputs], **kwargs)
         name = ufunc.__name__

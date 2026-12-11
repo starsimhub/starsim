@@ -16,7 +16,7 @@ import starsim as ss
 __all__ = ['MultiSim', 'parallel', 'Branching'] # The public names, shown in the API reference; the rest are helpers
 
 
-run_options = ['workers', 'par_args', 'shrink', 'verbose', 'until', 'run_args'] # How to run the sims, as opposed to which runs to take
+run_options = ['workers', 'par_args', 'shrink', 'verbose', 'until', 'run_args', 'die', 'allow_rebuild'] # How to run the sims, as opposed to which runs to take
 
 
 def labeled(sims):
@@ -79,7 +79,7 @@ class MultiSim:
         pars (dict/list): sets of values of parameters to run each sim with; see `ss.parallel()`
         priors (bool/dict): draw `n_runs` sets of values from the priors of the parameters, or the draws to run; see `ss.parallel()`
         inplace (bool): whether to update sims that are run as they are (with no `n_runs` or `pars`) with their results (default True)
-        kwargs (dict): how to run the sims, as for `ss.parallel()`: `workers` (the number of worker processes: by default one per CPU; 1 runs them one after another in this process), `until` and `verbose` (as for `sim.run()`), `shrink`, `par_args`, and `run_args`
+        kwargs (dict): how to run the sims, as for `ss.parallel()`: `workers` (the number of worker processes: by default one per CPU; 1 runs them one after another in this process), `until` and `verbose` (as for `sim.run()`), `shrink`, `par_args`, `run_args`, `die`, and `allow_rebuild`
 
     By default (`verbose` not given: the sims' own `verbose`, if they share one, else `ss.options.verbose`) the runs print
     nothing of their own, and the MultiSim shows their progress: nothing for
@@ -326,7 +326,7 @@ class MultiSim:
         """
         check_run_options({k:v for k,v in kwargs.items() if k not in ['n_runs', 'pars', 'priors', 'inplace']}, self.run_options, call=(type(self), 'run'))
         kwargs = sc.mergedicts(self.run_args, kwargs)
-        n_runs, pars, priors = [kwargs.pop(key, None) for key in ['n_runs', 'pars', 'priors']]
+        n_runs, pars, priors, allow_rebuild = [kwargs.pop(key, None) for key in ['n_runs', 'pars', 'priors', 'allow_rebuild']]
         inplace = kwargs.pop('inplace', True)
         until = kwargs.pop('until', None)
         if until is not None: # As sim.run() takes it, for each run
@@ -340,8 +340,8 @@ class MultiSim:
         else:
             base, n_runs, pars, draws = self._resolve_runs(n_runs, pars, priors)
             plain = not opts and type(self).make_run is MultiSim.make_run # No changes to the sim of each run
-            if n_runs is not None and plain and set(kwargs) <= {'verbose', 'workers', 'shrink'}: # Built once and restarted for each run, where the sims allow, which is many times faster
-                restarted = restart_runs(base, n_runs, pars=pars, draws=draws)
+            if n_runs is not None and plain and set(kwargs) <= {'verbose', 'workers', 'shrink', 'die'} and kwargs.get('die') is not False: # Built once and restarted for each run, where the sims allow, which is many times faster (not with die=False, which runs each on its own so that one can fail)
+                restarted = restart_runs(base, n_runs, pars=pars, draws=draws, allow_rebuild=allow_rebuild)
                 if restarted is not None:
                     self.sims, self.results, self.runs = restarted
                     self.ready = False
@@ -352,6 +352,14 @@ class MultiSim:
 
         progress = ss.internals.progress.RunsProgress(sims) if verbose and not kwargs['verbose'] else None # The runs' own progress, if they say nothing
         run_sims = run_each(sims, progress=progress, **kwargs) # This does all the work! Output sims are copies due to the pickling during parallelization
+        ok = [i for i,sim in enumerate(run_sims) if not isinstance(sim, BaseException)] # With die=False, the runs that did not fail
+        if len(ok) < len(run_sims):
+            if not ok:
+                errormsg = f'all {len(run_sims)} runs failed; the first: {run_sims[0]!r}'
+                raise RuntimeError(errormsg) from run_sims[0]
+            sims, run_sims = [sims[i] for i in ok], [run_sims[i] for i in ok]
+            if self.runs is not None:
+                self.runs = self.runs.iloc[ok].reset_index(drop=True)
         if inplace:
             for old,new in zip(sims, run_sims):
                 if old is not new:
@@ -910,7 +918,7 @@ def single_run(sim, ind=0, shrink=True, run_args=None, verbose=None, copy_sim=Fa
     return sim
 
 
-def run_each(sims, workers=None, par_args=None, shrink=None, verbose=None, run_args=None, progress=None):
+def run_each(sims, workers=None, par_args=None, shrink=None, verbose=None, run_args=None, progress=None, die=True):
     """
     Run each of a list of sims: in parallel, with a worker process per CPU (or `workers` of them), or with `workers=1`, one after another in this process
 
@@ -925,13 +933,14 @@ def run_each(sims, workers=None, par_args=None, shrink=None, verbose=None, run_a
         verbose (float): how much to print
         run_args (dict): passed to `sim.run()`
         progress (`ss.internals.progress.RunsProgress`): the progress to draw
+        die (bool): if False, a run that fails gives its exception in place of its sim, with a warning, and the others go on (as `sc.parallelize()` does)
 
     Returns the list of run sims (copies, as they are pickled to run in parallel).
     """
     kwargs = dict(verbose=verbose, shrink=shrink, run_args=run_args, track=progress is not None)
     if workers != 1:
         kwargs['options'] = {key:val for key,val in ss.options.items() if not ss.utils.same_value(val, ss.options.orig_options.get(key))} # Those set here, which a worker started afresh would not have (e.g. ss.options.crn = False)
-        par_args = sc.mergedicts({'ncpus': workers, 'start_method': ss.solvers.backends.workers.start_method(), 'parallelizer': 'multiprocess-async', 'globaldict': {}}, par_args)
+        par_args = sc.mergedicts({'ncpus': workers, 'start_method': ss.solvers.backends.workers.start_method(), 'parallelizer': 'multiprocess-async', 'globaldict': {}, 'die': die}, par_args)
         with ss.solvers.backends.workers.starting_workers(par_args['start_method']):
             P = sc.Parallel(ss.solvers.backends.workers.worker(single_run), iterkwargs=dict(sim=sims, ind=np.arange(len(sims))), kwargs=kwargs, **par_args) # The runs share the cores, so each takes one thread
             try:
@@ -949,7 +958,16 @@ def run_each(sims, workers=None, par_args=None, shrink=None, verbose=None, run_a
         return P.results
     show = None if progress is None else progress.update
     store = {} if progress is None else progress.store
-    return [single_run(sim, ind=i, copy_sim=True, globaldict=store, show=show, **kwargs) for i,sim in enumerate(sims)] # A fresh sim, as pickling gives when running in parallel
+    out = []
+    for i,sim in enumerate(sims):
+        try:
+            out.append(single_run(sim, ind=i, copy_sim=True, globaldict=store, show=show, **kwargs)) # A fresh sim, as pickling gives when running in parallel
+        except Exception as E:
+            if die:
+                raise
+            ss.warn(f'run {i} failed, but die=False so continuing: {type(E).__name__}: {E}')
+            out.append(E)
+    return out
 
 
 def same_times(sims):
@@ -1298,17 +1316,12 @@ class RestartedSims(ByScenario, cabc.Sequence):
 
 
 def base_values(sim, keys):
-    """ The values of the parameters named in `keys` that the sim was built with, which each set of values of `restart_runs()` starts from; or None if one can't be found this way (e.g. a value for one level) """
-    if not keys:
-        return {}
-    try:
-        found = ss.internals.gradients.find_pars(sim, keys)
-    except ValueError:
-        return None
+    """ The values of the parameters named in `keys` that the sim was built with, which each set of values of `restart_runs()` starts from (a name the sim doesn't have is left to `sim.restart()` to refuse) """
+    found = ss.internals.gradients.declared_pars(sim, lambda mod, name, p: name in keys or f'{mod.name}.{name}' in keys)
     return {key:sc.dcp(p.raw) for key,p in found.items()}
 
 
-def restart_runs(sims, n_runs, pars=None, draws=False, starts=None):
+def restart_runs(sims, n_runs, pars=None, draws=False, starts=None, allow_rebuild=None):
     """
     Run each sim a number of times, each with its own seed, by building it once and restarting it
 
@@ -1324,6 +1337,10 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None):
     With `starts`, one for each set of values: where its runs start, by the name of the module that runs the compartments (each a `start`
     of `ss.solvers.Compartmental.run_many()`), for the runs to continue from (e.g. from the runs drawn with a posterior: see `ss.fitting.Fit.project()`);
     a module without one starts at the start. The sims of the runs are then not available, only their results.
+
+    With `allow_rebuild` (see `ss.parallel()`): for sims that run whole, whether a set of values that turns out to need each run built (one that varies in time
+    where the sim did not, or the reverse) says nothing (True), warns (None), or raises an error (False). With `ss.options.backend='jax'` that JAX
+    can't take, it warns, and the compiled backend runs them.
     """
     has_graph = lambda sim: any(getattr(mod, 'graph', None) is not None for mod in ss.internals.simpars.given_modules(sim.pars)) # Only a sim with a declared module can be run whole
     if not all(has_graph(sim) for sim in sims):
@@ -1335,7 +1352,7 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None):
         runner.label = sim.label
         if runner._compiled_reason() is not None or not same_times([runners[0] if runners else runner, runner]): # Runs at different times can't be put together as results across runs
             return None
-        if not all(runner._restartable(p) for p in sets if p is not None): # E.g. a distribution among the values, which needs the sim built again
+        if any(runner._structural(p) for p in sets if p is not None): # E.g. a distribution among the values, which needs the sim built again
             return None
         keys = {key for p in sets if p is not None for key in p}
         for net in getattr(runner, 'mixed', []): # A network's parameter sets the contact rates when the sim is built, so each run with a value for one is built
@@ -1347,8 +1364,6 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None):
     sets = [None if p is None else {k:v for k,v in p.items() if k != 'rand_seed'} or None for p in sets] # A seed given is the seed of its runs, not a parameter
     keys = sorted({key for p in sets if p is not None for key in p})
     bases = [base_values(sim, keys) for sim in runners] # Each set starts from the values the sim was built with, not from the set before
-    if any(base is None for base in bases):
-        return None
     sets = [[sc.mergedicts(base, p) or None for p in sets] for base in bases]
     values = sc.ddict(list)
     groups = sc.ddict(list) # By the model's own groups (see ss.results.fold_deliveries())
@@ -1358,13 +1373,17 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None):
     group_ti = dict()
     for r,sim in enumerate(runners):
         first = r*len(sets[r])*n_runs # The position of the sim's first run
-        if pars is not None and None not in sets[r] and starts is None and ss.options.backend == 'jax' and ss.solvers.why_not(sim, 'jax') is None: # Every run in one call to JAX (an ODE run does not depend on the seed)
+        jax = pars is not None and None not in sets[r] and starts is None and ss.options.backend == 'jax' and isinstance(sim.solver, ss.solvers.ode) # JAX runs only the ODE (see ss.solvers.choose_backend())
+        no_jax = ss.solvers.why_not(sim, 'jax') if jax else None
+        if no_jax is not None:
+            ss.warn(f'ss.options.backend="jax", but JAX cannot run these sets of values, since {no_jax}, so the compiled backend runs them; set ss.options.backend="auto" to use it without this warning')
+        if jax and no_jax is None: # Every run in one call to JAX (an ODE run does not depend on the seed)
             outs = list(ss.internals.gradients.run_sets(sim, [p for p in sets[r] for i in range(n_runs)]).items())
         else:
             outs = []
             for j,p in enumerate(sets[r]): # All the runs of each module with each set of values are one call to the kernels
                 if p is not None:
-                    sim.restart(pars=p)
+                    sim.restart(pars=p, allow_rebuild=allow_rebuild) # Which says if it must be built again
                     if not sim.initialized: # Built again (see Sim.restart()), e.g. for a value that varies in time where the one before did not: each run is a sim of its own
                         return None
                 run_seeds = np.array(seeds[first + j*n_runs:first + (j+1)*n_runs])
@@ -1451,7 +1470,7 @@ def parallel(*args, n_runs=None, pars=None, priors=False, **kwargs):
         n_runs (int): if provided, run each sim this many times, each with its own seed (the sim's seed, plus 1, 2, ...)
         pars (dict/list): sets of values of parameters to run each sim with, to compare them (a sweep): a dict with a list of values for each parameter (`dict(beta=[0.2, 0.3])`), or a list of dicts; see below
         priors (bool/dict): True to draw `n_runs` sets of values from the priors of the parameters, to carry the uncertainty in them into a projection; or the draws themselves (e.g. from a posterior); see below
-        kwargs (dict): how to run them: `workers` (the number of worker processes: by default one per CPU; 1 runs them one after another in this process, e.g. to debug a run), `until` and `verbose` (as for `sim.run()`), `shrink` (whether to shrink each sim after it runs, keeping its results but not its people, which saves memory and the time to send each back from its worker; default False), `par_args` (passed to `sc.Parallel()`), and `run_args` (passed to each `sim.run()`)
+        kwargs (dict): how to run them: `workers` (the number of worker processes: by default one per CPU; 1 runs them one after another in this process, e.g. to debug a run), `until` and `verbose` (as for `sim.run()`), `shrink` (whether to shrink each sim after it runs, keeping its results but not its people, which saves memory and the time to send each back from its worker; default False), `par_args` (passed to `sc.Parallel()`), `run_args` (passed to each `sim.run()`), `die` (passed to `sc.parallelize()`: if False, a run that fails is left out, with a warning, and the others go on; default True, which raises), and `allow_rebuild` (for runs of a sim that runs whole, which are restarted rather than built: whether values that need each run built after all, e.g. one that varies in time where the sim's did not, say nothing (True), warn (None, the default), or raise an error (False))
 
     With `pars=`, each set of values is run `n_runs` times (default 1), with the same seeds for every set, and each set is a
     scenario of its own. The values are in `msim.runs` (and can be selected, e.g. `res.select(beta=0.2)`), with each run's

@@ -1,6 +1,7 @@
 """
 Test runs of many sims: ss.MultiSim and ss.parallel()
 """
+import warnings
 import pytest
 import starsim as ss
 import sciris as sc
@@ -73,6 +74,24 @@ def test_restarted():
     dur = ss.Disease(infection=S >> I @ 0.3*I, recovery=I >> R @ ss.par(ss.days(10), name='dur'), init_prev=0.01, name='sir')
     built = ss.parallel(ss.Sim(dur, unit='day', stop=20, solver='binomial', verbose=0), pars=dict(dur=[ss.days(5), ss.lognormal(mean=ss.days(10), std=ss.days(2))]), workers=1) # A distribution needs a sim built for its runs
     assert len(built) == 2 and not isinstance(built.sims, ss.run.RestartedSims)
+    split = ss.Disease(S >> I @ ss.par(ss.by(age=[0.3, 0.2]), name='beta')*I, I >> {ss.dead: ss.par(ss.timeseries([0, 10], [0.1, 0.5]), name='p'), R: None} @ ss.days(7), init_prev=0.01, name='sir')
+    split.stratify(age={0: 0.4, 15: 0.6})
+    sim = ss.Sim(split, unit='day', stop=20, solver='ode', verbose=0).run()
+    assert sim.restart(pars=dict(beta=ss.by(age=[0.4, 0.2]))).initialized # A branch probability that varies in time, and a value for each level: restarted, not built again
+    assert isinstance(ss.parallel(sim, pars=dict(beta=[ss.by(age=[0.4, 0.2]), ss.by(age=[0.2, 0.4])]), workers=1).sims, ss.run.RestartedSims)
+    with pytest.warns(RuntimeWarning, match='varies in time'): # Built again, and says so
+        assert not sim.restart(pars=dict(p=0.2)).initialized
+    with pytest.raises(RuntimeWarning, match='allow_rebuild=True'):
+        sim.run().restart(pars=dict(p=ss.timeseries([0, 10], [0.1, 0.5])), allow_rebuild=False)
+    with warnings.catch_warnings(): # Allowed: nothing said
+        warnings.simplefilter('error')
+        assert not sim.run().restart(pars=dict(p=0.2), allow_rebuild=True).initialized
+        assert ss.parallel(sim, pars=dict(p=[0.1, ss.timeseries([0, 10], [0.1, 0.5])]), workers=1, allow_rebuild=True).results.sir.I.values.shape[0] == 2
+    with pytest.warns(RuntimeWarning, match='ss.parallel'): # Runs that must each be built after all say so too
+        ss.parallel(sim, pars=dict(p=[0.1, ss.timeseries([0, 10], [0.1, 0.5])]), workers=1)
+    with pytest.warns(RuntimeWarning, match='run 1 failed'): # With die=False, a run that fails is left out, and the others go on
+        kept = ss.parallel(sim, pars=dict(p=[0.1, 2.0]), workers=1, die=False) # A probability above 1 fails
+    assert len(kept) == 1 and len(kept.runs) == 1
     vx = ss.vaccinate(efficacy=0.9, coverage=0.5, when=[5], name='vx') # A ratio keeps its parts over restarted runs: the coverage over the run, and by a delivery's dimension
     cov = ss.parallel(ss.Sim(sir, interventions=vx, unit='day', stop=20, total_pop=1000, solver='ode', verbose=0), n_runs=2, workers=1).results
     assert np.allclose(cov.vx.coverage.summarize(), 0.5) and np.allclose(cov.sir.I.by('has_vaccine').values.sum(axis=-1), cov.sir.I.values)

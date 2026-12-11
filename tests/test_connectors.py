@@ -291,7 +291,9 @@ def test_modifier_tables():
     ref = I(sim)
     assert sim._compiled_reason() is None
     assert np.array_equal(I(sim.run()), ref), 'A rerun gives the same'
-    assert np.allclose(I(make().run(until=200)), ref, rtol=1e-12), 'A run a step at a time gives the same'
+    stepped = make()
+    stepped.run_one_step() # And a step at a time from then on
+    assert np.allclose(I(stepped.run()), ref, rtol=1e-12), 'A run a step at a time gives the same'
     assert np.array_equal(I(sim.restart(pars=dict(cut=0.2)).run()), I(make(cut=0.2).run())), 'A new value of a parameter in a modifier'
     sim = make().run()
     sim.interventions()[0].start = 60

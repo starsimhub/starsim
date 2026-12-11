@@ -76,10 +76,10 @@ class Expressions:
         """ Arithmetic or a NumPy function of the parts of an expression, each made with `compile` (by default `compile()`) """
         E = ss.internals.expressions
         compile = compile or self.compile
+        if isinstance(expr, E.Func) and expr.name in E.Func.lowered: # E.g. expit(x), as 1/(1 + exp(-x)), as every backend works it out
+            return compile(expr.lower())
         if isinstance(expr, E.Func):
             args = [compile(arg) for arg in expr.args]
-            if expr.name == 'expit': # The logistic function, 1/(1 + exp(-x)), which NumPy does not have
-                return lambda: 1/(1 + np.exp(-args[0]()))
             func = getattr(np, expr.name)
             if len(args) == 1:
                 arg = args[0]

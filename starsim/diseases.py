@@ -38,8 +38,9 @@ def check_stratify(stratify, where):
 
 
 def spectral_radius(matrix):
-    """ The largest absolute eigenvalue of a matrix: the reproduction number of a next-generation matrix (see `ss.Disease.R0()`) """
-    return float(np.max(np.abs(np.linalg.eigvals(matrix))))
+    """ The largest absolute eigenvalue of a matrix: the reproduction number of a next-generation matrix (see `ss.Disease.R0()`), from its rows that are not zero (those where infection puts people), which have its eigenvalues that are not """
+    rows = np.flatnonzero(np.any(matrix != 0, axis=1))
+    return float(np.max(np.abs(np.linalg.eigvals(matrix[np.ix_(rows, rows)])), initial=0.0))
 
 
 class Disease(ss.Module, metaclass=BuiltAfterInit):
@@ -70,7 +71,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         results (list): extra results: sums and ratios of states
         outcomes (list): `ss.outcome` objects
         init_prev (float): the initial prevalence, a fraction of people (up to 1), seeded through the transmission (by default 0.01, unless a state is given an initial value)
-        init (dict): the fraction of people who start in each state, e.g. `dict(S=0.90, I=0.01, R=0.09)`, and, for a state that is not people, its amount, which can be read from the people (e.g. `dict(Sv=m*N)`, with `N = (S + I).n`); each value can be an `ss.by` or a function of the sim (in the class form, `init = dict(I=0.01)` in the class body; likewise `init_n` and `init_prev`)
+        init (dict): the fraction of people who start in each state, e.g. `dict(S=0.90, I=0.01, R=0.09)`, and, for a state that is not people, its amount, which can be read from the people (e.g. `dict(Sv=m*N)`, with `N = (S + I).n`); each value can be an `ss.by` or a function of the sim (in the class form, `init = dict(I=0.01)` in the class body; likewise `init_n` and `init_prev`). Or `init='equilibrium'`, to start at the model's equilibrium, with the values at the start: the one it settles into from its seeding (`init_prev`), with each group keeping its size as given (as agents, or with a stochastic solver, the shares of the ODE's, rounded to people); a warning says if that is the disease-free one. See `deriv()` for the rate of change it solves for
         init_n (int/dict): instead, a number of people: one number is seeded through the transmission, as `init_prev` is (e.g. `init_n=10`, a parameter, like `init_prev`); a dict is the number who start in each state, e.g. `dict(I=1)` for one person
         default_state (str/State): the state that everyone not put elsewhere starts in, and is born into (its name, or the state): by default, the one named `S` or `susceptible`, else the first state of people made (in the class form, `default_state = 'N'` in the class body). A state with a name of its own given under another keyword (e.g. `first=S`) raises, rather than being renamed
         strains (Strains): its strains (`ss.Strains`), which share its states; then `dis.strains`
@@ -484,7 +485,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         """
         return ss.internals.display.show_diagram([self.graph], [self.name], kind=kind, **kwargs)
 
-    def R0(self, matrix=False):
+    def R0(self, matrix=False, total_pop=None):
         """
         The basic reproduction number, from the next-generation matrix at the disease-free state
 
@@ -499,7 +500,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
 
         The model is laid out as an ODE: if the disease is in a sim, a copy of that sim
         is made with `solver='ode'`, with its mixing and stratification; otherwise a sim with
-        the disease alone, under homogeneous mixing, with the default number of people. Values that vary in time
+        the disease alone, under homogeneous mixing, with `total_pop` people (default: as a sim's, by default). Values that vary in time
         (a seasonal β) are taken at the start, so this is R0 at the start time. Interventions are left out, so a
         lockdown from the start (`interventions=ss.modify(...)`) does not lower it; modifiers given as connectors are part of
         the model, and count. For the reproduction number with them, see `Rt()`.
@@ -514,6 +515,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
 
         Args:
             matrix (bool): if True, return the next-generation matrix (over the infected compartments of every group) rather than its largest eigenvalue
+            total_pop (float): for a disease not in a sim, the number of people the model is laid out with (default: as a sim's, by default); it matters only with transmission by density (e.g. `beta*I.n`). A disease in a sim has its sim's
 
         Example:
             ```python
@@ -522,16 +524,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             sir.R0() # 3.0
             ```
         """
-        try:
-            if self.sim is not None and self.sim.initialized:
-                sim = ss.solvers.choose.model_ode(self.sim)
-                dis = sim.diseases[self.name]
-            else: # This disease alone, whatever the sim names it
-                sim = ss.Sim(sc.dcp(self), solver='ode', verbose=0).init()
-                dis = sim.diseases[0]
-        except ss.CapabilityError as e: # Whatever the sim's own solver, R0 needs the model as an ODE
-            reason = str(e).splitlines()[0].removeprefix('cannot run with solver="ode": ').rstrip('.')
-            raise ss.CapabilityError(f'R0() of "{self.name}" is worked out from the model laid out as an ODE, which this model cannot be ({reason}), whatever solver the sim runs with') from e
+        dis = self._as_ode('R0()', total_pop)
         ngm = self._ngm(dis.engine, 'R0')
         if matrix:
             return ngm
@@ -541,6 +534,65 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         if R0 == 0 and missed: # E.g. S >> E @ beta*I with E not marked infected, so no new infection is counted until it reaches I
             ss.note(f'R0 of "{self.name}" is 0, since infection moves people into {sc.strjoin(missed)}, which {"is" if len(missed) == 1 else "are"} not marked infected; mark {"it" if len(missed) == 1 else "them"} so, e.g. ss.State("{next(iter(missed))}", infected=True)', sim=self.sim)
         return R0
+
+    def set_R0(self, R0, par='beta', rtol=1e-6, max_iter=20):
+        """
+        Scale a parameter (by default β) so that the disease's `R0()` is the one given
+
+        Where R0 is proportional to the parameter, as in most models, one scaling does it; otherwise (e.g. through a
+        vector, where R0 goes as its square root) it is solved for, by Newton's method on a log scale. As with `R0()`,
+        a disease in an initialized sim is set for the sim's model, with its mixing and groups, so set it on the sim's copy
+        (`sim.diseases.sir.set_R0(2.5)`); a disease on its own is set for homogeneous mixing.
+
+        Args:
+            R0 (float): the target R0
+            par (str): the parameter to scale, e.g. `'beta'`, or the name of another (`'beta_water'`)
+            rtol (float): the relative tolerance on R0
+            max_iter (int): the most times to work out R0 before raising an error
+
+        Returns:
+            The factor the parameter was scaled by
+
+        Example:
+            ```python
+            import starsim.library as ssl
+            covid = ssl.COVID()
+            covid.set_R0(2.5)
+            covid.R0() # 2.5
+            ```
+        """
+        if not R0 > 0:
+            errormsg = f'set_R0() of "{self.name}" needs an R0 above 0, not {R0}'
+            raise ValueError(errormsg)
+        if par not in self.pars:
+            errormsg = f'"{self.name}" has no parameter "{par}" to set R0 with; its parameters are {sc.strjoin(self.pars.keys())}'
+            raise KeyError(errormsg)
+        log_target = np.log(R0)
+        scale, power = 1.0, 1.0 # The factor so far, and how R0 goes with it (R0 ∝ scale**power), first taken as proportional
+        last = None
+        for i in range(max_iter):
+            current = self.R0()
+            if current <= 0:
+                errormsg = f'R0 of "{self.name}" is {current}, so it cannot be scaled to {R0} by "{par}"'
+                raise ValueError(errormsg)
+            if abs(current/R0 - 1) <= rtol:
+                return scale
+            if last is not None: # Estimate how R0 goes with the parameter from the last two steps
+                d_scale = np.log(scale) - last[0]
+                power = (np.log(current) - last[1])/d_scale if d_scale else 0.0
+                if abs(power) < 1e-9:
+                    errormsg = f'R0 of "{self.name}" does not change with "{par}", so it cannot be set by it; give the parameter that sets transmission, e.g. set_R0({R0}, par="...")'
+                    raise ValueError(errormsg)
+            last = (np.log(scale), np.log(current))
+            factor = np.exp((log_target - np.log(current))/power)
+            value = self.pars[par]
+            if isinstance(value, ss.par): # Scale the value it holds, keeping its type (e.g. ss.perday), whatever the sim's unit
+                value.value = value.value*factor
+            else:
+                self.pars[par] = value*factor
+            scale *= factor
+        errormsg = f'set_R0() of "{self.name}" did not reach R0 = {R0} by scaling "{par}" in {max_iter} tries (R0 is {current})'
+        raise RuntimeError(errormsg)
 
     def _ngm(self, engine, what, y=None, note=True):
         """
@@ -621,6 +673,95 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             values[row] = spectral_radius(self._ngm(engine, 'R', y=y, note=row == 0))
         timevec = sim.results.timevec[tis]
         return ss.RatioResult(name='Rt', label=f'R over time ({self.name})', module=self.name, scale=False, timevec=timevec, values=values)
+
+    def _as_ode(self, what, total_pop=None):
+        """
+        This disease in its model laid out as an ODE, initialized, for `R0()`, `deriv()` and `equilibrium()`: a copy of its sim with `solver='ode'` (without
+        interventions: see `ss.solvers.choose.model_ode()`) if it is in an initialized sim, else of this disease alone, whatever the sim names it, with `total_pop` people
+        """
+        in_sim = self._in_sim(what, total_pop)
+        try:
+            if in_sim:
+                return ss.solvers.choose.model_ode(self.sim).diseases[self.name]
+            return ss.Sim(sc.dcp(self), solver='ode', total_pop=total_pop, verbose=0).init().diseases[0]
+        except ss.CapabilityError as e: # Whatever the sim's own solver, these need the model as an ODE
+            reason = str(e).splitlines()[0].removeprefix('cannot run with solver="ode": ').rstrip('.')
+            raise ss.CapabilityError(f'{what} of "{self.name}" is worked out from the model laid out as an ODE, which this model cannot be ({reason}), whatever solver the sim runs with') from e
+
+    def _in_sim(self, what, total_pop):
+        """ Whether the disease is in an initialized sim, which has its own number of people, so that `total_pop=` (for a disease alone) is refused """
+        in_sim = self.sim is not None and self.sim.initialized
+        if in_sim and total_pop is not None:
+            errormsg = f'{what} of "{self.name}" is for its sim, which has its own number of people ({self.sim.pars.total_pop:n}), so total_pop= is only for a disease not in a sim; leave it out, or make the sim with total_pop='
+            raise ValueError(errormsg)
+        return in_sim
+
+    def _compartments(self, what, total_pop=None):
+        """
+        The engine of the compartments `deriv()` and `equilibrium()` use, and the number of people a fraction is of: this disease's own, if it runs as compartments
+        in an initialized sim (1: in people); else that of its model as an ODE (see `_as_ode()`), at its start, and for a disease not in a sim, its `total_pop`
+        (in fractions of it: with transmission by density, e.g. `beta*I.n`, the size matters)
+        """
+        if self._in_sim(what, total_pop) and not self.engine.agents:
+            return self.engine, 1
+        dis = self._as_ode(what, total_pop)
+        return dis.engine, 1 if self._in_sim(what, total_pop) else dis.sim.pars.total_pop
+
+    def deriv(self, y=None, t=None, total_pop=None):
+        """
+        The rate of change of each compartment, as in dy/dt, when it runs as compartments: the model's right-hand side
+
+        It is worked out exactly, as the solvers work out the rates of a step, from the compartments `y` and the values
+        of the parameters at time `t`, so that the model can be solved in other ways (e.g. for its equilibrium, or with an
+        implicit solver from SciPy). `y`, and what is returned, are laid out as `y` is (see `ss.Disease.y`): a row for each
+        compartment, in the order of the states (`sir.I.rows` gives a state's), and a column for each group. The rate is per unit of the sim's
+        time (e.g. per year, with `unit='year'`). A fixed delay, a capacity, or a probability of 1 over a period has no rate of change, so is refused.
+        For a disease run as agents, it is that of the model laid out as an ODE (as for `R0()`), at its start; for a disease not in a sim (or not yet initialized), as fractions (of the population of a sim's default size, as `R0()` takes).
+
+        Args:
+            y (array): the people in each compartment and group (default: as they are now, `sir.y`)
+            t (date/float/`ss.Duration`): the time to take the values of the parameters at, as a time is given anywhere (default: the current time point)
+            total_pop (float): for a disease not in a sim, the number of people the model is laid out with (default: as a sim's, by default); it matters only with transmission by density (e.g. `beta*I.n`). A disease in a sim has its sim's; the result is in fractions of it either way
+
+        Example:
+            ```python
+            S, I, R = ss.states(3)
+            sir = ss.Disease(infection=S >> I @ ss.perday(0.3)*I, recovery=I >> R @ ss.days(10), init=dict(I=0.01))
+            sir.deriv() # [[-0.00297], [0.00197], [0.001]]: fractions of the population a day
+            sim = ss.Sim(sir, total_pop=1000, stop=ss.days(100)).init()
+            sim.diseases.sir.deriv() # [[-2.97], [1.97], [1.0]] people a day
+            ```
+        """
+        engine, N = self._compartments('deriv()', total_pop)
+        return engine.deriv(None if y is None else np.asarray(y)*N, t)/N
+
+    def equilibrium(self, y=None, t=None, total_pop=None):
+        """
+        The compartments at the model's equilibrium, where `deriv()` is zero (or, in a population that grows, where every share is steady)
+
+        It is the equilibrium that the model goes to from `y`: the endemic one if the infection persists, else the disease-free one,
+        with a warning. Each set of groups that people move between keeps its size, as `init='equilibrium'` (see `ss.Disease`)
+        starts a run, which is the usual way to use it; this gives the equilibrium itself, e.g. at a later time's values, or to
+        compare with the end of a run. Laid out as `y` is (see `ss.Disease.y`), and refused for what `deriv()` refuses. For a disease not in a sim
+        run as agents, it is that of the model laid out as an ODE (as for `R0()`), from its start; for a disease not in a sim (or not yet initialized), as fractions (of the population of a sim's default size, as `R0()` takes).
+
+        Args:
+            y (array): the people in each compartment and group to start from (default: as they are now, `sir.y`)
+            t (date/float/`ss.Duration`): the time to take the values of the parameters at, as a time is given anywhere (default: the current time point)
+            total_pop (float): for a disease not in a sim, the number of people the model is laid out with (default: as a sim's, by default); it matters only with transmission by density (e.g. `beta*I.n`). A disease in a sim has its sim's; the result is in fractions of it either way
+
+        Example:
+            ```python
+            S, I, R = ss.states(3)
+            sir = ss.Disease(infection=S >> I @ ss.perday(0.3)*I, recovery=I >> R @ ss.days(10), births=ss.birth(S, rate=ss.peryear(0.02)), deaths=ss.death(rate=ss.peryear(0.02)), init=dict(I=0.01))
+            y = sir.equilibrium() # The endemic equilibrium, as fractions: S = 1/R0
+            sir.deriv(y) # About 0
+            sim = ss.Sim(sir, total_pop=1000).init()
+            sim.diseases.sir.equilibrium() # The same, of its 1,000: [[333.5], [0.4], [666.1]]
+            ```
+        """
+        engine, N = self._compartments('equilibrium()', total_pop)
+        return engine.equilibrium(None if y is None else np.asarray(y)*N, t)/N
 
     def init_pre(self, sim):
         """ Link the disease to the sim, create its engine and objects, initialize results, and start its infection log if an analyzer needs it (e.g. `ss.infection_log`); see `ss.Module.init_pre()`

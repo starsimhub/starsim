@@ -662,6 +662,10 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
             if not hasattr(people, name):
                 raise sc.KeyNotFoundError(f'"{mod.name}" reads people.{name}, which is not a property of the people{ss.internals.expressions.did_you_mean(name, list(people.states.keys()))}')
         fracs, counts = self.init_fractions()
+        if self.graph.equilibrium: # The shares of each group in each state at the equilibrium of the model as an ODE (see ss.solvers.Compartmental.equilibrium()), rounded to agents below
+            ode = ss.solvers.as_ode(self.sim._before_init or self.sim, verbose=0).init().diseases[mod.name].engine # (A copy of the sim as given, since this one is being initialized)
+            people = ode.y[ode.people_comps].sum(axis=0)
+            fracs = sc.obj({s.name:ode.y[ode.state_comps[s.name]].sum(axis=0)/people for s in self.graph.people_states})
         if self.counter is not None:
             self.counter.update_targets()
             for name,count in counts.items():

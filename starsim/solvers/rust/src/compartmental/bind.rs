@@ -307,6 +307,38 @@ fn py_one_step<'py>(py: Python<'py>, rng: &Bound<'py, PyAny>, y: &Bound<'py, PyA
 }
 
 #[pyfunction]
+#[pyo3(name = "deriv")]
+fn py_deriv<'py>(py: Python<'py>, rng: &Bound<'py, PyAny>, ys: &Bound<'py, PyAny>, latch: &Bound<'py, PyAny>, p: &Bound<'py, PyAny>, tables: &Bound<'py, PyAny>,
+             row: i64) -> PyResult<Bound<'py, PyAny>> {
+    blas(py)?;
+    let mut k = Keep::new();
+    let (g, prog) = (gen_of(rng)?, Program::bind(p, &mut k)?);
+    let ti = items(tables, 4, "tuple of tables")?;
+    let t = tables_of([&ti[0], &ti[1], &ti[2], &ti[3]], &mut k)?;
+    let yv = a3(ys, &mut k, false)?;
+    let lv = a2(latch, &mut k, false)?;
+    let (nk, nc, ng) = (yv.n0(), yv.n1(), yv.n2());
+    let out = zeros(py, [nk, nc, ng])?;
+    let ov = view3(&out);
+    let flows = zeros(py, [prog.n_trans + prog.n_movers, ng])?;
+    let w = workspace(nc, ng, &prog);
+    let (_oy, y) = own2(nc, ng, 0.0);
+    let (_ol, l) = own2(lv.n0(), lv.n1(), 0.0);
+    if row >= 0 {
+        super::set_step(super::parts(&prog), row, &t);
+        super::set_movers(&prog);
+        super::set_targets(&prog);
+    }
+    for i in 0..nk {
+        y.copy_from(yv.plane(i));
+        l.copy_from(lv);
+        step(g, y, l, &prog, &w, 0.0, 1, EULER, view2(&flows), row >= 0);
+        ov.plane(i).copy_from(w.dy.plane(0));
+    }
+    Ok(out.into_any())
+}
+
+#[pyfunction]
 #[pyo3(name = "apply_events")]
 fn py_apply_events(rng: &Bound<PyAny>, y: &Bound<PyAny>, r: &Bound<PyAny>, ti: usize, whole: bool) -> PyResult<f64> {
     let mut k = Keep::new();
@@ -316,10 +348,12 @@ fn py_apply_events(rng: &Bound<PyAny>, y: &Bound<PyAny>, r: &Bound<PyAny>, ti: u
 
 #[pyfunction]
 #[pyo3(name = "apply_shifts")]
-fn py_apply_shifts(rng: &Bound<PyAny>, y: &Bound<PyAny>, sh: &Bound<PyAny>, ti: usize, whole: bool, tally: &Bound<PyAny>) -> PyResult<()> {
+#[pyo3(signature = (rng, y, sh, ti, whole, tally, marks=None))]
+fn py_apply_shifts(rng: &Bound<PyAny>, y: &Bound<PyAny>, sh: &Bound<PyAny>, ti: usize, whole: bool, tally: &Bound<PyAny>, marks: Option<&Bound<PyAny>>) -> PyResult<()> {
     let mut k = Keep::new();
     let (g, s) = (gen_of(rng)?, Shifts::bind(sh, &mut k)?);
-    apply_shifts(g, a2(y, &mut k, true)?, &s, ti, whole, a3(tally, &mut k, true)?);
+    let marks = match marks { Some(m) => Some(a3(m, &mut k, true)?), None => None };
+    apply_shifts(g, a2(y, &mut k, true)?, &s, ti, whole, a3(tally, &mut k, true)?, marks);
     Ok(())
 }
 
@@ -351,6 +385,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     sub.add_function(wrap_pyfunction!(py_advance, &sub)?)?;
     sub.add_function(wrap_pyfunction!(py_advance_threads, &sub)?)?;
     sub.add_function(wrap_pyfunction!(py_one_step, &sub)?)?;
+    sub.add_function(wrap_pyfunction!(py_deriv, &sub)?)?;
     sub.add_function(wrap_pyfunction!(py_apply_events, &sub)?)?;
     sub.add_function(wrap_pyfunction!(py_apply_shifts, &sub)?)?;
     sub.add_function(wrap_pyfunction!(py_settle_places, &sub)?)?;

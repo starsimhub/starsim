@@ -43,7 +43,7 @@ def test_export(monkeypatch):
     make = lambda: ss.Sim(ss.SIR(beta=ss.perday(0.2)), solver='ode', stratify=dict(sex=['female', 'male']), start='2000-03-15', stop='2003-01-01', verbose=0).run().results.sir
     full = make()
     run_parts = ss.solvers.Compartmental.run_parts
-    monkeypatch.setattr(ss.solvers.Compartmental, 'run_parts', lambda self: run_parts(self, part_bytes=2000)) # Parts that end within rows
+    monkeypatch.setattr(ss.solvers.Compartmental, 'run_parts', lambda self, stop=None: run_parts(self, stop, part_bytes=2000)) # Parts that end within rows
     monkeypatch.setattr(ss.solvers.Engine, 'group_bytes', 3e4) # Kept by group every calendar month, so a group's years are whole rows
     thin = make()
     monkeypatch.undo()

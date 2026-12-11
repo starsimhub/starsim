@@ -210,7 +210,12 @@ res.infection.by('vaccinated').plot()
 
 People can move between the levels of a dimension, without changing their disease state:
 
-- **Aging.** In a model with births or deaths, people move up the age groups as they get older: as compartments, all at once each width if the groups are of one width, and otherwise at a rate set by each group's width ([Aging](populations_people.qmd#aging)). A closed population (with no births or deaths) doesn't age, since its age groups would empty, and `describe()` says so; `aging=True` on the sim ages it anyway.
+- **Aging.** In a model with births or deaths, people move up the age groups as they get older: as compartments, all at once each width if the groups are of one width, and otherwise at a rate set by each group's width ([Aging](populations_people.qmd#aging)). A closed population (with no births or deaths) doesn't age, since its age groups would empty, and `describe()` says so; `aging=True` on the sim ages it anyway. People are born into the youngest group of a dimension called `age` whose levels are numbers (or any dimension with `kind='age'`); in any other dimension, births are shared between its levels by their size. For ageing at a rate of your own (e.g. from data by year), keep the age groups, turn off the sim's ageing with `aging=False`, and give the ageing as a transfer:
+
+```python
+d.stratify(age={0: 0.35, 15: 0.65}, ageing=ss.transfer(dict(age=('0-14', '15+')), rate=ss.peryear(ss.timeseries(years, rates))))
+sim = ss.Sim(d, aging=False) # Births still go into 0-14
+```
 - **Transfers.** `ss.transfer()` moves people between levels at a rate: `ss.transfer(dict(vaccinated=True), rate=ss.peryear(0.2))` vaccinates the unvaccinated at a rate of 0.2 per year, whatever their disease state (so about 18% of them in a year, 1 − exp(−0.2), not 20%; for 20% a year, give `ss.prob(0.2, 'year')`), and `ss.transfer(dict(risk=('low', 'high')), rate=ss.peryear(0.1))` moves people from low to high risk. A transfer is given to `stratify()` by keyword, and has a result of its own, as a transition does:
 
 ```python
@@ -252,6 +257,7 @@ A list of levels gives their total, so coarser groups don't need a model stratif
 - **Contacts by other age groups.** A contact matrix by age groups that differ from the model's is converted to the model's, with a note. Check it in `describe()`.
 - **R0 without the contacts.** Use `sim.diseases.measles.R0()`, not `measles.R0()` ([why](building_writing.qmd#the-reproduction-number)).
 - **A closed population doesn't age.** Over a long run without births or deaths, the age groups stay as they started.
+- **Births go into every level of a plain dimension.** Only age groups (a dimension called `age`, with numbers) take births into their youngest group; age groups given as labels (`agegroup=['child', 'adult']`) are a plain dimension. See [Moving between groups](#moving-between-groups) for your own ageing rate.
 - **Wide age groups spread ages.** People age between groups at a rate, so over long runs wide groups move people into older ages too early. Use narrow groups where rates change quickly with age, or single years with `aging='cohort'` ([Aging](populations_people.qmd#aging)).
 
 Further reading:

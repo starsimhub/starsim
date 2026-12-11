@@ -7,6 +7,7 @@ Used with: agents and compartments; declared and coded modules
 """
 import dis
 import time
+import bisect
 import functools as ft
 from dataclasses import dataclass
 from typing import Callable
@@ -448,6 +449,12 @@ class Loop:
                 self.cpu_time.append(time.perf_counter() - start)
 
         return
+
+    def stop_ti(self, t, until):
+        """ The time point on timeline `t` at which a run until a time stops, as `run()` stops: after the step that starts at it (the first step is always taken) """
+        if isinstance(until, (str, ss.date)) or sc.isnumber(until):
+            until = ss.connectors.to_time(self.sim, until)
+        return bisect.bisect_right(t.tvec, until, lo=1) # The time points are in order
 
     def plan_metadata(self):
         """ Return the dataframe view of the plan used for matching and display """

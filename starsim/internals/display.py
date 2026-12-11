@@ -803,11 +803,14 @@ def flow_terms(graph, engine=None, contacts=None):
                 w = weight if getattr(track, 'trigger', False) else f'{weight}{rest}'
             else:
                 w = f'{weight}{factor_str(track.p)} * '
-            if track.immediate:
-                for dst,frac in zip(track.tr.dest, branch_fracs(track.tr)[0]):
-                    out += entry(dst.name, f'{w}{frac}')
-            else:
-                out.append((track.first, w))
+            parts = getattr(track, 'parts', None) or [(None if track.immediate else track.first, 1)] # A fixed delay is split between whole numbers of steps (see ss.solvers.Compartmental.delay_parts())
+            for first,frac in parts:
+                wf = w if frac == 1 else f'{w}{frac:n} * '
+                if first is None:
+                    for dst,dfrac in zip(track.tr.dest, branch_fracs(track.tr)[0]):
+                        out += entry(dst.name, f'{wf}{dfrac}')
+                else:
+                    out.append((first, wf))
         return out
 
     out = []

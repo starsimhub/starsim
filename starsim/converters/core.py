@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 import sciris as sc
 import starsim as ss
+from ..internals.expressions import Func, comparisons
 
 __all__ = ['Source', 'Code', 'write', 'build', 'tested', 'tested_with', 'check_version']
 
@@ -428,7 +429,7 @@ class Rates(sc.prettyobj):
 # What a rate can use besides the model's states and parameters: typed quantities from Starsim (perday(0.5)), and functions from NumPy (and SciPy's expit)
 time_names = ['days', 'weeks', 'months', 'years', 'perday', 'perweek', 'permonth', 'peryear',
               'probperday', 'probperweek', 'probpermonth', 'probperyear', 'freqperday', 'freqperweek', 'freqpermonth', 'freqperyear']
-func_names = ['exp', 'log', 'sqrt', 'absolute', 'sin', 'cos', 'expit', 'minimum', 'maximum']
+func_names = [name for name in Func.names if name not in comparisons and name != 'latch'] # exp, log, ..., heaviside, tanh, ...
 reserved = {'ss', 'ssl', 'np', 'pd', 'expit', 'sim'} # Names the code uses for itself
 
 

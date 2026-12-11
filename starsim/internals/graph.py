@@ -137,7 +137,7 @@ class Graph:
         args (list): transitions and outcomes passed positionally
         members (dict): states, transitions, parameters, results, and functions, by name
         init_prev (float): the initial prevalence, seeded through the transmission (by default 0.01, unless a state is given an initial value)
-        init (dict): the fraction of people who start in each state, by name
+        init (dict): the fraction of people who start in each state, by name; or "equilibrium", to start at the model's equilibrium
         init_n (dict): the number of people who start in each state, by name
         seed_n (bool): whether `init_prev` is a number of people (given as `init_n=10`) rather than a fraction
         default_state (str): the state people are in unless they are put elsewhere (by default, the one named `S` or `susceptible`, else the first made; see `resolve_default_state()`)
@@ -154,8 +154,10 @@ class Graph:
         if isinstance(init_prev, par): # So it can be fitted
             init_prev.name = init_prev.name or ('init_n' if seed_n else 'init_prev')
         name = getattr(module, 'name', None) or type(module).__name__
+        self.equilibrium = isinstance(init, str) and init == 'equilibrium' # Start at the equilibrium (see ss.solvers.Compartmental.equilibrium())
+        init = None if self.equilibrium else init
         if init is not None and not isinstance(init, dict):
-            errormsg = f'init= of "{name}" is a dict of the starting value of each state, e.g. init=dict(I=0.01), not {init!r}; a fraction of people seeded through the transmission is init_prev={init!r}'
+            errormsg = f'init= of "{name}" is a dict of the starting value of each state, e.g. init=dict(I=0.01), or "equilibrium", not {init!r}; a fraction of people seeded through the transmission is init_prev={init!r}'
             raise TypeError(errormsg)
         if init_n is not None and not isinstance(init_n, dict): # A number is a seeding, turned into init_prev before here (see ss.Disease.init_graph())
             errormsg = f'init_n= of "{name}" is a number of people seeded through the transmission, or a dict of the number in each state, e.g. init_n=dict(I=10), not {init_n!r}'

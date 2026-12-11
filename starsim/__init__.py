@@ -65,7 +65,7 @@ from .internals.time import (
 )
 from .internals.dates import DateArray, date
 from .internals.timeline import Timeline, schedule
-from .internals.parameters import Pars, by, timeseries, seasonal
+from .internals.parameters import Pars, by, timeseries, seasonal, now
 
 #%% People and modules
 from .people import People, population, person
