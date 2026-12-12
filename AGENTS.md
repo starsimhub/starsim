@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to AI coding agents when working with code in this repository.
 
 ## Overview
 
@@ -154,6 +154,7 @@ The framework uses a modular architecture where all components inherit from base
 
 ## Important notes
 
+- Follow the AI policy in `CONTRIBUTING.md` ("Using AI"): when drafting a pull request, include the line on AI use, and leave it to the user to say what they reviewed
 - Follow the style guide here: https://github.com/starsimhub/styleguide/blob/main/README.md
 - Use built-in Starsim plotting commands if possible, only falling back to Matplotlib if necessary
 - Use Sciris where possible to shorten commands
