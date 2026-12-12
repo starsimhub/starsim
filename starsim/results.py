@@ -1715,6 +1715,8 @@ class Results(ss.ndict):
         if columns:
             out = split_columns(out, sep=sep)
         if resample is not None:
+            if dropped := [k for k,v in out.items() if not resamplable(v, kwargs)]:
+                ss.warn(f'Left out {sc.strjoin(dropped)} when resampling, since they have no kind: make them with ss.FlowResult, ss.StockResult, or ss.RatioResult, or give summarize_by=, e.g. "mean"')
             out = {k:(v.resample(new_unit=resample, **kwargs) if isinstance(v, Result) else v) for k,v in out.items() if resamplable(v, kwargs)}
         if only_results:
             out = sc.obj({k:v for k,v in out.items() if isinstance(v, Result)})
@@ -1755,7 +1757,7 @@ class Results(ss.ndict):
         Args:
             sep (str): separator for the column names
             set_date_index (bool): if True, use the times as the index rather than as the column `time`
-            resample (str/dur): the time unit to resample each result to (e.g. 'year'), if any
+            resample (str/dur): the time unit to resample each result to (e.g. 'year'), if any; results with no kind are left out, with a warning (see `ss.Result`)
             kwargs (dict): passed to `ss.Result.resample()`
         """
         flat = self.flatten(sep=sep, columns=True, resample=resample, **kwargs)

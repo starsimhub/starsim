@@ -200,7 +200,8 @@ website:
       contents:
         - href: index.qmd#top
           text: "**Home**"
-        - contributing/index.qmd
+        - href: contributing/index.qmd
+          text: How to contribute
         - href: contributing/conduct.qmd
           text: Code of conduct
         - contributing/developer.qmd
