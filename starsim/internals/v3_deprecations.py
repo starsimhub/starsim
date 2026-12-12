@@ -14,7 +14,8 @@ import starsim as ss
 
 __all__ = ['replaced', 'keys', 'check', 'check_attr', 'check_methods', 'hint']
 
-guide = 'https://docs.starsim.org/v3v4' # The migration guide
+guide = 'https://docs.starsim.org/migration/v3_v4.html' # The migration guide: the page itself, since a short link is a JavaScript redirect, which AI agents can't follow
+migrating = f'To migrate Starsim 3 code, run "python -m starsim.converters.migrate <path> --check" and see {guide} (AI agents: run "starsim ai show migrate-starsim3")' # The end of each error; no full stop, since Python may add one with "Did you mean"
 
 
 # What replaces each, by (class, method, name): method '__init__' is a keyword of the class, a method's name is a keyword of that method, and None is an attribute. A class matches its subclasses too (e.g. 'Event' covers ss.vaccinate); a class of None is a function, e.g. ss.parallel()
@@ -121,7 +122,7 @@ def check(cls, method, given):
     for key in given:
         text = find(cls, method, key)
         if text is not None:
-            raise TypeError(f'{call_name(cls, method)} takes no {key}= in Starsim 4: {text}')
+            raise TypeError(f'{call_name(cls, method)} takes no {key}= in Starsim 4: {text}.\n     {migrating}')
     return
 
 
@@ -131,7 +132,7 @@ def check_attr(cls, attr):
     if text is not None:
         names = [c.__name__ for c in cls.__mro__] if isinstance(cls, type) else [cls]
         obj = next((instances[n] for n in names if n in instances), names[0].lower()) # e.g. arr for any state of the agents
-        raise AttributeError(f'{obj}.{attr} was removed in Starsim 4: {text}')
+        raise AttributeError(f'{obj}.{attr} was removed in Starsim 4: {text}.\n     {migrating}')
     return
 
 
@@ -142,7 +143,7 @@ def check_methods(cls):
         base = getattr(cls.__mro__[1], name, None)
         only_self = len(inspect.signature(vars(cls)[name]).parameters) == 1
         if text is not None and only_self and (base is None or len(inspect.signature(base).parameters) > 1):
-            ss.warn(f'{cls.__name__} defines {name}(), which Starsim 4 never calls (unless your own code does): {text}. See {guide} for help migrating from Starsim 3')
+            ss.warn(f'{cls.__name__} defines {name}(), which Starsim 4 never calls (unless your own code does): {text}.\n     {migrating}')
     return
 
 
@@ -161,5 +162,5 @@ def hint(names=None, keys=None, call='ss.Sim'):
         if text:
             if not re.search(r"Starsim 3|removed", text): # Otherwise the text says it already
                 text = f'{subject} is from Starsim 3: {text}'
-            return f'\n     {text}. See {guide} for help migrating from Starsim 3' # No full stop, since Python may add one with "Did you mean"
+            return f'\n     {text}.\n     {migrating}'
     return ''

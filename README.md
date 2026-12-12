@@ -103,7 +103,7 @@ See [r.starsim.org](https://r.starsim.org) for more information.
 
 ## Upgrading from Starsim 3
 
-Starsim v4 is quite different from v3, with a new and simpler syntax for creating diseases, and support for compartmental and geospatial models. Models written for v3 will need to be [migrated](https://docs.starsim.org/v3v4); see the [changelog](https://docs.starsim.org/whatsnew.html) for details, or [contact us](mailto:info@starsim.org) for help. To continue using [Starsim v3](https://starsim.org/v3), use `pip install starsim<4`; the [v3 docs](https://starsim.org/v3) are also still available. But really, please upgrade to v4! You'll be glad you did!
+Starsim v4 is quite different from v3, with a new and simpler syntax for creating diseases, and support for compartmental and geospatial models. Models written for v3 will need to be [migrated](https://docs.starsim.org/migration/v3_v4.html): `python -m starsim.converters.migrate mymodel/` makes the mechanical changes and lists the rest, and the `migrate-starsim3` [AI skill](#ai-integration) takes an agent through the whole upgrade. See the [changelog](https://docs.starsim.org/whatsnew.html) for details, or [contact us](mailto:info@starsim.org) for help. To continue using [Starsim v3](https://starsim.org/v3), use `pip install "starsim<4"`; the [v3 docs](https://starsim.org/v3) are also still available. But really, please upgrade to v4! You'll be glad you did!
 
 
 ## Documentation
