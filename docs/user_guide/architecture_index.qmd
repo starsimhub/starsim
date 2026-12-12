@@ -15,7 +15,7 @@ A model in Starsim is written once, as data: states (`S, I, R = ss.states('S I R
 
 A model can also be written as code, as classes with their own `step()` methods: these run through the same loop, as agents if they keep a value for each person and otherwise with no agents at all (an ODE of your own runs as just that), and can sit beside declared models in one sim. [Declared modules and modules written as code](#declared-modules-and-modules-written-as-code), below, covers how the two kinds fit together.
 
-Every design choice is checked against a short constitution. In order of weight:
+Every design choice is checked against a short [constitution](../contributing/constitution.qmd). In order of weight:
 
 - **Simplicity.** Writing and changing a model should be easy for an epidemiologist, not just an engineer. A model ported to Starsim should get shorter.
 - **Performance.** As close to custom compiled code as is feasible. This is why compartmental runs go through *kernels* (small compiled functions that step the compartments) and why agents use compiled passes over their arrays.
@@ -218,7 +218,7 @@ The same plan is what `sim.loop.insert()` adds to (a function, or a module's `st
 
 ## Further reading
 
-- [constitution.md](https://github.com/starsimhub/lingua_franca/blob/main/docs/admin/constitution.md): the principles in full
+- [Constitution](../contributing/constitution.qmd): the principles in full
 - [Overview](https://starsim.org/lingua_franca/design/00-overview.html): the whole language on one page, and the object model
 - [Objects and construction](https://starsim.org/lingua_franca/design/01-objects.html): `ss.Sim`, the lifecycle, and the module contract
 - [lingua_franca](https://starsim.org/lingua_franca/): the design record, of which these are part

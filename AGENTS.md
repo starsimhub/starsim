@@ -8,7 +8,7 @@ Starsim is a fast, flexible disease modeling framework, from compartments to age
 
 For a compact index of the docs and the whole public API (every tutorial and user guide page with a summary and a link to its source; every name with its signature, summary, and default parameters), see https://docs.starsim.org/llms.txt (or `llms-full.txt`, which adds an example for each entry). These are generated when the docs are built and are not committed; to generate them locally for the current branch (as `docs/llms.txt` etc.), run `cd docs && python make_api.py`. The equivalent for Sciris is at https://docs.sciris.org/llms.txt.
 
-The design record of v4 (the constitution, the spec, the current plan, and what was deferred or decided against) is in the [lingua_franca](https://github.com/starsimhub/lingua_franca) repo (`../lingua_franca` beside this checkout); start at its `README.md`.
+The principles of v4, which every change is checked against, are in the constitution (`docs/contributing/constitution.qmd`). The design record (the spec, the current plan, and what was deferred or decided against) is in the [lingua_franca](https://github.com/starsimhub/lingua_franca) repo (`../lingua_franca` beside this checkout); start at its `README.md`.
 
 ## Core architecture
 

@@ -205,6 +205,8 @@ website:
         - href: contributing/conduct.qmd
           text: Code of conduct
         - contributing/developer.qmd
+        - href: contributing/constitution.qmd
+          text: Constitution
     - id: api
       collapse-level: 2
       contents:

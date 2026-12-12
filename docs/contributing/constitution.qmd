@@ -1,0 +1,34 @@
+---
+title: Developers' constitution
+authorship:
+  human: 98
+  ai: 2
+  note: Humans wrote everything except 'tidy' and 'for whom' were suggested by Claude
+---
+
+This document provides the foundational guidance for how Starsim should be built. Primary principles get the most weight, in order, followed by secondary principles, also in order; development principles are more about how work is done than the final outcome. However, use your judgement: e.g. simplicity comes above maintainability, but a small improvement in simplicity does not justify a big loss of maintainability. This document should be adhered to by both human and nonhuman coding agents.
+
+## Primary principles
+
+1. **Simplicity:** It should be easy and intuitive to write and modify disease models in the supported forms (compartmental, stochastic compartmental, metapopulation, ABM). "Simple" means for users who are epidemiologists, not engineers. Code ported into Starsim should become simpler than they were originally, regardless of source.
+2. **Performance:** The models should be as fast as possible; as close as is feasible to the speed of custom compiled code.
+3. **Flexibility:** All major disease modeling features should be expressible in Starsim (which is not to say every feature has to be *implemented*, just that it has to be possible and intuitive to implement; it's **much** better to be extensible than comprehensive, since the latter turns into a black box with a thousand knobs).
+4. **Correctness:** The machinery should be correct and validated. However, (over-)correctness should not come at a cost to simplicity or performance, e.g. Euler steps, float32, and other approximations are (usually) fine. Tests should be concise and test things that are at actual risk of not working, not empty asserts or mechanical permutations of inputs.
+
+## Secondary principles
+
+1. **Understandability:** Avoid having hundreds of concepts users need to learn, or complex and brittle subsystems. However, this should not come at a (big) cost to flexibility.
+2. **Maintainability:** Limit duplication and interdependencies, e.g. multiple solvers reimplementing the same thing that can drift apart. However, some duplication may be necessary to achieve high performance (e.g. the Rust/Numba/JAX backend duplication).
+3. **Composability:** Users should be able to use as much or as little of Starsim as they want; for example using only its integration loop with custom modules (ODE/ABM, in NumPy or otherwise). This includes within a module: declared and coded parts should coexist peacefully, so if part of a module is hard to declare, ideally only that part needs to be code.
+4. **Startup time:** Running a simple model should not take a long pre-compilation step. However, explicit compilation is an option for big runs (e.g. calibration). One-time compilation is more acceptable, but be careful about environments that don't support caching, and should be opt-in rather than required.
+5. **AI-friendliness:** Features of Starsim (and their documentation) should be written in a way that AI tools find them easy to work with. However, this should not come at a cost to human-readability and simplicity. (LLMs are people too.)
+
+## Development principles
+
+1. **No bloat:** Try to avoid bloat, including lines of code, but don't enforce rigid limits; satisfying many of the other principles will obviously require new lines of code. But do try to minimize multiple ways of doing the same thing, unnecessary tests, complex code for corner cases, etc.
+2. **Tidy as you go:** After each phase of work, look for things to delete/simplify. Don't keep something just because it's "in the spec"; ask if the spec can be simplified.
+3. **No baggage:** While gratuitous backwards incompatibilities should be avoided (e.g., renaming classes that are unchanged), there is also no need to leave in legacy compatibility features: migration scripts and AI skills can handle porting between versions.
+4. **Ask "for whom":** A new class, function, keyword, or abstraction needs a real-world justification: its own tests, docs, and spec don't count. If nothing needs it, use the simplest, most common built-in/plain alternative. Don't write tests that enumerate classes or keep docs in sync with code when both could be removed instead.
+5. **Think big picture:** Always ask: "How can the whole system be better?". For example, don't make a new custom pathway just to improve performance for one very specific application, if it reduces understandability, maintainability, and simplicity (which it very often does).
+6. **Think outside the box:** Don't take *anything* as an invariant. Numba indexing is slow? We can fix Numba. Sciris function missing a feature? We can add to Sciris. STIsim needs a shim? We can rewrite STIsim. Write up proposed fixes to other libraries, but do not just go ahead and do them without approval.
+7. **Work nimbly:** This one's for coding agents: When making large library updates, focus on only the code and the relevant tests. Don't change every doc, import script, and test, and then rerun the test suite, for every little change. Instead mark what's stale and do a pass at the end to fix it.

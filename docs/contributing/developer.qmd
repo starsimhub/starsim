@@ -233,9 +233,8 @@ Three things keep the copies from drifting without anyone noticing:
 
 ## The design record
 
-The design record is in the [lingua_franca](https://github.com/starsimhub/lingua_franca) repository. It has three parts that matter today:
+Every choice is checked against the principles in the [constitution](constitution.qmd). The design record itself is in the [lingua_franca](https://github.com/starsimhub/lingua_franca) repository. It has two parts that matter today:
 
-- **The constitution** (`docs/admin/constitution.md`): the principles every choice is checked against, summarized on [the architecture overview](../user_guide/architecture_index.qmd).
 - **The spec** (`docs/design/`, files 00 to 19): what the language is and how each part behaves, with a reason for each choice and a list of what was rejected. This section of the docs is a short translation of it.
 - **What was set aside** (`docs/admin/deferred.md`): ideas deferred or decided against, so they aren't proposed again without new reasons.
 
@@ -248,19 +247,14 @@ For maintainers.
 This assumes you're about to release version `4.1.1`.
 
 1. Merge all pull requests into the release candidate branch (`rc4.1.1`).
-2. Update the version in `version.py` from `4.1.1.dev0` to `4.1.1`, and update the date.
+2. Update the version in `version.py` from `4.1.1.dev0` to `4.1.1`, and update the date. Check that `CHANGELOG.md` has a section for it, which becomes the release notes.
 3. Mark the pull request ready.
 4. If the tests pass, merge the release candidate's pull request into `main`.
-5. On the repository page, click "Releases" to go to the [releases](https://github.com/starsimhub/starsim/releases) page.
-6. Click "Draft a new release" on the top right.
-7. In the tag dropdown, enter `v4.1.1` as a new tag. Leave the target as `main`.
-8. Set the release title to `v4.1.1`.
-9. Generate release notes automatically, and then edit further as required.
-10. Click "Publish release" to deploy, which will update PyPI and build and upload the latest documentation.
-11. Create a new release candidate branch (e.g. `rc4.1.2`), and make a draft pull request.
+5. Check out `main`, pull, and run `docs/contributing/release` (which needs the [GitHub CLI](https://cli.github.com)). It checks that `main` is clean and matches GitHub, and that the version is new, then says what it will do and asks before doing it: create the tag and the GitHub release, which start the workflows that publish to PyPI and update the documentation. Or, to do the same from GitHub, run the [Release Starsim](https://github.com/starsimhub/starsim/actions/workflows/release.yml) workflow from `main`, entering the version to confirm.
+6. Create a new release candidate branch (e.g. `rc4.1.2`), and make a draft pull request.
 
 ## In the design record
 
 - [Conformance](https://starsim.org/lingua_franca/design/18-conformance.html): every claim of the spec and the test that checks it, and the corpus
 - [Solvers: choosing, approximating, and building](https://starsim.org/lingua_franca/design/12-backends.html#agreement-between-solvers): how closely the solvers agree, and why
-- [constitution.md](https://github.com/starsimhub/lingua_franca/blob/main/docs/admin/constitution.md): the principles the tests ultimately serve
+- [Constitution](constitution.qmd): the principles the tests ultimately serve
