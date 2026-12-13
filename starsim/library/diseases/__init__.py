@@ -1,7 +1,7 @@
 """
 Example disease models: cholera, COVID, dengue, Ebola, gonorrhea, HIV, influenza, malaria, measles, pertussis,
-polio, RSV, syphilis, TB, typhoid, and a non-communicable disease (NCD), and Starsim 3's SIR, SEIR, and SIS
-written as agent-based code.
+polio, RSV, syphilis, TB, typhoid, and non-communicable diseases (diabetes, depression, stroke, and a general example,
+NCD), and Starsim 3's SIR, SEIR, and SIS written as agent-based code.
 
 These are illustrative, lightly-parameterized models intended as starting points
 for building your own disease modules, not as validated models for any specific
@@ -20,7 +20,7 @@ from .hiv         import HIV, ART, CD4_analyzer
 from .influenza   import Influenza
 from .malaria     import Malaria, MalariaImmunity
 from .measles     import Measles
-from .ncd         import NCD
+from .ncd         import NCD, Diabetes, Depression, Stroke
 from .pertussis   import Pertussis
 from .polio       import Polio
 from .rsv         import RSV

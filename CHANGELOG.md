@@ -18,6 +18,9 @@ All notable changes to the codebase are documented in this file. Changes that ma
 - A fit in stages stops after an Optuna stage that did not converge, as after any other.
 - `stratify(age=..., risk=..., rel_sus=[1, 2])` is an error rather than a dimension called `rel_sus`.
 - `ss.Transition(S, A, rate=dict(...))` with a rate for each network, `I >> {ss.dead: 0.1, R: None} @ ss.perday(0.1)`, and modifiers by a function of people (`multiply=0.99**ss.person.age`) no longer raise errors.
+- *Regression*/*Migration*: a parameter used only in a result (`reported=rho*I.n`) is now a parameter of the model: it is listed, set with `pars=`, and fitted if it has bounds (a fit left it out before). It needs a name, as in a transition (closes issue [1675](https://github.com/starsimhub/starsim/issues/1675)).
+- *Regression*: an `ss.par` given by keyword (`MySIR(beta=ss.par(0.2, bounds=[0.1, 0.5]))`) sets the parameter of that name, as `pars=` does. It was an error if the disease declared the parameter in `__init__()`, and was ignored if the value was written in the rate (`S >> I @ 0.3*I`) (closes issue [1678](https://github.com/starsimhub/starsim/issues/1678)).
+- In a class body, rates, conditions, and other values can read the history of a transition or state (`recovery.n_times`, `.since`, `.ever`), which was an error. *Regression*: a second disease built from the same transitions reads its own history, not the first one's.
 
 ### Other changes
 - *Regression*/*Migration*: `kind='force'` of the movement between places is now `kind='force-of-infection'`, and is weighted by the sizes of the places, so a place's infectious people cause the same number of infections wherever their force goes. LASER's form, with no sizes, is a contact matrix over the places: `ss.contacts(patch=M.T + np.diag(1 - M.sum(axis=1)))`.
@@ -25,6 +28,11 @@ All notable changes to the codebase are documented in this file. Changes that ma
 - Contact matrices over a model's own groups are faster as agents, as fast as homogeneous mixing.
 - The times given to `match_fn` of `sim.loop.insert()` are plain numbers in a sim with no calendar, so `plan.time > 50` works (*Migration*: `plan.time > ss.days(50)` does not).
 - Notes are given for `sim.run(until=)` after the end of the run, and for a transmission written as a whole flow (`beta*S*I/N`) with a contact matrix.
+- The library has three more non-communicable diseases, each with different dynamics: `ssl.Diabetes` (slow, reversible progression), `ssl.Depression` (episodes that recur), and `ssl.Stroke` (events driven by blood pressure) (closes issue [1665](https://github.com/starsimhub/starsim/issues/1665)).
+- `fit.samples` has the log-likelihood (`loglik`) and the log of the posterior density (`logpost`) of each draw, except with `'abc-smc'` (closes issue [1672](https://github.com/starsimhub/starsim/issues/1672)).
+- `fit.stages` has the fit of each stage, for a fit by a list of methods (closes issue [1673](https://github.com/starsimhub/starsim/issues/1673)).
+- The docs say what rules out gradients (closes issue [1669](https://github.com/starsimhub/starsim/issues/1669)), how to use `ss.fitting.smc()` with a likelihood and prior of your own (closes issue [1668](https://github.com/starsimhub/starsim/issues/1668)), what `fit.trials` holds for a posterior (closes issue [1674](https://github.com/starsimhub/starsim/issues/1674)), and that people who died in a step are still in `people.auids` in an analyzer's `step()` (closes issue [1666](https://github.com/starsimhub/starsim/issues/1666)).
+- The full changelog for 4.0 lists `ss.now`, `init='equilibrium'`, and the `max_time=`, `storage=`, and `penalty=` of fits (closes issue [1670](https://github.com/starsimhub/starsim/issues/1670)), and the docs say when `ss.now` is taken (closes issue [1671](https://github.com/starsimhub/starsim/issues/1671)).
 - Releases are made by one script, from the command line or GitHub Actions, which checks the version, creates the tag and the release, and publishes to PyPI and the docs (closes issue [1336](https://github.com/starsimhub/starsim/issues/1336)).
 - *GitHub info*: PR [1679](https://github.com/starsimhub/starsim/pull/1679)
 

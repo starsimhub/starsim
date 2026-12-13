@@ -1489,10 +1489,11 @@ class Fit(sc.prettyobj):
         converged (bool): whether the searches from the best few points of the scan that are apart end at the same value (for SciPy; with a single search, SciPy's own stopping rule), stopped improving (for Optuna: by less than 1% over the last quarter of the trials), or has chains that agree (for NUTS and particle MCMC: an R-hat of at most `rhat=` (default 1.01), and no divergent draws; for IF2: chains from different starts that end within 2 of the best log-likelihood), or brought the likelihood wholly in without getting stuck (for SMC: β reached 1, not stopped by `max_runs=` or `max_time=`, and for a stochastic sim, an estimate of the log-likelihood that varies by at most 2 between runs); None for ABC-SMC, whose posterior is approximate, by an amount that depends on the tolerance it reached, with no rule for when it is close enough
         why (str): what `converged` is based on
         scores (list): the score of the best-fit values in each run (one for a deterministic sim, and one, the particle filter's, where it scored the points); `objective` is their mean, so it is the score that was minimized
-        trials (df): every evaluation: the values, and the `objective` that the method minimized (what `measure` says; with `method='if2'`, also each pass of each chain: the middle of the swarm's values, and minus the log-likelihood of the pass, whose values were perturbed)
-        samples (df): with `method='nuts'`, `'pmcmc'`, `'smc'`, or `'abc-smc'`, the draws from the posterior: one row per draw, with its chain, its number, and a column for each parameter
+        trials (df): every evaluation: the values, and the `objective` that the method minimized (what `measure` says; with `method='if2'`, also each pass of each chain: the middle of the swarm's values, and minus the log-likelihood of the pass, whose values were perturbed). A method that gives a posterior does not record what its sampler evaluates, only the points scored before it (the initial values, and a scan's); its draws are in `samples`
+        samples (df): with `method='nuts'`, `'pmcmc'`, `'smc'`, or `'abc-smc'`, the draws from the posterior: one row per draw, with its chain, its number, and a column for each parameter; and, but for `'abc-smc'`, its log-likelihood (`loglik`, the particle filter's estimate for a stochastic sim) and the log of its posterior density (`logpost`: the log-likelihood plus the log of the prior, so not normalized)
         trajectories (list): for a stochastic compartmental sim with `method='pmcmc'`, `'smc'`, or `'abc-smc'`, the run of the sim that goes with each draw of `samples` (one per row), so that each pair is a draw from the posterior of the values and the epidemic together: with `'pmcmc'` (and `'smc'` where the particle filter runs the sim), a run drawn from the particle filter, up to the last data point (see `ss.fitting.ParticleFilter`); with `'smc'` otherwise, one of its runs, drawn by its likelihood; with `'abc-smc'`, the run that was accepted. Each is, by the module that runs the compartments, the time point it ends at (`ti`), the compartments there (`y`), and by disease how many were in each state (`stocks`) and the flow along each transition (`flows`) at each time point before it; a draw that the chain stayed at shares its run with the draw before. `fit.project()` continues them. (For a deterministic sim, the run at each draw is its trajectory, so none are kept)
         scoring (dict): how the fit scored a run, for `fit.loglik()` and `fit.mismatch()`: the `likelihood`, `weights`, and `loss` given to `sim.fit()`, and the best values of a likelihood's own parameters that were fitted (`lik_pars`, by name: the parameter and its value)
+        stages (list): with a list of methods, the `Fit` of each stage that was run, in order (including this one), e.g. `fit.stages[0].samples` for the draws of a posterior method that came first; else None
         study (`optuna.Study`): with `method='optuna'`, Optuna's study, e.g. for its plots (`optuna.visualization.plot_param_importances(fit.study)`)
         diagnostics (dict): what else the method reports: `divergences` (with `method='nuts'`, the number of draws that followed a divergent trajectory, which suggests the sampler missed part of the posterior), `acceptance` (with `method='pmcmc'`, the fraction of proposals that each chain accepted after its warm-up; with `'abc-smc'`, that of its last generation), `tolerance` and `generations` (with `'abc-smc'`, the tolerance of its last generation, which sets how close its posterior is, and the number of generations run), `log_evidence`, `beta`, and `loglik_sd` (with `'smc'`, the log of the evidence, the marginal likelihood of the data, whose difference between two models fitted to the same data with the same likelihoods is the log of their Bayes factor; the final β, 1 unless `max_runs=` or `max_time=` stopped it; and for a stochastic sim, how much the estimate of the log-likelihood varies between runs at the best draw, which above 2 leaves the population stuck), and `band` (with a posterior, for each data series, the 2.5th and 97.5th percentiles of the model's value over draws from it, at each step, or for a flow with data at a longer period than the step, of its totals over the data's periods; with `'pmcmc'`, each from a run with a seed of its own, so the band includes chance)
     """
@@ -1514,6 +1515,7 @@ class Fit(sc.prettyobj):
         self.scoring = scoring or sc.obj(likelihood=None, weights=None, loss=None, lik_pars={})
         self.study = study
         self.trajectories = trajectories
+        self.stages = None # Set by fit_stages()
         return
 
     def set_lik_pars(self):
@@ -1662,7 +1664,7 @@ class Fit(sc.prettyobj):
         return self.table
 
     def to_df(self):
-        """ Every evaluation: the parameter values tried, and the objective at each """
+        """ Every evaluation: the parameter values tried, and the objective at each (`fit.trials`; for the draws of a posterior, see `fit.samples`) """
         return self.trials
 
     def plot(self, residuals=False, **kwargs):
@@ -2407,7 +2409,7 @@ def fit_stages(sim, stages, verbose=None, **kwargs):
     e.g. a Nelder-Mead polish after Optuna, which is needed most then); before any other method,
     or with no finite score, it stops the sequence (with a warning), and the fit returned is that
     of the last stage that converged, or else the best attempt. Whether the fit converged is the
-    last stage's.
+    last stage's. The fit of every stage is kept, in `fit.stages`.
 
     Args:
         sim (Sim): the sim to fit
@@ -2432,20 +2434,24 @@ def fit_stages(sim, stages, verbose=None, **kwargs):
     verbose = sc.ifelse(verbose, ss.options.verbose)
     stages = [as_method(stage) for stage in stages]
     fit, good, good_i = None, None, None
+    fits = [] # Every stage's
     current = sim
     for i,stage in enumerate(stages):
         if verbose:
             print(f'Stage {i+1} of {len(stages)}: {stage.name}' + (f', started from stage {i}' if i else ''))
         fit = current.fit(method=stage, verbose=verbose, **kwargs)
+        fits.append(fit)
         if fit.converged is False and i < len(stages) - 1: # Not None, which makes no claim (ABC-SMC)
             if stages[i+1].name in scipy_methods and np.isfinite(fit.objective):
                 ss.warn(f'stage {i+1} ({stage.name}) did not converge ({fit.why}); stage {i+2} ({stages[i+1].name}) starts from its best point')
             else:
                 ss.warn(f'stage {i+1} ({stage.name}) did not converge ({fit.why}), so the stages after it were not run; returning {"stage " + str(good_i) if good is not None else "its best attempt"}')
-                return good if good is not None else fit
+                fit = good if good is not None else fit
+                break
         if fit.converged is not False:
             good, good_i = fit, i + 1
         current = fit.sim.new() # With the best-fit values
+    fit.stages = fits
     return fit
 
 
@@ -2710,6 +2716,11 @@ class Problem(sc.prettyobj):
         out = sum(logprior(p, val, frozen=f) for p,val,f in zip(self.fitted.values(), x, self.frozen))
         return out - self.penalty_of(x) if self.penalty_fn is not None else out
 
+    def logpriors(self, X):
+        """ The same at each of several points (rows) """
+        out = sum(logprior(p, X[:, j], frozen=f) for j,(p,f) in enumerate(zip(self.fitted.values(), self.frozen)))
+        return out - np.array([self.penalty_of(x) for x in X]) if self.penalty_fn is not None else out
+
     def penalty_of(self, x):
         """ The penalty given on these values (`penalty=`), as a number """
         return float(self.penalty_fn(self.to_pars(x)))
@@ -2963,12 +2974,16 @@ class Problem(sc.prettyobj):
         zs = out.zs
         xs = np.array([[self.to_x(z)[0] for z in chain] for chain in zs])
         logjac = self.logjac(xs, self.frac_of(xs))
-        out.best = xs.reshape(-1, len(names))[np.argmax((out.logdens - logjac).reshape(-1))] # The draw with the highest posterior density (of the values themselves, not on the sampler's scale)
+        logpost = (out.logdens - logjac).reshape(-1) # Of the values themselves, not on the sampler's scale
+        out.best = xs.reshape(-1, len(names))[np.argmax(logpost)] # The draw with the highest posterior density
         n_chains, n_draws = zs.shape[:2]
         rhat, n_eff = diagnose(xs)
         out.samples = samples = pd.DataFrame(xs.reshape(-1, len(names)), columns=names)
         samples.insert(0, 'chain', np.repeat(np.arange(n_chains), n_draws))
         samples.insert(1, 'draw', np.tile(np.arange(n_draws), n_chains))
+        if method != 'abc-smc': # Which has no likelihood
+            samples['loglik'] = logpost - self.logpriors(samples[names].values)
+            samples['logpost'] = logpost
         out.divergences = divergences = int(out.divergent.sum()) if 'divergent' in out else None
         out.table = table = self.par_table(out.best)
         table['median'] = np.median(samples[names].values, axis=0)

@@ -904,6 +904,8 @@ def rebind(cond, memo):
     if isinstance(cond, Event):
         if cond.kind in ['tr', 'to'] and id(cond.obj) in memo:
             return Event(cond.kind, memo[id(cond.obj)], memo.get(id(cond.dst), cond.dst))
+        elif cond.kind in ['enter', 'exit'] and any(id(st) in memo for st in cond.obj):
+            return Event(cond.kind, [memo.get(id(st), st) for st in cond.obj])
         return cond
     return ss.internals.expressions.rebind(cond, memo) if isinstance(cond, Cond) else cond
 

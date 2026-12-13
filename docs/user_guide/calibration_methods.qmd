@@ -29,11 +29,11 @@ Every method, with what it gives, needs, and costs, is in the table below. "Stoc
 | `'slsqp'` | Best fit | ODE | Gradients | As L-BFGS-B | As L-BFGS-B |
 | `'optuna'` | Best fit | Any | Nothing | 50 trials per parameter (at least 100), each scored by a particle filter of 200 particles, or by 4 runs (1 for agents) | Runs are noisy, or as a first broad search |
 | `'if2'` | Maximum-likelihood best fit | Stochastic compartmental | A likelihood; each fitted parameter a single value of one of the model's rates | 4 chains × 50 passes × 1,000 particles | The maximum likelihood of a stochastic model |
-| `'nuts'` | Posterior | ODE with gradients (slowly without JAX, with `require_jax=False`) | A likelihood; gradients | 4 chains × (300 warm-up draws + sampling draws until the chains agree, with 400 effective draws of each parameter), each draw tens of runs with gradients | A posterior of an ODE whose data have little chance in them beyond the likelihood's |
+| `'nuts'` | Posterior | ODE with gradients (slowly without JAX, with `require_jax=False`) | A likelihood; gradients (see [What rules out gradients](calibration_gradients.qmd#what-rules-out-gradients)) | 4 chains × (300 warm-up draws + sampling draws until the chains agree, with 400 effective draws of each parameter), each draw tens of runs with gradients | A posterior of an ODE whose data have little chance in them beyond the likelihood's |
 | `'pmcmc'` | Posterior | Stochastic compartmental, or an ODE | A likelihood | 4 chains × (1,000 warm-up draws + sampling draws until the chains agree, as for NUTS) × tens to hundreds of particles (one run a draw for an ODE) | A posterior of a stochastic model, with its process noise, or of an ODE that JAX can't run |
 | `'smc'` | Posterior, and the evidence | ODE, or stochastic compartmental (by the particle filter); rarely agents | A likelihood that varies little between runs | 1,000 samples × a few steps at each of 5–15 temperatures, each sample a run (a particle filter's, for a stochastic compartmental model), in parallel workers | A posterior without gradients, especially of a slow model, or one with ridges or several modes; where IMIS would be used |
 | `'abc-smc'` | Approximate posterior | Any stochastic model, including agents; a deterministic model is an error | A goodness of fit (no likelihood) | 200 samples × 8 generations, at one to several runs each | A posterior of an agent model, or with no likelihood |
-| A list | What its last stage gives | | What each stage needs | The sum of its stages | A broad search, then a local polish |
+| A list | What its last stage gives, with every stage's fit in `fit.stages` | | What each stage needs | The sum of its stages | A broad search, then a local polish |
 
 A method's settings are keywords of `sim.fit()`, e.g. `sim.fit(method='optuna', n_trials=500)` (all are listed in the [appendix](#appendix-settings-of-each-method)). A setting that the method doesn't take is an error, so a mistyped name can't be ignored by accident.
 
@@ -119,13 +119,15 @@ fit = deterministic.fit(method=[ss.fitting.method('optuna', n_trials=200), ss.fi
 fit.pars
 ```
 
+`fit` is the last stage's, and `fit.stages` has the fit of each, in order. So after `method=['smc', 'nelder-mead']`, for example, the posterior is still in `fit.stages[0].samples`.
+
 ## Posteriors
 
-A posterior uses each parameter's `prior=`, or a uniform prior over its bounds. Its draws are in `fit.samples`, and `fit.table` adds the median, the 95% interval, and for chains R-hat and the effective sample size ([Fit diagnostics](calibration_diagnostics.qmd) covers reading them). The defaults are in the table above. Each of `chains=` chains first takes `warmup=` draws, which tune it and are discarded; with `draws='auto'` (the default), it then draws in batches until the chains agree and every parameter has enough effective draws (`rhat=` and `ess=`; see [When each method has converged](calibration_diagnostics.qmd#when-each-method-has-converged)), or until `max_draws=` (with a warning). A number, e.g. `sim.fit(method='nuts', draws=1000)`, takes exactly that many. The examples take fewer to run quickly, so they may report that they have not converged.
+A posterior uses each parameter's `prior=`, or a uniform prior over its bounds. Its draws are in `fit.samples`, with the log-likelihood and the log of the posterior density of each (`loglik` and `logpost`; not for `'abc-smc'`, which has no likelihood), and `fit.table` adds the median, the 95% interval, and for chains R-hat and the effective sample size ([Fit diagnostics](calibration_diagnostics.qmd) covers reading them). The defaults are in the table above. Each of `chains=` chains first takes `warmup=` draws, which tune it and are discarded; with `draws='auto'` (the default), it then draws in batches until the chains agree and every parameter has enough effective draws (`rhat=` and `ess=`; see [When each method has converged](calibration_diagnostics.qmd#when-each-method-has-converged)), or until `max_draws=` (with a warning). A number, e.g. `sim.fit(method='nuts', draws=1000)`, takes exactly that many. The examples take fewer to run quickly, so they may report that they have not converged.
 
 ### NUTS: `'nuts'`
 
-The No-U-Turn sampler uses gradients to move through the posterior of a deterministic model. It needs JAX and BlackJAX. Its warm-up learns the scale of each parameter and the correlations between them (a dense mass matrix), so that strongly correlated parameters, such as an infection rate and a fraction reported, don't slow it down. On a GPU, the last digits of the draws can differ from run to run (far inside the posterior's intervals).
+The No-U-Turn sampler uses gradients to move through the posterior of a deterministic model. It needs JAX and BlackJAX, and a model, likelihood, and priors that JAX can follow (see [What rules out gradients](calibration_gradients.qmd#what-rules-out-gradients)); where it can't, `'smc'` and `'pmcmc'` give a posterior without gradients. Its warm-up learns the scale of each parameter and the correlations between them (a dense mass matrix), so that strongly correlated parameters, such as an infection rate and a fraction reported, don't slow it down. On a GPU, the last digits of the draws can differ from run to run (far inside the posterior's intervals).
 
 ```{python}
 fit = fit_by('nuts', deterministic, likelihood=likelihood, draws=150, warmup=150, chains=2)
@@ -145,7 +147,7 @@ With so few draws, the chains have not converged (`fit.converged` is `False`, wi
 
 ### SMC: `'smc'`
 
-Sequential Monte Carlo moves a population of `samples=` values (1,000) from the prior to the posterior, by bringing the likelihood in a step at a time: at each temperature β from 0 to 1, the population is reweighted by the likelihood raised to the next β, resampled, and moved by random-walk steps until most values have moved. Every step runs the whole population at once, in `workers=` processes (one per CPU by default), so it suits a slow model and a machine with many cores. Its population can follow a curved ridge or split between modes. The likelihood of each value is exact for an ODE, the particle filter's estimate (`particles=`, 200) for a stochastic compartmental model, and otherwise (for agents) the mean likelihood of `n_runs=` runs; since each proposal has fresh runs, a lucky estimate is left behind as the population moves, as long as the estimate varies little. For agents it rarely does: a run that is not conditioned on the data seldom follows it, so its likelihood can vary by hundreds of log units between runs at the same values. The fit measures this at its best draw (`fit.diagnostics.loglik_sd`), and above 2 it warns that the population is stuck at lucky estimates; `'abc-smc'` is then the posterior to use. It also estimates the log of the evidence (`fit.diagnostics.log_evidence`): for two models fitted to the same data with the same likelihoods, the difference is the log of the Bayes factor. `max_runs=` caps the runs, and `max_time=` the seconds; if either is reached before β = 1, the draws are wider than the posterior, and the fit warns. `max_time=` works the same way for `'abc-smc'` (checked before each generation), `'nuts'` and `'pmcmc'` (between batches of draws, with `draws='auto'`), and Optuna.
+Sequential Monte Carlo moves a population of `samples=` values (1,000) from the prior to the posterior, by bringing the likelihood in a step at a time: at each temperature β from 0 to 1, the population is reweighted by the likelihood raised to the next β, resampled, and moved by random-walk steps until most values have moved. Every step runs the whole population at once, in `workers=` processes (one per CPU by default), so it suits a slow model and a machine with many cores. Its population can follow a curved ridge or split between modes. The likelihood of each value is exact for an ODE, the particle filter's estimate (`particles=`, 200) for a stochastic compartmental model, and otherwise (for agents) the mean likelihood of `n_runs=` runs; since each proposal has fresh runs, a lucky estimate is left behind as the population moves, as long as the estimate varies little. For agents it rarely does: a run that is not conditioned on the data seldom follows it, so its likelihood can vary by hundreds of log units between runs at the same values. The fit measures this at its best draw (`fit.diagnostics.loglik_sd`), and above 2 it warns that the population is stuck at lucky estimates; `'abc-smc'` is then the posterior to use. It also estimates the log of the evidence (`fit.diagnostics.log_evidence`): for two models fitted to the same data with the same likelihoods, the difference is the log of the Bayes factor. `max_runs=` caps the runs, and `max_time=` the seconds; if either is reached before β = 1, the draws are wider than the posterior, and the fit warns. With `storage='fit.obj'`, the population is kept in that file, and the same fit called again resumes from it. `max_time=` works the same way for `'abc-smc'` (checked before each generation), `'nuts'` and `'pmcmc'` (between batches of draws, with `draws='auto'`), and Optuna.
 
 Here it fits the ODE, as a posterior without gradients, with a small population and few steps at each temperature to run quickly, and in this process (`workers=1`), since an ODE's runs are too quick for workers to pay off:
 
@@ -153,6 +155,35 @@ Here it fits the ODE, as a posterior without gradients, with a small population 
 fit = fit_by('smc', deterministic, likelihood=likelihood, samples=100, max_moves=3, workers=1)
 fit.table
 ```
+
+**A likelihood and a prior of your own.** `ss.fitting.smc()` is the sampler itself. It takes three functions: the log-likelihood at each of several points, the log of the prior's density at each, and draws from the prior. So the likelihood can be anything worked out from a run, and the prior a joint one, rather than one for each parameter. The sim is only the simulator, and `sim.restart()` runs it at new values. Here, the two parameters are correlated in the prior, and the sampler moves on their logs, so that they stay positive:
+
+```{python}
+import numpy as np
+import scipy.stats as sps
+
+simulator = ss.Sim(sir, verbose=0, **pars).init()
+weeks = len(data) # Of reported cases
+
+def weekly_cases(beta, dur_inf):
+    """ The reported cases in each week, from a run at these values """
+    simulator.restart(pars=dict(beta=beta, dur_inf=ss.days(dur_inf))).run()
+    return simulator.results.sir.cases.values[:7*weeks].reshape(weeks, 7).sum(axis=1)
+
+def evaluate(points, rng):
+    """ The log-likelihood at each point, a row of log(beta) and log(dur_inf) """
+    return np.array([sps.poisson.logpmf(data.cases, weekly_cases(*np.exp(point))).sum() for point in points])
+
+joint = sps.multivariate_normal(mean=np.log([0.4, 6]), cov=[[0.2, -0.1], [-0.1, 0.2]])
+logprior = lambda points: joint.logpdf(points)
+prior = lambda n, rng: joint.rvs(size=n, random_state=rng)
+
+post = ss.fitting.smc(evaluate, logprior, prior, samples=100, max_moves=3, rand_seed=1, verbose=False)
+print('Median beta and dur_inf:', np.median(np.exp(post.z), axis=0).round(3))
+print('Log of the evidence:', round(post.log_evidence, 1))
+```
+
+`post.z` has the draws, on the scale the functions take, and `post.loglik` the log-likelihood of each. For a stochastic sim, give each run a seed drawn from `rng`, e.g. `simulator.restart(pars=..., rand_seed=int(rng.integers(2**31)))`.
 
 **Looking for IMIS?** Incremental mixture importance sampling (Raftery and Bao 2010) is a common way to calibrate HIV, TB, and other models. Starsim uses SMC for the same job: both target the posterior with batches of runs that can go to many workers. On a 21-parameter TB calibration, two SMC runs agreed on every parameter with about a third of the runs that two IMIS runs took to agree on 8. IMIS's mixture of Gaussians can miss the curved tail of a ridge with no sign of it in its diagnostics, and its weights collapse when the likelihood is noisy, as it is for a stochastic model.
 

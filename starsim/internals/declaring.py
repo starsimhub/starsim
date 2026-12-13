@@ -77,6 +77,18 @@ def rebind_conditions(tr, memo):
     return
 
 
+def rebind_copies(memo):
+    """ In place: what was copied (the copies in `memo`, from `sc.dcp()`) reads the copies of the transitions its conditions are of, since conditions are not copied, e.g. `recovery.n_times` in a rate, or a sibling as an event (`vax = ss.Transition(R, V, when=recovery)`) """
+    for obj in list(memo.values()):
+        if isinstance(obj, ss.Transition) and not isinstance(obj, ss.State):
+            rebind_conditions(obj, memo)
+        elif isinstance(obj, ss.internals.expressions.Prop):
+            obj.cond = ss.internals.conditions.rebind(obj.cond, memo)
+        elif isinstance(obj, ss.internals.expressions.attr): # One derived from a condition alone, e.g. ss.attr(1 + recovery.n_times)
+            obj.value = ss.internals.conditions.rebind(obj.value, memo)
+    return
+
+
 def reuse(args, members, names=None):
     """ States and transitions that already belong to another disease are copied (together, so they refer to each other, and with their parameters), so one set can build several independent diseases """
     owners = {}
@@ -143,7 +155,9 @@ def reuse(args, members, names=None):
     args = positional
     memo = {key:None for key in owners} | {id(p.module):None for p in pars.values() if p.module is not None} # The copies belong to no module yet
     memo |= {key:p for key,p in pars.items() if p.module is None} | others # Parameters that came with the copied transitions are copied too, so each disease has its own; one not yet registered stays shared, e.g. one R0 for several models
-    return sc.dcp((args, members), memo=memo)
+    out = sc.dcp((args, members), memo=memo)
+    rebind_copies(memo)
+    return out
 
 
 def check_par_members(dis, args, members, kwargs):
@@ -215,11 +229,10 @@ def build(dis, args, members, pars, kwargs, names=None, strains=None):
             yield leaf
             if isinstance(leaf, ss.par) and isinstance(leaf.raw, ss.internals.expressions.Expr):
                 yield from leaves(leaf.raw)
-    holds_expr = lambda leaf: isinstance(leaf.raw, ss.internals.expressions.Expr) and any(inner is m for inner in leaves(leaf.raw) for m in members.values()) # One holding the class's parameters, copied with them
+    holds_expr = lambda leaf: isinstance(leaf.raw, ss.internals.expressions.Expr) and (any(inner is m for inner in leaves(leaf.raw) for m in members.values()) or any(isinstance(part, ss.internals.expressions.Prop) for part in ss.internals.expressions.nodes(leaf.raw))) # One holding the class's parameters, copied with them, or a condition, which may be of its transitions (recovery.n_times)
     memo = {id(leaf):leaf for val in members.values() if isinstance(val, ss.Transition) for expr in [val.rate, val.dur, getattr(val, 'p_die', None), getattr(val, 'p_stay', None), getattr(val, 'noise', None)] + sc.tolist(getattr(val, 'p', None)) if isinstance(expr, ss.internals.expressions.Expr) for leaf in leaves(expr) if isinstance(leaf, ss.par) and not any(leaf is m for m in members.values()) and not holds_members(leaf) and not holds_expr(leaf)}
     members = sc.dcp(members, memo=memo) # Copy class members (together, so they still refer to each other) so instances do not share them; a parameter defined outside the class (rate = ss.par(...) at module level) stays shared, as in the operator form, so it keeps its name
-    for tr in [val for val in members.values() if isinstance(val, ss.Transition)]: # A sibling as an event (vax = ss.Transition(R, V, when=recovery)) is the copy
-        rebind_conditions(tr, memo)
+    rebind_copies(memo)
     kwargs = {k:rebind_member(v, memo) for k,v in kwargs.items()} # A result, outcome, or transition given here that reads the class's states reads the copies, e.g. ssl.Measles(H=H, admission=ss.Transition(ssl.Measles.I, H, ...))
     args = [rebind_member(v, memo) for v in args]
     if isinstance(strains, ss.Strains): # An outcome for each strain carried, set on the copies, so that the class's own transitions are left as they were for the next instance
@@ -233,9 +246,10 @@ def build(dis, args, members, pars, kwargs, names=None, strains=None):
             errormsg = (f'{key}={val} was given to "{dis.name}" as a result, but it has a value for each person (it reads a property of people, a clock, or a value by person), so it cannot be one. '
                         f'For a fraction of the people in some states, write e.g. {key}=(E + I).frac')
             raise ValueError(errormsg)
+    given_pars = [key for key,val in kwargs.items() if isinstance(val, ss.par)]
     members = sc.mergedicts(members, kwargs)
     args, members = reuse(args, members, names)
-    dis.graph = ss.internals.graph.Graph(dis, args, members, init_prev=init_prev, init=init, init_n=init_n, default_state=default_state, names=names, seed_n=seed_n)
+    dis.graph = ss.internals.graph.Graph(dis, args, members, init_prev=init_prev, init=init, init_n=init_n, default_state=default_state, names=names, seed_n=seed_n, given_pars=given_pars)
     for name,obj in list(dis.graph.states.items()) + list(dis.graph.transitions.items()) + list(dis.graph.attrs.items()):
         dis.setattribute(name, obj) # e.g. sir.S, sir.infection, hiv.cd4
     for tr in list(dis.graph.transitions.values()) + list(dis.graph.transfers.values()):

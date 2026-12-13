@@ -118,7 +118,7 @@ NUTS also counts **divergent** draws (`fit.diagnostics.divergences`), where the 
 
 ### Looking at the search
 
-For any method, `fit.to_df()` has every evaluation, for plots of your own (there is one [below](#which-combinations-the-data-determine)). For Optuna, `fit.study` takes Optuna's plots (these need Plotly): how the best score improved (has it leveled off?), which parameters mattered most, and the score over a pair of parameters (a long diagonal valley is a ridge):
+For a best fit, `fit.to_df()` has every evaluation (for a posterior, the draws are in `fit.samples`), for plots of your own (there is one [below](#which-combinations-the-data-determine)). For Optuna, `fit.study` takes Optuna's plots (these need Plotly): how the best score improved (has it leveled off?), which parameters mattered most, and the score over a pair of parameters (a long diagonal valley is a ridge):
 
 ```python
 import optuna

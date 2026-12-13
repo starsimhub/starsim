@@ -39,6 +39,11 @@ def test_best_trial():
     with pytest.raises(ValueError):
         ss.Sim(sir, data=data, **pars).fit(method='cg', verbose=0)
 
+    # Stages: the fit of each is kept
+    nm = ss.fitting.method('nelder-mead', scan=0, maxiter=20)
+    fit = ss.Sim(sir, data=data, **pars).fit(method=[nm, nm], verbose=0)
+    assert len(fit.stages) == 2 and fit.stages[1] is fit and fit.objective <= fit.stages[0].objective
+
     # By default, a likelihood that JAX does not cover (a function) is fitted without gradients, rather than raising
     dur = ss.par(ss.days(8), bounds=[3, 15])
     k = ss.par(0.5, bounds=[0.1, 1])
@@ -256,6 +261,10 @@ def test_smc():
     assert abs(t.lower[0] - lo) < 0.003 and abs(t.upper[0] - hi) < 0.003, (t.lower[0], t.upper[0], lo, hi)
     assert abs(fit.diagnostics.log_evidence - log_evidence) < 0.5, (fit.diagnostics.log_evidence, log_evidence)
     assert fit.trajectories is None # An ODE's run at each draw is its trajectory
+    draw = fit.samples.iloc[0] # Each draw's log-likelihood, and the log of its posterior density (here, with a uniform prior)
+    ll = ss.fitting.loglik(sim.new(pars=dict(beta=draw.beta)).run())
+    low, high = fit.table.low[0], fit.table.high[0]
+    assert np.isclose(draw.loglik, ll) and np.isclose(draw.logpost, ll - np.log(high - low))
 
     # Stopped by max_runs= before the likelihood is wholly in: a warning, not an error
     with pytest.warns(ss.errors.NotConverged):

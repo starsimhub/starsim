@@ -154,6 +154,16 @@ def test_ncd():
     sim = ss.Sim(n_agents=n_agents, diseases=ssl.NCD(), dt=ss.years(1), verbose=0).run()
     assert sim.results.ncd.affected[-1] > 0
 
+    # Diabetes stays near its equilibrium, with about 10% of adults affected, under any solver; stopping progression halts new cases
+    for kw in [dict(total_pop=1e5), dict(n_agents=n_agents)]:
+        res = ss.Sim(ssl.Diabetes(), start=2000, stop=2020, verbose=0, **kw).run().results.diabetes
+        assert np.allclose(res.prevalence[[0, -1]], 0.066, atol=0.025)
+
+    # Depression recurs, more with each episode; stroke follows blood pressure
+    count = lambda dis, key: ss.Sim(dis, n_agents=5*n_agents, start=2000, stop=2020, verbose=0).run().diseases[0].results[key].sum()
+    assert count(ssl.Depression(rr_episode=3), 'recurrence') > 1.2*count(ssl.Depression(), 'recurrence') > 0
+    assert count(ssl.Stroke(sbp_mean=150), 'first_stroke') > 1.5*count(ssl.Stroke(), 'first_stroke') > 0
+
     # A disease written as code that is not an infection (as Starsim 3's ss.Disease), and an infection with no beta
     class Anemia(ss.Disease):
         def __init__(self, **kwargs):

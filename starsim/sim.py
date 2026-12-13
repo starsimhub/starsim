@@ -443,6 +443,7 @@ class Sim(ss.internals.modules.Base):
 
         The priors are the parameters' `prior=`, or uniform over their bounds; for a prior that is not a product of one
         for each parameter (e.g. a constraint between them), a penalty (`penalty=`) multiplies it by exp(-penalty).
+        For a likelihood and a prior worked out in your own code, call `ss.fitting.smc()` directly, with the sim as the simulator.
 
         Args:
             pars (list): the names of the parameters to fit (default: all that have bounds)

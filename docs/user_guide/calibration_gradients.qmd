@@ -9,7 +9,7 @@ authorship:
 
 For a deterministic model, run as an ODE, Starsim can work out the *gradient*: how each result changes as each parameter changes. It does this by automatic differentiation with [JAX](https://docs.jax.dev), which follows the calculation of the run step by step. Gradients make it possible to fit many parameters quickly, to draw from a posterior with the No-U-Turn sampler (NUTS), and to see which parts of the epidemic a parameter affects.
 
-This page assumes the basics of [Fitting a model](calibration_fitting.qmd). Gradients need JAX (`pip install "starsim[jax]"`) and a model whose whole run JAX can follow: a rate that calls a Python function, a module written as code, or a movement register rules this out. The fit says why when it can't use gradients, and `ss.solvers.why_not(sim, 'jax')` says so for any sim (see [Solvers](architecture_engines.qmd#what-decides-which-engine-runs-a-model)). JAX runs on the CPU unless `ss.options.jax_platform` says otherwise: for these runs, a GPU is several times slower.
+This page assumes the basics of [Fitting a model](calibration_fitting.qmd). Gradients need JAX (`pip install "starsim[jax]"`) and a model whose whole run JAX can follow (see [What rules out gradients](#what-rules-out-gradients)). The fit says why when it can't use gradients, and `ss.solvers.why_not(sim, 'jax')` says so for any sim (see [Solvers](architecture_engines.qmd#what-decides-which-engine-runs-a-model)). JAX runs on the CPU unless `ss.options.jax_platform` says otherwise: for these runs, a GPU is several times slower.
 
 ## The gradient of a result
 
@@ -106,9 +106,21 @@ print('Its gradient:', density.grad(density.x0))
 
 `density.fn` can also go into a model of your own, e.g. in NumPyro as `numpyro.factor('sim', density.fn(jnp.stack([beta, dur])))`, with priors of its own (so the parameters need no `prior=` too); building it turns on JAX's 64-bit numbers, which it needs. The log-densities of several sims add, for a model fitted to several data sets at once, sharing some parameters.
 
-The same log-density is what L-BFGS-B and NUTS use in a fit with a likelihood. Initial numbers, branching fractions, and inflows that depend on fitted parameters need to be linear in them; if not, building the log-density is an error that names them, and `require_jax=False` takes the gradients with Python in the loop instead.
+The same log-density is what L-BFGS-B and NUTS use in a fit with a likelihood. It can't be built for every model; what stops it is next.
 
 ## Fitting with gradients
+
+### What rules out gradients
+
+Each of these is said when the fit is called, with what to do instead, but it helps to know them when choosing a method:
+
+| | For example | A best fit (`'l-bfgs-b'`) | NUTS |
+|---|---|---|---|
+| **A model JAX can't run** | A rate that calls a Python function; a module written as code; a movement register; a transfer between groups, or movement between places, whose rate changes in time | Uses finite differences | Is an error |
+| **A log-density JAX can't write** | A likelihood given as a function; initial numbers, branching fractions, or inflows that are not linear in the fitted parameters | Is an error, unless `require_jax=False`, which takes the gradients with Python in the loop (much slower) | The same |
+| **A penalty** (`penalty=`) | A constraint between two parameters | Works | Is an error; give the parameters priors |
+
+`ss.solvers.why_not(sim, 'jax')` says whether the first applies to an initialized sim, and why (or None). Where NUTS can't run, `'smc'` and `'pmcmc'` give a posterior without gradients (see [Fitting methods](calibration_methods.qmd#posteriors)).
 
 ### A best fit with gradients
 
@@ -191,7 +203,7 @@ post.plot()
 
 ### Other samplers
 
-For stochastic models, and models JAX can't run, the other methods apply: `'pmcmc'`, `'smc'`, `'abc-smc'`, and `'if2'` (see [Fitting methods](calibration_methods.qmd)). Starsim's samplers can also be used directly on a log-density of your own (such as `density` above): `ss.fitting.nuts()`, `ss.fitting.pmmh()`, `ss.fitting.smc()`, and `ss.fitting.abc_smc()`; see [ss.fitting](../api/internals.fitting.qmd). A posterior can also be put together by sampling-importance resampling (SIR, not to be confused with SIR): run draws from the priors (`ss.parallel(sim, priors=True, n_runs=1000)`), score each with `ss.fitting.loglik(run)`, and resample in proportion to the likelihoods; it works for any model, but needs many runs, and fails for many parameters (`'smc'` does the same job, and IMIS's, without failing).
+For stochastic models, and models JAX can't run, the other methods apply: `'pmcmc'`, `'smc'`, `'abc-smc'`, and `'if2'` (see [Fitting methods](calibration_methods.qmd)). Starsim's samplers can also be used directly: `ss.fitting.nuts()` and `ss.fitting.pmmh()` on a log-density of your own (such as `density` above), `ss.fitting.smc()` on a log-likelihood and a prior (see the [example](calibration_methods.qmd#smc-smc)), and `ss.fitting.abc_smc()` on a distance and a prior; see [ss.fitting](../api/internals.fitting.qmd). A posterior can also be put together by sampling-importance resampling (SIR, not to be confused with SIR): run draws from the priors (`ss.parallel(sim, priors=True, n_runs=1000)`), score each with `ss.fitting.loglik(run)`, and resample in proportion to the likelihoods; it works for any model, but needs many runs, and fails for many parameters (`'smc'` does the same job, and IMIS's, without failing).
 
 ## Further reading
 

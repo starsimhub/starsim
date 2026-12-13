@@ -142,11 +142,13 @@ class Graph:
         seed_n (bool): whether `init_prev` is a number of people (given as `init_n=10`) rather than a fraction
         default_state (str): the state people are in unless they are put elsewhere (by default, the one named `S` or `susceptible`, else the first made; see `resolve_default_state()`)
         names (dict): the names of the variables of the code that made the module, by the id of what they hold (see `ss.utils.caller_names()`), which name the states, transitions, and parameters given without one
+        given_pars (list): the names of the members that are parameters given by keyword to the module, rather than declared in its class body
     """
     grouped = ['transitions', 'outcomes', 'results'] # The keywords that each take several members, the keyword form of giving them positionally: ss.Disease(transitions=[infection, recovery]) is ss.Disease(infection, recovery)
 
-    def __init__(self, module, args=None, members=None, init_prev=None, init=None, init_n=None, default_state=None, names=None, seed_n=False):
+    def __init__(self, module, args=None, members=None, init_prev=None, init=None, init_n=None, default_state=None, names=None, seed_n=False, given_pars=()):
         self.module = module
+        self.given_pars = given_pars
         self.names = names or {}
         self.default_given = default_state # The state people are in unless they are put elsewhere, if given
         self.init_prev = init_prev # A fraction of people seeded through the transmission, or a number of them (init_n=10), if seed_n
@@ -687,6 +689,12 @@ class Graph:
     def set_keywords(self):
         """ A value given as a keyword sets the parameter of that name; there is nothing else for it to be """
         for name,value in self._keywords.items():
+            if isinstance(value, par): # With its bounds, say; or a parameter of its own, which only code reads
+                if name in self.pars:
+                    self.pars[name].merge(value)
+                else:
+                    self._add_par(value, name=name)
+                continue
             if name not in self.pars and name.startswith(('init', 'seed')): # e.g. init_infected=100
                 state = self.infectious[0].name if self.infectious else 'I'
                 raise sc.KeyNotFoundError(f'"{name}={value}" was given to "{self.module.name}", but it has no parameter called "{name}".\n'
@@ -753,6 +761,20 @@ class Graph:
     def resolve_pars(self):
         """ Turn inline values in the standard slots into named parameters (beta, dur, rate, p) """
         slots = [(tr, slot, p) for tr in self.transitions.values() for slot,p in self.set_slots(tr, bool(self.counted(tr)))] # (transition, slot name, parameter)
+        used = self.exprs_with_pars()
+        inside = [
+            lambda expr: [leaf.value for leaf in expr.leaves if isinstance(leaf, par) and isinstance(leaf.value, Expr)], # Inside a dwell time given as an expression (of attributes)
+            count_weights, # In the weights of a weighted count, e.g. (ss.by(biting=w)*I).n
+            lambda expr: [inner for leaf in expr.leaves if isinstance(leaf, par) for inner in inner_pars(leaf.value)], # Inside a value that varies in time, a probability per act, or a beta for each route
+        ]
+        for find in inside: # Each looks in what those before it found too
+            used += [(name, x) for name,expr in list(used) if expr is not None for x in find(expr)]
+
+        # A parameter given by keyword that nothing reads is a value for the one of that name, if there is one, e.g. MySIR(beta=ss.par(0.2, bounds=[0.1, 0.5])), where __init__() declares a beta of its own
+        read = {id(leaf) for _,expr in used if expr is not None for leaf in expr.leaves}
+        for name in self.given_pars:
+            if name in self.pars and id(self.pars[name]) not in read:
+                self._keywords[name] = self.pars.pop(name)
 
         # Name the anonymous ones after their slot: a duration by its state and a rate by its transition, and any other qualified by the transition where two would clash
         anon = [(tr, slot, p) for tr,slot,p in slots if p.literal or getattr(p, 'slot_named', False) or (p.name is None and self.names.get(id(p)) is None)] # Including an ss.par written in the slot itself, e.g. beta=ss.par(0.3, bounds=[0.1, 1]), and one named after its slot before (in a class this one subclasses), which is named again
@@ -786,14 +808,6 @@ class Graph:
             for key,val in {**oc.likelihood_pars, 'delay': oc.delay, **{f'delay_{k}':v for k,v in delay_pars(oc).items()}}.items():
                 if isinstance(val, par) and not val.literal and val.name is None and self.names.get(id(val)) is None:
                     val.name = f'{oc.name}_{key}'
-        used = self.exprs_with_pars()
-        inside = [
-            lambda expr: [leaf.value for leaf in expr.leaves if isinstance(leaf, par) and isinstance(leaf.value, Expr)], # Inside a dwell time given as an expression (of attributes)
-            count_weights, # In the weights of a weighted count, e.g. (ss.by(biting=w)*I).n
-            lambda expr: [inner for leaf in expr.leaves if isinstance(leaf, par) for inner in inner_pars(leaf.value)], # Inside a value that varies in time, a probability per act, or a beta for each route
-        ]
-        for find in inside: # Each looks in what those before it found too
-            used += [(name, x) for name,expr in list(used) if expr is not None for x in find(expr)]
         for name,expr in used:
             if expr is not None:
                 for leaf in expr.leaves:
@@ -834,6 +848,7 @@ class Graph:
         for name,a in self.attrs.items():
             if a.init_value is not None:
                 used += [(name, val) for val in attr_dists(a.init_value)]
+        used += list(self.exprs.items()) # The results, e.g. reported = rho*I.n
         return used
 
     def resolve_exits(self):

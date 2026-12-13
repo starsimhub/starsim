@@ -22,6 +22,8 @@ Every disease in the library, with the section of this page about it. Each class
 | `ssl.Cholera` | Cholera, with transmission from person to person and through the water | Declared | [Outbreak diseases](#outbreak-diseases-measles-ebola-and-cholera) |
 | `ssl.COVID` | COVID-19, as a chain of increasingly severe states, by age | Declared | [Declared diseases](#declared-diseases) |
 | `ssl.Dengue` | Dengue, with several serotypes (each an `ssl.DengueSerotype`) and a mosquito vector | Declared | [Declared diseases](#declared-diseases) |
+| `ssl.Depression` | Major depression, as episodes that recur (needs agents) | Declared | [Non-communicable diseases](#non-communicable-diseases) |
+| `ssl.Diabetes` | Type 2 diabetes by age, with prediabetes, which can be reversed, and a stage before diagnosis | Declared | [Non-communicable diseases](#non-communicable-diseases) |
 | `ssl.Ebola` | Ebola, with severe disease and transmission from unburied bodies | Declared | [Outbreak diseases](#outbreak-diseases-measles-ebola-and-cholera) |
 | `ssl.Gonorrhea` | Gonorrhea, as an SIS infection on a sexual network | Declared | [Declared diseases](#declared-diseases) |
 | `ssl.HIV` | HIV, with CD4 counts, with the treatment `ssl.ART` and the analyzer `ssl.CD4_analyzer` | Code | [HIV](#hiv-treatment-and-cd4-counts) |
@@ -29,10 +31,11 @@ Every disease in the library, with the section of this page about it. Each class
 | `ssl.Malaria` | Malaria, as the Ross-Macdonald model of people and mosquitoes | Declared | [Declared diseases](#declared-diseases) |
 | `ssl.MalariaImmunity` | Malaria with immunity that builds with exposure, as the Garki model | Declared | [Declared diseases](#declared-diseases) |
 | `ssl.Measles` | Measles by age, with maternal immunity, deaths by age, and two routine doses of vaccine (after DynaMICE) | Declared | [Outbreak diseases](#outbreak-diseases-measles-ebola-and-cholera) |
-| `ssl.NCD` | A non-communicable disease: a risk factor, the condition, and death from it | Code | [Other diseases written as code](#other-diseases-written-as-code) |
+| `ssl.NCD` | A non-communicable disease: a risk factor, the condition, and death from it | Code | [Non-communicable diseases](#non-communicable-diseases) |
 | `ssl.Pertussis` | Pertussis (whooping cough), with immunity that wanes and is boosted by exposure, by age, and the DTP series | Declared | [Declared diseases](#declared-diseases) |
 | `ssl.Polio` | Polio, with lasting protection from paralysis, gut immunity that wanes, and routine OPV and IPV, by age | Declared | [Declared diseases](#declared-diseases) |
 | `ssl.RSV` | RSV, by age: maternal protection, then repeated infections, each milder than the last, with hospitalization, a maternal vaccine, and nirsevimab | Declared | [Declared diseases](#declared-diseases) |
+| `ssl.Stroke` | Stroke, as events whose risk depends on each person's blood pressure and age (needs agents) | Declared | [Non-communicable diseases](#non-communicable-diseases) |
 | `ssl.Syphilis` | Syphilis, with stages (needs agents) | Declared | [Declared diseases](#declared-diseases) |
 | `ssl.TB` | Tuberculosis, as a spectrum of disease | Declared | [Declared diseases](#declared-diseases) |
 | `ssl.Typhoid` | Typhoid, with chronic carriers, water-borne spread, and conjugate vaccine | Declared | [Declared diseases](#declared-diseases) |
@@ -114,9 +117,32 @@ msim.plot(['hiv.prevalence', 'hiv.death'])
 `ART` offers treatment once to each agent, when they have been infected for `art_delay` (or when it starts, for those infected longer ago), with the coverage at that time: someone offered it while coverage was low is not offered it again. If the number on treatment (`n_art`) stays at zero, check the coverage and that people are still being infected when treatment starts.
 :::
 
-## Other diseases written as code
+## Non-communicable diseases
 
-`ssl.NCD` is a non-communicable disease, so it needs no network. Each agent starts at risk with probability `initial_risk`; those at risk develop the condition after a time drawn from `dur_risk`, and die of it after a time drawn from `prognosis`. Its results are the number at risk, the prevalence of the condition, and the deaths from it. Here a treatment doubles the time people survive with the condition (`prognosis`, a Weibull distribution whose `scale` is the typical survival):
+Conditions that are not transmitted need no network. The library has four, each with different dynamics:
+
+| Class | Dynamics | What it shows |
+| --- | --- | --- |
+| `ssl.NCD` | One course, from risk to the condition to death | A general example, written as code |
+| `ssl.Diabetes` | Slow progression that can be reversed, with a long stage before diagnosis | Rates that depend only on state and age, so it runs as compartments or as agents |
+| `ssl.Depression` | Episodes that end and come back, more often with each one | A rate that reads each person's history (`recovery.n_times`) |
+| `ssl.Stroke` | Sudden events, fatal or survived | A risk factor that varies continuously between people (`sbp_dev`, an `ss.attr`) |
+
+Diabetes responds slowly. Here a lifestyle program more than halves progression from prediabetes (by 58%, as in the [Diabetes Prevention Program](https://doi.org/10.1056/NEJMoa012512)) from 2025, but the prevalence of diabetes falls only slowly, over decades:
+
+```{python}
+program = ss.modify('diabetes.progression', multiply=0.42, when=ss.schedule(start=2025))
+pars = dict(total_pop=100_000, start='2020', stop='2060')
+msim = ss.parallel({
+    'Current care':      ss.Sim(ssl.Diabetes(), **pars),
+    'Lifestyle program': ss.Sim(ssl.Diabetes(), interventions=program, **pars),
+})
+msim.plot(['diabetes.diabetes', 'diabetes.prevalence'])
+```
+
+About 4 in 10 strokes in `ssl.Stroke` are in people with a systolic blood pressure under 140 mmHg, whose risk is lower but who are many more. So lowering everyone's a little (e.g. with less salt) also prevents strokes that treating only high blood pressure would miss; it is a change of one parameter, `ssl.Stroke(sbp_mean=125)` rather than 130.
+
+`ssl.NCD` is written as code. Each agent starts at risk with probability `initial_risk`; those at risk develop the condition after a time drawn from `dur_risk`, and die of it after a time drawn from `prognosis`. Its results are the number at risk, the prevalence of the condition, and the deaths from it. Here a treatment doubles the time people survive with the condition (`prognosis`, a Weibull distribution whose `scale` is the typical survival):
 
 ```{python}
 chronic = dict(start='2000', stop='2040', dt=ss.years(1), n_agents=2000, demographics=[ss.birth(rate=ss.peryear(0.02)), ss.death(rate=ss.peryear(0.01))])
@@ -129,6 +155,8 @@ msim.plot(['ncd.prevalence', 'ncd.death'])
 ```
 
 Only the starting population is ever at risk here; a model of a real risk factor would put newborns and others at risk too, which is a change of `init_post()` and `step()` (see [Adapting a library module](#adapting-a-library-module)).
+
+## Other diseases written as code
 
 The core `ss.SIR`, `ss.SIS`, and `ss.SEIR` are declared, with exponential durations and no deaths unless `p_death` is given. `ssl.AgentSIR`, `ssl.AgentSIS`, and `ssl.AgentSEIR` are the same models written as code, with defaults in years (those of `ss.SIR` are of a respiratory infection, in days): durations are lognormal (`dur_inf=ss.lognormal(mean=ss.years(6))` by default), and `AgentSIR` and `AgentSEIR` have `p_death=0.01`. They schedule each course in whole steps as the agent solver does a declared disease's, so each case, seeds included, is infectious for `dur_inf` on average. `AgentSIS` also has a level of immunity for each agent, boosted by each infection (`imm_boost`) and waning exponentially (`waning`), which lowers that agent's susceptibility. They are the classes to build on for a disease that changes how infection, progression, or recovery happens for each agent, as the outbreak diseases above do.
 

@@ -11,7 +11,7 @@ Example disease models, as `ssl.diseases.X` (and also as `ssl.X`); see the libra
 - `influenza.py`: seasonal influenza, after Baguelin et al. (2013): by age, with asymptomatic infection, hospitalization and death, and yearly vaccination
 - `malaria.py`: malaria, as the Ross-Macdonald model and as the Garki model of immunity
 - `measles.py`: measles by age, with maternal immunity, deaths by age, and two routine doses of vaccine
-- `ncd.py`: an example non-communicable disease, written as code
+- `ncd.py`: non-communicable diseases: a general example, written as code, and type 2 diabetes, depression, and stroke, declared
 - `pertussis.py`: pertussis (whooping cough), as an SEIRWS model with immune boosting, by age, with the DTP series
 - `polio.py`: polio, with lasting protection from paralysis, gut immunity that wanes, and routine OPV and IPV
 - `rsv.py`: respiratory syncytial virus (RSV), after Pitzer et al. (2015): repeated, milder infections by age, hospitalization, and maternal vaccine and nirsevimab

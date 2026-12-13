@@ -87,6 +87,20 @@ def test_names():
     sim = ss.Sim(sir, stop=10, **kw).init()
     assert 'sir' in sim.diseases and sim.unit == 'day' # The module is named from its variable, and the unit from the typed durations
 
+    # A parameter given by keyword with bounds sets the one of that name, declared in __init__() or written in a rate; one used only in a result is a parameter too
+    class MySIR(ss.Disease):
+        def __init__(self, **kwargs):
+            beta = ss.par(0.1)
+            rho = ss.par(0.5)
+            S, I, R = ss.states('S I R')
+            super().__init__(infection=S >> I @ beta*I, recovery=I >> R @ ss.days(10), reported=rho*I.n, **kwargs)
+    S, I, R = ss.states('S I R')
+    given = lambda: ss.par(0.2, bounds=[0.1, 0.5])
+    for dis in [MySIR(beta=given()), ss.Disease(S >> I @ 0.1*I, I >> R @ ss.days(10), beta=given())]:
+        assert dis.pars.beta.value == 0.2 and dis.pars.beta.bounds == [0.1, 0.5] and 'beta_infection' not in dis.pars
+    res = ss.Sim(MySIR(name='sir'), pars=dict(rho=0.25), stop=10, **kw).run().results.sir
+    assert np.allclose(res.reported, 0.25*res.I)
+
     # One parameter shared by models built more than once, as for scenarios; transitions reused in a second disease are copied with their parameters
     R0 = ss.par(2.0, bounds=[1, 5])
     def shared(name):
@@ -832,6 +846,29 @@ def test_spellings():
     assert final(True) == final(False) > 0
     with pytest.raises(ValueError, match='rel_sus= is an option'): # Not a dimension called "rel_sus"
         ss.SIR().stratify(age=[0, 15], risk=['a', 'b'], rel_sus=[1, 2])
+    return
+
+
+@sc.timer()
+def test_class_memory():
+    """ In a class body, a rate, dwell time, and condition read the history of the instance's own transitions and states, as does each disease built from the same ones """
+    class Relapse(ss.Disease):
+        S = ss.State()
+        D = ss.State(init=0.5)
+        R = ss.State()
+        recovery = D >> R @ ss.months(3)
+        relapse  = ss.Transition(R, D, rate=ss.peryear(1)*(recovery.n_times + D.enter.n_times), who=recovery.n_times < 3)
+        loss     = ss.Transition(R, S, dur=ss.years(2)*(1 + recovery.n_times))
+    def check(*diseases):
+        sim = ss.Sim(list(diseases), n_agents=500, dur=ss.years(5), dt=ss.months(1), verbose=0).run()
+        for dis in sim.diseases():
+            assert dis.recovery.n_times.values.sum() == dis.results.recovery.sum() > 0
+            assert 3 <= dis.recovery.n_times.values.max() <= 4 # who= stops relapses after 3, or 4 for one in the same step
+    check(Relapse(name='a'), Relapse(name='b'))
+    S, D, R = ss.State('S'), ss.State('D', init=0.5), ss.State('R')
+    recovery = ss.Transition(D, R, dur=ss.months(3), name='recovery')
+    trs = [recovery, ss.Transition(R, D, rate=ss.peryear(2), who=recovery.n_times < 3, name='relapse')]
+    check(ss.Disease(S, *trs, name='a'), ss.Disease(S, *trs, name='b'))
     return
 
 
