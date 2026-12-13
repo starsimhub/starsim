@@ -384,7 +384,10 @@ class CountState:
 
     @n.setter
     def n(self, value):
-        """ Set the number in this state, keeping its split between groups: a manual override (see `dis.values`) """
+        """ Set the number in this state, keeping its split between groups: a manual override, which for a state of people warns, since it adds or removes them (to move them, use `ss.move()`) """
+        if self.state.people:
+            name = f'{self.engine.mod.name}.{self.name}'
+            ss.warn(f'Setting {name}.n adds or removes people, unless another state is changed to match. To move people between states, use ss.move({name}, <the state they go to>), with n= or p= for some of them; to change the numbers without this warning, edit {self.engine.mod.name}.y.')
         self.engine.set_count(self.state, value)
         return
 
@@ -1989,7 +1992,7 @@ class Engine(Effects):
                 raise ValueError(errormsg)
             if graph.rest is not None:
                 fracs[graph.rest.name] += rest
-            if left and graph.rest is not graph.default_state:
+            if left and exact and graph.rest is not graph.default_state:
                 n_rest = self.total_pop*np.sum(np.broadcast_to(rest, (self.sim.groups.n_groups,))*self.sim.groups.group_split)
                 ss.note(f'the initial value of {graph.default_state.name} in "{self.mod.name}" is kept, and the other {n_rest:,.0f} people start in {graph.rest.name}, the only state not given one', sim=self.sim)
         for name,init in by_count.items():

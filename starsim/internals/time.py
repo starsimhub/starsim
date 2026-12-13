@@ -217,6 +217,8 @@ class TimePar:
             raise TypeError(f'{self!r} is a scalar')
         return self.value
 
+    def __rmatmul__(self, other): return ss.internals.transitions.split_at(other, self) # A split with its driver, e.g. {D: p_death, R: None} @ ss.days(8)
+
     def __iter__(self):
         return (self._new(v) for v in self._array_value())
 
@@ -544,8 +546,6 @@ class Duration(TimePar):
             return self._new(self.value + np.array([self.to_base(val) for val in other]))
         else:
             return self._new(self.value + other)
-
-    def __rmatmul__(self, other): return ss.internals.transitions.split_at(other, self) # A split with its driver, e.g. {D: p_death, R: None} @ ss.days(8)
 
     def __radd__(self, other):
         if sc.isnumber(other) and other == 0: # For sum(), which starts from 0

@@ -176,7 +176,7 @@ def test_space():
         away    = ss.geo.gravity(away=0.2), # Commuting, with 20% of time spent away
         visit   = ss.geo.gravity(away=0.2, kind='visit'), # The same, but travelers do not infect the people they visit
         migrate = ss.geo.gravity(scale=2e-5, kind='migrate'),
-        force   = ss.geo.gravity(away=0.2, kind='force'), # Nobody moves; 20% of each town's force of infection goes to the others
+        force   = ss.geo.gravity(away=0.2, kind='force-of-infection'), # Nobody moves; 20% of each town's force of infection goes to the others
     )
     peaks = sc.obj()
     for key,mob in mobility.items():

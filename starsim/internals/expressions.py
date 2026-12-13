@@ -972,6 +972,9 @@ def rebind(expr, memo):
             return memo.get(id(e), e)
         elif isinstance(e, ss.internals.conditions.Event): # As ss.internals.conditions.rebind()
             return ss.internals.conditions.rebind(e, memo)
+        elif isinstance(e, ss.internals.conditions.Cond) and e.op == 'memory': # e.g. recovery.n_times
+            event = rebind(e.args[0], memo)
+            return e if event is e.args[0] else ss.internals.conditions.Cond('memory', event, e.args[1])
         elif not isinstance(e, (Count, Flow, Clock)):
             return e
         new = sc.cp(e) # Always a copy, since these are compared by identity

@@ -151,7 +151,7 @@ A stock is a snapshot and a flow is a sum over an interval, so they are ready at
 - `record_states()` runs at the start of each step, before any module steps.
 - `record_events()` runs at the end, after the deaths and before the analyzers.
 
-Starsim 3 had one method, `update_results()`, called after the step, so its stocks were the state at the end of the step: Starsim 3's `n_infected[k]` is Starsim 4's `I[k + 1]` (see [Migrating from v3](../migration/v3_v4.md)). How a module written as code fills each is in [Custom modules](building_modules.qmd#results).
+How a module written as code fills each is in [Custom modules](building_modules.qmd#results).
 
 ## The order of a step
 
@@ -181,7 +181,7 @@ To first order, the second part is balanced: someone who arrives in a state that
 
 **3. Cascades.** As agents, moves with no wait happen in the step that caused them. After the transitions are taken, anyone who has reached a state whose exit is already due (a trigger whose event has just happened, or a wait that rounds to no steps) moves on, in an order worked out from the graph, until nobody moves ([Engines and transmission](architecture_engines.qmd#the-engines) describes this sweep). The step's infections are dated at its end and then cascade the same way, so with a zero wait from `E` to `I`, someone infected in a step is in `I` at the next time point. A loop back to the same state waits at least a step. In a compartmental run, a branch with `dur=0` goes straight to its destination, and other arrivals leave from the next substep.
 
-**4. Between modules.** Modules run one after another, in [the order of a step](running_sim.qmd#the-order-of-a-step), and each sees what the modules before it did, under every solver. A declared disease takes all its transitions in its `step()` (row 6), so connectors, networks, and interventions see it as it was at the start of the step, and it sees what they changed. A move made from code (an intervention's move, `ss.move()`, `disease.infect()`) is a round of its own, taken when it is made, with its own random draws. A disease written as code does what its code says, changing its states in place in `step_state()` (row 4) and `step()` (row 6), as in Starsim 3.
+**4. Between modules.** Modules run one after another, in [the order of a step](running_sim.qmd#the-order-of-a-step), and each sees what the modules before it did, under every solver. A declared disease takes all its transitions in its `step()` (row 6), so connectors, networks, and interventions see it as it was at the start of the step, and it sees what they changed. A move made from code (an intervention's move, `ss.move()`, `disease.infect()`) is a round of its own, taken when it is made, with its own random draws. A disease written as code does what its code says, changing its states in place in `step_state()` (row 4) and `step()` (row 6).
 
 A small example, as agents, of an SEIR with a zero wait from `E` to `I`, in one step: the people due to recover leave `I` (read from the start-of-step counts); transmission then reads who is in `I`, and infects some people in `S`; those infections are dated at the end of the step, move to `E`, and, with no wait, on to `I`, so they are counted in `I` at the next time point; then an analyzer (row 9 of [the order](running_sim.qmd#the-order-of-a-step)) sees the finished step.
 
@@ -223,12 +223,12 @@ Every importer reads another framework's model into one intermediate object, `ss
 %%| echo: false
 flowchart LR
   F["odin, SBML, EMULSION, SimInf,<br>flepiMoP, summer2, Atomica, camdl,<br>EpiModel, epipack, epydemix, epymorph, MEmilio"] --> R[reader] --> S["ss.converters.Source"] --> W["ss.converters.write()"] --> C["Starsim code"] --> Sim[sim]
-  Sim --> E["SBML, odin"]
+  Sim --> E["most of the same formats,<br>JSON, and a Python script"]
 ```
 
 The hardest part of importing is reading rates. Most frameworks write a flow as a total, such as `beta * S * I / N`; the importer turns it into a per-person rate on a transition, and says how it read each one. A rate divided by the population total is exposure through the routes (`beta * I`); one without the division is density-dependent and is kept as a count (`beta * I.n`); anything else is kept literally, as an expression of counts, which is exact under every solver.
 
-An importer keeps the source's names, marks what it guessed (as `[Guessed]` in `describe()`), keeps going when something doesn't map onto a built-in piece, and lists what it couldn't translate (`ss.errors.ImportIncomplete`, also in `sim.imported.incomplete`). Exporters write SBML and odin from the built model's compartmental form, and list what they left out or changed (`ss.errors.LossyExport`); a network, a module written as code, and a function are always left out. A sim made in Starsim is never written back out as Starsim code: its code is the script that made it.
+An importer keeps the source's names, marks what it guessed (as `[Guessed]` in `describe()`), keeps going when something doesn't map onto a built-in piece, and lists what it couldn't translate (`ss.errors.ImportIncomplete`, also in `sim.imported.incomplete`). Exporters write most of the same formats (`ss.converters.exporters` lists them), Starsim's own JSON, and a Python script that runs without Starsim. They list what they left out or changed (`ss.errors.LossyExport`): in other formats a network is written as its mean contacts, and a module written as code is left out. A sim made in Starsim is never written back out as Starsim code: its code is the script that made it.
 
 The code is in `starsim/converters/`: `core.py` holds `Source`, `write()`, and `build()`, there is one file per framework, and `export.py` has the exporters. The files for epipack, epydemix, epymorph, MEmilio, and summer2 also run as scripts in those frameworks' own environments, writing the model as JSON for the importer (EpiModel's equivalent is `dump_epimodel.R`). Each importer is tested against its framework's own examples (`tests/devtests/io/`). For the modeler's view, with worked examples, see [Import and export](library_import.qmd).
 

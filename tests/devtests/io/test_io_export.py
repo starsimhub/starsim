@@ -71,6 +71,11 @@ def test_json(tmp_path):
     with pytest.raises(ValueError):
         ss.import_from(model, format='json')
 
+    # A module's own step is carried
+    weekly = ss.Sim(ss.Disease(S >> I @ 0.1*I, I >> R @ gamma, name='sir', dt=ss.days(7)), solver='ode', total_pop=2000, stop=ss.days(70), dt=ss.days(1), **kw)
+    ss.export_to(weekly, 'json', filename=filename, verbose=False)
+    assert len(ss.import_from(filename, **kw).run().results.sir.I) == len(weekly.run().results.sir.I) == 11
+
     # A contact matrix is carried (a compartmental run makes it contact rates, which are not networks), and a vaccination is listed as lost, not written without its settings
     sim = ss.Sim(sir, networks=ss.contacts(patch=[[3, 1], [1, 2]]), interventions=ss.vaccinate(efficacy=0.9, when=20, coverage=0.5), total_pop=2000, unit='day', stop=100, **kw)
     with pytest.warns(ss.errors.LossyExport, match='intervention'):

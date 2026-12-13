@@ -357,8 +357,9 @@ The attributes of the `ss.fitting.Fit` that `sim.fit()` returns (see [ss.fitting
 | `fit.objective`, `fit.objective_before` | The loss (or the negative log-likelihood, or log-posterior) at the best and starting values; for a stochastic model, an estimate; `fit.measure` says which |
 | `fit.scores` | The score of the best values in each run; their spread is the run-to-run noise of a stochastic fit |
 | `fit.converged`, `fit.why` | Whether the method reached its own stopping rule, and how it decided (see [Fit diagnostics](calibration_diagnostics.qmd#when-each-method-has-converged)) |
-| `fit.trials`, `fit.to_df()` | Every evaluation: the values tried, and the objective at each |
-| `fit.samples` | With a posterior, the draws: one row each, with its chain and number |
+| `fit.trials`, `fit.to_df()` | Every evaluation: the values tried, and the objective at each. A method that gives a posterior does not record what its sampler evaluates; see `fit.samples` |
+| `fit.samples` | With a posterior, the draws: one row each, with its chain and number, the value of each parameter, and (but for `'abc-smc'`) its log-likelihood (`loglik`) and the log of its posterior density (`logpost`, not normalized) |
+| `fit.stages` | With a list of methods, the fit of each stage, in order |
 | `fit.trajectories` | With `'pmcmc'`, `'smc'`, or `'abc-smc'` on a stochastic compartmental model, the run that goes with each draw, which `fit.project()` continues; None otherwise |
 | `fit.diagnostics` | `divergences` (NUTS), `acceptance` (particle MCMC, SMC, and ABC-SMC), `tolerance` and `generations` (ABC-SMC), `log_evidence`, `beta`, and `loglik_sd` (SMC: the log of the marginal likelihood of the data, for comparing models; the final temperature; and how much the estimate of the log-likelihood varies between runs), and `band` (95% of the model's values over draws from a posterior, which `fit.plot()` draws) |
 | `fit.study` | With Optuna, Optuna's study, for its plots |

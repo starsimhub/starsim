@@ -25,7 +25,11 @@ class Analyzer(ss.Module):
     of each step (stocks) in `record_states()`, and those about what happened in it
     (flows) in `record_events()` (both with `self.ti` the step's, as in every module).
     Its `step()`, if it has one, is called at the end of each step, after the flows are
-    recorded, when the people are as they are at the next time point.
+    recorded, when the people are as they are at the next time point, except that those who
+    died or left in the step are still among the active agents, so that it can read who they
+    were (`people.dying()`). `people.auids`, and the people's own states (e.g. `people.female.uids`),
+    include them; `people.alive.uids` does not, nor do a disease's states. So to count people in `step()`, count
+    those alive, e.g. `people.age[people.alive.uids]`; in `record_states()`, they are already gone.
 
     Examples:
         ```python
@@ -89,6 +93,10 @@ class infection_log(Analyzer):
         super().__init__(**kwargs)
         self.logs = sc.obj()
         return
+
+    def agent_reasons(self, sim):
+        """ Who infected whom is known only between agents """
+        return [f'"{self.name}" records who infected whom, which only agents have']
 
     def finalize_results(self):
         """ Collect the infection logs from each of the diseases (the same logs, so several analyzers can share them) """

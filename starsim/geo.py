@@ -521,9 +521,9 @@ class gravity(MovementModel):
     `kind=` says how people move (see `ss.geo.Mobility`).
 
     Args:
-        away (float): for commuting and visiting, the fraction of their time people spend away from home (for 'force', the fraction of each place's force of infection that goes to the others; default 0.1, unless `scale` is given)
+        away (float): for commuting and visiting, the fraction of their time people spend away from home (for 'force-of-infection', the fraction of each place's force of infection that goes to the others; default 0.1, unless `scale` is given)
         scale (float): the overall amount of movement, instead of `away`; for migration, the scale of the rates (required)
-        kind (str): 'commute' (the default), 'visit', 'migrate', or 'force' (see `ss.geo.Mobility`)
+        kind (str): 'commute' (the default), 'visit', 'migrate', or 'force-of-infection' (see `ss.geo.Mobility`)
         source_power (float): the exponent of the population of the place people come from
         dest_power (float): the exponent of the population of the place they go to
         distance_power (float): the exponent of the distance between the two
@@ -572,9 +572,9 @@ class radiation(MovementModel):
     rate at which each person moves. `kind=` says how people move (see `ss.geo.Mobility`).
 
     Args:
-        away (float): for commuting and visiting, the fraction of their time people spend away from home (for 'force', the fraction of each place's force of infection that goes to the others; default 0.1, unless `scale` is given)
+        away (float): for commuting and visiting, the fraction of their time people spend away from home (for 'force-of-infection', the fraction of each place's force of infection that goes to the others; default 0.1, unless `scale` is given)
         scale (float): the overall amount of movement, instead of `away`: the fraction of their time away, or for migration the rate of moving (required)
-        kind (str): 'commute' (the default), 'visit', 'migrate', or 'force' (see `ss.geo.Mobility`)
+        kind (str): 'commute' (the default), 'visit', 'migrate', or 'force-of-infection' (see `ss.geo.Mobility`)
 
     Examples:
         ```python
@@ -614,10 +614,13 @@ class Mobility:
     People either commute (they keep their home, and spend a fraction of their time in
     other places, where they are exposed and expose others), visit (the same, but
     they are exposed to the residents of the places they go to and do not expose
-    anyone there, as flepiMoP has it), or migrate (they relocate). Or, with `kind='force'`,
-    nobody moves and the force of infection does, as in LASER: with `M[i,k]` the movement
-    from place i to place k, each place keeps `1 − Σ_k M[i,k]` of its own force of infection
-    and receives `M[k,i]` of each other place's.
+    anyone there, as flepiMoP has it), or migrate (they relocate). Or, with
+    `kind='force-of-infection'`, nobody moves and the force of infection does: with `M[i,k]` the
+    movement from place i to place k, each place keeps `1 − Σ_k M[i,k]` of its own force of
+    infection and receives `M[k,i]·N[k]/N[i]` of each other place's. The sizes of the places, `N`
+    (at the start of the run), mean that a place's infectious people cause the same number of
+    infections wherever their force goes: a city's counts for more in a village than in another city.
+    LASER's form has no sizes, and is a contact matrix over the places (see the example).
 
     The movement models (`ss.geo.gravity()`, `ss.geo.radiation()`) take the same `kind=` and `away=`
     themselves, and a register of moves on given dates is `ss.geo.register()`.
@@ -630,15 +633,19 @@ class Mobility:
 
     Args:
         matrix (array/df/str): the movement from each place (rows) to each place: for commuting the fraction of time spent there, and for migration the rate of moving there (a SciPy sparse array for many places, most pairs of which share no one); or a dataframe with the places' names as its index and columns (or a CSV file of one, with the names in its first column), matched to the levels by name
-        kind (str): 'commute', 'visit', 'migrate', or 'force' (default 'commute')
-        away (float): for commuting and visiting, the fraction of their time people spend away from home (for 'force', the fraction of each place's force of infection that goes to the others); the movement is rescaled to give every place that fraction (to keep the differences between places, scale the matrix by hand and give no `away=`)
+        kind (str): 'commute', 'visit', 'migrate', or 'force-of-infection' (default 'commute')
+        away (float): for commuting and visiting, the fraction of their time people spend away from home (for 'force-of-infection', the fraction of each place's force of infection that goes to the others); the movement is rescaled to give every place that fraction (to keep the differences between places, scale the matrix by hand and give no `away=`)
 
     Examples:
         ```python
         sir.stratify(patch=ss.levels(['a', 'b'], mobility=ss.geo.Mobility([[0, 0.1], [0.2, 0]])))
 
-        # LASER's coupling, with the force of infection moving: M[i,k] is the fraction of i's force that goes to k
-        sir.stratify(patch=ss.levels(places, mobility=ss.geo.Mobility(M, kind='force')))
+        # The force of infection moving: M[i,k] is the fraction of i's force that goes to k
+        sir.stratify(patch=ss.levels(places, mobility=ss.geo.Mobility(M, kind='force-of-infection')))
+
+        # LASER's coupling, which is the same but with no sizes
+        sir.stratify(patch=places)
+        ss.Sim(sir, networks=ss.contacts(patch=M.T + np.diag(1 - M.sum(axis=1))))
         ```
     """
     def __init__(self, matrix=None, kind=None, away=None, **kwargs):
@@ -664,8 +671,8 @@ class Mobility:
     def setup(self, kind=None, away=None, model=None, given=None, data=None):
         """ Check the kind and amount, and set them """
         kind = kind or ('migrate' if data is not None else 'commute')
-        if kind not in ['commute', 'visit', 'migrate', 'force']:
-            errormsg = f'The kind of movement is "commute", "visit", "migrate", or "force", not "{kind}"'
+        if kind not in ['commute', 'visit', 'migrate', 'force-of-infection']:
+            errormsg = f'The kind of movement is "commute", "visit", "migrate", or "force-of-infection", not "{kind}"'
             raise ValueError(errormsg)
         self.guessed = None
         if model is not None: # The amount of movement: away=, or the model's scale
@@ -833,13 +840,17 @@ class Mobility:
         return out
 
     def coupling(self, strat, away=None):
-        """ For a moving force of infection: the fraction of the force of infection of each level (columns) that each level (rows) receives, as a sparse array
+        """ For a moving force of infection: what each level (rows) receives of the force of infection of each level (columns), as a sparse array: the fraction sent there, times the ratio of their sizes
 
         Args:
             strat (Strat): the stratification
             away (float): the fraction of each place's force that goes to the others, if not its own (as for `time_frac()`)
         """
-        out = spsp.csr_array(self.time_frac(strat, away=away).T) # Each place keeps its own fraction, and receives what each other place's force sends it
+        out = spsp.csr_array(self.time_frac(strat, away=away).T).tocoo() # Each place keeps its own fraction, and receives what each other place's force sends it
+        to, frm = out.coords
+        size = strat.fractions
+        out.data = out.data*np.divide(size[frm], size[to], out=np.zeros(len(to)), where=size[to]>0) # The force on each person is shared among the people there
+        out = spsp.csr_array(out)
         out.sort_indices()
         return out
 

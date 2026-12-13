@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Release the current version of Starsim (from starsim/version.py): check that it can be released, say what will happen, and ask before doing it
+set -euo pipefail # Fail fast if needed
+
+cd "$(dirname "$0")/../.."
+repo=starsimhub/starsim
+fail() { echo "Not released: $1" >&2; exit 1; }
+
+# Get the version, and its section of the changelog for the release notes
+version=$(sed -n "s/^__version__ = '\(.*\)'/\1/p" starsim/version.py)
+date=$(sed -n "s/^__versiondate__ = '\(.*\)'/\1/p" starsim/version.py)
+tag="v$version"
+notes=$(awk -v start="## Version $version " '/^## /{found = index($0, start) == 1} found' CHANGELOG.md)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "'$version' in starsim/version.py is not a release version (e.g. 4.1.1)"
+[ -n "$notes" ] || fail "CHANGELOG.md has no section for version $version"
+
+# Check that this is main, with nothing uncommitted, and the same as on GitHub (which is what gets released)
+branch=$(git branch --show-current)
+[ "$branch" = main ] || fail "on branch '$branch', not main"
+[ -z "$(git status --porcelain)" ] || fail "there are uncommitted or untracked files (see git status)"
+git fetch --quiet "https://github.com/$repo" main
+commit=$(git rev-parse HEAD)
+[ "$commit" = "$(git rev-parse FETCH_HEAD)" ] || fail "main is not the same as main on GitHub; pull or push first"
+
+# Check that the version is new
+[ -z "$(git tag --list "$tag")" ] || fail "the tag $tag already exists locally"
+remote_tag=$(git ls-remote --tags "https://github.com/$repo" "refs/tags/$tag")
+[ -z "$remote_tag" ] || fail "the tag $tag already exists on GitHub"
+status=$(curl --silent --output /dev/null --write-out '%{http_code}' "https://pypi.org/pypi/starsim/$version/json") || fail "could not reach PyPI"
+[ "$status" != 200 ] || fail "version $version is already on PyPI"
+[ "$status" = 404 ] || fail "could not check PyPI (HTTP status $status)"
+
+# Say what will happen, and ask
+cat <<END
+Ready to release Starsim $version ($date), from $(git log -1 --format='%h "%s"').
+
+This will create, on GitHub:
+  1. The git tag $tag
+  2. The release $tag, with these notes from CHANGELOG.md:
+
+$(sed 's/^/       /' <<< "$notes")
+
+The tag then starts two workflows (https://github.com/$repo/actions):
+  3. pypi_release.yml: builds and tests the wheels and source distribution, and if all pass, publishes them to PyPI (which can't be undone)
+  4. publish_docs.yml: builds the docs and publishes them to https://docs.starsim.org
+
+END
+read -r -p "Release $tag? Type the version to confirm: " answer
+[ "$answer" = "$version" ] || fail "not confirmed"
+
+# Do the release! This also creates the tag
+gh release create "$tag" --repo "$repo" --target "$commit" --title "$tag" --notes "$notes"

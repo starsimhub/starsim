@@ -937,7 +937,10 @@ def people_name(prop):
 def init_props(sim, mod):
     """ An initial value by a property of each person that is not a dimension """
     dims = dim_names(sim)
-    return [dict(prop=people_name(prop)) for by in init_bys(mod) for prop in by.dims if prop not in dims]
+    props = [prop for by in init_bys(mod) for prop in by.dims]
+    props += [name for state in mod.graph.states.values() for init in [state.init, state.init_n] if isinstance(init, ss.internals.expressions.Expr)
+              for leaf in init.leaves if isinstance(leaf, ss.internals.expressions.Prop) for name in leaf.names] # An expression of them, e.g. 0.01*ss.person.age
+    return [dict(prop=people_name(prop)) for prop in props if prop not in dims]
 
 
 def value_props(sim, mod):
@@ -991,9 +994,11 @@ def dwell_changer(sim, mod, tr):
 
 
 def trigger_kind(sim, mod, tr):
-    """ Whether a transition's trigger is an event only agents record, or one only they can follow, or neither: moved when a delivery's outcome happens, or a synchronized flow of another module's transition """
+    """ Whether a transition's trigger has a delay, which only agents wait for, is an event only they record, or is one only they can follow, or none of these: moved when a delivery's outcome happens, or a synchronized flow of another module's transition """
     trig = tr._trigger
-    if trig is None or trig.outcome:
+    if trig is not None and trig.delay is not None:
+        return 'delay'
+    elif trig is None or trig.outcome:
         return None
     elif trig.event:
         if ss.solvers.compartmental.synced_event(tr, sim, mod.name) is not None:
@@ -1009,6 +1014,12 @@ def needs_age(sim, mod, tr):
     """ A life table, with neither each person's age nor a stratification by age """
     aged = any(strat.kind == 'age' and strat.edges is not None for strat in list(mod.graph.strats) + list(sim.groups.strats))
     return getattr(tr, 'lifetable', None) is not None and not aged
+
+
+def who_conditions(sim, mod, tr):
+    """ A condition of a transition (`who=`, or the one that triggers it) that no group can answer """
+    conds = [getattr(tr, '_who_now', None), None if tr._trigger is None else tr._trigger.x]
+    return [dict(reason=reason) for cond in conds for reason in ss.internals.conditions.group_reasons(cond, sim)[:1]]
 
 
 def same_people_dwells(sim, mod):
@@ -1073,8 +1084,10 @@ capabilities = [ # What decides between agents and compartments (see init_capabi
     Rule('graph', split_bins, AGENTS, 'a value in "{mod.name}" is given by bins of {dim} that split the model\'s groups ({labels}), which only agents read, for each person; give it by the model\'s groups to run as compartments', 'property: people.{dim}'),
     Rule('transition', far_dwell, ASKED, '"{tr.name}" has a {kind} dwell time{how}', 'dwell time: {tr.name} ({kind})'),
     Rule('transition', dwell_changer, AGENTS, 'the modifier "{changer.name}" changes the dwell time of "{tr.name}", a distribution, which is laid out once as compartments', 'modifier: {changer.name}'),
+    Rule('transition', lambda sim, mod, tr: trigger_kind(sim, mod, tr) == 'delay', AGENTS, '"{tr.name}" happens a time after its event ({tr._trigger}), which only agents wait for', 'transition: {tr.name}'),
     Rule('transition', lambda sim, mod, tr: trigger_kind(sim, mod, tr) == 'event', AGENTS, '"{tr.name}" is triggered by {tr._trigger}, an event that only agents record, which runs as agents for now', 'transition: {tr.name}'),
     Rule('transition', lambda sim, mod, tr: trigger_kind(sim, mod, tr) == 'code', AGENTS, '"{tr.name}" is triggered by {tr._trigger}, which only agents can follow', 'transition: {tr.name}'),
+    Rule('transition', who_conditions, AGENTS, '{reason}', 'condition: {mod.name}.{tr.name}'),
     Rule('transition', needs_age, ASKED, '"{tr.name}" is a death rate by age, from a life table, which needs each person\'s age (or a stratification by age)', 'transition: {tr.name}'),
     Rule('graph', same_people_dwells, AGENTS, '"{first}" and "{second}" are non-exponential dwell times out of "{name}" for the same people, each with a who=', 'dwell times: out of {name} ({names})'),
     Rule('graph', varying_transfers, AGENTS, 'the transfer "{name}" has a {kind} dur= with parameters by group or person, drawn for each person', 'transfer: {name} ({kind})'),

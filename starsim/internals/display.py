@@ -188,8 +188,8 @@ def r0_text(dis):
     if abs(R - R0) > 0.01*R0: # Some start immune
         sources = {id(s):s for tr in graph.acquisitions for s in tr.source or [] if s.people}.values() # Every state infected from, as susceptible as its rel_sus, up to fully
         susceptible = sum(float(engine.count([s]))*(min(s.rel_sus, 1) if sc.isnumber(s.rel_sus) else 1) for s in sources)
-        infected = {id(s) for s in graph.infected}
-        frac = susceptible/float(engine.count([s for s in graph.people_states if id(s) not in infected]))
+        seeded = float(engine.count([s for s in graph.infected if s.people])) # Taken as susceptible, as next_generation() does
+        frac = (susceptible + seeded)/float(engine.count(graph.people_states))
         at_start = f' (R = {R:.3g} at the start, with {frac:.0%} susceptible)'
     timed = [name for name,p in graph.pars.items() if isinstance(p.raw, ss.internals.parameters.TimeValue)] # So R0 is at the start time
     when = f' at the start ({sc.strjoin(timed)} {"varies" if len(timed) == 1 else "vary"} in time)' if timed else ''
@@ -910,30 +910,38 @@ def check_dt(sim, factor=2):
     return Text('\n'.join(lines), table=df)
 
 
+def route_mods(sim, modname, name):
+    """ The modifiers of a quantity on some networks only (`ss.modify(..., network=)`), which are kept by the transmissions they act on: those given it as their target, or that act on it (a transmission) through a parameter """
+    mods = []
+    for (mod,kind,key),found in sim.modifiers.items():
+        if mod == modname and kind == 'route':
+            mods += [m for m in found if name in [key.partition('@')[0], m.target_name] and not any(m is x for x in mods)]
+    return mods
+
+
 def what_modifies(sim, target):
     """ Everything that modifies a quantity: see `ss.Sim.what_modifies()` """
     if not sim.initialized:
         sim.init()
     mod, kind, name = ss.connectors.parse_target(target)
     modname = ss.utils.own_name(sim.modules, mod) if isinstance(mod, str) else mod.name # A module by its default name too, e.g. 'sir' for an ss.SIR called measles
-    coded = not any(mod.name == modname for mod in sim.declared) and isinstance(sim.diseases.get(modname), ss.Disease)
+    graph = next((mod.graph for mod in sim.declared if mod.name == modname), None) # None for a module written as code, or a network
     if modname in sim.all_networks(): # The contacts of a network
         kind = 'par'
-    elif coded: # A disease written as code: only its rel_sus and rel_trans can be modified (see ss.modify)
-        if kind not in ['rel_sus', 'rel_trans']:
-            text = f'{modname}.pars.{name}\n  modifiers: none; "{modname}" is written as code, so its own code reads its parameters, and only its rel_sus and rel_trans can be modified'
-            return Text(text)
+    elif modname in ss.connectors.coded_modules(sim): # Written as code: its parameters, and a disease's rel_sus and rel_trans
+        kind = kind or 'par'
     else:
-        graph = sim._declared_module(modname).graph
+        graph = sim._declared_module(modname).graph # Or an error, if there is no such module
         if kind is None:
             kind = 'transition' if name in graph.transitions else 'par'
         if kind == 'transition':
             kind = graph.modifier_kind(name)
     path = f'{modname}.pars.{name}' if kind == 'par' else f'{modname}.{name or kind}'
     mods = sim.modifiers.get((modname, kind, name), [])
+    mods = mods + [mod for mod in route_mods(sim, modname, name or kind) if not any(mod is m for m in mods)]
     lines = [path, '  modifiers' if mods else '  modifiers: none']
     lines += [f'    {mod.describe()}' for mod in mods]
-    if kind in ['rel_sus', 'rel_trans'] and not coded: # A multiplier for each level of a dimension, from ss.levels(rel_sus=...) (or a strain's values)
+    if kind in ['rel_sus', 'rel_trans'] and graph is not None: # A multiplier for each level of a dimension, from ss.levels(rel_sus=...) (or a strain's values)
         strats = {id(s):s for s in graph.strats + sim.groups.sim_strats}.values()
         lines += [f'  by level of {strat.name}: ' + ', '.join(f'{label} {val:.3g}' for label,val in zip(strat.labels, strat.adjust[kind])) for strat in strats if kind in strat.adjust]
     if path in sim.clipped:

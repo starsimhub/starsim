@@ -15,7 +15,7 @@ A model in Starsim is written once, as data: states (`S, I, R = ss.states('S I R
 
 A model can also be written as code, as classes with their own `step()` methods: these run through the same loop, as agents if they keep a value for each person and otherwise with no agents at all (an ODE of your own runs as just that), and can sit beside declared models in one sim. [Declared modules and modules written as code](#declared-modules-and-modules-written-as-code), below, covers how the two kinds fit together.
 
-Every design choice is checked against a short constitution. In order of weight:
+Every design choice is checked against a short [constitution](../contributing/constitution.qmd). In order of weight:
 
 - **Simplicity.** Writing and changing a model should be easy for an epidemiologist, not just an engineer. A model ported to Starsim should get shorter.
 - **Performance.** As close to custom compiled code as is feasible. This is why compartmental runs go through *kernels* (small compiled functions that step the compartments) and why agents use compiled passes over their arrays.
@@ -55,7 +55,7 @@ flowchart TD
 | 2. Build and orchestration | `sim.py`, `internals/loop.py`, `internals/modules.py`, `people.py`, `internals/arrays.py`, and a file for each kind of module, `results.py`, `run.py` | The runtime objects. `sim.init()` builds the population, the modules and the results, and chooses the solver; the loop then calls each module in a fixed, printable order each step. `ss.Module` is the one base class for diseases, networks, demographics, interventions, connectors and analyzers. `run.py` runs many sims (`ss.MultiSim`, `ss.parallel`). |
 | 3. Engines | `solvers/` (`choose.py`, `compartmental.py`, `agents.py`, `joint_states.py`, and others) | How a graph is run. `choose.py` picks the solver and says why. Each declared module gets one engine: `Compartmental` (which flattens the model into a program of flows that the kernels step) or `Agents` (boolean arrays over agents). `joint_states.py` tracks several diseases jointly when one refers to another's states. |
 | 4. Speed and alternate backends | `solvers/backends/`, `internals/gradients.py`, and the Rust crate in `solvers/rust/` | The same runs, faster or differentiable: the Numba kernels that step a compartmental program, the compiled passes over agents and edges, the exact random draws everything shares, the Rust copy of all of these, `ss.jit` for users' own code, and the ODE in JAX for gradients. See [Engines and transmission](architecture_engines.qmd#the-engines). |
-| 5. Edges | `fit.py`, `internals/display.py`, `internals/errors.py`, `geo.py`, `data.py`, `converters/`, `library/` | What builds on a run model. Fitting (`sim.fit()`); `describe()`, `diagram()` and `equations()`; errors, warnings, and notes; places, mobility and data by place name; importers and exporters for other frameworks; and example diseases and networks (`import starsim.library as ssl`). |
+| 5. Edges | `internals/fitting.py`, `internals/display.py`, `internals/errors.py`, `geo.py`, `internals/data.py`, `converters/`, `library/` | What builds on a run model. Fitting (`sim.fit()`); `describe()`, `diagram()` and `equations()`; errors, warnings, and notes; places, mobility and data by place name; importers and exporters for other frameworks; and example diseases and networks (`import starsim.library as ssl`). |
 
 Helpers that every layer uses are in `settings.py` (`ss.options`), `utils.py`, `internals/debugtools.py` (profiling, debugging, and mock objects for tests) and `starsim_cli/` beside the package (the `starsim` command, apart so that it starts without importing Starsim). Everything in `internals/` is also at the top level: `ss.internals.graph`, `ss.internals.expressions`, `ss.internals.gradients`, `ss.errors`, and so on.
 
@@ -218,7 +218,7 @@ The same plan is what `sim.loop.insert()` adds to (a function, or a module's `st
 
 ## Further reading
 
-- [constitution.md](https://github.com/starsimhub/lingua_franca/blob/main/docs/admin/constitution.md): the principles in full
+- [Constitution](../contributing/constitution.qmd): the principles in full
 - [Overview](https://starsim.org/lingua_franca/design/00-overview.html): the whole language on one page, and the object model
 - [Objects and construction](https://starsim.org/lingua_franca/design/01-objects.html): `ss.Sim`, the lifecycle, and the module contract
 - [lingua_franca](https://starsim.org/lingua_franca/): the design record, of which these are part

@@ -675,6 +675,9 @@ def check_routes(sim):
                 raise ValueError(f'"{mod.name}.{name}" infects at a rate on the {"fraction" if dep == "frequency" else "number"} of people in {sc.strjoin(s.name for s in infecting)}, {tr.rate}{written}, '
                                  f'of everyone, whoever they meet; but this sim has {sc.strjoin(others)}, which {"says" if len(others) == 1 else "say"} who meets whom. '
                                  f'For transmission through {"it" if len(others) == 1 else "them"}, write the bare state, e.g. {tr.source[0].name} >> {tr.dest[0].name if tr.dest else "..."} @ beta*{infecting[0].name}; or remove the {"network" if len(others) == 1 else "networks"}')
+            if infecting and matrices and tr.flow_given is not None and sim.groups.n_groups > 1 and mod.graph.dependence(tr) == 'frequency':
+                ss.note(f'"{mod.name}.{name}" is written as the whole flow ({tr.flow_given}), so {sc.strjoin(matrices)} {"acts" if len(matrices) == 1 else "act"} on the number in {infecting[0].name} in each group over everyone, not over the people in that group; '
+                        f'for contacts with the people of each group, as a contact survey counts them, write {tr.source[0].name} >> {tr.dest[0].name if tr.dest else "..."} @ beta*{infecting[0].name}', sim=sim)
             if noted and others:
                 ss.note(f'"{mod.name}.{name}" uses {noted[0]} literally, so {sc.strjoin(others)} {"does" if len(others) == 1 else "do"} not apply to it; write the bare state (e.g. {noted[0].states[0].label_name}) for exposure through the routes', sim=sim)
     return

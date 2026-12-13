@@ -139,7 +139,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             base = f'is an ss.AgentDisease, as {base} is (import starsim.library as ssl)' if base else 'is an ss.AgentDisease'
             errormsg = (f'{cls.__name__} declares states or transitions and defines {sc.strjoin(overridden)}, which a declared transition never calls, so it would be silently ignored.\n'
                         f'     To write a declared transmission as code, override transmit(self, transition), which gives who is infected (see ss.Disease.transmit()); a disease written as code from the start {base}.\n'
-                        f'     If this was written for Starsim 3, see {ss.internals.v3_deprecations.guide} for help migrating.')
+                        f'     {ss.internals.v3_deprecations.migrating}.')
             raise ss.CapabilityError(errormsg)
         rebound = [name for name in dict.fromkeys(k for base in cls.__mro__[1:] for k,v in vars(base).items() if isinstance(v, ss.par)) if name in vars(cls) and not isinstance(vars(cls)[name], (ss.par, ss.internals.expressions.Expr))]
         if rebound: # A declared parameter rebound to something else (a method, a number) is dropped from the model, and its transitions keep the base class's parameter, so it would be silently ignored
@@ -489,10 +489,8 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         """
         The basic reproduction number, from the next-generation matrix at the disease-free state
 
-        By definition it is in a population with no infection and no immunity: the people infected at the start are left
-        out, and everyone else is taken to be in the first state (e.g. S), each group keeping its size, whoever starts
-        immune (`init=dict(R=0.9)`). So where transmission is density-dependent (`beta*I.n`), R0 is for the population less
-        the people seeded, which matters only when many are (half the people seeded halves it). If no transition links some states to the first (a chain of states for each host
+        By definition it is in a population with no infection and no immunity: everyone is taken to be in the first state
+        (e.g. S), each group keeping its size, whoever starts infected (`init_prev=0.1`) or immune (`init=dict(R=0.9)`). If no transition links some states to the first (a chain of states for each host
         species), their people are in the state their own chain starts from. People filled by a constant inflow (births of a
         number a day) and counts that are not people (mosquitoes) are at their equilibrium, which the inflow and the rates out
         of them set (Λ/μ). The reproduction number at the start, with any immunity, is in `sim.describe()`, after R0,

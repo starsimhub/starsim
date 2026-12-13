@@ -196,6 +196,13 @@ def in_steps(net, dur):
     return dur/net.t.dt.to(unit).value
 
 
+def draw_steps(net, dist, who):
+    """ Draws from a distribution of durations, as numbers of the network's steps: bare numbers (`ss.constant(20)`) are in the sim's unit, as `dur=20` is (but what a function gives as a parameter is in steps, if it is bare) """
+    draws = dist.rvs(who)
+    bare = dist.own_unit() is None and all(sc.isnumber(val) or isinstance(val, np.ndarray) for val in dist.pars.values() if val is not None)
+    return in_steps(net, draws) if bare else draws
+
+
 class Route(ss.Module):
     """
     A way a disease spreads between people: the base class of networks and mixing pools
@@ -884,7 +891,7 @@ class DynamicNetwork(Network):
         """ How many steps each new edge lasts after this one, from `dur=`: drawn for each if a distribution (by the UIDs in `p1`); a typed duration is converted, and a bare number is in the sim's unit """
         dur = self.pars.dur
         if isinstance(dur, ss.Dist):
-            return dur.rvs(p1)
+            return draw_steps(self, dur, p1)
         n = len(p1)
         if dur == 0:
             return np.zeros(n, dtype=ss_float) # In its dtype (half the memory of float64), as validate() would make it
@@ -1220,9 +1227,14 @@ class RandomNet(DynamicNetwork):
         return
 
 
+def draw_by(p1):
+    """ What to draw by for each new partnership: the UID of its first partner, unless someone forms two at once (they would get the same draw), when by count """
+    return p1 if len(np.unique(p1)) == len(p1) else len(p1)
+
+
 def pair_draws(dist, p1):
-    """ A draw for each new partnership, by the UID of its first partner (`p1`), unless someone forms two at once (they would get the same draw), when by count """
-    return dist.rvs(p1 if len(np.unique(p1)) == len(p1) else len(p1))
+    """ A draw for each new partnership, from the UIDs of the first partners (see `draw_by()`) """
+    return dist.rvs(draw_by(p1))
 
 
 class DegreeNet(DynamicNetwork):
@@ -1644,9 +1656,9 @@ class DegreeNet(DynamicNetwork):
         n = len(p1)
         if start: # One picked in proportion to how long it lasts, and a uniform fraction of it
             rng = self.rng_stubs.rng
-            dur = self.pars.dur.rvs(3*n)
+            dur = draw_steps(self, self.pars.dur, 3*n)
             return dur[rng.choice(len(dur), size=n, p=dur/dur.sum())]*rng.random(n) if n else dur[:0]
-        return pair_draws(self.pars.dur, p1)
+        return draw_steps(self, self.pars.dur, draw_by(p1))
 
     def pair(self, p1, p2, start=False):
         """ Add partnerships between two lists of people, leaving out pairs who are already partners (with a target; without, only people with none look), with their durations and acts """
@@ -1891,7 +1903,7 @@ class SexualNet(DegreeNet):
         between (str/tuple): who partnerships are between: `'mf'` (the default), a man and a woman, so its directions are `m2f` and `f2m` and a disease's beta on it is `ss.peract(m2f=..., f2m=...)`, or one value for both; `'mm'`, two men (men who have sex with men), with one beta; or a pair of groups, each the name of a boolean property of people or of a level of a stratification, e.g. `('fsw', 'client')`, whose directions are `fsw2client` and `client2fsw` (nobody can be in both)
         dur (`ss.Dist`/`ss.Duration`/float): how long partnerships last: a distribution, e.g. `ss.lognormal(mean=ss.months(6), std=ss.months(3))`, which can vary by age, year, and individual pair (default: `ss.years(15)`): a single duration is a mean, and partnerships end at a constant rate, as for `ss.DegreeNet`; a distribution, e.g. `ss.lognormal(mean=ss.months(6), std=ss.months(3))`, can vary by age, year, and individual pair, and `ss.constant(ss.months(6))` ends them all at once
         debut (`ss.Dist`): the age at which people start taking part (default: normal, mean 16); its parameters can be functions, e.g. to vary it by sex or over time
-        acts (`ss.freq`/`ss.Dist`): the number of acts per unit time in each partnership: a frequency (e.g. `ss.freqperweek(2)`, or `ss.freqperyear(80)`; a rate, `ss.peryear(80)`, is the same), or a distribution of them drawn once for each partnership (default: lognormal, mean 80 a year, standard deviation 30)
+        acts (`ss.freq`/`ss.Dist`): the number of acts per unit time in each partnership: a frequency (e.g. `ss.freqperweek(2)`, or `ss.freqperyear(80)`; a rate, `ss.peryear(80)`, is the same), the same in each, or a distribution of them drawn once for each partnership (default: lognormal, mean 80 a year, standard deviation 30)
         participation (`ss.Dist`): whether each person takes part, drawn at their debut (default: 90% do); its parameters can be functions, e.g. to vary it by age or sex
         n_contacts (float/`ss.Dist`/dict): if given, a target for the number of partners people have at a time: a number, which is the mean of a Poisson, or a distribution over whole numbers; or one for each group of `between`, e.g. `dict(fsw=3, client=0.5)` (each partnership has one of each, so these should give the two groups about as many partners in all)
         concurrency (float): with `n_contacts`, the fraction of people with two or more partners at once, over everyone, as `ss.DegreeNet`
@@ -1918,6 +1930,14 @@ class SexualNet(DegreeNet):
             debut = ss.normal(mean=16),
             participation = ss.bernoulli(p=0.9), # Drawn at debut
         )
+        def single(val): # One value is every partnership's, as for ss.DegreeNet, not the mean of the default distribution
+            if sc.isnumber(val) or isinstance(val, ss.Rate):
+                check_acts(self, val)
+                return ss.constant(val)
+            return val
+        acts = single(acts)
+        if pars is not None and 'acts' in pars:
+            pars = dict(pars, acts=single(pars['acts']))
         self.update_pars(pars, **kwargs)
         self.set_between()
         self.meta.acts = ss_float # Acts in each partnership in a step: its acts per unit time times the step, a real number

@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to AI coding agents when working with code in this repository.
 
 ## Overview
 
@@ -8,7 +8,7 @@ Starsim is a fast, flexible disease modeling framework, from compartments to age
 
 For a compact index of the docs and the whole public API (every tutorial and user guide page with a summary and a link to its source; every name with its signature, summary, and default parameters), see https://docs.starsim.org/llms.txt (or `llms-full.txt`, which adds an example for each entry). These are generated when the docs are built and are not committed; to generate them locally for the current branch (as `docs/llms.txt` etc.), run `cd docs && python make_api.py`. The equivalent for Sciris is at https://docs.sciris.org/llms.txt.
 
-The design record of v4 (the constitution, the spec, the current plan, and what was deferred or decided against) is in the [lingua_franca](https://github.com/starsimhub/lingua_franca) repo (`../lingua_franca` beside this checkout); start at its `README.md`.
+The principles of v4, which every change is checked against, are in the constitution (`docs/contributing/constitution.qmd`). The design record (the spec, the current plan, and what was deferred or decided against) is in the [lingua_franca](https://github.com/starsimhub/lingua_franca) repo (`../lingua_franca` beside this checkout); start at its `README.md`.
 
 ## Core architecture
 
@@ -154,6 +154,7 @@ The framework uses a modular architecture where all components inherit from base
 
 ## Important notes
 
+- Follow the AI policy in `CONTRIBUTING.md` ("Using AI"): when drafting a pull request, include the line on AI use, and leave it to the user to say what they reviewed
 - Follow the style guide here: https://github.com/starsimhub/styleguide/blob/main/README.md
 - Use built-in Starsim plotting commands if possible, only falling back to Matplotlib if necessary
 - Use Sciris where possible to shorten commands

@@ -2,6 +2,36 @@
 
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
+## Version 4.0.1 (2026-12-12)
+
+### Diseases and models
+- Three more non-communicable diseases in the library: `ssl.Diabetes`, `ssl.Depression`, and `ssl.Stroke` (closes issue [1665](https://github.com/starsimhub/starsim/issues/1665)).
+- *Regression*: models with features that compartments can't represent, such as a delay after an event, now run as agents by default, instead of giving wrong results.
+- *Regression*: as agents, starting fractions by age or another property are now fractions of everyone, as they are for compartments.
+- *Regression*: `R0()` no longer depends on how many people start infected.
+- Diseases written as a class can use people's history (e.g. `recovery.n_times`) in rates and conditions.
+- Several valid ways of writing transitions and modifiers no longer raise errors.
+
+### Parameters and fitting
+- *Regression*: a parameter given by keyword as an `ss.par` is no longer ignored in some models (closes issue [1678](https://github.com/starsimhub/starsim/issues/1678)).
+- *Regression*/*Migration*: parameters used only in results can now be set and fitted, and need a name (closes issue [1675](https://github.com/starsimhub/starsim/issues/1675)).
+- Fits have the likelihood of each posterior draw, in `fit.samples` (closes issue [1672](https://github.com/starsimhub/starsim/issues/1672)), and the fit of each stage, in `fit.stages` (closes issue [1673](https://github.com/starsimhub/starsim/issues/1673)).
+- Data with different dates for each group is read correctly.
+
+### Networks and places
+- *Regression*/*Migration*: for movement between places, `kind='force'` is now `kind='force-of-infection'`, and takes into account the size of each place.
+- *Regression*: two network parameters are read as written: `dur=` as a distribution of plain numbers, and a single value of `acts=` for `ss.SexualNet`.
+- Contact matrices are faster as agents.
+
+### Other changes
+- *Migration*: in `sim.loop.insert()`, the times given to `match_fn` are plain numbers if the sim has no calendar.
+- There are more warnings and notes for likely mistakes, such as setting the number of people in a state directly.
+- Smaller fixes to the infection log, `sim.what_modifies()`, and exporting to JSON.
+- The docs say more about gradients, fitting, deaths, and `ss.now` (closes issues [1666](https://github.com/starsimhub/starsim/issues/1666), [1668](https://github.com/starsimhub/starsim/issues/1668), [1669](https://github.com/starsimhub/starsim/issues/1669), [1670](https://github.com/starsimhub/starsim/issues/1670), [1671](https://github.com/starsimhub/starsim/issues/1671), and [1674](https://github.com/starsimhub/starsim/issues/1674)).
+- Releases are now made by a single script (closes issue [1336](https://github.com/starsimhub/starsim/issues/1336)).
+- *GitHub info*: PR [1679](https://github.com/starsimhub/starsim/pull/1679)
+
+
 ## Version 4.0.0 (2026-12-10)
 
 Starsim 4 adds a way to write models using declared states and transitions, which can then be run as an ODE, as a stochastic compartmental model, or as agents. Models written as "code" (i.e. the Starsim v3 approach, with custom `step()` methods) still run, but their results are slightly different. The [migration guide](https://docs.starsim.org/migration/v3_v4.html) maps Starsim v3 code to Starsim v4, and every change is listed in detail in the [full changelog](https://docs.starsim.org/migration/v4_changelog.html).
@@ -31,11 +61,9 @@ Starsim 4 adds a way to write models using declared states and transitions, whic
 - *Regression*: `ss.Births` and `ss.Deaths` hold each period's rate until the next.
 - *Regression*: a number in an `ss.MixingPools` matrix is the same for everyone in the group.
 - *Regression*: results have a `kind=` (flow, stock or ratio), which sets their scaling and summaries; one whose kind can't be told from its name warns.
-- *Regression*: `prevalence` comes from the infected states.
 - *Regression*: over a network, every factor of a contact's hazard is in the exponent (`rel_trans`, `rel_sus`, edge weight, modifiers), so a contact infects with chance 1 − (1 − p)^(factors) rather than p × factors; an ODE on a network gives each transmission its own saturation factor.
 - *Regression*: as agents, draws are keyed by stream, step and round, so runs don't depend on batching.
 - *Regression*: a module's random numbers are seeded by the name given (`name=`), else its default name, numbered within its kind in the order given (`sir`, `sir2`), never by its variable, so renaming a variable doesn't change a run, and scenarios keep common random numbers however their variables are named.
-- *Regression*: fixes to delays under the chain binomial, outcomes of fractional agents, and smooth time-varying values, among others.
 
 ### Changes that may require migration
 - *Migration*: removed Starsim 3 names have no aliases, only errors naming the replacement; the [migration guide](https://docs.starsim.org/migration/v3_v4.html) and `python -m starsim.converters.migrate` cover them.
@@ -47,14 +75,6 @@ Starsim 4 adds a way to write models using declared states and transitions, whic
 - *Migration*: a network's edge weight is `weight` (was `beta`); a route's transmissibility is the disease's.
 - *Migration*: `pop_scale=` is `total_pop=` with `n_agents=`.
 - *Migration*: `ss.MultiSim(sim)` alone is one run (was four).
-
-### Bugfixes and performance
-- Many fixes found by porting Covasim, STIsim, HPVsim, FPsim, TBsim and other models: coded and declared diseases agree under the same solver, as do agents and compartments.
-- Compartmental runs are taken whole in compiled kernels, with time-varying values tabulated once per run; mixing between many places is up to 5× faster.
-- Agent passes are compiled; networks whose edges haven't changed visit only the edges that matter.
-- `pip install starsim` includes the compiled Rust kernels on all major platforms.
-- `import starsim` limits BLAS to one thread (`ss.options.blas_threads`).
-- Fixes from a review of fitting ([#1591](https://github.com/starsimhub/starsim/issues/1591)): the JAX log-density refuses what it would approximate, Optuna scores a stochastic sim by the particle filter, ABC-SMC is refused for an ODE, and chains start apart.
 - The full list of changes is in the [full changelog](https://docs.starsim.org/migration/v4_changelog.html).
 - *GitHub info*: PR [1437](https://github.com/starsimhub/starsim/pull/1437)
 

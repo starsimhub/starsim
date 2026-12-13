@@ -12,8 +12,8 @@ LASER (`laser-core`, `laser-generic`, and the measles-specific `laser-measles`) 
 | `SEIR.Transmission` with `beta` | `S >> E @ ss.perday(beta) * I` | Exact |
 | `SEIR.Exposed`/`Infectious` with `normal(loc, scale)` | `E >> I @ ss.normal(7, 1, unit='days')` | Exact as agents; Erlang stages as an ODE |
 | `gamma(shape=40, scale=0.25)` | `ss.erlang(k=40, mean=ss.days(10))` | Exact |
-| Gravity coupling of the force of infection | `dis.stratify(patch=ss.levels(places, mobility=ss.geo.gravity(distance_power=2.5, kind='force', away=3/32)))` | Exact (`kind='force'` is LASER's form) |
-| Gravity with laser-measles' scaling (mean fraction exported `k`, capped per place) | Build the matrix in NumPy and pass `ss.geo.Mobility(matrix=gravity, kind='force')` | Exact |
+| Gravity coupling of the force of infection | Build the matrix `M` in NumPy (the share of place *i*'s force that goes to *k*), then `dis.stratify(patch=places)` and `networks=ss.contacts(patch=M.T + np.diag(1 - M.sum(axis=1)))` | Exact |
+| Gravity with laser-measles' scaling (mean fraction exported `k`, capped per place) | The same, with the matrix scaled and capped in NumPy | Exact |
 | Gravity mixing (residents make a fraction of contacts elsewhere) | `ss.geo.gravity(distance_power=1.5, kind='visit', away=0.01)` | Exact |
 | Initial infections in one place | `init_n=dict(I=ss.by(patch=[0, 100] + [0]*14))` | Exact |
 | Births at a crude rate | `ss.birth(S, rate=ss.peryear(cbr/1000))`; vaccinated births as a second `ss.birth(R, ...)` | Exact |
@@ -28,7 +28,7 @@ LASER (`laser-core`, `laser-generic`, and the measles-specific `laser-measles`) 
 
 ## What needs care
 
-- **The coupling moves the force of infection, not people.** LASER adds `f[i]·network[i,j]` to place `j`'s force of infection, unweighted by size. Starsim's default commuting moves people; use `kind='force'` to match.
+- **The coupling moves the force of infection, not people.** LASER adds `f[i]·network[i,j]` to place `j`'s force of infection, unweighted by size. Starsim's default commuting moves people, and `kind='force-of-infection'` weights the force by the sizes of the places; use a contact matrix over the places, `ss.contacts(patch=M.T + np.diag(1 - M.sum(axis=1)))`, to match.
 - **`ss.geo.gravity`'s exponent `a` is that of `pop[i]^(a−1)`.** LASER's `a=0` is Starsim's `a=1`. And `away=` (of `ss.geo.gravity()` or `ss.geo.Mobility()`) gives every place the same fraction exported: for laser-measles' scaling to a mean fraction exported and per-place cap, build the matrix yourself.
 - **`ss.gamma(40, 0.25)` is not shape 40 and scale 0.25** (the second positional argument is SciPy's `loc`). Use `ss.erlang(k=, mean=)`.
 - **The original's order of components changes the durations.** With `Exposed` before `Infectious` in the component list, someone who becomes infectious counts down that same day, so the infectious period is a day shorter than written (`round(normal(8, 2)) − 1`). Check the component order and set the Starsim duration to what the original actually does; say so in a comment.
@@ -48,6 +48,10 @@ pop    = [1_000_000] + [100_000]*5 + [25_000]*10
 dist   = [0] + [150]*5 + [50, 100]*5 # Distance from the city, in km
 angle  = [0] + list(angles) + list(np.repeat(angles, 2))
 places = ss.geo.geography(names=names, populations=pop, x=dist*np.cos(angle), y=dist*np.sin(angle))
+with np.errstate(divide='ignore'): # LASER's gravity model, as the share of each place's force of infection that goes to each other place
+    M = np.array(pop)/places.distances**2.5
+np.fill_diagonal(M, 0)
+M *= 3/32/M.sum(axis=1)[:, None] # 3/32 in all from each place
 
 S, E, I, R = ss.states('S E I R')
 seir = ss.Disease(
@@ -56,8 +60,9 @@ seir = ss.Disease(
     recovery  = ss.Transition(I, R, dur=ss.normal(14, 2, unit='days')),
     init_n    = dict(I=ss.by(patch=[0, 100] + [0]*14)), # 100 infectious people in Town 1
 )
-seir.stratify(patch=ss.levels(places, mobility=ss.geo.gravity(distance_power=2.5, kind='force', away=3/32)))
-sim = ss.Sim(seir, total_pop=sum(pop), n_agents=175_000, dur=ss.days(365))
+seir.stratify(patch=places)
+coupling = ss.contacts(patch=M.T + np.diag(1 - M.sum(axis=1))) # What each place (row) receives from each
+sim = ss.Sim(seir, networks=coupling, total_pop=sum(pop), n_agents=175_000, dur=ss.days(365))
 ```
 
 ## Running the original

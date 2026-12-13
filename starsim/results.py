@@ -1715,6 +1715,8 @@ class Results(ss.ndict):
         if columns:
             out = split_columns(out, sep=sep)
         if resample is not None:
+            if dropped := [k for k,v in out.items() if not resamplable(v, kwargs)]:
+                ss.warn(f'Left out {sc.strjoin(dropped)} when resampling, since they have no kind: make them with ss.FlowResult, ss.StockResult, or ss.RatioResult, or give summarize_by=, e.g. "mean"')
             out = {k:(v.resample(new_unit=resample, **kwargs) if isinstance(v, Result) else v) for k,v in out.items() if resamplable(v, kwargs)}
         if only_results:
             out = sc.obj({k:v for k,v in out.items() if isinstance(v, Result)})
@@ -1755,7 +1757,7 @@ class Results(ss.ndict):
         Args:
             sep (str): separator for the column names
             set_date_index (bool): if True, use the times as the index rather than as the column `time`
-            resample (str/dur): the time unit to resample each result to (e.g. 'year'), if any
+            resample (str/dur): the time unit to resample each result to (e.g. 'year'), if any; results with no kind are left out, with a warning (see `ss.Result`)
             kwargs (dict): passed to `ss.Result.resample()`
         """
         flat = self.flatten(sep=sep, columns=True, resample=resample, **kwargs)
@@ -2220,6 +2222,9 @@ def widen_data(sim, df):
         levels = dict(zip(dims, key if isinstance(key, tuple) else [key]))
         tag = ', '.join(f'{dim}={levels[dim]}' for dim in dims)
         parts.append(group.drop(columns=dims).rename(columns=lambda col: f'{col}[{tag}]'))
+    if not all(part.index.equals(parts[0].index) for part in parts): # Strata can have different times: on every time of any of them (not left to pd.concat(), which matches none of an index of ss.date)
+        index = functools.reduce(lambda a, b: a.union(b), [part.index for part in parts])
+        parts = [part.reindex(index) for part in parts]
     return sc.dataframe(pd.concat(parts, axis=1))
 
 

@@ -111,6 +111,33 @@ def test_commuting():
 
 
 @sc.timer()
+def test_moving_force():
+    """ A moving force of infection is weighted by the sizes of the places; with no sizes, it is a contact matrix over them (LASER's form) """
+    sc.heading('Testing a force of infection that moves between places')
+    beta, gamma, N = 0.3, 0.1, np.array([80_000, 15_000, 5_000.])
+    M = np.array([[0, 0.06, 0.03], [0.05, 0, 0.05], [0.08, 0.02, 0]]) # The fraction of each place's force (rows) that goes to each other place
+    stay = np.diag(1 - M.sum(axis=1))
+    def run(mobility=None, matrix=None, solver='ode', **kwargs):
+        S, I, R = ss.states('S I R')
+        sir = ss.Disease(S >> I @ ss.perday(beta)*I, I >> R @ ss.perday(gamma), init_n=dict(I=ss.by(patch=[50, 0, 0])), name='sir')
+        sir.stratify(patch=ss.levels(ss.geo.geography(names=['a', 'b', 'c'], populations=N), mobility=mobility))
+        networks = None if matrix is None else ss.contacts(patch=matrix)
+        return ss.Sim(sir, networks=networks, unit='day', stop=100, total_pop=N.sum(), solver=solver, **kwargs, **kw).run().results.sir.I.by('patch').values
+    for sizes in [True, False]:
+        C = (M.T*N/N[:, None] if sizes else M.T) + stay # What each place (rows) receives of each place's force
+        def deriv(t, y):
+            S, I = y.reshape(2, 3)
+            new = beta*S*(C @ (I/N))
+            return np.concatenate([-new, new - gamma*I])
+        I0 = np.array([50, 0, 0])
+        expect = sp_integrate.solve_ivp(deriv, [0, 100], np.concatenate([N - I0, I0]), t_eval=np.arange(101), rtol=1e-10, atol=1e-8).y[3:].T
+        args = dict(mobility=ss.geo.Mobility(M, kind='force-of-infection')) if sizes else dict(matrix=C)
+        assert np.allclose(run(**args), expect, rtol=1e-4, atol=0.1)
+        assert np.allclose(run(**args, solver='abm', n_agents=100_000).max(axis=0), expect.max(axis=0), rtol=0.15)
+    return
+
+
+@sc.timer()
 def test_register():
     sc.heading('Testing a movement register: people moved, added, and removed on given dates')
     register = sc.dataframe({
@@ -438,6 +465,21 @@ def test_levels_R0():
     immune = ss.Sim(make(init=dict(R=0.5), init_n=dict(I=10)), total_pop=10_000, unit='day', stop=10, **kw).run()
     R0, R = immune.diseases.d.R0(), immune.diseases.d.Rt().values[0]
     assert np.isclose(R0, base, rtol=0.01) and np.isclose(R, 0.5*base, rtol=0.01)
+
+    # It does not depend on how many people start infected, or which
+    for density in [False, True]:
+        R0s = []
+        for seed in [0.01, 0.8, 1.0]:
+            S, I, R = ss.states('S I R')
+            d = ss.Disease(S >> I @ (0.0003*I.n if density else 0.3*I), I >> R @ ss.days(10), init=dict(I=ss.by(risk=dict(low=seed, high=0))), name='d')
+            d.stratify(risk=ss.levels(dict(low=0.5, high=0.5), rel_sus=[1, 3]))
+            R0s += [ss.Sim(d, total_pop=1000, unit='day', **kw).init().diseases.d.R0()]
+        assert np.allclose(R0s, 2*base)
+    def vector(n):
+        S, I = ss.states('S I')
+        Sv, Iv = ss.State('Sv', people=False, init_n=1000 - n), ss.State('Iv', people=False, init_n=n)
+        return ss.Disease(S >> I @ 2e-4*Iv.n, I >> S @ ss.days(10), Sv >> Iv @ 0.2*I.frac, Iv >> Sv @ ss.days(10), init=dict(I=0.01), name='d')
+    assert np.allclose([ss.Sim(vector(n), total_pop=1000, unit='day', **kw).init().diseases.d.R0() for n in [0, 500]], 2)
     return
 
 

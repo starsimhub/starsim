@@ -68,7 +68,7 @@ A numeric variable that only gates transitions (age, a counter) is either a stra
 | Homogeneous mixing | Nothing: the default; a bare state in a rate is `I.n / N` |
 | A contact matrix by age | `networks=ss.contacts(matrix, ages=[...])`, with the disease stratified by the same bins (or a coarser set; a note says how it was aggregated) |
 | A matrix for each of several dimensions | `ss.contacts(age=M1, location=M2)` |
-| Coupling between places | `ss.geo.Mobility(M)` (commuting), `ss.geo.Mobility(M, kind='force')` (the force of infection moves), `ss.geo.gravity(scale=, source_power=, dest_power=, distance_power=, kind=)` |
+| Coupling between places | `ss.geo.Mobility(M)` (commuting), `ss.geo.Mobility(M, kind='force-of-infection')` (the force of infection moves, weighted by the places' sizes), `ss.contacts(patch=M.T + np.diag(1 - M.sum(axis=1)))` (the same with no sizes, as in LASER), `ss.geo.gravity(scale=, source_power=, dest_power=, distance_power=, kind=)` |
 | A dynamic partnership network (ERGM-style targets) | `ss.DegreeNet(n_contacts=, concurrency=, dur=, match=dict(risk=0.9))` (`between=` for two groups), or `ss.SexualNet(n_contacts=, concurrency=, max_contacts=)` for men and women (`between='mm'` for men); `ss.DegreeNet(n_contacts=, dur=)` for lasting partnerships between anyone (`who=` for some people) |
 | A random network | `ss.RandomNet(n_contacts=)`, with `method='exact'` for a fixed number of contacts each |
 

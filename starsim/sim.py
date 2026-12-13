@@ -443,6 +443,7 @@ class Sim(ss.internals.modules.Base):
 
         The priors are the parameters' `prior=`, or uniform over their bounds; for a prior that is not a product of one
         for each parameter (e.g. a constraint between them), a penalty (`penalty=`) multiplies it by exp(-penalty).
+        For a likelihood and a prior worked out in your own code, call `ss.fitting.smc()` directly, with the sim as the simulator.
 
         Args:
             pars (list): the names of the parameters to fit (default: all that have bounds)
@@ -1236,6 +1237,7 @@ class Sim(ss.internals.modules.Base):
             # Main simulation loop
             if isinstance(until, ss.Duration): # As any duration given as a time is (see ss.Timeline.to_time()): that long after the start with a calendar (or a calendar year, e.g. sim.t.tvec[5]), else a time from 0
                 until = self.t.to_time(until, name='until=')
+            self._check_until(until)
             whole = self._runs_whole(until, profile)
             if whole: # Nothing needs to happen between the steps, so each module takes all of them (or those up to until=) at once, with JAX or the compiled backend
                 use_jax = ss.solvers.choose_backend(self)[0]
@@ -1270,6 +1272,17 @@ class Sim(ss.internals.modules.Base):
             self.verbose = orig_verbose
 
         return self # Allows e.g. ss.Sim().run().plot()
+
+    def _check_until(self, until):
+        """ Say if `until=` is a time after the end of the run, which stops there anyway """
+        if until is None or isinstance(until, ss.internals.expressions.Expr) or callable(until): # Not a time
+            return
+        until = ss.connectors.to_time(self, until) if isinstance(until, (str, ss.date)) or sc.isnumber(until) else until # As the loop reads it
+        end = self.t.tvec[-1]
+        if until > end:
+            show = lambda t: f'{t:n}' if sc.isnumber(t) else str(t)
+            ss.note(f'until={show(until)} is after the end of the run, so it stops at {show(end)}; to run for longer, give the sim a later stop=', sim=self)
+        return
 
     def _paused(self):
         """ Whether the kernels took the steps of the run so far, up to `sim.run(until=)`, all at once, and it has more to take (see `ss.solvers.Compartmental.run_all()`) """

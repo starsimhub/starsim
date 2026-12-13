@@ -779,7 +779,7 @@ def is_static(cond, sim):
     if op in ['dim', 'kind']:
         return True
     elif op == 'people':
-        return args[0] in dims or (args[0] == 'female' and any(getattr(strat, 'female', None) is not None for strat in sim.groups.strats)) # people.female is the level of women of a sex stratification
+        return args[0] in dims or (args[0] in ['female', 'male'] and any(getattr(strat, 'female', None) is not None for strat in sim.groups.strats)) # people.female and people.male are the levels of a sex stratification
     elif op == 'state':
         name = args[1]
         mods = [m for m in sim.declared if modname(args[0]) in [None, m.name]]
@@ -878,7 +878,7 @@ def group_reasons(cond, sim):
         return [f'the function "{getattr(cond, "__name__", "function")}" takes uids'] if ss.utils.takes_uids(cond) else []
     if isinstance(cond, Cond) and cond.op == 'people' and not is_static(cond, sim):
         prop = cond.args[0]
-        if prop == 'female':
+        if prop in ['female', 'male']:
             example = "sex=['female', 'male']"
         else:
             example = f'{prop}=[...]'
@@ -904,6 +904,8 @@ def rebind(cond, memo):
     if isinstance(cond, Event):
         if cond.kind in ['tr', 'to'] and id(cond.obj) in memo:
             return Event(cond.kind, memo[id(cond.obj)], memo.get(id(cond.dst), cond.dst))
+        elif cond.kind in ['enter', 'exit'] and any(id(st) in memo for st in cond.obj):
+            return Event(cond.kind, [memo.get(id(st), st) for st in cond.obj])
         return cond
     return ss.internals.expressions.rebind(cond, memo) if isinstance(cond, Cond) else cond
 

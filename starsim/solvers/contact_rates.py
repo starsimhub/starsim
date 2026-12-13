@@ -75,7 +75,7 @@ class ContactRates:
         mobility = self.sim.groups.strats[self.space].mobility if self.space is not None else None
         if mobility is not None:
             amount = 1.0 if amount is None and self.amount_par() is not None and not sc.isnumber(self.amount_par().raw) else amount # Its value at a step is set in varying_amount()
-            if mobility.kind in ['commute', 'visit', 'force']:
+            if mobility.kind in ['commute', 'visit', 'force-of-infection']:
                 self.time_frac = self.time_frac_at(amount)
                 self.present = mobility.kind == 'commute' # Visitors are exposed to the residents of a place, and do not expose anyone there
             elif mobility.data is not None:
@@ -138,7 +138,7 @@ class ContactRates:
         """ The time fraction (or moving force) between places with an amount of movement """
         strat = self.sim.groups.strats[self.space]
         mobility = strat.mobility
-        return mobility.coupling(strat, away=amount) if mobility.kind == 'force' else mobility.time_frac(strat, away=amount)
+        return mobility.coupling(strat, away=amount) if mobility.kind == 'force-of-infection' else mobility.time_frac(strat, away=amount)
 
     def migration_at(self, amount):
         """ The rates of migration between places with an amount of movement """
@@ -525,7 +525,7 @@ class ContactRates:
         if len(bands) != len(levels) or not np.allclose(bands, levels):
             how = 'aggregated from {} age groups to' if len(bands) > strat.n else 'split from {} age groups into' if len(bands) < strat.n else 'regrouped from {} age groups into'
             self.regrouped.setdefault((how, len(bands)), []).append(net.name) # Said once for all the matrices (e.g. the layers of a country's), in note_regrouped()
-        if getattr(net, 'ages', None) is not None or getattr(net, 'age_edges', None) is not None: # A matrix given with its age groups, checked over them as ss.contacts(age=matrix) is over the model's
+        if net.ref is None and (net.edges is not None or net.age_edges is not None): # A matrix given with its age groups, checked over them as ss.contacts(age=matrix) is over the model's
             self.check_bands(net, bands, contacts, cdf)
         return d, matrix
 
@@ -719,7 +719,7 @@ class ContactRates:
         for net in pools: # A pool of everyone is within each place
             self.pool_terms[net.name] = self.pool_term(net)
         for net in nets: # A matrix given with its own age groups and used by them (see ss.networks.MixingPools.band_exposure()): checked over them, as in a compartmental run
-            if isinstance(net, ss.networks.MixingPools) and net.name not in self.pool_terms and getattr(net, 'ages', None) is not None:
+            if isinstance(net, ss.networks.MixingPools) and net.name not in self.pool_terms and net.edges is not None and net.ref is None and not isinstance(net.pars.n_contacts, ss.Dist):
                 strat = next((strat for strat in sim.groups.strats if strat.kind == 'age'), None)
                 self.check_bands(net, np.column_stack([net.edges, np.append(net.edges[1:], np.inf)]), np.asarray(net.pars.n_contacts, dtype=float), self.age_cdf(strat))
         self.note_regrouped()
