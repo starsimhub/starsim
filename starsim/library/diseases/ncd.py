@@ -8,6 +8,7 @@ Non-communicable diseases: a general example, written as code (`NCD`), and three
 # Authorship: Diabetes, Depression, and Stroke were drafted by AI
 
 import numpy as np
+import sciris as sc
 import starsim as ss
 
 __all__ = ['NCD', 'Diabetes', 'Depression', 'Stroke']
@@ -99,7 +100,38 @@ class NCD(ss.Disease):
         return
 
 
-by_age = lambda *values: ss.by(age=[ss.peryear(value) for value in values]) # A rate for each age group of Diabetes
+# The values of Diabetes by age: each applies from the age given until the next
+data = sc.obj(
+    onset = { # Rate of developing prediabetes, per year
+        0:  0,
+        20: 0.006,
+        45: 0.018,
+        65: 0.022,
+    },
+    deaths = { # Death rate without diabetes, per year
+        0:  0.002,
+        45: 0.008,
+        65: 0.05,
+    },
+    prediabetes = { # Fraction who start with prediabetes
+        0:  0,
+        20: 0.04,
+        45: 0.10,
+        65: 0.14,
+    },
+    undiagnosed = { # Fraction who start with undiagnosed diabetes
+        0:  0,
+        20: 0.01,
+        45: 0.03,
+        65: 0.04,
+    },
+    diagnosed = { # Fraction who start with diagnosed diabetes
+        0:  0,
+        20: 0.04,
+        45: 0.11,
+        65: 0.13,
+    },
+)
 
 
 class Diabetes(ss.Disease):
@@ -108,10 +140,12 @@ class Diabetes(ss.Disease):
 
     People with normal blood glucose (`N`) develop prediabetes (`P`), at a rate that rises with age. Each year, some
     of them return to normal and about as many develop diabetes, which is undiagnosed (`U`) for several years before it
-    is diagnosed (`D`). People with diabetes die at a higher rate than others of their age. The disease is stratified by
-    age (0-19, 20-44, 45-64, and 65+), and has births and deaths of its own (which the sim's take the place of, if it has any).
+    is diagnosed (`D`). People with diabetes die at a higher rate than others of their age. The disease has
+    births and deaths of its own (which the sim's take the place of, if it has any).
 
-    Every rate depends only on the state and age group, so it runs as compartments or as agents.
+    Every rate depends only on the state and age, so it runs as compartments or as agents. The values by age are given
+    by the youngest age each applies to, so they can be replaced by others with any ages. Compartments need
+    an age group (`age_groups`) starting at each of those ages; otherwise, the sim runs as agents, who each have an age.
 
     The rates of prediabetes by age are illustrative, chosen to give about 10% of adults with diabetes at equilibrium,
     the world's prevalence in 2021 (Sun et al.); the initial values are close to that equilibrium. About a fifth of
@@ -140,6 +174,7 @@ class Diabetes(ss.Disease):
         rr_death (float): the death rate with diabetes, relative to people of the same age without it
         birth_rate (`ss.per`): the birth rate
         death_rate (`ss.by`): the death rate without diabetes, by age
+        age_groups (list): the youngest age in each age group, for compartments and for results by age (None for no groups)
         kwargs (dict): passed to `ss.Disease`, e.g. `init` or `name`
 
     Examples:
@@ -154,24 +189,28 @@ class Diabetes(ss.Disease):
         # A lifestyle program for people with prediabetes, which more than halves progression
         program = ss.modify('diabetes.progression', multiply=0.42, when=ss.schedule(start=2025))
         sim = ss.Sim(ssl.Diabetes(), total_pop=100_000, start=2000, stop=2050, interventions=program)
+
+        # Other ages of onset, with age groups to match
+        onset = {0:0, 30:0.01, 60:0.03}
+        sim = ss.Sim(ssl.Diabetes(onset=ss.peryear(ss.by(age=onset)), age_groups=[0, 20, 30, 45, 60, 65]), total_pop=100_000, start=2000, stop=2050)
         ```
     """
     dt = ss.months(1) # The default step, used if the sim is given no dt=
 
-    onset           = ss.par(by_age(0, 0.006, 0.018, 0.022), doc='Rate of developing prediabetes, by age', source='Illustrative: chosen for 10% of adults with diabetes')
+    onset           = ss.par(ss.peryear(ss.by(age=data.onset)), doc='Rate of developing prediabetes, by age', source='Illustrative: chosen for 10% of adults with diabetes')
     progression     = ss.par(ss.peryear(0.05), doc='Rate of developing diabetes from prediabetes', source='Tabak et al. (2012): 5-10% a year')
     reversion       = ss.par(ss.peryear(0.05), doc='Rate of returning to normal blood glucose from prediabetes', source='Tabak et al. (2012): similar to progression')
     dur_undiagnosed = ss.par(ss.years(7), doc='Mean time with diabetes before it is diagnosed', source='Harris et al. (1992): at least 4-7 years')
     rr_death        = ss.par(1.8, doc='Death rate with diabetes, relative to without', source='Emerging Risk Factors Collaboration (2011)')
     birth_rate      = ss.par(ss.peryear(0.014), doc='Birth rate', source='Illustrative')
-    death_rate      = ss.par(by_age(0.002, 0.002, 0.008, 0.05), doc='Death rate without diabetes, by age', source='Illustrative')
+    death_rate      = ss.par(ss.peryear(ss.by(age=data.deaths)), doc='Death rate without diabetes, by age', source='Illustrative')
 
     N = ss.State(label='Normal blood glucose')
-    P = ss.State(label='Prediabetes', init=ss.by(age=[0, 0.04, 0.10, 0.14]))
-    U = ss.State(label='Undiagnosed diabetes', init=ss.by(age=[0, 0.01, 0.03, 0.04]))
-    D = ss.State(label='Diagnosed diabetes', init=ss.by(age=[0, 0.04, 0.11, 0.13]))
+    P = ss.State(label='Prediabetes', init=ss.by(age=data.prediabetes))
+    U = ss.State(label='Undiagnosed diabetes', init=ss.by(age=data.undiagnosed))
+    D = ss.State(label='Diagnosed diabetes', init=ss.by(age=data.diagnosed))
 
-    prediabetes  = N >> P @ onset
+    prediabetes  = ss.Transition(N, P, rate=onset, acquisition=True) # Not transmitted
     remission    = P >> N @ reversion
     diabetes     = P >> U @ progression
     diagnosis    = U >> D @ dur_undiagnosed
@@ -181,9 +220,10 @@ class Diabetes(ss.Disease):
 
     prevalence = (U + D).frac
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, age_groups=(0, 20, 45, 65), **kwargs):
         super().__init__(*args, **kwargs)
-        self.stratify(age=[0, 20, 45, 65])
+        if age_groups is not None:
+            self.stratify(age=list(age_groups))
         return
 
 
@@ -245,7 +285,7 @@ class Depression(ss.Disease):
     D = ss.State(label='In an episode', init=0.005)
     R = ss.State(label='Recovered', init=0.05) # Taken as after one episode
 
-    first_episode = S >> D @ onset*(ss.person.age >= 15)
+    first_episode = ss.Transition(S, D, rate=onset*(ss.person.age >= 15), acquisition=True) # Not transmitted
     recovery      = D >> R @ dur_episode
     recurrence    = R >> D @ recurrence_rate*rr_episode**np.maximum(recovery.n_times - 1, 0)
 
@@ -321,5 +361,5 @@ class Stroke(ss.Disease):
     sbp     = sbp_mean + sbp_slope*(ss.person.age - 60) + sbp_dev
     risk    = 2**((ss.person.age - 60)/age_doubling + (sbp - 130)/sbp_doubling) # Relative to age 60 and 130 mmHg
 
-    first_stroke = S >> {ss.dead: p_death, R: None} @ incidence*risk
+    first_stroke = ss.Transition(S, {ss.dead: p_death, R: None}, rate=incidence*risk, acquisition=True) # Not transmitted
     recurrence   = R >> {ss.dead: p_death, R: None} @ recurrence_rate

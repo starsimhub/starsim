@@ -159,6 +159,14 @@ def test_ncd():
         res = ss.Sim(ssl.Diabetes(), start=2000, stop=2020, verbose=0, **kw).run().results.diabetes
         assert np.allclose(res.prevalence[[0, -1]], 0.066, atol=0.025)
 
+    # Other ages and age groups, as compartments; and with no groups, as agents by their own ages, who start with the same fraction in each state
+    onset = ss.peryear(ss.by(age={0:0, 30:0.01, 60:0.03}))
+    ode = ss.Sim(ssl.Diabetes(onset=onset, age_groups=[0, 20, 30, 45, 60, 65]), total_pop=1e5, start=2000, stop=2001, verbose=0).run()
+    abm = ss.Sim(ssl.Diabetes(onset=onset, age_groups=None), n_agents=50_000, start=2000, stop=2001, verbose=0).run()
+    assert not ode.solver.agents and abm.solver.agents
+    for key in 'PUD':
+        assert np.isclose(abm.results.diabetes[key][0], ode.results.diabetes[key][0]/2, rtol=0.1), f'Expected the same fraction to start in {key}'
+
     # Depression recurs, more with each episode; stroke follows blood pressure
     count = lambda dis, key: ss.Sim(dis, n_agents=5*n_agents, start=2000, stop=2020, verbose=0).run().diseases[0].results[key].sum()
     assert count(ssl.Depression(rr_episode=3), 'recurrence') > 1.2*count(ssl.Depression(), 'recurrence') > 0

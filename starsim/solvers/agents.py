@@ -712,14 +712,19 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                     chosen = inds[edges[i]:edges[i+1]]
                     mod[name][chosen] = True
                     self.stamp(name, chosen, self.seed_ti(name))
-            for state in self.graph.people_states: # A fraction given for each person's own properties (e.g. init=dict(I=ss.by(dict(age=[0, 15], value=[0, 0.1])))): drawn for each agent of the first state
+            rest = self.graph.default_state if self.graph.rest is None else self.graph.rest # Where the people not yet placed are (see init_fractions())
+            left = np.ones(self.n_slots) # The fraction of people like each agent who are not yet placed
+            left[uids] = np.broadcast_to(fracs[rest.name], groups_.n_groups)[groups]
+            for state in self.graph.people_states: # A fraction given for each person's own properties (e.g. init=dict(I=ss.by(dict(age=[0, 15], value=[0, 0.1])))): drawn for each agent not yet placed
                 init = state.init.raw if isinstance(state.init, ss.par) else state.init
                 per_person = isinstance(init, ss.internals.expressions.Expr) and ss.internals.expressions.per_person_in(init) # e.g. init=dict(S=1 - (A - age)/(k*age + A))
                 if per_person or (isinstance(init, ss.by) and init.on_people(self.sim)):
-                    first = self.members(self.graph.default_state)
-                    frac = self.values_for(init, first) if per_person else init.lookup(self.sim, self.convert)[first]
-                    chosen = first[self.draw(f'init_{state.name}', first) < frac]
-                    mod[self.graph.default_state.name][chosen] = False
+                    waiting = self.members(rest)
+                    frac = self.values_for(init, waiting) if per_person else init.lookup(self.sim, self.convert)[waiting]
+                    chosen = waiting[self.draw(f'init_{state.name}', waiting)*left[waiting] < frac] # A fraction of everyone like them, not only of those not yet placed
+                    left[waiting] -= frac
+                    mod[rest.name][chosen] = False
+                    self.clear_exit(rest.name, chosen)
                     mod[state.name][chosen] = True
                     self.stamp(state.name, chosen, self.seed_ti(state.name))
             seed = self.seed_dist()

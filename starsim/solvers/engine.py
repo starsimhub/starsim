@@ -1992,7 +1992,7 @@ class Engine(Effects):
                 raise ValueError(errormsg)
             if graph.rest is not None:
                 fracs[graph.rest.name] += rest
-            if left and graph.rest is not graph.default_state:
+            if left and exact and graph.rest is not graph.default_state:
                 n_rest = self.total_pop*np.sum(np.broadcast_to(rest, (self.sim.groups.n_groups,))*self.sim.groups.group_split)
                 ss.note(f'the initial value of {graph.default_state.name} in "{self.mod.name}" is kept, and the other {n_rest:,.0f} people start in {graph.rest.name}, the only state not given one', sim=self.sim)
         for name,init in by_count.items():
