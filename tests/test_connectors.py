@@ -409,6 +409,22 @@ def test_coded_and_declared():
     assert sim.interventions.reader.n == 10 and res.I[4] == 10 and res.S[4] == 90 # Seen in the same step, and in the results
 
 
+@sc.timer()
+def test_person_amounts():
+    sc.heading('Testing modifiers by an expression of people, and what_modifies()...')
+    def make(amount, **kw):
+        S, I, R = ss.states('S I R')
+        d = ss.Disease(infection=S >> I @ 0.1*I, recovery=I >> R @ ss.days(10), init_prev=0.05, name='d')
+        mod = ss.modify('d.infection' if kw else 'd.rel_sus', multiply=amount, name='mod', **kw)
+        return ss.Sim(d, networks='random', interventions=mod, n_agents=500, unit='day', stop=5, verbose=0)
+    infections = [make(amount).run().results.d.infection.sum() for amount in [0.95**ss.person.age, np.exp(np.log(0.95)*ss.person.age)]]
+    assert infections[0] == infections[1] > 0
+    assert 'mod' in str(make(0.5, network='randomnet').what_modifies('d.infection'))
+    coded = ss.Sim(ssl.HIV(beta=0.02), networks='random', interventions=ss.modify('hiv.pars.beta', multiply=0.1, name='condoms'), n_agents=200, verbose=0)
+    assert 'condoms' in str(coded.what_modifies('hiv.pars.beta')) # Also a parameter of a disease written as code
+    return
+
+
 if __name__ == '__main__':
     T = sc.timer()
     for name, test in list(globals().items()):

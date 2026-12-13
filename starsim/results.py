@@ -2222,6 +2222,9 @@ def widen_data(sim, df):
         levels = dict(zip(dims, key if isinstance(key, tuple) else [key]))
         tag = ', '.join(f'{dim}={levels[dim]}' for dim in dims)
         parts.append(group.drop(columns=dims).rename(columns=lambda col: f'{col}[{tag}]'))
+    if not all(part.index.equals(parts[0].index) for part in parts): # Strata can have different times: on every time of any of them (not left to pd.concat(), which matches none of an index of ss.date)
+        index = functools.reduce(lambda a, b: a.union(b), [part.index for part in parts])
+        parts = [part.reindex(index) for part in parts]
     return sc.dataframe(pd.concat(parts, axis=1))
 
 

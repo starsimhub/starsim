@@ -514,6 +514,20 @@ def test_matrix():
         return ss.Sim(sir, networks=[risk, ages] if first else [ages, risk], unit='day', stop=30, solver='ode', verbose=0).run().results.sir.I[:]
     assert np.allclose(run_order(True), run_order(False))
 
+    # As agents, a matrix over the model's groups is in one pass over the agents, which infects the same people as working out each one's hazard
+    def run_pass(one_pass, beta):
+        with pytest.MonkeyPatch.context() as mp:
+            if not one_pass:
+                mp.setattr(ss.solvers.Agents, 'matrix_rate', lambda *args: None)
+            S, I, R = ss.states('S I R')
+            sir = ss.Disease(S >> I @ ss.par(dict(by_age=beta, by_patch=0.02))*I, I >> R @ ss.days(10), ss.death(rate=ss.peryear(0.1)), init_prev=0.01, name='sir').stratify(age=[0, 15, 65], patch=['n', 's'])
+            nets = [ss.contacts(age=C, name='by_age'), ss.contacts(patch=[[4, 1], [1, 2]], name='by_patch')]
+            mods = [ss.modify(sir.rel_sus, multiply=0.7, start=ss.days(10)), ss.modify(sir.rel_trans, multiply=0.8, start=ss.days(20))]
+            return ss.Sim(sir, networks=nets, interventions=mods, n_agents=5000, unit='day', stop=40, solver='abm', verbose=0).run().results.sir.infection.by('age').values
+    for beta in [0.03, ss.by(age=[0.03, 0.02, 0.04])]: # One value by age is for the people infected, so is worked out for each
+        fast, slow = run_pass(True, beta), run_pass(False, beta)
+        assert fast.sum() > 100 and np.array_equal(fast, slow)
+
     # A disease whose beta on a pool is 0 does not spread there
     S, I = ss.states('S I')
     make = lambda name, beta: ss.Disease(S >> I @ dict(pool=beta)*I, I >> S @ ss.days(10), init_prev=0.05, name=name)
@@ -554,6 +568,38 @@ def test_counts():
     S, I, V = ss.states('S I V') # A number a day spread over the transition's own sources (doses/S.n) is not exposure, so needs no note that the routes do not apply to it
     d = ss.Disease(S >> I @ ss.perday(0.2)*I, S >> V @ ss.perday(20)/S.n, I >> S @ ss.days(10), init=dict(I=0.01), name='d').stratify(age=['0', '1'])
     assert not any('literally' in note for note in ss.Sim(d, networks=ss.contacts(age=np.ones((2, 2))), total_pop=10_000, unit='day', stop=5, verbose=0).init().notes)
+
+
+@sc.timer()
+def test_network_units():
+    sc.heading('Testing that a network\'s durations and acts mean the same however they are given...')
+    def edges(net, dt=0.5):
+        return ss.Sim(ss.SIS(beta=0), networks=net, n_agents=1000, unit='week', dt=ss.weeks(dt), stop=1, verbose=0).init().networks[0].edges
+    for cls in [ss.RandomNet, ss.DegreeNet, ss.SexualNet]:
+        for dur in [ss.constant(20), ss.constant(ss.weeks(20))]: # A bare number is in the sim's unit, not in steps
+            assert np.allclose(edges(cls(dur=dur)).dur, 40)
+    for cls in [ss.DegreeNet, ss.SexualNet]:
+        assert np.allclose(edges(cls(acts=ss.freqperweek(2))).acts, 1) # The same in every partnership
+        with pytest.raises(ValueError, match='a bare number'):
+            edges(cls(acts=2))
+    return
+
+
+@sc.timer()
+def test_contact_notes():
+    sc.heading('Testing what is said of a contact matrix...')
+    def notes(flow=False, **kw):
+        S, I, R = ss.states('S I R')
+        beta = ss.par(0.1)
+        d = ss.Disease(infection=S >> I @ (beta*S*I/(S + I + R) if flow else beta*I), recovery=I >> R @ ss.days(10), name='d')
+        return ' '.join(ss.Sim(d, unit='day', stop=5, verbose=0, **kw).init().notes)
+    uneven = ss.contacts([[5, 1], [40, 3]], ages=[0, 15])
+    for kw in [dict(solver='ode'), dict(solver='abm', n_agents=500)]:
+        assert 'not reciprocal' in notes(networks=uneven, **kw) # Also with age groups of its own
+    assert 'not reciprocal' not in notes(networks=ss.contacts('Kenya'))
+    by_risk = dict(networks=ss.contacts(risk=[[6, 2], [2, 6]]), stratify=dict(risk=['low', 'high']))
+    assert 'whole flow' in notes(flow=True, **by_risk) and 'whole flow' not in notes(**by_risk)
+    return
 
 
 if __name__ == '__main__':

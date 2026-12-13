@@ -239,7 +239,7 @@ def test_empty_place():
 
 def test_acquisition():
     """ An infection by a bite rate is an acquisition: the bednet idiom, a vaccine, and a cure act on the Ross-Macdonald model, whose R0() is the analytic value """
-    R0 = np.sqrt(0.3*0.5*50_000/9_900*100 * 0.3*0.5*0.1/(0.1 + 0.1)*10) # √(abM/(Nr) · acσ/((σ + μ)μ)) = 7.54, with M = 50,000 mosquitoes at equilibrium and N = 9,900 people, the 1% infected at the start left out
+    R0 = np.sqrt(0.3*0.5*50_000/10_000*100 * 0.3*0.5*0.1/(0.1 + 0.1)*10) # √(abM/(Nr) · acσ/((σ + μ)μ)) = 7.5, with M = 50,000 mosquitoes at equilibrium and N = 10,000 people
     assert np.isclose(corpus.malaria(solver='ode').init().diseases.malaria.R0(), R0)
     for solver in ['ode', 'abm']:
         infections = {}

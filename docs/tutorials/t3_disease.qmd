@@ -282,7 +282,7 @@ plt.xlabel('Number of infections in 3 years')
 plt.ylabel('Number of people');
 ```
 
-Most people are infected 3 to 5 times. A model can use a person's history: e.g. `ss.modify(cold.rel_sus, multiply=0.5, who=cold.infection.n_times >= 2)` would halve the susceptibility of people infected at least twice. A disease can also be written as Python code, as in Starsim 3: [T8 – Custom modules](t8_modules.qmd#a-disease-written-as-code) shows how.
+Most people are infected 3 to 5 times. A model can use a person's history: e.g. `ss.modify(cold.rel_sus, multiply=0.5, who=cold.infection.n_times >= 2)` would halve the susceptibility of people infected at least twice. A disease can also be written as Python code: [T8 – Custom modules](t8_modules.qmd#a-disease-written-as-code) shows how.
 
 ## Exercises
 

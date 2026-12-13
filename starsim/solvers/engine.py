@@ -384,7 +384,10 @@ class CountState:
 
     @n.setter
     def n(self, value):
-        """ Set the number in this state, keeping its split between groups: a manual override (see `dis.values`) """
+        """ Set the number in this state, keeping its split between groups: a manual override, which for a state of people warns, since it adds or removes them (to move them, use `ss.move()`) """
+        if self.state.people:
+            name = f'{self.engine.mod.name}.{self.name}'
+            ss.warn(f'Setting {name}.n adds or removes people, unless another state is changed to match. To move people between states, use ss.move({name}, <the state they go to>), with n= or p= for some of them; to change the numbers without this warning, edit {self.engine.mod.name}.y.')
         self.engine.set_count(self.state, value)
         return
 

@@ -595,15 +595,16 @@ class Graph:
                                                 f'Every state is people unless declared a count: if {"it is" if len(others) == 1 else "they are"} not people, declare {sc.strjoin(others)} with ss.State(people=False) (or ss.states(n, people=False)); if {"it is" if len(others) == 1 else "they are"} people, say so with people=True.')
         return
 
-    def linked(self):
-        """ The groups of states of people that transitions link, in either direction: one, unless the people are in separate chains of states (e.g. a chain for each host species) """
-        links = {id(s):{id(s)} for s in self.people_states}
+    def linked(self, people=True):
+        """ The groups of states of people that transitions link, in either direction: one, unless the people are in separate chains of states (e.g. a chain for each host species); or (`people=False`) of counts that are not people, e.g. mosquitoes """
+        states = self.people_states if people else [s for s in self.states.values() if not s.people]
+        links = {id(s):{id(s)} for s in states}
         for tr in self.transitions.values():
-            ends = [s for s in (tr.source or []) + (tr.dest or []) if s.people]
+            ends = [s for s in (tr.source or []) + (tr.dest or []) if id(s) in links]
             for s in ends:
                 links[id(s)].update(id(e) for e in ends)
         groups, seen = [], set()
-        for state in self.people_states:
+        for state in states:
             group, todo = set(), [id(state)]
             while todo:
                 i = todo.pop()
@@ -612,7 +613,7 @@ class Graph:
                     todo += links[i]
             if group:
                 seen |= group
-                groups.append([s for s in self.people_states if id(s) in group])
+                groups.append([s for s in states if id(s) in group])
         return groups
 
     def resolve_rest(self):

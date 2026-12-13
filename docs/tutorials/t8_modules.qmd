@@ -296,7 +296,7 @@ With boosting, people ever infected are infected about 9 times in two years, aga
 
 ## Advanced: a disease written as code {#a-disease-written-as-code}
 
-A disease can be written as code too: to keep a Starsim 3 model as it was, or when its course is easiest to say step by step. In [T3](t3_disease.qmd), waning immunity was one more declared transition, `R >> S`. Here is the same SIRS model written as code, inheriting from a template and changing only what differs. `ssl.AgentSIR` is the SIR model written as code (Starsim 3's `ss.SIR`); its states are per-agent arrays, `susceptible`, `infected`, and `recovered`, and its methods move agents between them:
+A disease can be written as code too, which helps when its course is easiest to say step by step. In [T3](t3_disease.qmd), waning immunity was one more declared transition, `R >> S`. Here is the same SIRS model written as code, inheriting from a template and changing only what differs. `ssl.AgentSIR` is the SIR model written as code; its states are per-agent arrays, `susceptible`, `infected`, and `recovered`, and its methods move agents between them:
 
 ```{python}
 import numpy as np
@@ -350,7 +350,7 @@ plt.ylabel('Number infectious')
 plt.legend();
 ```
 
-The two give the same epidemic up to chance. What differs is what Starsim knows about them: the declared disease can be shown (`describe()`, `diagram()`, `equations()`), run under every solver, and fitted with `sim.fit()`, while the coded one runs only as agents. So if a model can be declared, declare it; write a disease as code when its course is easier to say in code, or to keep a Starsim 3 model as it was (a Starsim 3 subclass of `ss.SIR` can subclass `ssl.AgentSIR` unchanged).
+The two give the same epidemic up to chance. What differs is what Starsim knows about them: the declared disease can be shown (`describe()`, `diagram()`, `equations()`), run under every solver, and fitted with `sim.fit()`, while the coded one runs only as agents. So if a model can be declared, declare it; write a disease as code when its course is easier to say in code.
 
 ## Advanced: a network written as code {#a-network-written-as-code}
 

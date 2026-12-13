@@ -92,6 +92,9 @@ class Moving:
                 groups = groups + self.strain_raw()[uids]*int(self.sim.groups.group_mults[self.strain])
             self.add_flow_groups(tr.name, groups, uids)
         self._moved.append((tr, src, uids))
+        if tr.acquisition and not tr.contact and mod.infection_log is not None: # Not from a person, e.g. from a reservoir; the others are logged as they transmit
+            unknown = np.full(len(uids), np.nan)
+            self.log_infections(uids, sources=unknown, networks=unknown)
         return
 
     def admit(self, tr, uids):

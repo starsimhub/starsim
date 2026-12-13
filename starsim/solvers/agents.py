@@ -1552,7 +1552,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                 out[:n_old] = old[:n_old]
             self.cache[key] = (out, n)
         out = self.cache[key][0]
-        return out if np.ndim(out) == 0 else out[self._uids]
+        return out if np.ndim(out) == 0 or self._uids is None else out[self._uids] # Everyone, outside eval_for() (the amount of a modifier, e.g. multiply=np.exp(-k*ss.person.age))
 
     def for_uids(self, val):
         """ Within `eval_for()`, a value for each agent in the population (e.g. a parameter modified for some people) is taken for the agents being evaluated, so it combines with the rest of the expression """

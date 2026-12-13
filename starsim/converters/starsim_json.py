@@ -51,6 +51,7 @@ __all__ = ['to_json', 'load_json']
 
 # The sim parameters that the file carries, as they were given
 settings = ['label', 'n_agents', 'total_pop', 'start', 'stop', 'dur', 'dt', 'unit', 'solver', 'rand_seed', 'branching', 'aging']
+timing = ['dt', 'start', 'stop', 'dur'] # A module's own step and window, if it was given them
 module_keys = ['networks', 'demographics', 'interventions', 'analyzers', 'connectors']
 values = ['par', 'seasonal', 'peract', 'timeseries', 'by', 'Rate', 'date', 'dur', 'ode', 'binomial', 'abm', 'levels'] # Starsim's values that can be written as calls, besides typed quantities and distributions (a solver with options, e.g. ode(integrator='euler'), is ss.solvers')
 dist_names = sorted(name for name in dir(ss) if isinstance(getattr(ss, name), type) and issubclass(getattr(ss, name), ss.Dist) and name != 'Dist')
@@ -167,6 +168,10 @@ class Writer:
             return self.value(value) if not isinstance(value, dict) or all(isinstance(k, str) for k in value) else drop_prefixes(code_value(value)) # Levels that are not text (ages, or True and False) as code, so they keep their type
         return drop_prefixes(f'ss.levels({code_value(value)}, {", ".join(f"{k}={code_value(v)}" for k,v in opts.items())})')
 
+    def timing(self, mod):
+        """ The step and window of a module of its own, if given """
+        return {key:self.value(mod.t.given[key]) for key in timing if mod.t.given.get(key) is not None}
+
     def disease(self, mod):
         """ A declared disease """
         g = mod.graph
@@ -174,6 +179,7 @@ class Writer:
         out = sc.objdict(name=mod.name)
         if getattr(mod, '_name_source', None) == 'variable': # Named from its variable, which the code written from this assigns it to, so its random numbers stay the same (see ss.internals.dists.seed_names())
             out.named_by = 'variable'
+        out.update(self.timing(mod))
         if g.pars:
             out.pars = {name:self.par(p, pars) for name,p in pars.items() if p is not g.init_prev}
         out.states = []
@@ -249,6 +255,7 @@ class Writer:
             default = cls()
         except Exception: # A module that needs arguments: every parameter is written
             default = None
+        out.update(self.timing(mod))
         for key,val in mod.pars.items():
             mine = self.value(val)
             if default is None or key not in default.pars or self.value(default.pars[key]) != mine:
@@ -477,9 +484,9 @@ class Reader:
         """ The lines of code of a declared disease, as the variable var """
         name = d.get('name', var)
         where = f'disease "{name}"'
-        unknown = set(d) - {'name', 'named_by', 'label', 'pars', 'states', 'transitions', 'results', 'init', 'init_n', 'init_prev', 'default_state', 'stratify'}
+        unknown = set(d) - {'name', 'named_by', 'label', *timing, 'pars', 'states', 'transitions', 'results', 'init', 'init_n', 'init_prev', 'default_state', 'stratify'}
         if unknown:
-            self.error(where, f'{sc.strjoin(sorted(unknown))} is not part of a disease; its parts are name, pars, states, transitions, results, init, init_n, init_prev, default_state, and stratify')
+            self.error(where, f'{sc.strjoin(sorted(unknown))} is not part of a disease; its parts are name, pars, states, transitions, results, init, init_n, init_prev, default_state, stratify, dt, start, stop, and dur')
         states = [s if isinstance(s, str) else s['name'] for s in d.get('states', [])]
         pars = list(d.get('pars', {}))
         transitions = list(d.get('transitions', {}))
@@ -543,6 +550,9 @@ class Reader:
         for key in ['default_state', 'label']:
             if d.get(key) is not None:
                 kw[key] = repr(d[key])
+        for key in timing:
+            if d.get(key) is not None:
+                kw[key] = self.value(d[key], set(), f'{where}, {key}')
         if not (d.get('named_by') == 'variable' and var == name): # Named from the variable it is assigned to, as when it was exported
             kw.name = repr(name)
         lines.append(f'{var} = ss.Disease(')

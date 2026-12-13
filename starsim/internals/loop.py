@@ -457,9 +457,12 @@ class Loop:
         return bisect.bisect_right(t.tvec, until, lo=1) # The time points are in order
 
     def plan_metadata(self):
-        """ Return the dataframe view of the plan used for matching and display """
+        """ Return the dataframe view of the plan used for matching and display, with times as dates, or plain numbers (on the module's own axis) rather than durations """
         cols = ['time', 'ti', 'func_order', 'label', 'module', 'func_name']
         rows = [{col:getattr(entry, col) for col in cols} for entry in self.plan]
+        for row in rows:
+            if isinstance(row['time'], ss.Duration):
+                row['time'] = float(row['time'].value)
         return sc.dataframe(rows, columns=cols)
 
     def _insert_into_plan(self, func, label=None, match_fn=None, before=False):
@@ -510,7 +513,7 @@ class Loop:
         """
         Insert a function into the loop plan at the specified location, like an analyzer or an intervention but at (almost) any point; after `sim.init()`
 
-        The plan is matched as a dataframe with columns including time (e.g. `date('2025-05-05')`), label (e.g. `'randomnet.step'`),
+        The plan is matched as a dataframe with columns including time (e.g. `date('2025-05-05')`, or a number in the sim's unit, `50.0`, with no calendar), label (e.g. `'randomnet.step'`),
         module (`'randomnet'`), and function name (`'step'`).
 
         Args:
@@ -570,7 +573,6 @@ class Loop:
         # Compute the main dataframe
         if self.plan is not None:
             df = self.plan_metadata()
-            df['time'] = [float(t.value) if isinstance(t, ss.Duration) else t for t in df['time']] # Plain numbers (on the module's own axis), or dates, rather than durations
         else:
             errormsg = f'Simulation "{self.sim}" needs to be initialized before exporting the Loop dataframe'
             raise RuntimeError(errormsg)

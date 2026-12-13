@@ -90,6 +90,10 @@ class infection_log(Analyzer):
         self.logs = sc.obj()
         return
 
+    def agent_reasons(self, sim):
+        """ Who infected whom is known only between agents """
+        return [f'"{self.name}" records who infected whom, which only agents have']
+
     def finalize_results(self):
         """ Collect the infection logs from each of the diseases (the same logs, so several analyzers can share them) """
         super().finalize_results()

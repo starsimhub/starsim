@@ -3231,7 +3231,7 @@ def fit_optuna(problem, n_trials=None, workers=None, storage=None, max_time=None
     elif i < n_random:
         converged, why = False, f'the best of the {len(values)} trials was trial {i}, one of the first {n_random}, which are random, so the search did not improve on them; try more trials (n_trials=)'
     else:
-        converged = gain < 0.01
+        converged = bool(gain < 0.01) # Not NumPy's, since a staged fit stops where it is False
         why = f'the best score improved by {gain:.1%} over the last quarter of the {len(values)} trials' + ('' if converged else '; try more trials (n_trials=)')
     spread = None
     if len(p.trials) >= 10: # Not a posterior, but some indication of the uncertainty: the spread of the best trials

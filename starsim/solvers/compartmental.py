@@ -838,7 +838,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         time runs from entry, as for agents: as it is, along the conveyor (see `as_is()`), or with its stages in each slot.
         """
         stays = sc.obj()
-        for tr in competing + staged + exits.contact:
+        for tr in competing + staged + exits.contact + branches:
             after = getattr(tr, 'min_stay', None)
             if after is None:
                 continue
@@ -3229,10 +3229,10 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         infect from, of any count (such as a reservoir, or infectious mosquitoes) that the
         rate of an infection uses, and of the counts that infected people's numbers move
         a count into (mosquitoes biting them). A new infection is a flow from any other
-        compartment into one of these. At the disease-free state, nobody is infected (so the infected at the start are not counted),
-        and everyone else is in the first state, or in the state their own chain of states starts from if no transition links it to
+        compartment into one of these. At the disease-free state, nobody is infected, and everyone (the infected at the start too)
+        is in the first state, or in the state their own chain of states starts from if no transition links it to
         the first (e.g. S_H2 of a second host species; see `chain_start()`), so R0 is in a population with no immunity; with `start=True`,
-        the people not infected are as they start, for the reproduction number at the start. Each group keeps its size, except that
+        the people not infected are as they start (and only the infected are moved), for the reproduction number at the start. Each group keeps its size, except that
         the people filled by a constant inflow (births of a number a day) and the counts filled by any inflow (mosquitoes not infected)
         are at their equilibrium, from the rates at the disease-free state. Given the compartments `y` (one row per compartment, one
         column per group), the matrix is instead at that state as it is, for the reproduction number at that time (see `ss.Disease.Rt()`).
@@ -3286,16 +3286,20 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             y0 = np.array(y, dtype=float)
             self.held_n = y0[self.people_comps].sum(axis=0)
             settle = []
-        else: # Nobody infected, so the infected at the start are not counted as susceptible
+        else: # Nobody infected: the infected at the start are in the state their chain of states starts from (e.g. S), so it does not depend on how many, or on which groups they are in
             y0 = self.y.copy()
+            for group in graph.linked():
+                first = self.chain_start(group)
+                if first is not None:
+                    comps = [i for s in group for i in self.state_comps[s.name] if i != first and (i in infected or not start)] # With no immunity (not start), everyone is
+                    y0[first] += y0[comps].sum(axis=0)
+                    y0[comps] = 0
+            for group in graph.linked(people=False): # Infected counts too (e.g. mosquitoes), in the state they are infected from
+                comps = [i for s in group for i in self.state_comps[s.name]]
+                sources = {flow.src for flow in self.flows if flow.new and flow.src in comps}
+                if len(sources) == 1:
+                    y0[sources.pop()] += y0[[i for i in comps if i in infected]].sum(axis=0)
             y0[infected] = 0
-            if not start: # With no immunity: everyone in the state their chain of states starts from (e.g. S), so immunity at the start is left out
-                for group in graph.linked():
-                    first = self.chain_start(group)
-                    if first is not None:
-                        comps = [i for s in group for i in self.state_comps[s.name] if i != first and i not in infected]
-                        y0[first] += y0[comps].sum(axis=0)
-                        y0[comps] = 0
             settle = [i for i,comp in enumerate(self.comps) if i not in infected and (not comp.state.people or not start)]
         if settle: # Their equilibrium, from the rates at the disease-free state: of counts (mosquitoes not infected), and of people filled by a constant inflow (births of a number a day)
             self.y = y0

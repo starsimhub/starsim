@@ -1,6 +1,7 @@
 """
 Test triggered moves (ss.on), the rest staying (ss.stay), lazy handles (ss.person, ss.ref), and distributions by group
 """
+import warnings
 import numpy as np
 import sciris as sc
 import pytest
@@ -315,6 +316,20 @@ def test_set_values():
         sim = ss.Sim(sir, interventions=fn, total_pop=10_000, stop=ss.days(60), verbose=0).run()
         out.append(sim.results.sir.R.values)
     assert np.allclose(out[0], out[1])
+
+    # Setting the number in a state of people warns, since it adds or removes them; a count that is not people can be set
+    def run(solver, empty):
+        S, I, R, W = ss.State(), ss.State(), ss.State(), ss.State(people=False)
+        dis = ss.Disease(S=S, I=I, R=R, W=W, infection=S >> I @ 0.3*I, recovery=I >> R @ ss.days(10), shed=ss.unborn >> W @ 0.1*I.n, init_n=dict(I=10), name='dis')
+        return ss.Sim(dis, interventions=lambda sim: setattr(getattr(sim.diseases.dis, empty), 'n', 0), total_pop=1000, stop=ss.days(3), solver=solver, verbose=0).run()
+    with pytest.warns(RuntimeWarning, match='adds or removes people'):
+        run('ode', 'I')
+    with pytest.raises(ss.CapabilityError, match='which of them'):
+        run('abm', 'I')
+    for solver in ['ode', 'abm']:
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', RuntimeWarning)
+            run(solver, 'W')
     return
 
 

@@ -435,6 +435,29 @@ def test_infection_log():
     return sim
 
 
+@sc.timer()
+def test_long_dates():
+    sc.heading('Testing long-form data whose strata have different dates...')
+    S, I, R = ss.states('S I R')
+    d = ss.Disease(infection=S >> I @ 0.3*I, recovery=I >> R @ ss.days(10), name='d').stratify(risk=['a', 'b'])
+    data = dict(date=['2020-01-05', '2020-01-12'], infection=[10, 20], risk=['a', 'b'])
+    df = ss.Sim(d, data=data, start='2020-01-01', stop='2020-02-01', verbose=0).init().data
+    assert df['infection[risk=a]'].iloc[0] == 10 and df['infection[risk=b]'].iloc[1] == 20 and df.isna().sum().sum() == 2
+    return
+
+
+@sc.timer()
+def test_log_sources():
+    sc.heading('Testing that the infection log has every infection...')
+    S, I, R = ss.states('S I R')
+    d = ss.Disease(outside=S >> I @ ss.perday(0.05), recovery=I >> R @ ss.days(10), init_prev=0.02, name='d') # Nobody infects them
+    sim = ss.Sim(d, analyzers='infection_log', total_pop=300, stop=20, unit='day', verbose=0).run()
+    df = sim.analyzers.infection_log.to_df()
+    assert isinstance(sim.solver, ss.solvers.abm) # Compartments have no log
+    assert df.source.isna().sum() == sim.results.d.outside.sum() > 0
+    return
+
+
 if __name__ == '__main__':
     T = sc.timer()
     test_export()

@@ -489,10 +489,8 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         """
         The basic reproduction number, from the next-generation matrix at the disease-free state
 
-        By definition it is in a population with no infection and no immunity: the people infected at the start are left
-        out, and everyone else is taken to be in the first state (e.g. S), each group keeping its size, whoever starts
-        immune (`init=dict(R=0.9)`). So where transmission is density-dependent (`beta*I.n`), R0 is for the population less
-        the people seeded, which matters only when many are (half the people seeded halves it). If no transition links some states to the first (a chain of states for each host
+        By definition it is in a population with no infection and no immunity: everyone is taken to be in the first state
+        (e.g. S), each group keeping its size, whoever starts infected (`init_prev=0.1`) or immune (`init=dict(R=0.9)`). If no transition links some states to the first (a chain of states for each host
         species), their people are in the state their own chain starts from. People filled by a constant inflow (births of a
         number a day) and counts that are not people (mosquitoes) are at their equilibrium, which the inflow and the rates out
         of them set (Λ/μ). The reproduction number at the start, with any immunity, is in `sim.describe()`, after R0,

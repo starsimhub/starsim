@@ -695,6 +695,20 @@ def test_coded_alone():
     return sim
 
 
+@sc.timer()
+def test_numeric_times():
+    """ The times of the loop's plan are plain numbers in a sim with no calendar, and until= after the end is noted """
+    for solver in ['ode', 'abm']:
+        sim = ss.Sim(ss.SIR(), solver=solver, total_pop=200, unit='day', stop=20, verbose=0).init()
+        seen = []
+        sim.loop.insert(lambda sim: seen.append(sim.ti), match_fn=lambda plan: (plan.label == 'sir.step') & (plan.time > 10))
+        sim.run(until=ss.days(50))
+        assert seen == list(range(11, 21))
+        assert any('after the end of the run' in note for note in sim.notes)
+    sim = ss.Sim(ss.SIR(), unit='day', stop=20, verbose=0)
+    assert not any('after the end' in note for note in sim.run(until=20).notes)
+
+
 if __name__ == '__main__':
     T = sc.timer()
     test_api()

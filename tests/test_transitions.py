@@ -223,7 +223,7 @@ def test_describe():
     assert np.isclose(immune.diseases.measles.R0(), 15.2) # With no immunity, whoever starts immune
     C = np.array([[10, 3], [3, 5]])
     assert np.isclose(ss.Sim(make_sir(beta=0.03), networks=ss.contacts(C, ages=[0, 20]), **kw).init().diseases[0].R0(), 0.3*np.linalg.eigvals(C).max())
-    assert np.isclose(corpus.cholera().init().diseases[0].R0(), 0.5/1e5*9_990*10*5*30) # Infection × shedding × time infectious × time in the water
+    assert np.isclose(corpus.cholera().init().diseases[0].R0(), 0.5/1e5*10_000*10*5*30) # Infection × shedding × time infectious × time in the water
 
 
 def test_load():
@@ -776,6 +776,63 @@ def test_class_forms():
     S, I = ss.states(2)
     with pytest.raises(TypeError): # A comparison with states has no value until the model is built
         bool(I.n > 1)
+
+
+@sc.timer()
+def test_needs_agents():
+    sc.heading('Testing that what compartments cannot follow runs as agents...')
+    def run(solver='auto', **kw):
+        S, I, R = ss.states('S I R')
+        make = kw.pop('make')
+        return ss.Sim(make(S, I, R), solver=solver, total_pop=2000, unit='day', stop=8, verbose=0, **kw)
+    def who(S, I, R):
+        return ss.Disease(S >> I @ 0.3*I, ss.Transition(I, R, rate=0.1, who=ss.person.female), init_prev=0.1, name='d')
+    def init(S, I, R):
+        k = ss.par(0.01)
+        I = ss.State('I', init=k*ss.person.age)
+        return ss.Disease(S >> I @ 0.0*I, I >> R @ ss.days(10), name='d')
+    def stay(S, I, R): # A minimum stay on a branch
+        D = ss.State('D')
+        kw = dict(dur=ss.days(10), min_stay=ss.days(3))
+        return ss.Disease(a=ss.Transition(I, R, p=0.8, **kw), b=ss.Transition(I, D, p=0.2, **kw), init=dict(I=1.0), name='d')
+    def delay(S, I, R): # A time after an event of another disease
+        A, B = ss.states('A B')
+        flu = ss.Disease(infection=S >> I @ 0.3*I, recovery=I >> R @ ss.days(5), init_prev=0.2, name='flu')
+        return [flu, ss.Disease(go=A >> B @ ss.on(flu.recovery, delay=ss.constant(ss.days(3))), name='d')]
+    for make in [who, init, stay, delay]:
+        sim = run(make=make).run()
+        assert isinstance(sim.solver, ss.solvers.abm), make.__name__
+        with pytest.raises(ss.CapabilityError):
+            run(make=make, solver='ode').init()
+        if make is stay:
+            assert np.all(sim.results.d.I[:4] == 2000) and sim.results.d.I[-1] < 2000
+        elif make is delay:
+            assert np.array_equal(sim.results.d.B[3:], sim.results.flu.R[:-3]) and sim.results.flu.R[2] > 0
+    for sex in [ss.person.female, ss.person.male]: # With groups by sex, compartments can tell, for a transition or a modifier
+        S, I, R = ss.states('S I R')
+        d = ss.Disease(S >> I @ 0.3*I, ss.Transition(I, R, rate=0.1, who=sex), init_prev=0.1, name='d').stratify(sex=['female', 'male'])
+        sim = ss.Sim(d, interventions=ss.modify('d.infection', multiply=0.5, who=sex), total_pop=2000, unit='day', stop=8, verbose=0).init()
+        assert isinstance(sim.solver, ss.solvers.ode)
+    return
+
+
+@sc.timer()
+def test_spellings():
+    sc.heading('Testing spellings of a transition that are the same...')
+    I, R = ss.states('I R')
+    split = I >> {ss.dead: 0.1, R: None} @ ss.perday(0.125)
+    assert split.rate is not None and split.may_die
+    def final(call): # A rate for each route, with its own sources
+        S, A, I = ss.states('S A I')
+        rate = dict(random=0.02*A, home=0.03*I)
+        infection = ss.Transition(S, A, rate=rate) if call else S >> A @ rate
+        d = ss.Disease(infection=infection, onset=A >> I @ ss.days(3), init_prev=0.05, name='d')
+        nets = [ss.RandomNet(name='random'), ss.RandomNet(name='home')]
+        return ss.Sim(d, networks=nets, n_agents=500, unit='day', stop=10, verbose=0).run().results.d.I[-1]
+    assert final(True) == final(False) > 0
+    with pytest.raises(ValueError, match='rel_sus= is an option'): # Not a dimension called "rel_sus"
+        ss.SIR().stratify(age=[0, 15], risk=['a', 'b'], rel_sus=[1, 2])
+    return
 
 
 if __name__ == '__main__':

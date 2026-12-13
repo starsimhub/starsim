@@ -286,6 +286,10 @@ class Transmitting:
         superinfects = carried and self.superinfects(tr, src) # ... and stay in the same state, so are only changed if they do not carry it already
         if not routes:
             return self.transmit_mixing(tr, src, strains, protects, carried, superinfects)
+        if on_route is not None and not protects and self.same_in_group(tr): # Only contact matrices over the model's groups: in one pass over the agents too
+            rate = self.matrix_rate(tr, [item for item,on in zip(routes, on_route) if on])
+            if rate is not None:
+                return self.transmit_groups(tr, src, rate)
 
         # Otherwise, transmit over each route. Mixing pools give each person a hazard, and networks a chance for each contact
         sus_raw = self.susceptibility(tr, src)
@@ -354,6 +358,29 @@ class Transmitting:
         if not new_cases:
             return ss.uids()
         return ss.uids.concatenate(new_cases).unique()
+
+    def matrix_rate(self, tr, routes):
+        """ The rate of a transmission in each group over contact matrices, if those are its only routes and its coefficients are numbers (else None): what `add_pool_hazard()` gives each agent, before their own susceptibility """
+        sim = self.sim
+        mod = self.mod
+        terms = sim.contact_rates.pool_terms
+        rel_trans = self.mult_raw('rel_trans')
+        if sim.people.scale.weighted or np.ndim(rel_trans) or not all(route.name in terms for nkey,route in routes):
+            return None
+        mults = [self.route_mult(tr.name, route)(None, slice(None)) for nkey,route in routes]
+        betas = [[self.route_beta(coef, nkey, route) for coef in tr.terms.values()] for nkey,route in routes]
+        if any(np.ndim(val) for val in mults) or any(np.ndim(val) for vals in betas for val in vals): # A modifier of the contacts of some people, or a coefficient that differs between them
+            return None
+        ng = sim.groups.n_groups
+        groups = sim.groups.group_raw() if ng > 1 else None
+        n = np.reshape(self.alive_counts(), ng).astype(float)
+        infectious = {state:ss.solvers.numba.passes.group_sums(mod[state.name].raw, mod.rel_trans.raw, groups, 2, ng, first=1)[1]*state.rel_trans*rel_trans for state in tr.terms}
+        rate = np.zeros(ng)
+        for (nkey,route),mult,vals in zip(routes, mults, betas):
+            if mod in route.diseases:
+                for state,beta in zip(tr.terms, vals):
+                    rate += beta*mult*sim.contact_rates.term_exposure(terms[route.name], infectious[state], n)
+        return rate
 
     def transmit_mixing(self, tr, src, strains, protects, carried, superinfects):
         """ Transmission with homogeneous mixing (no routes): the same hazard for everyone, scaled by their susceptibility """
@@ -498,9 +525,9 @@ class Transmitting:
             self.by_groups[tr.name] = not spread and not per_agent and not props and not any(ss.utils.takes_uids(func) for func in funcs) and not ss.internals.expressions.clocks_in(tr.rate) # A function of the agents, or a clock, can give each a rate of their own
         return self.by_groups[tr.name] and np.ndim(self.mult_raw('transition', tr.name)) == 0 and np.ndim(self.mult_raw('rel_sus')) == 0
 
-    def transmit_groups(self, tr, src):
+    def transmit_groups(self, tr, src, rate=None):
         """
-        Work out who is infected under homogeneous mixing, when the rate is the same for everyone in a group
+        Work out who is infected under homogeneous mixing (or by contact matrices, with the `rate` in each group: see `matrix_rate()`), when the rate is the same for everyone in a group
 
         The rate is worked out once for each group, and one compiled pass over the agents
         gives the probability for everyone who is susceptible and exposed. The draw is the
@@ -509,8 +536,9 @@ class Transmitting:
         sim = self.sim
         mod = self.mod
         ng = sim.groups.n_groups
-        with self.evaluating(by_group=True):
-            rate = np.broadcast_to(np.asarray(self.eval(tr.rate), dtype=float), ng)
+        if rate is None:
+            with self.evaluating(by_group=True):
+                rate = np.broadcast_to(np.asarray(self.eval(tr.rate), dtype=float), ng)
         adjust = (1.0 if self.adjust[tr.name] is None else self.adjust[tr.name])*self.mult_raw('transition', tr.name)
         key = self.crn_key(f'mix_{tr.name}')
         if key is not None: # The usual case: the draws are made in the same pass, so only the agents infected are listed

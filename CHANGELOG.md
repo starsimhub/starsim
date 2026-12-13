@@ -2,6 +2,33 @@
 
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
+## Version 4.0.1 (unreleased)
+
+### Bugfixes
+- Long-form data (a column for the stratum) with different dates for each stratum is no longer read as all missing.
+- *Regression*: `solver='auto'` now runs as agents, and a compartmental solver raises an error, for what compartments ignored or got wrong: a delay after an event (`ss.on(event, delay=)`), `min_stay=` on a branch with `p=`, an `init=` that reads a property of people (`init=k*ss.person.age`), and the infection log. `who=ss.person.female` on a transition, in a model not stratified by sex, also runs as agents rather than raising.
+- *Regression*: a network's `dur=` as a distribution of bare numbers (`dur=ss.constant(20)`) is in the sim's unit, as `dur=20` is, rather than in steps.
+- *Regression*: one value for the `acts=` of `ss.SexualNet` is that of every partnership, as for `ss.DegreeNet`, rather than the mean of the default distribution; a bare number is an error, as it was for `ss.DegreeNet`.
+- *Regression*: `R0()` (and `set_R0()`, and R0 in `sim.describe()`) no longer depends on how many people start infected, or in which groups: they are counted as susceptible, rather than left out of the population.
+- The infection log includes infections that are not from a person (e.g. from a reservoir), with no source.
+- `who=ss.person.male` in `ss.modify()` runs as compartments in a model stratified by sex, as `who=ss.person.female` does.
+- A contact matrix with its own age groups (`ss.contacts(matrix, ages=)`) is checked for reciprocity, as others are.
+- `sim.what_modifies()` includes modifiers on one network (`network=`), and of the parameters of modules written as code.
+- Exporting to JSON keeps the timestep and start and stop of each module.
+- A fit in stages stops after an Optuna stage that did not converge, as after any other.
+- `stratify(age=..., risk=..., rel_sus=[1, 2])` is an error rather than a dimension called `rel_sus`.
+- `ss.Transition(S, A, rate=dict(...))` with a rate for each network, `I >> {ss.dead: 0.1, R: None} @ ss.perday(0.1)`, and modifiers by a function of people (`multiply=0.99**ss.person.age`) no longer raise errors.
+
+### Other changes
+- *Regression*/*Migration*: `kind='force'` of the movement between places is now `kind='force-of-infection'`, and is weighted by the sizes of the places, so a place's infectious people cause the same number of infections wherever their force goes. LASER's form, with no sizes, is a contact matrix over the places: `ss.contacts(patch=M.T + np.diag(1 - M.sum(axis=1)))`.
+- Setting the number of people in a state in a compartmental run (`sir.I.n = 0`) warns, since it adds or removes people; use `ss.move()` to move them.
+- Contact matrices over a model's own groups are faster as agents, as fast as homogeneous mixing.
+- The times given to `match_fn` of `sim.loop.insert()` are plain numbers in a sim with no calendar, so `plan.time > 50` works (*Migration*: `plan.time > ss.days(50)` does not).
+- Notes are given for `sim.run(until=)` after the end of the run, and for a transmission written as a whole flow (`beta*S*I/N`) with a contact matrix.
+- Releases are made by one script, from the command line or GitHub Actions, which checks the version, creates the tag and the release, and publishes to PyPI and the docs (closes issue [1336](https://github.com/starsimhub/starsim/issues/1336)).
+- *GitHub info*: PR [1679](https://github.com/starsimhub/starsim/pull/1679)
+
+
 ## Version 4.0.0 (2026-12-10)
 
 Starsim 4 adds a way to write models using declared states and transitions, which can then be run as an ODE, as a stochastic compartmental model, or as agents. Models written as "code" (i.e. the Starsim v3 approach, with custom `step()` methods) still run, but their results are slightly different. The [migration guide](https://docs.starsim.org/migration/v3_v4.html) maps Starsim v3 code to Starsim v4, and every change is listed in detail in the [full changelog](https://docs.starsim.org/migration/v4_changelog.html).

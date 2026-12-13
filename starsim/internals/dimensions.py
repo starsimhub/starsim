@@ -581,8 +581,8 @@ def fold_options(kwargs):
     if not opts:
         return kwargs
     dims = [key for key,val in kwargs.items() if key not in opts and not isinstance(val, Transfer)]
-    if len(dims) != 1: # An option's name can also be a dimension's (stratify(states=['low', 'high'])): levels as a list or a dict make one, and anything else is an option given where it cannot go
-        opts = {key:val for key,val in opts.items() if not isinstance(val, (list, tuple, dict, np.ndarray, range, levels, geography))}
+    if len(dims) != 1: # An option's name can also be a dimension's (stratify(states=['low', 'high'])): levels as a list or a dict make one, and anything else is an option given where it cannot go (as rel_sus= and rel_trans= always are, being a list of values)
+        opts = {key:val for key,val in opts.items() if key in ['rel_sus', 'rel_trans'] or not isinstance(val, (list, tuple, dict, np.ndarray, range, levels, geography))}
         if not opts:
             return kwargs
     example = f'{dims[0] if dims else "patch"}=ss.levels([...], {next(iter(opts))}=...)'

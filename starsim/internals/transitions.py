@@ -464,7 +464,7 @@ class on(Shared):
     __ror__ = __or__
 
     def __repr__(self):
-        return f'ss.on({getattr(self.x, "__name__", self.x)}' + (f', delay={self.delay!r}' if self.delay is not None else '') + ')'
+        return f'ss.on({getattr(self.x, "__name__", self.x)}' + (f', delay={getattr(self.delay, "raw", self.delay)!r}' if self.delay is not None else '') + ')'
 
 
 class Transition(Nameable):
@@ -586,7 +586,7 @@ class Transition(Nameable):
         if delay is not None:
             self._trigger.delay = as_expr(delay) # A time drawn for each person when the event happens to them: see ss.solvers.Agents.triggered()
         self.p = None # The branch probabilities, one for each destination (or None)
-        self.rate = None if rate is None else as_expr(rate)
+        self.rate = None if rate is None else as_expr(by_route(rate))
         self.dur = as_dur(dur) # The dwell time, as a parameter (or None, if the transition has a rate)
         self.stages = stages
         self._who_now = where # Who it applies to: the sim adds a modifier that sets the rate to 0 for everyone else
@@ -859,7 +859,7 @@ class Transition(Nameable):
             raise TypeError(errormsg)
         if isinstance(driver, on): # People move as soon as it holds, or when it happens
             new = self.copy()
-            new._trigger = driver
+            new._trigger = driver if driver.delay is None else on(driver.x, delay=as_expr(driver.delay)) # As when= has it
             return new
         value = driver.value if isinstance(driver, par) else driver
         if isinstance(value, dict) and value and all(isinstance(key, str) for key in value):
@@ -871,8 +871,8 @@ class Transition(Nameable):
                 unknown = [key for key in value if key not in keywords]
                 errormsg = f'"@ dict(...)" gives the keywords of a transition ({sc.strjoin(keywords)}), but {sc.strjoin(unknown)} {"is" if len(unknown) == 1 else "are"} not one{did_you_mean(unknown[0], keywords)}'
                 raise TypeError(errormsg)
-        if isinstance(value, dict) and any(isinstance(leaf, State) for val in value.values() if isinstance(val, Expr) for leaf in val.leaves): # A rate for each route, with its own sources
-            driver = value = route_rate(value)
+        if by_route(value) is not value:
+            driver = value = by_route(value)
         if isinstance(value, ss.bernoulli):
             errormsg = f'"@ {value}" is a probability, not a rate or a duration; a fraction that goes one way is the fraction of its destination, e.g. ss.Transition(I, {{R: None, D: 0.1}}, dur=10)'
             raise TypeError(errormsg)
@@ -1647,6 +1647,12 @@ def flow_key(base):
         errormsg = f'An outcome is counted from transitions, their branches (tr.to(B)), and other outcomes, not from the condition {base}; for a fraction of a branch, use an outcome of it, e.g. 0.5*ss.outcome(cin.to(CA))'
         raise TypeError(errormsg)
     return base.name
+
+
+def by_route(rate):
+    """ A rate, as one expression if it is a dict of a rate for each route with its own sources (see `route_rate()`); any other as it is """
+    own = isinstance(rate, dict) and any(isinstance(leaf, State) for val in rate.values() if isinstance(val, Expr) for leaf in val.leaves)
+    return route_rate(rate) if own else rate
 
 
 def route_rate(rates):
