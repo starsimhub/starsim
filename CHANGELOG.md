@@ -2,39 +2,33 @@
 
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
-## Version 4.0.1 (unreleased)
+## Version 4.0.1 (2026-12-12)
 
-### Bugfixes
-- Long-form data (a column for the stratum) with different dates for each stratum is no longer read as all missing.
-- *Regression*: `solver='auto'` now runs as agents, and a compartmental solver raises an error, for what compartments ignored or got wrong: a delay after an event (`ss.on(event, delay=)`), `min_stay=` on a branch with `p=`, an `init=` that reads a property of people (`init=k*ss.person.age`), and the infection log. `who=ss.person.female` on a transition, in a model not stratified by sex, also runs as agents rather than raising.
-- *Regression*: a network's `dur=` as a distribution of bare numbers (`dur=ss.constant(20)`) is in the sim's unit, as `dur=20` is, rather than in steps.
-- *Regression*: one value for the `acts=` of `ss.SexualNet` is that of every partnership, as for `ss.DegreeNet`, rather than the mean of the default distribution; a bare number is an error, as it was for `ss.DegreeNet`.
-- *Regression*: `R0()` (and `set_R0()`, and R0 in `sim.describe()`) no longer depends on how many people start infected, or in which groups: they are counted as susceptible, rather than left out of the population.
-- The infection log includes infections that are not from a person (e.g. from a reservoir), with no source.
-- `who=ss.person.male` in `ss.modify()` runs as compartments in a model stratified by sex, as `who=ss.person.female` does.
-- A contact matrix with its own age groups (`ss.contacts(matrix, ages=)`) is checked for reciprocity, as others are.
-- `sim.what_modifies()` includes modifiers on one network (`network=`), and of the parameters of modules written as code.
-- Exporting to JSON keeps the timestep and start and stop of each module.
-- A fit in stages stops after an Optuna stage that did not converge, as after any other.
-- `stratify(age=..., risk=..., rel_sus=[1, 2])` is an error rather than a dimension called `rel_sus`.
-- `ss.Transition(S, A, rate=dict(...))` with a rate for each network, `I >> {ss.dead: 0.1, R: None} @ ss.perday(0.1)`, and modifiers by a function of people (`multiply=0.99**ss.person.age`) no longer raise errors.
-- *Regression*/*Migration*: a parameter used only in a result (`reported=rho*I.n`) is now a parameter of the model: it is listed, set with `pars=`, and fitted if it has bounds (a fit left it out before). It needs a name, as in a transition (closes issue [1675](https://github.com/starsimhub/starsim/issues/1675)).
-- *Regression*: an `ss.par` given by keyword (`MySIR(beta=ss.par(0.2, bounds=[0.1, 0.5]))`) sets the parameter of that name, as `pars=` does. It was an error if the disease declared the parameter in `__init__()`, and was ignored if the value was written in the rate (`S >> I @ 0.3*I`) (closes issue [1678](https://github.com/starsimhub/starsim/issues/1678)).
-- In a class body, rates, conditions, and other values can read the history of a transition or state (`recovery.n_times`, `.since`, `.ever`), which was an error. *Regression*: a second disease built from the same transitions reads its own history, not the first one's.
-- *Regression*: as agents, starting fractions by each person's own age or other properties (`init=ss.by(age={0: 0.1, 30: 0.2})`, in a model without those groups) are fractions of everyone, as in compartments. With several such states, each was a fraction of those left by the ones before, so too few people started in the later ones; and if the first state was given this way, everyone started in the state that was not.
+### Diseases and models
+- Three more non-communicable diseases in the library: `ssl.Diabetes`, `ssl.Depression`, and `ssl.Stroke` (closes issue [1665](https://github.com/starsimhub/starsim/issues/1665)).
+- *Regression*: models with features that compartments can't represent, such as a delay after an event, now run as agents by default, instead of giving wrong results.
+- *Regression*: as agents, starting fractions by age or another property are now fractions of everyone, as they are for compartments.
+- *Regression*: `R0()` no longer depends on how many people start infected.
+- Diseases written as a class can use people's history (e.g. `recovery.n_times`) in rates and conditions.
+- Several valid ways of writing transitions and modifiers no longer raise errors.
+
+### Parameters and fitting
+- *Regression*: a parameter given by keyword as an `ss.par` is no longer ignored in some models (closes issue [1678](https://github.com/starsimhub/starsim/issues/1678)).
+- *Regression*/*Migration*: parameters used only in results can now be set and fitted, and need a name (closes issue [1675](https://github.com/starsimhub/starsim/issues/1675)).
+- Fits have the likelihood of each posterior draw, in `fit.samples` (closes issue [1672](https://github.com/starsimhub/starsim/issues/1672)), and the fit of each stage, in `fit.stages` (closes issue [1673](https://github.com/starsimhub/starsim/issues/1673)).
+- Data with different dates for each group is read correctly.
+
+### Networks and places
+- *Regression*/*Migration*: for movement between places, `kind='force'` is now `kind='force-of-infection'`, and takes into account the size of each place.
+- *Regression*: two network parameters are read as written: `dur=` as a distribution of plain numbers, and a single value of `acts=` for `ss.SexualNet`.
+- Contact matrices are faster as agents.
 
 ### Other changes
-- *Regression*/*Migration*: `kind='force'` of the movement between places is now `kind='force-of-infection'`, and is weighted by the sizes of the places, so a place's infectious people cause the same number of infections wherever their force goes. LASER's form, with no sizes, is a contact matrix over the places: `ss.contacts(patch=M.T + np.diag(1 - M.sum(axis=1)))`.
-- Setting the number of people in a state in a compartmental run (`sir.I.n = 0`) warns, since it adds or removes people; use `ss.move()` to move them.
-- Contact matrices over a model's own groups are faster as agents, as fast as homogeneous mixing.
-- The times given to `match_fn` of `sim.loop.insert()` are plain numbers in a sim with no calendar, so `plan.time > 50` works (*Migration*: `plan.time > ss.days(50)` does not).
-- Notes are given for `sim.run(until=)` after the end of the run, and for a transmission written as a whole flow (`beta*S*I/N`) with a contact matrix.
-- The library has three more non-communicable diseases, each with different dynamics: `ssl.Diabetes` (slow, reversible progression), `ssl.Depression` (episodes that recur), and `ssl.Stroke` (events driven by blood pressure) (closes issue [1665](https://github.com/starsimhub/starsim/issues/1665)).
-- `fit.samples` has the log-likelihood (`loglik`) and the log of the posterior density (`logpost`) of each draw, except with `'abc-smc'` (closes issue [1672](https://github.com/starsimhub/starsim/issues/1672)).
-- `fit.stages` has the fit of each stage, for a fit by a list of methods (closes issue [1673](https://github.com/starsimhub/starsim/issues/1673)).
-- The docs say what rules out gradients (closes issue [1669](https://github.com/starsimhub/starsim/issues/1669)), how to use `ss.fitting.smc()` with a likelihood and prior of your own (closes issue [1668](https://github.com/starsimhub/starsim/issues/1668)), what `fit.trials` holds for a posterior (closes issue [1674](https://github.com/starsimhub/starsim/issues/1674)), and that people who died in a step are still in `people.auids` in an analyzer's `step()` (closes issue [1666](https://github.com/starsimhub/starsim/issues/1666)).
-- The full changelog for 4.0 lists `ss.now`, `init='equilibrium'`, and the `max_time=`, `storage=`, and `penalty=` of fits (closes issue [1670](https://github.com/starsimhub/starsim/issues/1670)), and the docs say when `ss.now` is taken (closes issue [1671](https://github.com/starsimhub/starsim/issues/1671)).
-- Releases are made by one script, from the command line or GitHub Actions, which checks the version, creates the tag and the release, and publishes to PyPI and the docs (closes issue [1336](https://github.com/starsimhub/starsim/issues/1336)).
+- *Migration*: in `sim.loop.insert()`, the times given to `match_fn` are plain numbers if the sim has no calendar.
+- There are more warnings and notes for likely mistakes, such as setting the number of people in a state directly.
+- Smaller fixes to the infection log, `sim.what_modifies()`, and exporting to JSON.
+- The docs say more about gradients, fitting, deaths, and `ss.now` (closes issues [1666](https://github.com/starsimhub/starsim/issues/1666), [1668](https://github.com/starsimhub/starsim/issues/1668), [1669](https://github.com/starsimhub/starsim/issues/1669), [1670](https://github.com/starsimhub/starsim/issues/1670), [1671](https://github.com/starsimhub/starsim/issues/1671), and [1674](https://github.com/starsimhub/starsim/issues/1674)).
+- Releases are now made by a single script (closes issue [1336](https://github.com/starsimhub/starsim/issues/1336)).
 - *GitHub info*: PR [1679](https://github.com/starsimhub/starsim/pull/1679)
 
 
