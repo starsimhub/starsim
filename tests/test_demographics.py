@@ -574,6 +574,56 @@ def test_sex_by_age():
     return
 
 
+def test_newborn_crn():
+    sc.heading('Common random numbers for newborns: the same mother at the same step has a child with the same draws in two sims that differ in deaths before it (so in their births, and so the UIDs)')
+
+    class Kill(ss.Intervention):
+        """ Kill a tenth of the women aged 15-45 at one step """
+        def __init__(self, **kw):
+            super().__init__(**kw)
+            self.dist = ss.bernoulli(p=0.1)
+
+        def step(self):
+            if self.ti == 6:
+                ppl = self.sim.people
+                ppl.request_death(self.dist.filter(((ppl.age >= 15) & (ppl.age < 45) & ppl.female).uids))
+
+    class Record(ss.Analyzer):
+        """ Each newborn when first seen: their mother, the step, their sex, and a draw by their slot """
+        def __init__(self, **kw):
+            super().__init__(**kw)
+            self.u, self.rows, self.seen = ss.random(), [], 0
+
+        def step(self):
+            ppl = self.sim.people
+            n = ppl.uid.len_used
+            new = ss.uids(np.arange(self.seen, n))
+            self.seen = n
+            new = new[ppl.alive.raw[new] & (ppl.parent.raw[new] >= 0)]
+            self.rows.append(pd.DataFrame(dict(ti=self.ti, mother=ppl.parent.raw[new], female=ppl.female.raw[new], u=self.u.rvs(new))))
+
+    def births(demog, kill):
+        sim = ss.Sim(n_agents=2000, start=2000, stop=2006, dt=ss.months(1), rand_seed=2, demographics=demog(), interventions=[Kill()] if kill else [],
+                     analyzers=[Record()], verbose=0)
+        sim.run()
+        df = pd.concat(sim.analyzers[0].rows)
+        df['k'] = df.groupby(['ti', 'mother']).cumcount() # Twins
+        return df
+
+    demogs = dict(
+        pregnancy = lambda: [ss.Pregnancy(fertility_rate=150, rate_per=1000), ss.Deaths(death_rate=10, rate_per=1000)],
+        fetal     = lambda: [ss.Pregnancy(fertility_rate=150, rate_per=1000, fetal_agents=True), ss.Deaths(death_rate=10, rate_per=1000)],
+        births    = lambda: [ss.Births(birth_rate=40, rate_per=1000), ss.Deaths(death_rate=10, rate_per=1000)],
+    )
+    for name, demog in demogs.items():
+        a, b = births(demog, False), births(demog, True)
+        m = a.merge(b, on=['ti', 'mother', 'k'], suffixes=('_a', '_b'))
+        m = m[m.ti > 12] # Well after the deaths, so the UIDs of the births differ
+        assert len(a) != len(b) and len(m) > 100, f'{name}: the deaths should change the births, and leave many matched'
+        assert (m.female_a == m.female_b).all() and (m.u_a == m.u_b).all(), f'{name}: {(m.u_a != m.u_b).mean():.0%} of matched newborns have different draws'
+    return
+
+
 if __name__ == '__main__':
     for name,test in list(globals().items()):
         if name.startswith('test_'):

@@ -579,7 +579,7 @@ class People:
 
         Args:
             n (int): the number of agents to add (default: one for each of `new_slots`)
-            new_slots (array): the slots of the new agents, which say which random numbers each draws (default: their UIDs)
+            new_slots (array): the slots of the new agents, which say which random numbers each draws (default: from their parent's slot, if they have a parent (see `child_slots()`); otherwise their UIDs)
             placed (bool): whether the caller gives them their levels of the sim's stratifications; if not, they are drawn from each one's split
             parent (array): the parent of each (e.g. for newborns), set before their levels are drawn, so they can be born where their parent is
             age (array): their age (e.g. 0 for newborns), likewise
@@ -598,8 +598,11 @@ class People:
         new_uids = ss.uids(np.arange(start_uid, stop_uid))
         self.uid.grow(new_uids, new_vals=new_uids)
 
-        # We need to grow the slots as well; unless they are given, they are the UIDs
-        if new_slots is None and self.slot.shared is None:
+        # We need to grow the slots as well; unless they are given, those of children come from their parent's (see child_slots()), and the others' are their UIDs
+        if new_slots is None and parent is not None:
+            sim = getattr(self, 'sim', None)
+            new_slots = child_slots(self.slot.raw[np.broadcast_to(np.asarray(parent), n)], 0 if sim is None else sim.ti)
+        elif new_slots is None and self.slot.shared is None:
             new_slots = new_uids
         self.slot.grow(new_uids, new_vals=new_slots)
 
@@ -1121,6 +1124,37 @@ class People:
         for key in self.states.keys():
             person[key] = self.states[key][ind]
         return person
+
+
+def child_slots(parent_slots, ti):
+    """
+    The slots of children (e.g. newborns), from their parent's slot, the step they are made in, and which of the parent's children made together each is (e.g. twins)
+
+    With common random numbers, an agent's draws are those of their slot. A child's slot comes from the parent's, so the
+    same parent having a child at the same step gives that child the same slot, and so the same draws (sex, durations,
+    ...), in every scenario, even when the scenarios have had different births before (which shifts the UIDs). The slots
+    are hashed into [2^30, 2^31), above the UIDs of the agents a sim starts with, so they don't take theirs; two children
+    share a slot by chance with probability 2^-30 for each pair.
+
+    Args:
+        parent_slots (array): the slot of each child's parent (a parent once for each child, e.g. twice for twins)
+        ti (int): the step
+    """
+    parent_slots = np.asarray(parent_slots, dtype=np.int64)
+    if not len(parent_slots):
+        return np.array([], dtype=np.int32)
+    occ = ss.internals.dists.occurrences(parent_slots) # The first child of each parent here is 0, the second (e.g. a twin) 1, ...
+    occ = np.zeros(len(parent_slots), dtype=np.uint64) if occ is None else np.asarray(occ, dtype=np.uint64)
+    golden = np.uint64(0x9e3779b97f4a7c15)
+    def mix(z): # SplitMix64's mixing function (as ss.solvers.numba.draws.mix())
+        z = (z ^ (z >> np.uint64(30)))*np.uint64(0xbf58476d1ce4e5b9)
+        z = (z ^ (z >> np.uint64(27)))*np.uint64(0x94d049bb133111eb)
+        return z ^ (z >> np.uint64(31))
+    with np.errstate(over='ignore'):
+        z = mix(parent_slots.astype(np.uint64) + golden)
+        z = mix(z + np.uint64(ti)*golden)
+        z = mix(z + occ*golden)
+    return ((z >> np.uint64(34)) + np.uint64(2**30)).astype(np.int32)
 
 
 def population(place, year=None, n_agents=None, revision=None):

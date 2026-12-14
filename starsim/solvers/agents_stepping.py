@@ -763,7 +763,7 @@ class Stepping:
         self.check_short(short*scale)
         return
 
-    def add_people(self, enter, ti, key, newborn=True, levels=None):
+    def add_people(self, enter, ti, key, newborn=True, levels=None, parent=None):
         """
         Add agents to places, in given states
 
@@ -773,6 +773,7 @@ class Stepping:
             key (str): what adds them, which names the distributions their levels and states are drawn from
             newborn (bool): whether they are born, so are in the youngest age group; if not, their ages are drawn from the population's age distribution
             levels (dict): for some dimensions (by index), the level of each agent, in the order of `enter`; the others are drawn from their splits
+            parent (array): the parent of each agent, in the order of `enter` (e.g. for newborns), which also gives their slots (see `ss.People.grow()`)
 
         Returns the UIDs of the new agents.
         """
@@ -782,7 +783,7 @@ class Stepping:
         if not total:
             return ss.uids()
         age = next((strat.edges[0] for strat in sim.groups.strats if strat.kind == 'age' and strat.edges is not None), 0.0) if newborn else None
-        new = people.grow(total, placed=True, age=age) # Newborns at their age, so that a fraction female by age is that at birth
+        new = people.grow(total, placed=True, age=age, parent=parent) # Newborns at their age, so that a fraction female by age is that at birth
         sex = f'sex_{key[len("born_"):]}' if key.startswith('born_') else None
         if sex in self.dists: # The sex of the children of a birth that gives it, or at the fraction at birth (see ss.solvers.p_female_birth())
             people.female[new] = self.draw(sex, new)
