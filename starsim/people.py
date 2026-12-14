@@ -579,7 +579,7 @@ class People:
 
         Args:
             n (int): the number of agents to add (default: one for each of `new_slots`)
-            new_slots (array): the slots of the new agents, which say which random numbers each draws (default: from their parent's slot, if they have a parent (see `child_slots()`); otherwise their UIDs)
+            new_slots (array): the slots of the new agents, which say which random numbers each draws (default: their UIDs; or, with `ss.options.crn_newborns`, from their parent's slot if they have a parent (see `child_slots()`))
             placed (bool): whether the caller gives them their levels of the sim's stratifications; if not, they are drawn from each one's split
             parent (array): the parent of each (e.g. for newborns), set before their levels are drawn, so they can be born where their parent is
             age (array): their age (e.g. 0 for newborns), likewise
@@ -598,8 +598,8 @@ class People:
         new_uids = ss.uids(np.arange(start_uid, stop_uid))
         self.uid.grow(new_uids, new_vals=new_uids)
 
-        # We need to grow the slots as well; unless they are given, those of children come from their parent's (see child_slots()), and the others' are their UIDs
-        if new_slots is None and parent is not None:
+        # We need to grow the slots as well; unless they are given, they are the UIDs, or with ss.options.crn_newborns those of children come from their parent's (see child_slots())
+        if new_slots is None and parent is not None and ss.options.crn and ss.options.crn_newborns:
             sim = getattr(self, 'sim', None)
             new_slots = child_slots(self.slot.raw[np.broadcast_to(np.asarray(parent), n)], 0 if sim is None else sim.ti)
         elif new_slots is None and self.slot.shared is None:

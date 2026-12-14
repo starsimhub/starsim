@@ -616,7 +616,8 @@ def test_newborn_crn():
         births    = lambda: [ss.Births(birth_rate=40, rate_per=1000), ss.Deaths(death_rate=10, rate_per=1000)],
     )
     for name, demog in demogs.items():
-        a, b = births(demog, False), births(demog, True)
+        with ss.options.context(crn_newborns=True): # Off by default, since it changes the draws of anyone born during a run
+            a, b = births(demog, False), births(demog, True)
         m = a.merge(b, on=['ti', 'mother', 'k'], suffixes=('_a', '_b'))
         m = m[m.ti > 12] # Well after the deaths, so the UIDs of the births differ
         assert len(a) != len(b) and len(m) > 100, f'{name}: the deaths should change the births, and leave many matched'
