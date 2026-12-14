@@ -2,6 +2,9 @@
 
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
+## Version 4.0.2 (2026-12-14)
+- *Regression*: newborns' random numbers now come from their parent's, so the same birth has the same sex, durations, etc. in every scenario, even after the scenarios' births differ. This changes the results of any agent-based model with births, unless `ss.options.crn` is off (PR [1680](https://github.com/starsimhub/starsim/pull/1680)).
+
 ## Version 4.0.1 (2026-12-12)
 
 ### Diseases and models
