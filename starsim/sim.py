@@ -1109,6 +1109,8 @@ class Sim(ss.internals.modules.Base):
             raise ss.AlreadyRunError(errormsg)
         if self.contact_rates.space is not None:
             self.contact_rates.step_movement()
+        for dist in self.people.own_dists().values(): # As for a module's distributions, so that the draws of a step don't depend on how many there were before it
+            dist.jump_dt(self.ti)
         if self.verbose or self.progress is not None:
             self.elapsed = self.timer.toc(output=True)
             t = self.t

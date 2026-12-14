@@ -558,9 +558,8 @@ class Moving:
         states = () if into is False else tuple(self.into(tr))
         born = np.all(np.asarray(age) >= 0) # Or fetuses, aged below 0
         npl = np.bincount(places, minlength=1)
-        new = self.add_people([(place, states, int(k)) for place,k in enumerate(npl) if k], ti, f'born_{tr.name}', newborn=born)
-        order = np.concatenate([moms[places == place] for place,k in enumerate(npl) if k]) # In the order they were made: by place, then each parent's
-        people.parent[new] = order
+        order = np.concatenate([moms[places == place] for place,k in enumerate(npl) if k]) # In the order they are made: by place, then each parent's
+        new = self.add_people([(place, states, int(k)) for place,k in enumerate(npl) if k], ti, f'born_{tr.name}', newborn=born, parent=order)
         if not born: # Fetuses, so that they are born at 0
             byplace = np.concatenate([np.flatnonzero(places == place) for place,k in enumerate(npl) if k])
             people.age[new] = np.broadcast_to(age, len(moms))[byplace]

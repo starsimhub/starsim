@@ -574,6 +574,36 @@ def test_sex_by_age():
     return
 
 
+@sc.timer()
+def test_newborn_crn():
+    sc.heading('Testing that the same birth gets the same random numbers in two scenarios, after their births differ')
+
+    class Kill(ss.Intervention):
+        """ A tenth of people die at one step """
+        def step(self):
+            if self.ti == 6:
+                ppl = self.sim.people
+                ppl.request_death(ppl.auids[::10])
+
+    def births(demog, **kwargs):
+        ppl = ss.Sim(n_agents=500, dur=60, dt=ss.months(1), demographics=demog(), copy_inputs=False, verbose=0, **kwargs).run().people
+        kids = np.flatnonzero(ppl.parent.raw[:ppl.uid.len_used] >= 0)
+        slots = ppl.slot.raw[kids]
+        assert len(np.unique(slots)) == len(slots), 'Each child, including twins, should have a slot of their own'
+        return dict(zip(slots, ppl.female.raw[kids]))
+
+    for demog in [ # Few enough births that some steps have none
+        lambda: ss.Births(birth_rate=0.02),
+        lambda: ss.Pregnancy(fertility_rate=0.08, children=2),
+        lambda: ss.Pregnancy(fertility_rate=0.08, children=2, fetal_agents=True),
+    ]:
+        a, b = births(demog), births(demog, interventions=Kill())
+        both = a.keys() & b.keys()
+        assert len(a) != len(b) and len(both) > 0.5*len(a), 'Most births should be in both scenarios, but not all'
+        assert all(a[k] == b[k] for k in both), 'The same birth should give a child of the same sex'
+    return
+
+
 if __name__ == '__main__':
     for name,test in list(globals().items()):
         if name.startswith('test_'):

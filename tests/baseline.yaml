@@ -1,9 +1,9 @@
 alive: 12147.0
 birth: 4437.0
 death: 2268.0
-female: 6106.0
+female: 6176.0
 randomnet.n_edges: 60735.0
-sexualnet.n_edges: 3915.0
+sexualnet.n_edges: 3900.0
 sir.I: 1513.0
 sir.R: 9469.0
 sir.S: 1165.0
@@ -12,9 +12,9 @@ sir.infected: 1513.0
 sir.infection: 12561.0
 sir.prevalence: 0.29143166688305
 sir.recovery: 10553.0
-sis.I: 10316.0
-sis.S: 1831.0
-sis.infected: 10316.0
-sis.infection: 23413.0
-sis.prevalence: 0.5475916532732832
-sis.recovery: 11927.0
+sis.I: 10312.0
+sis.S: 1835.0
+sis.infected: 10312.0
+sis.infection: 23419.0
+sis.prevalence: 0.5474394387761955
+sis.recovery: 11920.0

@@ -166,6 +166,7 @@ class People:
         self._knock_on = None # The deaths requested by modules' on_death(), while step_die() calls it, so they happen in the same step
         self._warned_late = set() # The causes of the deaths requested too late in a step, warned about once each: see request_death()
         self._cause_dist = ss.random(name='cause_of_death') # To choose one cause for someone whose death several modules request in a step
+        self._child_slots = ss.randint(name='child_slots') # Children's slots, drawn by their parent's, from a range so wide that two people rarely share one: see grow()
 
         if mock:
             self.init_mock()
@@ -579,7 +580,7 @@ class People:
 
         Args:
             n (int): the number of agents to add (default: one for each of `new_slots`)
-            new_slots (array): the slots of the new agents, which say which random numbers each draws (default: their UIDs)
+            new_slots (array): the slots of the new agents, which say which random numbers each draws (default: drawn by their parent's slot, so a birth gets the same slot in every scenario; or their UIDs, with no parent)
             placed (bool): whether the caller gives them their levels of the sim's stratifications; if not, they are drawn from each one's split
             parent (array): the parent of each (e.g. for newborns), set before their levels are drawn, so they can be born where their parent is
             age (array): their age (e.g. 0 for newborns), likewise
@@ -598,8 +599,10 @@ class People:
         new_uids = ss.uids(np.arange(start_uid, stop_uid))
         self.uid.grow(new_uids, new_vals=new_uids)
 
-        # We need to grow the slots as well; unless they are given, they are the UIDs
-        if new_slots is None and self.slot.shared is None:
+        # We need to grow the slots as well; unless they are given, they are drawn by the parent's slot, or are the UIDs
+        if new_slots is None and parent is not None and ss.options.crn:
+            new_slots = self._child_slots.rvs(parent, repeats=True) # Repeats are e.g. twins
+        elif new_slots is None and self.slot.shared is None:
             new_slots = new_uids
         self.slot.grow(new_uids, new_vals=new_slots)
 
