@@ -6,6 +6,7 @@ All notable changes to the codebase are documented in this file. Changes that ma
 ## Version 4.0.3 (2026-12-15)
 - Compiled rates can use many more NumPy functions, including rounding, inverse trigonometric functions, `np.where()`, `np.interp()`, SciPy's `erf()`, and the operators `abs()`, `round()`, `%`, and `//`. (Non-compiled rates can be anything, as before.)
 - A function decorated with `@ss.jit` can be used in a rate, for an ODE run in JAX.
+- *GitHub info*: PR [1683](https://github.com/starsimhub/starsim/pull/1683)
 
 ## Version 4.0.2 (2026-12-14)
 - *Regression*: newborns' random numbers now come from their parent's, so the same birth has the same sex, durations, etc. in every scenario, even after the scenarios' births differ. This changes the results of any agent-based model with births, unless `ss.options.crn` is off (PR [1680](https://github.com/starsimhub/starsim/pull/1680)).
