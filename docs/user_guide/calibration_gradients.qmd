@@ -116,7 +116,7 @@ Each of these is said when the fit is called, with what to do instead, but it he
 
 | | For example | A best fit (`'l-bfgs-b'`) | NUTS |
 |---|---|---|---|
-| **A model JAX can't run** | A rate that calls a Python function; a module written as code; a movement register; movement between places whose rate changes in time | Uses finite differences | Is an error |
+| **A model JAX can't run** | A rate that calls a Python function (one decorated with `@ss.jit` is fine); a module written as code; a movement register; movement between places whose rate changes in time | Uses finite differences | Is an error |
 | **A log-density JAX can't write** | A likelihood given as a function; a model whose flows change with the fitted parameters (e.g. a rate of 0 at one end of the bounds, which leaves its flow out) | Is an error, unless `require_jax=False`, which takes the gradients with Python in the loop (much slower) | The same |
 | **A penalty** (`penalty=`) | A constraint between two parameters | Works | Is an error; give the parameters priors |
 

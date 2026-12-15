@@ -275,6 +275,32 @@ def test_jit_sim():
 
 
 @sc.timer()
+def test_jit_rate():
+    sc.heading('A function of your own (@ss.jit) in a rate gives what the same rate as an expression does, with its gradient, and the functions of a rate run in JAX as in the kernels')
+    pytest.importorskip('jax')
+    @ss.jit
+    def saturating(i, k):
+        return i/(1 + k*np.sqrt(i))
+    def make(own, **kwargs):
+        S, I = ss.states('S I')
+        k = ss.par(2.0, name='k')
+        x = I.frac
+        rate = saturating(x, k) if own else x/(1 + k*np.sqrt(x))
+        rate = rate*(1 + 0.1*(np.floor(10*x) + np.arctan(x) + spec.erf(x) + np.where(x > 0.3, x, 2*x) + np.interp(x, [0, 0.5, 1], [1, 0, 2])))
+        return ss.Sim(ss.Disease(S >> I @ ss.perday(0.6)*rate, I >> S @ ss.days(8), init_prev=0.01, name='sis'), unit='day', stop=100, verbose=0, **kwargs)
+    own, twin = make(True).run(), make(False).run()
+    assert np.allclose(own.results.sis.prevalence.values, twin.results.sis.prevalence.values, rtol=1e-12)
+    with ss.options.context(backend='jax'): # The new functions in JAX, as in the kernels
+        assert np.allclose(make(False).run().results.sis.prevalence.values, twin.results.sis.prevalence.values, rtol=1e-10)
+    grad = lambda sim: sim.gradient('sis.prevalence', pars='sis.k').k.sis.prevalence
+    assert np.allclose(grad(own), grad(twin), rtol=1e-8)
+    for solver in ['binomial', 'abm']:
+        with pytest.raises(ss.CapabilityError, match='JAX'):
+            make(True, solver=solver, **(dict(n_agents=500) if solver == 'abm' else {})).run()
+    return
+
+
+@sc.timer()
 def test_exact_draws():
     sc.heading('Testing the exact draws: exp, log, log1p, expm1, and the inverse normal CDF; the counter-based uniforms; and the inverse CDFs of ss.Dist against SciPy')
     rng = np.random.default_rng(1)
@@ -320,5 +346,6 @@ if __name__ == '__main__':
     test_jit()
     test_jit_sim()
     test_compiled_step()
+    test_jit_rate()
     test_exact_draws()
     T.toc()

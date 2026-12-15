@@ -76,11 +76,13 @@ class Expressions:
         """ Arithmetic or a NumPy function of the parts of an expression, each made with `compile` (by default `compile()`) """
         E = ss.internals.expressions
         compile = compile or self.compile
+        if isinstance(expr, E.Func) and expr.fn is not None:
+            raise ss.CapabilityError(f'{expr.name}() is a function of your own (@ss.jit), which only an ODE run in JAX takes: use solver="ode"')
         if isinstance(expr, E.Func) and expr.name in E.Func.lowered: # E.g. expit(x), as 1/(1 + exp(-x)), as every backend works it out
             return compile(expr.lower())
         if isinstance(expr, E.Func):
             args = [compile(arg) for arg in expr.args]
-            func = getattr(np, expr.name)
+            func = E.Func.numpy(expr.name)
             if len(args) == 1:
                 arg = args[0]
                 return lambda: 1.0*func(arg()) # A comparison is 1 or 0

@@ -523,7 +523,10 @@ def choose_backend(sim):
     Returns whether to use JAX, and the reason.
     """
     use, why = False, None
-    if ss.options.backend != 'jax':
+    own = next((eng.jax_only for eng in (getattr(mod, 'engine', None) for mod in sim.declared) if getattr(eng, 'jax_only', None)), None)
+    if own is not None and isinstance(sim.solver, ss.solvers.ode) and why_not(sim, 'jax') is None: # A function of your own (@ss.jit): JAX, whatever the backend (otherwise the kernels refuse it, saying why)
+        use, why = True, f'JAX, since {own}() in a rate is a function of your own (@ss.jit)'
+    elif ss.options.backend != 'jax':
         why = f'ss.options.backend="{ss.options.backend}"'
     elif not isinstance(sim.solver, ss.solvers.ode):
         why = f'not JAX, which runs only solver="ode", not solver="{sim.solver}"'

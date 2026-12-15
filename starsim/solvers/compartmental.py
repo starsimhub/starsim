@@ -207,6 +207,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         self.seed_y = None # With init='equilibrium', the compartments it is solved for from, for JAX (see ss.internals.gradients.Equilibrium)
         self.paused = None # The time point a whole run paused at, taken by the kernels up to sim.run(until=), and what it has added up so far: see run_parts() and store_parts()
         self.jax_run = None # The run in JAX, if one has been made: see ss.internals.gradients
+        self.jax_only = None # The name of a function of your own (@ss.jit) in a rate, which only the run in JAX takes (see kernels())
         self.joint = next((c for c in sim.joint_states if module.name in c.names), None)
         self.rated = None # The time point it last worked out its rates for: see step_rates()
         self._n_sub = None # The chain binomial's substeps, once chosen: see substeps()
@@ -1174,9 +1175,9 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                 ka, kb = key(e.a), key(e.b)
                 if ka is not None and kb is not None:
                     k = entry((e.op, ka, kb), kn.opcodes[e.op], entries[ka], entries[kb])
-            elif isinstance(e, E.Func) and e.name in E.Func.lowered: # E.g. expit(x) as 1/(1 + exp(-x)), as evaluate() works it out
+            elif isinstance(e, E.Func) and e.fn is None and e.name in E.Func.lowered: # E.g. expit(x) as 1/(1 + exp(-x)), as evaluate() works it out
                 k = key(e.lower())
-            elif isinstance(e, E.Func) and e.name in kn.opcodes:
+            elif isinstance(e, E.Func) and e.fn is None and e.name in kn.opcodes:
                 ks = [key(arg) for arg in e.args]
                 unary = kn.opcodes[e.name] >= kn.EXP
                 if None not in ks and len(ks) == (1 if unary else 2):
@@ -2623,8 +2624,14 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                 ops.append(kn.opcodes[expr.op])
                 args.append(0)
                 return max(a, b + 1)
-            elif isinstance(expr, ss.internals.expressions.Func) and expr.name in expr.lowered: # E.g. expit(x) as 1/(1 + exp(-x)), which the kernels have
+            elif isinstance(expr, ss.internals.expressions.Func) and expr.fn is None and expr.name in expr.lowered: # E.g. expit(x) as 1/(1 + exp(-x)), which the kernels have
                 return flatten(expr.lower(), strain, routes, rtr)
+            elif isinstance(expr, ss.internals.expressions.Func) and expr.fn is not None: # A function of your own, in JAX: only the run in JAX takes it (see kernels())
+                depths = [flatten(arg, strain, routes, rtr) + i for i,arg in enumerate(expr.args)]
+                ops.append(kn.CALL)
+                args.append(ss.internals.expressions.jax_index(expr.fn, len(expr.args)))
+                self.jax_only = expr.name
+                return max(depths)
             elif isinstance(expr, ss.internals.expressions.Func):
                 depths = [flatten(arg, strain, routes, rtr) + i for i,arg in enumerate(expr.args)]
                 ops.append(kn.LATCH if expr.name == 'latch' else kn.opcodes[expr.name])
@@ -3857,6 +3864,9 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
 
     def kernels(self):
         """ The kernels to take the run with: see `ss.solvers.backends.compiling.choose()` """
+        if self.jax_only is not None:
+            no = ss.solvers.why_not(self.sim, 'jax') if self.sim.initialized else None
+            raise ss.CapabilityError(f'{self.jax_only}() in a rate of "{self.mod.name}" is a function of your own (@ss.jit), which only an ODE run in JAX from start to finish takes' + (f', but here {no}' if no else ''))
         return ss.solvers.backends.compiling.choose()
 
     def init_shifts(self):

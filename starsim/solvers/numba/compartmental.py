@@ -37,8 +37,11 @@ LOAD, STORE = 23, 24 # A part used more than once: STORE takes the top of the st
 GROUP = 25 # A count in the group each rate is for, not its place: a branching process's infection, which adds people at its rate per member of its source without taking them from it (see ss.solvers.Compartmental.init_program())
 NOISE = 26 # Gamma white noise on a rate (ss.Transition(noise=)): the chain binomial multiplies the top of the stack, in each group, by a gamma draw with mean 1 and variance sigma²/h, sigma being row arg of consts (see noise()); tau-leaping multiplies the flow's rate by one for each leap; the ODE leaves it out (its mean, 1)
 LATCH = 27 # A modifier's until= (see ss.solvers.Compartmental.inline_modifiers()): of the two values on top of the stack, 1 once the first holds (its when=) until the second does (its until=), kept in row arg of the run's latch (see step()); worked out at the start of each step, so it holds over the step's stages
+FLOOR, RINT, ATAN, ERF = range(28, 32) # Functions of one value, after the others so that every operation from EXP on (but the special ones before them) is one (see unary()); RINT rounds halves to even, and ATAN and ERF are the C library's
+CALL = 32 # Not for the kernels: a function of your own (@ss.jit), number arg of ss.internals.expressions.jax_funcs, which only the run in JAX takes (see ss.internals.gradients.Run.evaluate())
+LAST = CALL # The last operation a program can have (the kernels refuse a program with CALL: see ss.solvers.Compartmental.kernels())
 opcodes = {'+':ADD, '-':SUB, '*':MUL, '/':DIV, '**':POW, 'minimum':MIN, 'maximum':MAX, 'exp':EXP, 'log':LOG, 'sqrt':SQRT, 'absolute':ABS, 'sin':SIN, 'cos':COS,
-           'less':LT, 'less_equal':LE, 'greater':GT, 'greater_equal':GE}
+           'less':LT, 'less_equal':LE, 'greater':GT, 'greater_equal':GE, 'floor':FLOOR, 'rint':RINT, 'arctan':ATAN, 'erf':ERF}
 
 fields = [
     # The flows
@@ -271,9 +274,9 @@ def workspace(y, p):
 def check_ops(ops):
     """ Check that a program has only operations the kernels know, which they then need not check (see `unary()`) """
     ops = np.asarray(ops, dtype=int)
-    unknown = sorted(set(ops[(ops < CONST) | (ops > LATCH)].tolist()))
+    unknown = sorted(set(ops[(ops < CONST) | (ops > LAST)].tolist()))
     if unknown:
-        errormsg = f'The program of a rate has unknown operations {unknown}; the kernels know {CONST} to {LATCH}'
+        errormsg = f'The program of a rate has unknown operations {unknown}; the kernels know {CONST} to {LAST}'
         raise ValueError(errormsg)
     return ops
 
@@ -287,6 +290,10 @@ def unary(op, x):
     elif op == ABS:  return abs(x)
     elif op == SIN:  return np.sin(x)
     elif op == COS:  return np.cos(x)
+    elif op == FLOOR: return np.floor(x)
+    elif op == RINT: return np.rint(x)
+    elif op == ATAN: return math.atan(x)
+    elif op == ERF:  return math.erf(x)
     return np.nan # Never reached: every program's operations are checked when it is made (see check_ops()); a raise here would make the exact solver 5x slower
 
 

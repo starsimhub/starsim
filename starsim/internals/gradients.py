@@ -372,9 +372,14 @@ class Run(sc.prettyobj):
                 if not self.simple:
                     local = self.place.local(local)
                 stack.append(ratio(local, local_n) if op == kn.FRAC else local) # As ss.solvers.numba.compartmental.leaf_frac()
+            elif op == kn.CALL: # A function of your own (@ss.jit), of a value for each group
+                fn, n = ss.internals.expressions.jax_funcs[arg]
+                xs = [jnp.broadcast_to(x, (self.ng,)) for x in stack[len(stack)-n:]]
+                del stack[len(stack)-n:]
+                stack.append(jnp.broadcast_to(fn(*xs), (self.ng,)))
             elif op >= kn.EXP:
                 x = stack.pop()
-                func = {kn.EXP:jnp.exp, kn.LOG:jnp.log, kn.SQRT:jnp.sqrt, kn.ABS:jnp.abs, kn.SIN:jnp.sin, kn.COS:jnp.cos}[op]
+                func = {kn.EXP:jnp.exp, kn.LOG:jnp.log, kn.SQRT:jnp.sqrt, kn.ABS:jnp.abs, kn.SIN:jnp.sin, kn.COS:jnp.cos, kn.FLOOR:jnp.floor, kn.RINT:jnp.rint, kn.ATAN:jnp.arctan, kn.ERF:jax().scipy.special.erf}[op]
                 stack.append(func(x))
             else:
                 y = stack.pop()

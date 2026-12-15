@@ -190,6 +190,25 @@ class Expr:
     def __pow__(self, other):      return binop('**', self, other)
     def __rpow__(self, other):     return binop('**', other, self)
     def __neg__(self):             return binop('*', -1, self)
+    def __pos__(self):             return self
+    def __abs__(self):             return np.absolute(self)
+    def __mod__(self, other):      return np.remainder(self, other)
+    def __rmod__(self, other):     return np.remainder(other, self)
+    def __floordiv__(self, other): return np.floor_divide(self, other)
+    def __rfloordiv__(self, other):return np.floor_divide(other, self)
+    def __round__(self, ndigits=None): return self.round(ndigits or 0)
+
+    def round(self, decimals=0, out=None):
+        """ The expression rounded to `decimals` places, halves to even, as NumPy and Python round (`np.round(x)` and `round(x)` call this); `out` is not used """
+        return np.rint(self) if not decimals else np.rint(self*10**decimals)/10**decimals
+
+    def __array_function__(self, func, types, args, kwargs):
+        """ NumPy functions that are not ufuncs: np.where() and np.interp() of an expression are expressions; the rest are NumPy's own """
+        if func is np.where and len(args) == 3 and not kwargs:
+            return Func('where', *args)
+        elif func is np.interp and not kwargs and len(args) == 3:
+            return interp(*args)
+        return func._implementation(*args, **kwargs)
     def __and__(self, other):      return NotImplemented if ss.internals.conditions.defers(other) else ss.internals.conditions.Cond('&', self, other) # As a condition, e.g. hiv.on_art & (hiv.on_art.time_in >= ss.months(6))
     def __rand__(self, other):     return NotImplemented if ss.internals.conditions.defers(other) else ss.internals.conditions.Cond('&', other, self)
     def __or__(self, other):       return NotImplemented if ss.internals.conditions.defers(other) else ss.internals.conditions.Cond('|', self, other)
@@ -504,7 +523,7 @@ def transform(obj, fn):
     if isinstance(obj, BinOp):
         return BinOp(obj.op, *new)
     elif isinstance(obj, Func):
-        return Func(obj.name, *new)
+        return Func(obj.name, *new, fn=obj.fn)
     elif isinstance(obj, Prop):
         return Prop(*new)
     out = object.__new__(type(obj)) # A condition, with what else it holds (e.g. the state it stands for)
@@ -613,6 +632,29 @@ def unheld(expr):
     return transform(expr, fn)
 
 
+def interp(x, xp, fp):
+    """ `np.interp(x, xp, fp)` of an expression x: straight lines between the points (xp, fp), and the ends beyond them, as a sum of a ramp for each line (`fp` may be expressions too) """
+    xp = np.asarray(xp, dtype=float)
+    if xp.ndim != 1 or len(xp) != len(fp) or len(xp) < 1 or np.any(np.diff(xp) <= 0):
+        errormsg = f'np.interp() in a rate needs points xp that increase, and a value fp for each, not {len(xp)} points and {len(fp)} values'
+        raise ValueError(errormsg)
+    out = fp[0]
+    for x0, x1, f0, f1 in zip(xp[:-1], xp[1:], fp[:-1], fp[1:]):
+        ramp = np.clip(x, x0, x1)
+        out = out + (f1 - f0)/(x1 - x0)*(ramp - x0 if x0 else ramp)
+    return as_expr(out)
+
+
+jax_funcs = [] # Each function of your own (@ss.jit) in a compartmental program, with how many arguments it takes, by its number there (the argument of kn.CALL)
+
+
+def jax_index(fn, n):
+    """ The number of a function of your own (@ss.jit) in a compartmental program, which the run in JAX looks up in `jax_funcs` """
+    if (fn, n) not in jax_funcs:
+        jax_funcs.append((fn, n))
+    return jax_funcs.index((fn, n))
+
+
 binops = dict(add='+', subtract='-', multiply='*', divide='/', true_divide='/', power='**')
 comparisons = dict(less='<', less_equal='<=', greater='>', greater_equal='>=')
 
@@ -643,19 +685,57 @@ class Func(Expr):
         fmax = lambda x, y: np.maximum(x, y),
         hypot = lambda x, y: np.sqrt(x*x + y*y),
         float_power = lambda x, y: x**y,
+        positive = lambda x: x,
+        ceil = lambda x: -np.floor(-x),
+        trunc = lambda x: np.sign(x)*np.floor(np.absolute(x)),
+        remainder = lambda x, y: x - np.floor(x/y)*y, # The sign of y, as Python's %
+        fmod = lambda x, y: x - np.trunc(x/y)*y, # The sign of x, as C's
+        floor_divide = lambda x, y: np.floor(x/y),
+        cbrt = lambda x: np.sign(x)*np.absolute(x)**(1/3),
+        copysign = lambda x, y: np.absolute(x)*(1 - 2*Func('less', y, 0)),
+        deg2rad = lambda x: x*(np.pi/180),
+        radians = lambda x: x*(np.pi/180),
+        rad2deg = lambda x: x*(180/np.pi),
+        degrees = lambda x: x*(180/np.pi),
+        arcsin = lambda x: 2*np.arctan(x/(1 + np.sqrt((1 - x)*(1 + x)))), # Accurate up to ±1
+        arccos = lambda x: np.pi/2 - np.arcsin(x),
+        arctan2 = lambda y, x: np.arctan(y/x) + np.pi*Func('less', x, 0)*(1 - 2*Func('less', y, 0)),
+        arcsinh = lambda x: np.log(x + np.sqrt(x*x + 1)),
+        arccosh = lambda x: np.log(x + np.sqrt(x*x - 1)),
+        arctanh = lambda x: np.log((1 + x)/(1 - x))/2,
+        logaddexp = lambda x, y: np.maximum(x, y) + np.log(1 + np.exp(-np.absolute(x - y))),
+        logaddexp2 = lambda x, y: np.maximum(x, y) + np.log2(1 + 2**(-np.absolute(x - y))),
+        equal = lambda x, y: Func('greater_equal', x, y)*Func('less_equal', x, y),
+        not_equal = lambda x, y: Func('greater', x, y) + Func('less', x, y),
+        logical_not = lambda x: 1 - np.not_equal(x, 0),
+        logical_and = lambda x, y: np.not_equal(x, 0)*np.not_equal(y, 0),
+        logical_or = lambda x, y: np.maximum(np.not_equal(x, 0), np.not_equal(y, 0)),
+        logical_xor = lambda x, y: np.absolute(np.not_equal(x, 0) - np.not_equal(y, 0)),
+        where = lambda c, x, y: np.not_equal(c, 0)*x + np.equal(c, 0)*y, # Both are worked out, so a value that is inf or nan where it is not chosen gives nan
     )
-    names = dict(exp=1, log=1, sqrt=1, absolute=1, sin=1, cos=1, minimum=2, maximum=2, less=2, less_equal=2, greater=2, greater_equal=2, latch=2) | {k:f.__code__.co_argcount for k,f in lowered.items()} # The functions, and how many arguments each takes (latch(on, off) is 1 from when `on` holds until `off` does, made from a modifier's until=: see ss.solvers.Compartmental.inline_modifiers())
+    native = dict(exp=1, log=1, sqrt=1, absolute=1, sin=1, cos=1, floor=1, rint=1, arctan=1, erf=1, minimum=2, maximum=2, less=2, less_equal=2, greater=2, greater_equal=2, latch=2) # Those every backend has (latch(on, off) is 1 from when `on` holds until `off` does, made from a modifier's until=: see ss.solvers.Compartmental.inline_modifiers())
+    names = native | {k:f.__code__.co_argcount for k,f in lowered.items()} # The functions, and how many arguments each takes
+    scipy = ['expit', 'erf'] # The functions from scipy.special rather than NumPy (expit is lowered, so only erf is worked out by SciPy: see numpy())
 
-    def __init__(self, name, *args):
-        if name not in self.names:
-            errormsg = f'np.{name}() cannot be used in a rate; the functions that can are {sc.strjoin(f"np.{k}()" for k in self.names if k not in ["expit", "latch"])}, np.clip(), and SciPy\'s expit()'
+    def __init__(self, name, *args, fn=None):
+        if fn is None and name not in self.names:
+            errormsg = f'np.{name}() cannot be used in a rate; the functions that can are {sc.strjoin(f"np.{k}()" for k in self.names if k not in self.scipy + ["latch"])}, np.clip(), np.round(), np.interp(), and SciPy\'s expit() and erf(); or write a function of your own with @ss.jit (for an ODE run in JAX)'
             raise TypeError(errormsg)
-        if self.names[name] != len(args):
+        if fn is None and self.names[name] != len(args):
             errormsg = f'np.{name}() takes {self.names[name]} argument{"s" if self.names[name] != 1 else ""} in a rate, not {len(args)}'
             raise TypeError(errormsg)
         self.name = name
         self.args = [as_expr(arg) for arg in args]
+        self.fn = fn # A function of your own (@ss.jit), which only the run in JAX takes
         return
+
+    @staticmethod
+    def numpy(name, xp=np):
+        """ The function of this name in NumPy, or in another NumPy (`xp`, e.g. jax.numpy), for working it out; erf() is SciPy's """
+        if name == 'erf':
+            import scipy.special
+            return scipy.special.erf if xp is np else ss.internals.gradients.jax().scipy.special.erf
+        return getattr(xp, name)
 
     @property
     def leaves(self):
@@ -663,7 +743,7 @@ class Func(Expr):
 
     def lower(self):
         """ The function written with those every backend has (see `lowered`), made once; or itself if it is one of them """
-        if self.name not in self.lowered:
+        if self.fn is not None or self.name not in self.lowered:
             return self
         if '_lower' not in self.__dict__:
             self._lower = self.lowered[self.name](*self.args)
@@ -1237,14 +1317,17 @@ def evaluate(expr, ctx):
     if isinstance(expr, BinOp):
         a, b = evaluate(expr.a, ctx), evaluate(expr.b, ctx)
         return divide(a, b, getattr(ctx, 'xp', np)) if expr.op == '/' else arith[expr.op](a, b)
-    elif isinstance(expr, Func) and expr.name in Func.lowered: # E.g. expit(x), as 1/(1 + exp(-x)), as every backend works it out
+    elif isinstance(expr, Func) and expr.fn is None and expr.name in Func.lowered: # E.g. expit(x), as 1/(1 + exp(-x)), as every backend works it out
         return evaluate(expr.lower(), ctx)
     elif isinstance(expr, Func):
         xp = getattr(ctx, 'xp', np) # A context can give another NumPy, e.g. jax.numpy
         args = [evaluate(arg, ctx) for arg in expr.args]
         if expr.name == 'latch': # Whether it is on: from the engine, which remembers it
             return ctx.latch(expr, *args)
-        return 1.0*getattr(xp, expr.name)(*args) # A comparison is 1 or 0
+        elif expr.fn is not None: # A function of your own (@ss.jit): traced by JAX, or as written for NumPy
+            out = expr.fn(*args) if xp is not np else expr.fn.py_func(*args)
+            return out if xp is not np else np.asarray(out, dtype=float)
+        return 1.0*Func.numpy(expr.name, xp)(*args) # A comparison is 1 or 0
     elif isinstance(expr, (Prop, ss.internals.conditions.Cond)): # A condition is 1 or 0 for each person, as in a rate: its leaves are evaluated as who= evaluates them (see ss.internals.conditions.Selector.leaf())
         return ctx.prop(expr.cond if isinstance(expr, Prop) else expr)
     elif isinstance(expr, par):
@@ -1364,7 +1447,7 @@ def format_expr(expr, values=False, bare=None, mul='*', exact=False, unit=None):
                 e = BinOp(e.op, a, b)
             return join_binop(e, fmt, op=mul if e.op == '*' else e.op)
         elif isinstance(e, Func):
-            if e.name in comparisons:
+            if e.fn is None and e.name in comparisons:
                 return join_binop(e, fmt, a=e.args[0], b=e.args[1])
             return f'{e.name}({", ".join(fmt(arg) for arg in e.args)})'
         elif isinstance(e, par):

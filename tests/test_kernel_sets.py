@@ -17,6 +17,7 @@ import numba as nb
 import pytest
 import numpy as np
 import pandas as pd
+import scipy.special as spec
 import sciris as sc
 import starsim as ss
 import starsim.internals.fitting
@@ -282,6 +283,10 @@ def test_compartmental():
     S, I, R = ss.states('S I R') # The rate of change (ss.solvers.numba.compartmental.deriv()), through the equilibrium a run starts at
     endemic = lambda: ss.Disease(S >> I @ 0.3*I, I >> R @ ss.days(10), births=ss.birth(S, rate=0.002), deaths=ss.death(rate=0.002), init='equilibrium', name='sir')
     same(lambda s: ss.Sim(endemic(), total_pop=2000, unit='day', stop=20, solver='binomial', rand_seed=s, **kw), compiled + ['python'], seeds=[2])
+    x = I.frac # The functions of one value that the kernels have (floor, rint, arctan, erf), and some written with them
+    funcs = lambda: ss.Disease(S >> I @ 0.3*I*(1 + 0.1*(np.floor(10*x) + np.round(10*x) + np.arctan(x) + spec.erf(x) + np.arcsin(x) + (10*x) % 3)), I >> R @ ss.days(10), init_prev=0.01, name='sir')
+    for solver in ['rk4', 'binomial']:
+        same(lambda s: ss.Sim(funcs(), total_pop=2000, unit='day', stop=40, rand_seed=s, **how(solver), **kw), compiled + ['python'], seeds=[2])
     if rust:
         for key in ['commute', 'delay', 'biting']:
             for solver in solvers:
