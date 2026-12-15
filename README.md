@@ -10,7 +10,9 @@ Models are written as close as possible to the equations describing them (e.g. a
 
 Starsim builds on our previous suite of disease-specific models, including [Covasim](https://covasim.org) and [HPVsim](https://hpvsim.org), as well as many other disease modeling frameworks (see below). It is designed to be simple and fast enough to enable rapid or exploratory analyses (from project start to calibrated model and scenario analyses in hours to days), while also being flexible enough to support complex, long-term research projects (such as intrahost immunity, data-driven spatial network transmission, and health economics optimization).
 
-For more information, see the [documentation](https://docs.starsim.org) or the [code](https://github.com/starsimhub/starsim). For Starsim for R, see [r.starsim.org](https://r.starsim.org). To use Starsim with an AI coding agent, see [AI coding agents](https://docs.starsim.org/user_guide/intro_ai.html).
+For more information, see the [documentation](https://docs.starsim.org) or the [code](https://github.com/starsimhub/starsim). For Starsim for R, see [r.starsim.org](https://r.starsim.org).
+
+**Using an AI coding agent?** Run `starsim init ai` in your project to give it Starsim's skills, which match the version installed. Agents without the skills should run `starsim ai show` before writing Starsim code, and look up names with `starsim help <name>`, since each version of Starsim differs from the others. See [AI coding agents](https://docs.starsim.org/user_guide/intro_ai.html).
 
 
 ## Starsim features
@@ -182,7 +184,7 @@ More usage examples are available in the tutorials and user guide.
 
 ## AI integration
 
-Starsim comes with skills for AI coding agents (Claude Code, Codex, and others), which always match the version installed: how to write, check, and run a model, and how to import a model from another framework or upgrade one from Starsim v3. `starsim init ai` links them into your project, and `starsim ai install --global` sets them up for all your projects instead. You can also install them with other standard tools, such as `uvx library-skills`. `starsim ai "how would I model a leaky vaccine?"` asks your agent a question about Starsim (`-i` for an interactive session), and `starsim help RandomNet` looks a name or term up in the docs, without an agent. For anything else, [llms.txt](https://docs.starsim.org/llms.txt) is a map of the docs and the API for agents.
+Starsim comes with skills for AI coding agents (Claude Code, Codex, and others): how to write, check, and run a model, and how to import a model from another framework or upgrade one from Starsim v3. `starsim init ai` links them into your project, and `starsim ai install --global` sets them up for all your projects instead. You can also install them with other standard tools, such as `uvx library-skills`. `starsim ai "how would I model a leaky vaccine?"` asks your agent a question about Starsim (`-i` for an interactive session), and `starsim help RandomNet` looks a name or term up in the docs, without an agent. For anything else, [llms.txt](https://docs.starsim.org/llms.txt) is a map of the docs and the API for agents.
 
 
 ## Contributing
@@ -194,4 +196,4 @@ We welcome contributions of all kinds! Questions or comments can be directed to 
 
 We believe in being transparent about AI use. Each page comes with a little note estimating the human vs. AI contribution; hover to get more info. For this page:
 
-[*Authorship*: 🧠90%, 🤖10%](# "Humans wrote everything, except some of the code examples were AI-generated, which were then human-reviewed")
+[*Authorship*: 🧠90%, 🤖10%](# "Humans wrote everything, except some of the code examples and AI advice were AI-generated, which were then human-reviewed")

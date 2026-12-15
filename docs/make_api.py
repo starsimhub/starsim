@@ -43,6 +43,7 @@ skip_methods = ['disp', 'brief', 'show', 'to_str'] # Display methods, which ever
 description = 'A fast, flexible disease modeling framework, from compartments to agents'
 notes = [
     'Starsim is a framework for modeling the spread of disease, as compartments (deterministic or stochastic, in one place or many) or as agents on dynamic transmission networks, including co-transmission of multiple diseases and the effect of interventions. A sim with `solver="auto"` (the default) runs as compartments if it can, and as agents if it needs them.',
+    'This index is for the version in its title, and each version of Starsim differs from the others: check each name against it before using it. If the version installed (`ss.__version__`) is another, use its own guide and lookup instead: `starsim ai show` prints the guide for AI agents (and lists the skills), and `starsim help <name>` gives a name\'s docs from the installed version.',
     'Everything in the core package is available from the top level: `import starsim as ss`, then e.g. `ss.Sim()`. Do not import submodules directly.',
     'Example and reference modules (e.g. `ssl.Cholera`) are in the library: `import starsim.library as ssl`. They are illustrative rather than validated.',
     'Signatures are as introspected from the current version; summaries are the first paragraph of each docstring.',

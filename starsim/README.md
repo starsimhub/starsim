@@ -1,6 +1,10 @@
 # Starsim
 
-The Starsim package. The files at this level are what a modeler might read; the machinery is in the folders, though the list below includes the few files in `internals/` that a modeler may also want. Everything public is at the top level (`import starsim as ss`), so none of these needs to be imported on its own.
+The Starsim package. To learn to use it, see the docs (https://docs.starsim.org).
+
+**For AI coding agents:** each version of Starsim differs from the others, so work from the guide for the version installed: run `starsim ai show` (which also lists the skills for converting and upgrading models), and look up names with `starsim help <name>`. `starsim init ai` installs the guide as skills. https://docs.starsim.org/llms.txt is a map of the docs and the API, for the latest release.
+
+The files at this level are what a modeler might read; the machinery is in the folders, though the list below includes the few files in `internals/` that a modeler may also want. Everything public is at the top level (`import starsim as ss`), so none of these needs to be imported on its own.
 
 ## Files
 
