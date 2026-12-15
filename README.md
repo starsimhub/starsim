@@ -6,11 +6,11 @@
 
 [Starsim](https://starsim.org) is a fast, flexible disease modeling framework. It supports modeling multiple co-transmitting diseases, including infectious and non-infectious diseases plus other health states (such as pregnancy and birth), and captures their biological and behavioral interactions. It lets users compare intervention strategies, such as vaccines or treatments, across delivery methods like mass campaigns or targeted outreach. It also includes built-in tools for scenario analyses and calibrating models to real-world data.
 
-Models are written as close as possible to the equations describing them (`S >> I @ beta*I`, `I >> R @ ss.days(10)`). Starsim can then run the model as an ODE, a stochastic compartmental model, or as agents on contact networks. Starsim models can include arbitrary code (in Python or R) to execute as well. Models can be imported from and exported to more than a dozen other disease modeling frameworks.
+Models are written as close as possible to the equations describing them (e.g. an SIR model looks like this: `S >> I @ beta*I`, `I >> R @ ss.days(10)`). Starsim can then run the model as an ODE, a stochastic compartmental model, or as agents on contact networks. Starsim models can include arbitrary code (in Python or R) to execute as well. Models can be imported from and exported to more than a dozen other disease modeling frameworks.
 
 Starsim builds on our previous suite of disease-specific models, including [Covasim](https://covasim.org) and [HPVsim](https://hpvsim.org), as well as many other disease modeling frameworks (see below). It is designed to be simple and fast enough to enable rapid or exploratory analyses (from project start to calibrated model and scenario analyses in hours to days), while also being flexible enough to support complex, long-term research projects (such as intrahost immunity, data-driven spatial network transmission, and health economics optimization).
 
-For more information, see the [documentation](https://docs.starsim.org) or the [code](https://github.com/starsimhub/starsim). For Starsim for R, see [r.starsim.org](https://r.starsim.org). For Starsim's AI tools, see [ai.starsim.org](https://ai.starsim.org).
+For more information, see the [documentation](https://docs.starsim.org) or the [code](https://github.com/starsimhub/starsim). For Starsim for R, see [r.starsim.org](https://r.starsim.org). To use Starsim with an AI coding agent, see [AI coding agents](https://docs.starsim.org/user_guide/intro_ai.html).
 
 
 ## Starsim features
@@ -30,7 +30,7 @@ Starsim includes an extensive library of features aimed to support a broad diver
 - **Intercompatibility:** Automated import from more than a dozen other disease modeling frameworks, and export to SBML, odin, and plain Python ([import and export](https://docs.starsim.org/user_guide/library_import.html)); interoperable with other disease modeling tools like [GeoPops](https://github.com/starsimhub/geopops) and [HubVerse](https://hubverse.io/);
 - **AI support:** Extensive set of skills and plugins that help implement Starsim models ([AI integration](#ai-integration)), including no-code chat interfaces for policymakers ([EpiChat](https://github.com/starsimhub/epichat)).
 
-Starsim "stands on the shoulders of giants", and aims to build on the best aspects of other disease modeling frameworks. It is especially indebted to [EpiModel](https://www.epimodel.org/), [MEmilio](https://github.com/SciCompMod/memilio), [SimInf](https://github.com/stewid/SimInf), [summer2](https://github.com/monash-emu/summer2), [camdl](https://github.com/vsbuffalo/camdl), [epidemics](https://epiverse-trace.github.io/epidemics/), and [epydemix](https://github.com/epistorm/epydemix) (see the [full list](https://docs.starsim.org/user_guide/intro_starsim.html)). If there's a feature you think Starsim should support, please [get in touch](mailto:info@starsim.org).
+Starsim "stands on the shoulders of giants", and aims to build on the best aspects of other disease modeling frameworks. It is especially indebted to [EpiModel](https://www.epimodel.org/), [camdl](https://github.com/vsbuffalo/camdl), [MEmilio](https://github.com/SciCompMod/memilio), [SimInf](https://github.com/stewid/SimInf), [summer2](https://github.com/monash-emu/summer2), and [epydemix](https://github.com/epistorm/epydemix) (see the [full list](https://docs.starsim.org/user_guide/intro_starsim.html)). If there's a feature you think Starsim should support, please [get in touch](mailto:info@starsim.org).
 
 
 ## Starsim models

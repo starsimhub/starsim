@@ -133,6 +133,7 @@ website:
             - user_guide/intro_starsim.qmd
             - user_guide/intro_concepts.qmd
             - user_guide/intro_faq.qmd
+            - user_guide/intro_ai.qmd
         - section: "Building models"
           href: user_guide.qmd#building-models
           contents:

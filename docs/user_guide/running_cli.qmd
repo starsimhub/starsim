@@ -19,6 +19,8 @@ Installing Starsim also installs a `starsim` command, for setting up an environm
 | `starsim init ai` | Links the Starsim skills for AI coding agents into this project, as `starsim ai install` does; `--global` installs a short skill for all projects, `--to=claude,agents` chooses the agents, and `--force` replaces a skill of the same name |
 | `starsim init dev` | For a clone of Starsim: also the development dependencies, Rust if it is missing, and both compiled backends (Rust and Numba) |
 | `starsim ai` | Where the skills are installed; `list`, `show` (the guide, or one skill), `install` and `uninstall`, and `off` and `on` (whether other commands suggest the skills) |
+| `starsim ai "<question>"` | Asks an AI coding agent a question about the installed Starsim (`-i` in an interactive session, `--agent=` to choose the agent) |
+| `starsim help <term>` | A name's docstring, from the installed Starsim, with a link to its page; for any other term, the names and pages that mention it (`--offline` for only the installed docstrings) |
 | `starsim convert model.R` | Converts a model to Starsim code (`model.py`), telling the format from the file (or `--from=`); `--to=` another format, `--out=` the file, `--force` to replace it. `starsim convert` lists the formats |
 | `starsim convert laser_model.py --ai` | Has an AI coding agent do the conversion, with Starsim's skills (`--headless` to run it on its own; `--ai=claude` names the agent, by default the one in `STARSIM_AGENT` or the only one installed) |
 | `starsim import model.camdl` | The same as `starsim convert model.camdl --to=starsim`; a second argument gives the format (`starsim import model.json epipack`), and other options go to the importer (`--databook=data.xlsx`) |
@@ -39,6 +41,7 @@ Starsim's global options are in `ss.options`: set one for the session with `ss.o
 
 ## Further reading
 
+- [AI coding agents](intro_ai.qmd): setting up the skills, and asking questions with `starsim ai`
 - [Speed and scale](running_performance.qmd): compiling once, threads, and running on a cluster
 - [Import/export](library_import.qmd): what `starsim convert`, `import`, and `export` do, format by format
 - [Running sims](running_sim.qmd#appendix-every-sim-parameter): the sim parameters, as opposed to the global options
