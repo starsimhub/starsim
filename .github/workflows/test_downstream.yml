@@ -59,7 +59,7 @@ jobs:
           - {model: TBsim,      repo: starsimhub/tbsim,           ref: v4, dir: tbsim,      install: uv pip install -e . -r tests/requirements.txt}
           - {model: FPsim,      repo: starsimhub/fpsim,           ref: v4, dir: fpsim,      install: uv pip install -e . -r tests/requirements.txt}
           - {model: malariasim, repo: starsimhub/starsim-malaria, ref: v4, dir: malariasim, install: 'uv pip install -e ".[dev]" pytest-xdist'}
-          - {model: Covasim,    repo: starsimhub/covasim,         ref: v4, dir: covasim,    install: 'uv pip install -e ".[test]"'}
+          - {model: Covasim,    repo: starsimhub/covasim,         ref: main, dir: covasim,    install: 'uv pip install -e ".[test]"'}
           - {model: MIGHTI,     repo: starsimhub/mighti,          ref: main, dir: mighti,     install: 'uv pip install -e ".[dev]" pytest-xdist git+https://github.com/starsimhub/stisim@main'} # As for HPVsim, get stisim from its main branch rather than the release
           - {model: Typhoidsim, repo: starsimhub/typhoidsim,      ref: v4, dir: typhoidsim, install: uv pip install -e . -r tests/requirements.txt}
           - {model: Rotasim,    repo: starsimhub/rotasim,         ref: v4, dir: rotasim,    install: uv pip install -e . -r tests/requirements.txt}
