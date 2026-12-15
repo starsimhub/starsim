@@ -22,7 +22,8 @@ from .numba.compartmental import no_tables # For a step whose program holds for 
 
 def convert(val, unit, cache=None):
     """ Convert a typed quantity to a plain number in a unit: a duration to units, a rate to per unit; with a `cache` (a dict), each is converted once, unless its number is changed """
-    if cache is not None and isinstance(val, ss.TimePar) and not isinstance(val.value, np.ndarray): # An array is as quick to convert as to compare, and a new one each step (a rate of a function) must not be kept
+    jax_value = isinstance(val, ss.TimePar) and ss.internals.gradients.is_jax(val.value) # While the model is traced (see Engine.xp)
+    if cache is not None and isinstance(val, ss.TimePar) and not isinstance(val.value, np.ndarray) and not jax_value: # An array is as quick to convert as to compare, and a new one each step (a rate of a function) must not be kept
         known = cache.get(id(val))
         if known is None or known[0] is not val or changed(known[1], val.value):
             if len(cache) > 10_000: # Values made as the sim runs (e.g. by a time series) are kept with the others, so are let go of now and then
@@ -33,6 +34,8 @@ def convert(val, unit, cache=None):
     if isinstance(val, ss.TimePar):
         if isinstance(val, ss.prob): # A probability per period becomes the hazard that gives it
             period = 1.0 if val.unit is None else val.unit.to(unit).value # With no unit, the probability is per unit of the sim's time
+            if jax_value:
+                return -ss.internals.gradients.jax().numpy.log1p(-val.value)/period
             with np.errstate(divide='ignore'): # A probability of 1 is an infinite hazard: certain within the step
                 return -np.log1p(-np.asarray(val.value, dtype=float))[()]/period
         if isinstance(val, ss.Rate) and type(val.unit) is ss.internals.time.get_dur_class(unit) and val.unit.value == 1: # Already per unit (e.g. ss.perday() in a sim in days), as val.to(unit).value gives it, without making the objects (a function of the sim gives a new one each step)
@@ -527,6 +530,8 @@ class Effects(sc.prettyobj):
         """ A modified rate, duration, or multiplier that has gone below 0 (e.g. by add=) is 0; the first time, a note says so, and sim.what_modifies() reports it """
         if isinstance(value, dict): # A value for each route, e.g. beta=dict(random=..., sexualnet=[...])
             return {k:[self.clip(x, path) for x in v] if isinstance(v, (list, tuple)) else self.clip(v, path) for k,v in value.items()}
+        if ss.internals.gradients.is_jax(value): # While the model is traced (see Engine.xp): clipped without the note
+            return ss.internals.gradients.jax().numpy.maximum(value, 0)
         if np.any(np.asarray(value) < 0):
             if path not in self.sim.clipped:
                 self.sim.clipped.add(path)
@@ -634,6 +639,7 @@ class Engine(Effects):
         solver (str): the solver it is laid out for, if not the sim's (the ODE, when it is laid out to choose the solver: see `ss.solvers.choose.lay_out()`)
         graph (`ss.internals.graph.Graph`): the part of the module's graph it runs, if not all of it (the counts of an agent run: see `Compartmental._for_counts()`)
     """
+    xp = np # The array namespace the values are worked out in: NumPy, or JAX's while the model is traced as a function of its parameters (see ss.internals.gradients.traced())
     max_map_bytes = 2e9 # The most memory a map between groups may take in a compartmental run (see dim_map())
     group_bytes = 100e6 # The most memory that a module's results may take by group in one run; above it, they are kept every few steps (see ss.solvers.group_rows())
 
@@ -1053,6 +1059,27 @@ class Engine(Effects):
 
     #%% Values
 
+    @property
+    def checking(self):
+        """ Whether the values are known now, so can be checked (and notes about them given): not while the model is traced (see `xp`), when they were checked at the values it was built with """
+        return self.xp is np
+
+    def put(self, arr, idx, val, add=False):
+        """ An array with a value put (or with `add=True`, added) at some index: in place for NumPy, or as a new JAX array while the model is traced (see `xp`) """
+        if self.checking:
+            if add:
+                arr[idx] += val
+            else:
+                arr[idx] = val
+            return arr
+        arr = self.xp.asarray(arr)
+        return arr.at[idx].add(val) if add else arr.at[idx].set(val)
+
+    @staticmethod
+    def traced(val):
+        """ Whether a value is a JAX value being traced (see `xp`), whose size is not known now, so that it can't be checked or branched on """
+        return ss.internals.gradients.is_jax(val)
+
     def value(self, p):
         """ The value of a parameter, as a number in the sim's unit """
         if isinstance(p.raw, ss.internals.expressions.Expr): # E.g. a dwell time given as an expression of attributes: for whoever it is worked out for, so not cached
@@ -1089,6 +1116,8 @@ class Engine(Effects):
             out = 1.0
         elif isinstance(raw, ss.by):
             out = self.by_group(raw)
+        elif not self.checking: # Traced: not kept
+            out = self.convert(raw)
         else:
             fixed = self.fixed.get(key) # A plain value is converted once, and reused for as long as the parameter holds the same object with the same number in it
             number = raw.value if isinstance(raw, ss.TimePar) else None # A typed quantity's number can be changed in place
@@ -1201,25 +1230,26 @@ class Engine(Effects):
         """
         if len(ps) == 1 and ps[0] is None and mults[0] is None: # One way out, as for most states: everyone takes it
             return [1.0]
-        given = sum(p if m is None else np.where(np.asarray(m) == 0, 0.0, p) for p,m in zip(ps, mults) if p is not None) # A branch its modifiers rule out (e.g. one for another level of a move= arrow) does not count
-        if np.any(np.asarray(given) > 1 + 1e-9) or any(np.any(np.asarray(p) < 0) for p in ps if p is not None): # Refused, rather than used as 1 (or as a negative remainder)
+        xp = self.xp
+        given = sum(p if m is None else xp.where(xp.asarray(m) == 0, 0.0, p) for p,m in zip(ps, mults) if p is not None) # A branch its modifiers rule out (e.g. one for another level of a move= arrow) does not count
+        if self.checking and np.any(np.asarray(given) > 1 + 1e-9) or self.checking and any(np.any(np.asarray(p) < 0) for p in ps if p is not None): # Refused, rather than used as 1 (or as a negative remainder)
             names = sc.strjoin([getattr(tr, 'name', tr) for tr,p in zip(trs, ps) if p is not None])
             raise ValueError(f'the branch probabilities of {self.mod.name}.{names} come to as much as {np.max(given):n}, more than 1 (or one is negative); each must be between 0 and 1, and together at most 1')
         rest = 1.0 - given
         ps = [rest if p is None else p for p in ps]
         if all(m is None for m in mults):
             return ps
-        new = [None if m is None else np.maximum(p*m, 0) for p,m in zip(ps, mults)]
+        new = [None if m is None else xp.maximum(p*m, 0) for p,m in zip(ps, mults)]
         taken = sum(p for p in new if p is not None)
         others = sum(p for p,m in zip(ps, mults) if m is None)
-        if np.any(np.asarray(taken) > 1 + 1e-12):
+        if self.checking and np.any(np.asarray(taken) > 1 + 1e-12):
             path = f'{self.mod.name}.{sc.strjoin([getattr(tr, "name", tr) for tr,m in zip(trs, mults) if m is not None])}'
             if path not in self.sim.clipped:
                 self.sim.clipped.add(path)
                 ss.note(f'the modifiers of {path} made the probabilities of the branches come to more than 1, so they were scaled to sum to 1', sim=self.sim)
-        denom = np.where(np.asarray(others) > 0, np.maximum(taken, 1.0), taken) # What the modified ones are divided by
-        left = 1.0 - np.minimum(taken, 1.0)
-        div = lambda a, b: np.divide(a, b, out=np.zeros(np.broadcast(a, b).shape), where=np.asarray(b) > 0)
+        denom = xp.where(xp.asarray(others) > 0, xp.maximum(taken, 1.0), taken) # What the modified ones are divided by
+        left = 1.0 - xp.minimum(taken, 1.0)
+        div = lambda a, b: xp.where(xp.asarray(b) > 0, a/xp.where(xp.asarray(b) > 0, b, 1.0), 0.0)
         out = []
         for p,q in zip(ps, new):
             if q is None:
@@ -1934,17 +1964,19 @@ class Engine(Effects):
             init_prev = init_prev.per_group(self.sim, self.convert)
         elif callable(init_prev): # A function of the sim, giving a fraction (or one for each group)
             init_prev = self.call(init_prev)
-        if init_prev is not None and np.any(init_prev):
+        if init_prev is not None and (self.traced(init_prev) or np.any(init_prev)): # (A traced value may be above 0)
             if graph.seed_n: # A number of people (init_n=10), as a fraction of everyone
                 if np.ndim(init_prev):
                     raise ValueError(f'init_n= of "{self.mod.name}" is one number of people, seeded through the transmission; for the number in each state, give init_n=dict(I=...)')
                 init_prev = init_prev/self.total_pop
             else: # A fraction (1.0 is everyone), so more than 1 (beyond rounding, which is taken as 1) is a mistake
-                if np.ndim(init_prev) and np.any(np.asarray(init_prev) > 1 + 1e-12):
+                if self.traced(init_prev):
+                    pass
+                elif np.ndim(init_prev) and np.any(np.asarray(init_prev) > 1 + 1e-12):
                     raise ValueError(f'init_prev of "{self.mod.name}" gives a fraction of more than 1 for some groups ({np.format_float_positional(np.max(init_prev), trim="-")}); a value for each group is a fraction of the people in it')
                 elif np.ndim(init_prev) == 0 and init_prev > 1 + 1e-12:
                     raise ValueError(f'init_prev of "{self.mod.name}" is a fraction of people (1.0 is everyone), not {np.format_float_positional(init_prev, trim="-")}; for a number of people, use init_n={np.format_float_positional(init_prev, trim="-")}')
-                init_prev = np.minimum(init_prev, 1.0)[()]
+                init_prev = self.xp.minimum(init_prev, 1.0)[()]
             trs = self.seed_transmissions()
             if not trs:
                 errormsg = f'"{self.mod.name}" has no transmission or acquisition to seed init_prev through; use init= on a state instead'
@@ -1961,15 +1993,15 @@ class Engine(Effects):
                 reach = self.seed_reach(trs)
                 for tr,w in zip(trs, reach):
                     for state,p in zip(tr.dest, self.branch_probs(tr)):
-                        fracs[state.name] = fracs[state.name] + init_prev*w*np.asarray(p, dtype=float)
+                        fracs[state.name] = fracs[state.name] + init_prev*w*self.xp.asarray(p, dtype=float)
 
-        for name,val in list(fracs.items()) + list(counts.items()):
+        for name,val in list(fracs.items()) + list(counts.items()) if self.checking else []:
             if not np.all(np.isfinite(val)) or np.any(np.asarray(val) < 0):
                 raise ValueError(f'the initial value of "{name}" in "{self.mod.name}" is {val}; an initial value must be finite and not negative.')
 
         # Whatever is left over goes to the first state, or, if that is given a value, to the one state that is not (see Graph.resolve_rest())
         total = sum(fracs.values())
-        if np.max(total) > 1 + 1e-9:
+        if self.checking and np.max(total) > 1 + 1e-9:
             if np.ndim(total) and any(isinstance(s.init_n, ss.by) for s in graph.people_states): # Numbers by group, which disagree with the split of the stratification
                 groups, g = self.sim.groups, int(np.argmax(total))
                 where = ', '.join(f'{strat.name}={strat.labels[lev]}' for strat,lev in zip(groups.strats, groups.group_levels[g]) if lev >= 0)
@@ -1980,8 +2012,9 @@ class Engine(Effects):
             raise ValueError(errormsg)
         if graph.people_states:
             rest = 1 - total
-            left = np.max(np.abs(rest)) > 1e-9
-            self.rest_empty = not left # Where the rest start does not matter, since there are none (see describe_graph())
+            left = self.checking and np.max(np.abs(rest)) > 1e-9
+            if self.checking:
+                self.rest_empty = not left # Where the rest start does not matter, since there are none (see describe_graph())
             if graph.rest is None and left:
                 first = graph.default_state.name
                 unset = [s.name for s in graph.people_states if not s.given_init]
@@ -1998,7 +2031,8 @@ class Engine(Effects):
         for name,init in by_count.items():
             counts[name] = self.start_count(name, init, fracs, counts, by_count)
         split = self.sim.groups.group_split
-        self.start_fracs = {name:float(np.sum(np.broadcast_to(frac, split.shape)*split)) for name,frac in fracs.items()} if exact else None # Of everyone, for describe_graph()
+        if self.checking:
+            self.start_fracs = {name:float(np.sum(np.broadcast_to(frac, split.shape)*split)) for name,frac in fracs.items()} if exact else None # Of everyone, for describe_graph()
         return fracs, counts
 
     def start_count(self, name, init, fracs, counts, later):
@@ -2006,7 +2040,7 @@ class Engine(Effects):
         def number(state):
             key = state.name
             if key in fracs:
-                return self.total_pop*np.sum(np.broadcast_to(fracs[key], (self.sim.groups.n_groups,))*self.sim.groups.group_split)
+                return self.total_pop*self.xp.sum(self.xp.broadcast_to(fracs[key], (self.sim.groups.n_groups,))*self.sim.groups.group_split)
             if key in counts and key not in later:
                 return counts[key]
             raise ss.CapabilityError(f'init= of "{name}" in "{self.mod.name}" reads "{key}", {"which also starts from the numbers in other states" if key in later else "which is not one of its states"}; give it a number, or a function of the sim')
@@ -2014,10 +2048,13 @@ class Engine(Effects):
         for leaf in init.leaves:
             if isinstance(leaf, ss.internals.expressions.Count):
                 weights = leaf.weights if leaf.weights is not None else [1.0]*len(leaf.states)
-                values[id(leaf)] = float(sum(w*number(state) for w,state in zip(weights, leaf.states)))
+                values[id(leaf)] = sum(w*number(state) for w,state in zip(weights, leaf.states))
             elif isinstance(leaf, ss.internals.expressions.Stock):
-                values[id(leaf)] = float(number(leaf.state))
-        val = float(self.eval(ss.internals.expressions.substitute(init, values)))
+                values[id(leaf)] = number(leaf.state)
+        val = self.eval(ss.internals.expressions.substitute(init, values))
+        if not self.checking: # Traced (see xp)
+            return val
+        val = float(val)
         if not np.isfinite(val) or val < 0:
             raise ValueError(f'the initial value of "{name}" in "{self.mod.name}" is {val}; an initial value must be finite and not negative.')
         return val
@@ -2065,8 +2102,9 @@ class Engine(Effects):
         return [np.divide(r, total, out=np.full(n, 1.0 if i == 0 else 0.0), where=total>0) for i,r in enumerate(reach)] # Nobody it can infect: the first, as before
 
     def can_infect(self, tr, uids=None):
-        """ Whether a transmission can infect the people of each group (with a coefficient above 0 for them) """
-        return np.logical_or.reduce([np.asarray(self.eval(coef), dtype=float) > 0 for coef in tr.terms.values()] or [True])
+        """ Whether a transmission can infect the people of each group (with a coefficient above 0 for them); while traced (see `xp`), a coefficient that is traced is taken as above 0 """
+        vals = [self.eval(coef) for coef in tr.terms.values()]
+        return np.logical_or.reduce([True if self.traced(val) else np.asarray(val, dtype=float) > 0 for val in vals] or [True])
 
     def branch_probs(self, tr, ps=None):
         """ The probability of each destination of a transition (1 if there is only one), from its p= or the expressions given for them """

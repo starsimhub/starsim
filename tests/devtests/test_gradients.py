@@ -210,6 +210,30 @@ def test_several_values():
     return fit
 
 
+@sc.timer()
+def test_delivery_pars():
+    sc.heading('A delivery\'s coverage as an expression of parameters: varied by restart(), compiled by ss.jit(), and differentiated; a function JAX can\'t trace is named')
+    def make(init=10):
+        k, budget = ss.par(0.02, name='k'), ss.par(50.0, bounds=[0, 200], name='budget')
+        S, I, R = ss.states('S I R')
+        sir = ss.Disease(infection=S >> I @ ss.par(0.3, name='beta')*I, recovery=I >> R @ 0.1, init_n=dict(I=init), name='sir')
+        vx = ss.vaccinate(efficacy=0.9, when=20, coverage=0.9*(1 - np.exp(-k*budget)), name='vx')
+        return ss.Sim(sir, interventions=vx, unit='day', stop=120, solver='ode', **kw).init()
+    sim = make()
+    assert sim._compiled_reason() is None # The coverage is fixed for the run, so the kernels take it whole
+    run = ss.jit(sim, pars='budget')
+    peaks = [sim.restart(pars=dict(budget=b)).run().results.sir.I.values.max() for b in [10, 150]]
+    assert peaks[0] > 2*peaks[1]
+    assert np.allclose([run(budget=b).I.max() for b in [10, 150]], peaks, rtol=1e-5)
+    grad = sim.restart(pars=dict(budget=50)).gradient('I', pars='budget')
+    runs = [sim.restart(pars=dict(budget=50 + d)).run().results.sir.I.values.copy() for d in [1e-4, -1e-4]]
+    fd = (runs[0] - runs[1])/2e-4
+    assert np.abs(grad['budget'].sir.I - fd).max() < 1e-5*np.abs(fd).max()
+    with pytest.raises(ss.CapabilityError, match='JAX can'):
+        ss.jit(make(init=lambda sim: 10*float(sim.diseases.sir.pars.beta)), pars='beta')(beta=0.4)
+    return sim
+
+
 if __name__ == '__main__':
     T = sc.timer()
     test_jax_run()
@@ -218,4 +242,5 @@ if __name__ == '__main__':
     test_joint_states()
     test_parallel_pars()
     test_several_values()
+    test_delivery_pars()
     T.toc()

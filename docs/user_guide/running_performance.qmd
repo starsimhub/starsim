@@ -58,7 +58,42 @@ Running the same model many times is fastest with `ss.parallel()`: with `n_runs=
 msim = ss.parallel(ss.Sim(sir, **pars), pars=dict(beta=[0.2, 0.3, 0.4]), n_runs=10) # 30 runs, taken together
 ```
 
-For the same reason, in a loop that runs one sim many times with new parameter values, use `sim.restart(pars=...).run()`, which reuses the built model, rather than `sim.new()`, which builds it again; for scenarios to compare, `sim.new()` is still the way ([which to use](running_sim.qmd#running-again-and-variants)). Fitting does this already.
+For the same reason, in a loop that runs one sim many times with new parameter values, use `sim.restart(pars=...).run()`, which reuses the built model, rather than `sim.new()`, which builds it again; for scenarios to compare, `sim.new()` is still the way ([which to use](running_sim.qmd#running-again-and-variants)). Fitting does this already. If the model starts at its equilibrium, `sim.restart(pars=..., warm_start=True)` solves for each one from the last, which is faster, though in a model with more than one stable equilibrium, it can find a different one.
+
+For an ODE model run thousands of times, one set of values at a time, `ss.jit(sim)` is faster still. It writes the model as a single function in JAX, from the parameters to the results, and compiles it:
+
+```{python}
+run = ss.jit(ss.Sim(ss.SIR(beta=ss.perday(0.2)), solver='ode', verbose=0), results='I')
+print(run.pars) # What it is a function of
+print(run(beta=0.3).I.max()) # One run
+print(run(beta=[0.2, 0.3, 0.4]).I.max(axis=1)) # Several
+```
+
+It takes a few seconds to compile, or up to about ten for a model with dozens of flows. After that, most models run 3 to 7 times faster than with `sim.restart()`, but those with rates that are very fast for the time step can be slower, so compare the two. It takes the same number of RK4 substeps in every step, as many as keep each compartment within about 1e-5 of the exact solution.
+
+If what you need from each run is a few numbers worked out from the results (e.g. targets to fit), give `results=` a function of them, written with `jax.numpy`. It is compiled with the model, so it adds little to each run. It gets the results by module and name, as `sim.results`, and each can be selected by group:
+
+```python
+import jax.numpy as jnp
+adults = ss.jit(sim, results=lambda res: jnp.max(res.tb.I.select(age='15+').values)) # The peak among adults
+```
+
+`run.fn` is the JAX function itself, for use with JAX's own (e.g. `jax.jacfwd`).
+
+**What it covers.** An ODE (`solver='ode'`) of declared diseases, including groups and places, a start at the equilibrium, diseases tracked jointly, values by group (`ss.by`) or in time (`ss.timeseries`, `ss.seasonal`, or a formula of `ss.now`), and modifiers and deliveries fixed for the run. The parameters it is a function of are those whose values are numbers, including a modifier's amount and a delivery's coverage given as `ss.par` (or as an expression of them, e.g. `coverage=0.9*(1 - np.exp(-k*budget))`), and the starting numbers and other values that follow from them can be any function of them, written with arithmetic and `jax.numpy`. The results are the diseases' states, transitions, outcomes, and expressions, not those of analyzers.
+
+**What it doesn't.** Anything that needs Python between one step and the next:
+
+- a stochastic solver, or agents;
+- a module written as code, or with its own step or `transmit()`;
+- a rate that is a function of the sim (write a value that changes in time with `ss.now` instead);
+- a modifier applied each step, a trigger, or a synchronized flow;
+- a branch probability, or movement between places, that changes in time;
+- a capacity, a movement register, or a probability of 1 over a period;
+- a model whose flows change with the parameters (e.g. a rate of 0 at one value, which leaves its flow out);
+- a function of yours that uses a parameter's value in a way JAX can't follow, e.g. `float()`, a NumPy function, or an `if` on it (it is named, with its line, on the first call).
+
+`ss.jit(sim)` raises `ss.CapabilityError` saying which applies, so nothing runs slowly or wrongly without saying so; `ss.solvers.why_not(sim, 'jax')` checks a sim in advance (None if it is covered). These are the same models that have [gradients](calibration_gradients.qmd#what-rules-out-gradients).
 
 ### Age groups
 

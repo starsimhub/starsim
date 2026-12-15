@@ -1491,6 +1491,8 @@ class Selector(sc.prettyobj):
             val = convert(val)
         if isinstance(val, ss.Arr):
             val = val.raw if self.abm else val.raw[:sim.groups.n_groups]
+        if ss.internals.gradients.is_jax(val): # While the model is traced (see ss.solvers.Engine.xp)
+            return val
         if np.ndim(val) == 0:
             return float(val)
         val = np.asarray(val, dtype=float)

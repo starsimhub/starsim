@@ -14,6 +14,7 @@ import starsim as ss
 from .engine import Bunch, CountState, Engine, StockCtx, add_rows, at_starts, by_level, no_tables, is_step_function
 from .deliveries import frac_of
 sps = sc.lazyimport('scipy.sparse') # Imported when first used, since most runs never use it
+spl = sc.lazyimport('scipy.linalg')
 spo = sc.lazyimport('scipy.optimize')
 
 __all__ = ['Compartmental', 'synced_event']
@@ -201,6 +202,9 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         self.whole = None # Why the kernels cannot take the whole run in one call, as far as it is fixed when the sim is initialized (False if nothing stops them): see kernel_reason()
         self.given = None # The output of a run taken elsewhere, for run_all() to use: see ss.internals.gradients
         self.warned_free = False # Whether equilibrium() has warned that the equilibrium is disease-free (see there)
+        self.warm_start = False # See restart()
+        self.warm = None # With sim.restart(warm_start=True), the shares at the last equilibrium, from which the next is solved for (see equilibrium())
+        self.seed_y = None # With init='equilibrium', the compartments it is solved for from, for JAX (see ss.internals.gradients.Equilibrium)
         self.paused = None # The time point a whole run paused at, taken by the kernels up to sim.run(until=), and what it has added up so far: see run_parts() and store_parts()
         self.jax_run = None # The run in JAX, if one has been made: see ss.internals.gradients
         self.joint = next((c for c in sim.joint_states if module.name in c.names), None)
@@ -862,18 +866,22 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         amounts = sc.obj({name:frac*self.total_pop*self.state_split[name] for name,frac in fracs.items()})
         first = self.graph.default_state.name if self.graph.people_states else None
         if first in amounts and len(amounts) > 1: # The first state has the rest of the people in each of its groups (which, for a dimension it does not have, take in every level)
-            others = np.broadcast_to(sum(val for name,val in amounts.items() if name != first), (self.n_groups,))
-            amounts[first] = np.maximum(self.total_pop*self.state_split[first] - np.bincount(self.collapse[first], weights=others, minlength=self.n_groups), 0)
+            xp = self.xp
+            others = xp.broadcast_to(sum(val for name,val in amounts.items() if name != first), (self.n_groups,))
+            placed = np.bincount(self.collapse[first], weights=others, minlength=self.n_groups) if self.checking else xp.bincount(self.collapse[first], weights=others, length=self.n_groups)
+            amounts[first] = xp.maximum(self.total_pop*self.state_split[first] - placed, 0)
         infected = {state.name for tr in self.graph.acquisitions for state in tr.dest} # Where an infection puts people
         for name,amount in amounts.items():
-            self.arrive(name, amount, self.y, before=name in infected)
+            self.y = self.arrive(name, amount, self.y, before=name in infected)
         for name,count in counts.items():
-            self.arrive(name, count*self.state_split[name], self.y, before=name in infected)
+            self.y = self.arrive(name, count*self.state_split[name], self.y, before=name in infected)
         burnin = self.mod.burnin_plan(self) # People part way through at the start (ss.Pregnancy's burnin=)
         if burnin is not None:
             self.backfill_burnin(burnin)
         if self.graph.equilibrium: # Its people split among the compartments as at the model's equilibrium, from where they start
-            self.y = self.equilibrium()
+            self.seed_y = self.y
+            if self.checking: # Traced, it is solved for in JAX instead (see ss.internals.gradients.Equilibrium)
+                self.y = self.equilibrium(warm_start=self.warm_start)
         if self.integer: # People are whole; a count that is not people (a reservoir) need not be. Each state keeps its total, so that one index case spread over many groups is not rounded away
             states = [state.name for state in self.graph.people_states]
             totals = self.round_preserving(np.array([self.y[self.state_comps[name]].sum() for name in states]))
@@ -887,7 +895,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         if self.sim.contact_rates.register is not None and self.joint is None: # The events dated at the start (in joint states, they happen to everyone once the diseases have their people: see ss.solvers.JointStates.init())
             self.check_short(self.kernels().apply_events(self.make_rng(stream=2), self.y, self.init_register(), 0, self.integer))
         self.count_stocks() # The results at the first time point are the start
-        self.n_start = sum(self.y[self.state_comps[s.name]].sum() for s in self.graph.infected if s.people) # The number infected at the start: see note_chance()
+        self.n_start = sum(self.y[np.array(self.state_comps[s.name], dtype=int)].sum() for s in self.graph.infected if s.people) # The number infected at the start: see note_chance()
         self.mod.setattribute('dists', None) # Compartments draw from the engine's own generator, so the module's distributions are never sampled and need not be advanced each step
         return
 
@@ -905,8 +913,9 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         ss.note(sp.note, sim=self.sim)
         return
 
-    def restart(self):
-        """ Go back to the start of the run, with the current values of the parameters and the seed: see `ss.Sim.restart()` """
+    def restart(self, warm_start=False):
+        """ Go back to the start of the run, with the current values of the parameters and the seed (and `warm_start`, for `equilibrium()`): see `ss.Sim.restart()` """
+        self.warm_start = warm_start
         self.steady = self.last_values = self.step_rows = self.res_found = None
         self.rng = self.make_rng()
         self.kernel_rng = self.make_rng(stream=1)
@@ -1131,7 +1140,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         """ An expression's value: from the tape, if it is on it (see `init_tape()`), else worked out here """
         if self.tape is None or self.tape.met is not self.met_counts(): # Made again once the contact matrices are known, which take some counts off it
             self.init_tape()
-        if id(expr) in self.tape.roots and self._routes is None and self._route is None and 'series' not in self.cache: # Not for the values of every step at once (see tables())
+        if id(expr) in self.tape.roots and self._routes is None and self._route is None and 'series' not in self.cache and self.checking: # Not for the values of every step at once (see tables()), nor while traced (see xp)
             return self.tape_values()[id(expr)]
         return ss.internals.expressions.evaluate(expr, self)
 
@@ -1447,7 +1456,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                 left, rest = left - k, rest - w
             y[entry[-1][0]] += left
         else:
-            self.arrive(dst.name, total, y)
+            y = self.arrive(dst.name, total, y)
         return (total, recorded) if syn is not None else total
 
     def move_some(self, srcs, dst, p=None, n=None, where=None, outside=None):
@@ -1470,7 +1479,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             for comp,amount in zip(comps, moved):
                 self.y[comp] -= amount
             if dst is not None:
-                self.arrive(dst.name, moved.sum(axis=0) if srcs else moved, self.y)
+                self.y = self.arrive(dst.name, moved.sum(axis=0) if srcs else moved, self.y)
             return float(moved.sum())
         if not srcs: # People added: born or arriving, placed as declared births and arrivals are
             split = (self.inflow_splits if outside == 'unborn' else self.state_split)[dst.name]
@@ -1478,7 +1487,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             if self.integer: # Whole people, rounded at random
                 k = int(n) + int(self.rng.random() < n - int(n))
                 added = self.rng.multinomial(k, split/split.sum()).astype(float) if split.sum() > 0 else 0*split
-            self.arrive(dst.name, added, self.y)
+            self.y = self.arrive(dst.name, added, self.y)
             self.others_follow(added, added=True)
             return float(added.sum())
         given = None
@@ -1522,7 +1531,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                                      f'     Run with solver="abm".')
         for engine in others:
             if added:
-                engine.arrive(engine.graph.default_state.name, change, engine.y)
+                engine.y = engine.arrive(engine.graph.default_state.name, change, engine.y)
                 continue
             comps = engine.people_comps
             have = np.array([engine.y[c] for c in comps])
@@ -1916,9 +1925,12 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             if tr.name not in dests:
                 dests[tr.name] = self.branch_probs(tr)
             return dests[tr.name]
-        key = [np.asarray(p, dtype=float) for fracs in probs.values() for p in fracs] + [np.asarray(p, dtype=float) for tr in self.graph.transitions.values() if tr.dest is not None and tr._split for p in dest_probs(tr)]
-        key = [(a.shape, a.tobytes()) for a in key] # Compared as bytes, which is much quicker than np.array_equal() for these small arrays
-        if key == self._target_key:
+        if self.checking: # (Always worked out while traced)
+            key = [np.asarray(p, dtype=float) for fracs in probs.values() for p in fracs] + [np.asarray(p, dtype=float) for tr in self.graph.transitions.values() if tr.dest is not None and tr._split for p in dest_probs(tr)]
+            key = [(a.shape, a.tobytes()) for a in key] # Compared as bytes, which is much quicker than np.array_equal() for these small arrays
+        else:
+            key = None
+        if key is not None and key == self._target_key:
             return
         self._target_key = key
         self.entry = sc.obj() # For each state: [(compartment, weight)] and [(transition index, weight, parent)], where a credit's parent is the one it is nested in (its index in the list), or -1
@@ -1930,7 +1942,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             self.flow_targets(flow, dest_probs)
         if self.program and pack:
             weights = [item[1] for flow in self.flows for item in flow.targets + flow.credits]
-            if self._landed or len(weights) != len(self._weights) or not all(np.array_equal(a, b) for a,b in zip(weights, self._weights)):
+            if self._landed or not self.checking or len(weights) != len(self._weights) or not all(np.array_equal(a, b) for a,b in zip(weights, self._weights)):
                 self.pack_targets()
         return
 
@@ -2141,7 +2153,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             born = float(n)*flow @ self.birth_map(tr)
             if self.integer: # Whole children
                 born = self.rng.poisson(born).astype(float)
-            self.arrive(tr.dest[0].name, born, self.y)
+            self.y = self.arrive(tr.dest[0].name, born, self.y)
             for engine,other in self.births_of(tr): # Counted as this module's births, and as the children other modules place (ss.birth(when=) of this transition)
                 engine.add_flow(other.name, born)
         return
@@ -2181,11 +2193,11 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         half = 0.5 if isinstance(self.solver, ss.solvers.ode) else 0.0
         for ind,w in self.entry[name][0]:
             if ind in along:
-                y[ind] += half*amount*w
-                y[along[ind]] += (1 - half)*amount*w
+                y = self.put(y, ind, half*amount*w, add=True)
+                y = self.put(y, along[ind], (1 - half)*amount*w, add=True)
             else:
-                y[ind] += amount*w
-        return
+                y = self.put(y, ind, amount*w, add=True)
+        return y
 
     def flow_base(self, flow):
         """ The rate of a flow before its multipliers: the only part that can depend on the number in each compartment """
@@ -2898,7 +2910,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             rmults = self.route_mults(*self.prog_rtrs[e]) if self.prog_rtrs[e] is not None else [1.0]*len(terms)
             for t,term in enumerate(terms):
                 beta = (1.0 if routes is None else routes[t])*rmults[t]
-                p.contacts[e, t] = term.get('contacts', 1.0)*mults[t]*beta*self.saturation(e, term, beta)
+                self.set_program('contacts', (e, t), term.get('contacts', 1.0)*mults[t]*beta*self.saturation(e, term, beta))
         return
 
     @property
@@ -3024,7 +3036,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
     def target_weights(self):
         """ The fraction of each flow that goes to each of its targets, and that each of its credits counts, by group, as the program holds them (see `pack_targets()`) """
         ng = self.n_groups
-        weights = lambda ws: np.array([np.broadcast_to(w, ng) for w in ws], dtype=float).reshape(len(ws), ng)
+        xp = self.xp
+        weights = lambda ws: xp.array([xp.broadcast_to(w, ng) for w in ws], dtype=float).reshape(len(ws), ng)
         return weights([item[1] for flow in self.flows for item in flow.targets + self.emptied(flow)]), weights([item[1] for flow in self.flows for item in flow.credits])
 
     def time_branches(self):
@@ -3046,6 +3059,10 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         series = dict()
         for par in (self.time_pars if pars is None else pars):
             raw = par.raw
+            if not self.checking: # Traced (see xp): not kept
+                vals = raw.series(self.table_years(raw), self.sim, self.convert)
+                series[id(par)] = self.xp.asarray(vals, dtype=float).reshape(len(vals), -1)
+                continue
             kept = self.series.get(id(par))
             inner = tuple(p.raw for p in (raw.pars if isinstance(raw, ss.internals.parameters.TimeValue) else [])) # The values of any parameters inside it, which can change between runs
             if kept is None or kept[0] is not raw or kept[2] != inner:
@@ -3096,32 +3113,41 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             self.program = self.program._replace(consts=np.zeros((n, self.n_groups)), tgt_par=self.branch_par[0], crd_par=self.branch_par[1])
         return
 
+    def set_program(self, name, idx, val):
+        """ Put a value in a part of the program: in place, or while the model is traced (see `xp`), in a new program with a new JAX array for that part """
+        if self.checking:
+            getattr(self.program, name)[idx] = val
+        else:
+            self.program = self.program._replace(**{name:self.put(getattr(self.program, name), idx, val)})
+        return
+
     def refresh_program(self):
         """ Set the numbers in the program that hold for this step: the rates that do not depend on the compartments, and the values the others use """
         if self.func_exprs and any(self.expr_key(self.call(par.raw, par)) != key for par,out,key in self.func_exprs.values()): # A function now gives another expression
             self.init_program()
         p = self.program
         mean = self.cohort_mean
+        put = self.set_program
         for i,flow in enumerate(self.flows):
             if flow.dynamic:
-                p.mult[i] = mean(self.flow_mult(flow))
+                put('mult', i, mean(self.flow_mult(flow)))
             else:
-                p.fixed[i] = mean(self.flow_base(flow)*self.flow_mult(flow))
+                put('fixed', i, mean(self.flow_base(flow)*self.flow_mult(flow)))
         for i,par in enumerate(self.prog_pars):
-            p.consts[i] = mean(self.prog_value(par))
+            put('consts', i, mean(self.prog_value(par)))
         for i,(state,mask) in enumerate(self.prog_exposures):
-            p.rel_trans[i] = mean(self.exposure_trans(state, mask))
+            put('rel_trans', i, mean(self.exposure_trans(state, mask)))
         if len(p.sh_par) and p.sh_par[0] >= 0: # The movement between places, as it is this step (see ss.solvers.ContactRates.step_movement())
-            p.sh_val[:] = self.sim.contact_rates.frac.data
-        for par,w in [(p.tgt_par, p.tgt_w), (p.crd_par, p.crd_w)]: # Branch fractions that vary in time, as the program holds them now (see branch_rows())
+            put('sh_val', slice(None), self.sim.contact_rates.frac.data)
+        for par,name in [(p.tgt_par, 'tgt_w'), (p.crd_par, 'crd_w')]: # Branch fractions that vary in time, as the program holds them now (see branch_rows())
             if par.size and par.max() >= 0:
                 for t in np.flatnonzero(par >= 0):
-                    p.consts[par[t]] = w[t]
+                    put('consts', par[t], getattr(self.program, name)[t])
         if self.net_mods or any(self.prog_rtrs) or self.saturates:
             self.set_contacts()
         for i,matrix in enumerate(self._mover_rates):
-            p.mov_rate[p.mov_starts[1, i]:p.mov_starts[1, i+1]] = matrix.data
-        return p
+            put('mov_rate', slice(p.mov_starts[1, i], p.mov_starts[1, i+1]), matrix.data)
+        return self.program
 
     @property
     def smooth(self):
@@ -3423,7 +3449,9 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             kn, latch = self.kernels(), self.latch_on.copy()
             yield lambda y: kn.deriv(self.kernel_rng, np.ascontiguousarray(y, dtype=float).reshape(-1, *np.shape(y)[-2:]), latch, p, no_tables, -1).reshape(np.shape(y)) # For one set of compartments, or several
         finally:
-            if saved is not None:
+            if saved is not None and not self.checking: # Traced, the program was replaced, not changed
+                self.program = saved[0]._replace(**dict(zip(fields, saved[1])))
+            elif saved is not None:
                 self.program = saved[0]
                 for f,val in zip(fields, saved[1]):
                     getattr(self.program, f)[...] = val
@@ -3450,7 +3478,51 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         links = sps.coo_array((np.ones(len(rows)), (rows, cols)), shape=(self.n_groups, self.n_groups))
         return sps.csgraph.connected_components(links, directed=True, connection='weak')[1]
 
-    def equilibrium(self, y=None, t=None, max_iter=200):
+    def kept_sizes(self):
+        """ The groups whose sizes are given, as the label of each group: those of every stratification but the strains, which people move between as they are infected """
+        coords = self.sim.groups.group_coords
+        if self.strain is not None:
+            coords = np.delete(coords, self.strain, axis=1)
+        return np.unique(coords, axis=0, return_inverse=True)[1].ravel()
+
+    @staticmethod
+    def growth(J, lead=None, above=0.0, m=8):
+        """
+        The fastest rate at which anything grows in the linear system dx/dt = J*x (the largest real part of the eigenvalues of J), and the direction that grows
+
+        A small matrix is taken whole. For a larger one, whose eigenvalues are most of the cost of finding an equilibrium, it is estimated by
+        Arnoldi's method on the inverse of (above*I - J), from one factorization: good enough to choose a step by, not to say that an equilibrium is stable.
+
+        Args:
+            J (array): the matrix
+            lead (array): a guess at the direction, e.g. the last one
+            above (float): a rate that nothing is expected to grow faster than (above 0)
+            m (int): the number of directions to look in
+        """
+        n = len(J)
+        if n <= 30: # Where taking all of it is about as fast
+            return np.linalg.eigvals(J).real.max(), lead
+        lu = spl.lu_factor(above*np.eye(n) - J, check_finite=False)
+        Q, H = np.zeros((m + 1, n)), np.zeros((m + 1, m))
+        lead = np.ones(n) if lead is None else lead
+        Q[0] = lead/np.linalg.norm(lead)
+        for j in range(m):
+            w = spl.lu_solve(lu, Q[j], check_finite=False)
+            for _ in range(2): # Twice, so that the directions stay at right angles
+                along = Q[:j+1] @ w
+                w -= along @ Q[:j+1]
+                H[:j+1, j] += along
+            H[j+1, j] = np.linalg.norm(w)
+            if H[j+1, j] < 1e-12: # There are no more
+                m = j + 1
+                break
+            Q[j+1] = w/H[j+1, j]
+        vals, vecs = np.linalg.eig(H[:m, :m])
+        rates = (above - 1/np.where(vals == 0, 1e-300, vals)).real
+        k = np.argmax(rates)
+        return rates[k], np.abs((vecs[:, k] @ Q[:m]).real) + 1e-6 # Never quite without any direction
+
+    def equilibrium(self, y=None, t=None, max_iter=200, warm_start=False):
         """
         The compartments at the model's equilibrium, from `y` (default: as they are now), with the values at time `t` (default: the current time point): see `ss.Disease.equilibrium()`, and `init='equilibrium'` in `ss.Disease`
 
@@ -3461,6 +3533,9 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         compartment changing at the same rate (0 in a population of constant size, or the rate it grows at). The size of each
         group is then put back as it started, with its people split among the compartments as at the equilibrium. If the
         equilibrium found is unstable (the disease-free one, where the disease would grow), it is moved off it and solved again.
+
+        With `warm_start`, it is solved for from the last equilibrium found, if any, which takes about a third of the steps; in a model with more
+        than one stable equilibrium, it can then be another than the one the model goes to from `y` (see `ss.Sim.restart()`).
         """
         fix = 'Start it from a burn-in instead: run a sim for long enough, and give the shares at its end as init='
         y0 = self.y.copy() if y is None else np.array(y, dtype=float)
@@ -3483,17 +3558,22 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                 dz = f((U*scale).reshape(-1, *y0.shape)).reshape(U.shape)/scale
                 growth = (dz @ sums)/(U @ sums) # The rate each set's people grow at, so that their total stays as it is
                 return dz - growth[:, lab]*U
-            def jacobian(u, Fu): # By forward differences, all in one call
+            n = y0.size
+            def slopes(u): # F, and its Jacobian by forward differences, all in one call
                 du = 1e-7*np.maximum(np.abs(u), 1e-6)
-                return ((F(u + np.diag(du)) - Fu)/du[:, None]).T
-            u = (y0.ravel()/scale)
-            Fu = F(u[None])[0]
-            J = jacobian(u, Fu)
+                Fs = F(np.vstack([u, u + np.diag(du)]))
+                return Fs[0], ((Fs[1:] - Fs[0])/du[:, None]).T
+            unstable = f'The equilibrium of "{self.mod.name}" is unstable, so the model would not stay there (e.g. it keeps oscillating around it). {fix}'
+            warm = warm_start and self.warm is not None and self.warm.size == n
+            u = self.warm if warm else y0.ravel()/scale
+            Fu, J = slopes(u)
             fastest = max(np.abs(np.diag(J)).max(), 1e-12)
-            h = 0.1/fastest # Implicit Euler steps, from about a tenth of the fastest rate
+            h = (1e8 if warm else 0.1)/fastest # Implicit Euler steps, from about a tenth of the fastest rate (or at once Newton's method, near an equilibrium)
+            lead, growing = None, 0.0
             for attempt in range(3):
-                for it in range(max_iter):
-                    A = np.eye(u.size)/h - J
+                settled = 0 # How many steps in a row nothing has grown: after two, the model is drawn to where it is, so the steps need not follow it there (whether it stays is checked at the end)
+                for it in range(30 if warm else max_iter):
+                    A = np.eye(n)/h - J
                     b = Fu.copy()
                     for m,r in zip(member, rows):
                         A[r] = m.ravel()
@@ -3504,26 +3584,38 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                     v = u + min(frac, 1.0)*du
                     v[v < 1e-15] = 0 # Emptied: less than one person in 1e15
                     done = frac >= 1 and h*fastest >= 1e6 and np.all(np.abs(du) <= 1e-10*np.abs(v) + 1e-14)
-                    h = min(h*10, 1e12/fastest) if frac >= 1 else h/2 # Longer steps while they keep every compartment from emptying
-                    u, Fu = v, F(v[None])[0]
-                    J = jacobian(u, Fu)
-                    growing = np.linalg.eigvals(J).real.max()
-                    if growing > 1e-9*fastest: # Steps short enough to follow a mode that grows (e.g. the infection, away from the disease-free state), which longer ones would damp
-                        h = min(h, 0.5/growing)
+                    h = min(h*(1000 if settled >= 2 else 10), 1e12/fastest) if frac >= 1 else h/2 # Longer steps while they keep every compartment from emptying
+                    u = v
+                    Fu, J = slopes(u)
                     if done:
                         break
+                    if settled < 2:
+                        growing, lead = self.growth(J, lead, above=max(2*growing, 0.02*fastest))
+                        if growing > (1e-9 if n <= 30 else 1e-7)*fastest: # Steps short enough to follow a mode that grows (e.g. the infection, away from the disease-free state), which longer ones would damp
+                            h = min(h, 0.5/growing)
+                            settled = 0
+                        else:
+                            growing = 0.0
+                            settled += 1
                 else:
+                    if warm: # Too far from the last one
+                        self.warm = None
+                        return self.equilibrium(y0, t, max_iter, warm_start)
+                    if np.abs(Fu).max() <= 1e-12*fastest: # It is at one, with steps held short since something still grows
+                        raise RuntimeError(unstable)
                     raise RuntimeError(f'The equilibrium of "{self.mod.name}" was not found in {max_iter} steps (the rate of change is still {np.abs(Fu).max():.2g} of its people per unit of time). {fix}')
-                vals, vecs = np.linalg.eig(J)
-                k = np.argmax(vals.real)
-                if vals[k].real <= 1e-6*fastest: # Stable
+                vals = np.linalg.eigvals(J)
+                if vals.real.max() <= 1e-6*fastest: # Stable
                     break
-                away = np.abs(vecs[:, k].real) # Unstable (e.g. disease-free, where the disease would grow): off it, the way it is unstable, and again
+                vals, vecs = np.linalg.eig(J)
+                away = np.abs(vecs[:, np.argmax(vals.real)].real) # Unstable (e.g. disease-free, where the disease would grow): off it, the way it is unstable, and again
                 u = u + 1e-3*away/away.max()
-                Fu, h = F(u[None])[0], 0.1/fastest
-                J = jacobian(u, Fu)
+                h = 0.1/fastest
+                Fu, J = slopes(u)
             else:
-                raise RuntimeError(f'The equilibrium of "{self.mod.name}" that was found is unstable, so the model would not stay there. {fix}')
+                raise RuntimeError(unstable)
+        if warm_start:
+            self.warm = u
         y = (u*scale).reshape(y0.shape)
         infected = [i for s in self.graph.infected if s.people for i in self.state_comps[s.name]]
         if infected and y0[infected].any() and not y[infected].any(): # Seeded, but nobody infected at the equilibrium: said once for the sim (a fit's restarts often find it), then as a note
@@ -3533,8 +3625,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             else:
                 ss.warn(msg + ' (said once for this sim)')
                 self.warned_free = True
-        have = y[people].sum(axis=0)
-        want = y0[people].sum(axis=0)
+        kept = self.kept_sizes()
+        have, want = [np.bincount(kept, weights=vals[people].sum(axis=0))[kept] for vals in [y, y0]]
         if np.any((have <= 0) & (want > 0)):
             raise RuntimeError(f'At the equilibrium of "{self.mod.name}", some of its groups have nobody in them, though they start with people. {fix}')
         apart = np.abs(have - want)/sizes[labels]
@@ -3547,14 +3639,14 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
     #%% A whole run in the kernels
 
     def certain(self):
-        """ The name of a transition with an infinite rate (a probability of 1 over the period) at the start, which the kernels take as everyone moving at once (see `ss.solvers.numba.compartmental.certain()`), and which JAX and the exact solver by place do not; or None """
-        for flow in self.flows:
+        """ The name of a transition with an infinite rate (a probability of 1 over the period) at the start, which the kernels take as everyone moving at once (see `ss.solvers.numba.compartmental.certain()`), and which JAX and the exact solver by place do not; or None (and None while traced, when it was checked at the values it was built with: see `xp`) """
+        for flow in self.flows if self.checking else []:
             if flow.kind != 'conveyor' and (not flow.dynamic or flow.src is None) and np.isinf(np.asarray(self.flow_base(flow)*self.flow_mult(flow), dtype=float)).any():
                 name = flow.tr.name if flow.tr is not None else 'a transition'
                 if flow.src is None: # Nobody to move: a rate of arrivals
                     raise ValueError(f'"{name}" of "{self.mod.name}" brings people in at a probability of 1 over a period, an infinite rate, which in compartments is an infinite number of arrivals. Give it as a rate (e.g. ss.peryear(0.05)), or run as agents (solver="abm")')
                 return name
-        if any(np.isinf(self.prog_value(par)).any() for par in self.prog_pars):
+        if self.checking and any(np.isinf(self.prog_value(par)).any() for par in self.prog_pars):
             return 'a parameter'
         return None
 
@@ -3606,7 +3698,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         stop = npts if stop is None else stop
         self.cache.clear()
         mods = [m for key,ms in sim.modifiers.items() if key[0] == mod.name for m in ms if not getattr(m, 'constant', False)] # Modifiers that depend on more than the parameters
-        values = [*self.par_values(), self.mod_values(), npts] if whole and all(getattr(m, 'tabulated', False) for m in mods) else None
+        values = [*self.par_values(), self.mod_values(), npts] if whole and self.checking and all(getattr(m, 'tabulated', False) for m in mods) else None # (Not kept while traced)
         if values is not None and self.kept_tables is not None and self.kept_tables[0] == values: # The same as for the last run
             self.cache.update(self.kept_tables[2])
             return list(self.kept_tables[1])
@@ -3619,7 +3711,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             grouped.append(any(np.shape(val)[-1] > 1 for val in vals if np.ndim(val))) # A series is steps by groups
             vals = [val[start:stop] if np.ndim(val) == 2 and len(val) > 1 else val for val in vals] # The steps asked for
             shape = (stop - start if steps else 1, self.n_groups)
-            return np.array([np.broadcast_to(val, shape) for val in vals], dtype=float).reshape(len(vals), *shape).swapaxes(0, 1)
+            xp = self.xp
+            return xp.array([xp.broadcast_to(val, shape) for val in vals], dtype=float).reshape(len(vals), *shape).swapaxes(0, 1)
 
         def all_tables():
             """ Every table, with the values that vary in time as series over the steps, and the modifiers as they are on the current step """
@@ -3634,14 +3727,11 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             tables = all_tables()
         elif changing is not None: # Modifiers that switch on and off at known steps: the tables of each span between them, with them as they are in it
             bounds = sorted({start, stop} | {ti for ti in changing if start < ti < stop})
-            tables = None
+            spans = []
             for a,b in zip(bounds[:-1], bounds[1:]):
                 sim.t.ti = mod.t.ti = min(a, npts - 1) # The step from a, which is step a (see ss.internals.loop.Loop)
-                span = all_tables()
-                if tables is None:
-                    tables = [np.empty((stop - start, *t.shape[1:])) for t in span]
-                for out,t in zip(tables, span):
-                    out[a-start:b-start] = t[a-start:b-start] if len(t) > 1 else t[0]
+                spans.append([t[a-start:b-start] if len(t) > 1 else self.xp.broadcast_to(t[0], (b - a, *t.shape[1:])) for t in all_tables()])
+            tables = [self.xp.concatenate(parts) for parts in zip(*spans)]
             grouped = [True]*4
         else: # Modifiers that could change at any step: work out every part of the program at each step (and stage), with them applied
             if ss.options.require_compiled:
@@ -3653,7 +3743,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                 self.cache.clear()
                 rows.append(self.step_values())
             shape = (self.n_groups,)
-            tables = [np.array([[np.broadcast_to(val, shape) for val in row[k]] for row in rows], dtype=float).reshape(len(rows), len(rows[0][k]), self.n_groups) for k in range(4)]
+            xp = self.xp
+            tables = [xp.array([[xp.broadcast_to(val, shape) for val in row[k]] for row in rows], dtype=float).reshape(len(rows), len(rows[0][k]), self.n_groups) for k in range(4)]
             grouped = [True]*4
         sim.t.ti = mod.t.ti = 0
         self.year = None
@@ -3663,9 +3754,11 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             self.cache[key] = vals[:, 0] if vals.shape[1] == 1 else vals
             self.cache['series'] = True
         if self.branch_vals is not None and self.branch_vals.shape[1]: # Branch fractions that vary in time, as rows of consts (see init_branches())
-            consts = tables[2] if len(tables[2]) > 1 else np.repeat(tables[2], stop - start, axis=0)
-            tables[2] = np.concatenate([consts, self.branch_vals[start:stop]], axis=1)
-        tables = [np.ascontiguousarray(table) for table in tables]
+            xp = self.xp
+            consts = tables[2] if len(tables[2]) > 1 else xp.repeat(tables[2], stop - start, axis=0)
+            tables[2] = xp.concatenate([consts, self.branch_vals[start:stop]], axis=1)
+        if self.checking:
+            tables = [np.ascontiguousarray(table) for table in tables]
         if values is not None:
             self.kept_tables = (values, tables, dict(self.cache))
         return list(tables)
@@ -3754,7 +3847,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             self.update_targets()
         self._mover_rates = self.mover_rates()
         for i,matrix in enumerate(self._mover_rates):
-            self.program.mov_rate[self.program.mov_starts[1, i]:self.program.mov_starts[1, i+1]] = matrix.data
+            self.set_program('mov_rate', slice(self.program.mov_starts[1, i], self.program.mov_starts[1, i+1]), matrix.data)
         solver = solver_code(sim)
         if self.register is None:
             self.init_register()
@@ -3810,7 +3903,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             due[k], to[k], rest[k], take[k], miss[k], land[k], cap[k], credit[k] = due_k, to_k, rest_k, take_k, miss_k, land_k, cap_k, credit_k
             for s,name in enumerate(self.selector.states):
                 for comp in self.state_comps[name]:
-                    sel[k, comp], cov[k, comp] = sel_k[s], cov_k[s]
+                    sel[k, comp] = sel_k[s]
+                    cov = self.put(cov, (k, comp), cov_k[s])
         self.shifts, self.shift_of = ss.solvers.numba.compartmental.Shifts(due=due, sel=sel, cov=cov, to=to, rest=rest, take=take, miss=miss, land=land, cap=cap, credit=credit), shift_of
         self.n_pre = S + A
         self.shift_rows = [slice(S + A + a, S + A + b) for a,b in bounds]
@@ -4403,8 +4497,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             self.state_matrix = np.zeros((len(self.graph.states), self.n_comps))
             for i,name in enumerate(self.graph.states):
                 self.state_matrix[i, self.state_comps[name]] = 1
-        counts = self.state_matrix @ self.y
-        self.stocks.update(zip(self.graph.states, counts.sum(axis=1).tolist()))
+        counts = self.state_matrix @ (self.y if self.checking else self.xp.asarray(self.y))
+        self.stocks.update(zip(self.graph.states, counts.sum(axis=1).tolist() if self.checking else list(counts.sum(axis=1))))
         if self.n_groups > 1:
             self.stock_groups.update(zip(self.graph.states, counts))
         return

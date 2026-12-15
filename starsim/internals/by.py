@@ -450,16 +450,23 @@ class by:
         each position, or None where no one needs it), the mean over the positions; otherwise 0 (a table) or NaN
         """
         if self.table is None:
-            out = np.ones([n + 1 for n in sizes])
+            out = 1.0
             for i,(dim,n) in enumerate(zip(self.dims, sizes)):
                 vals = self.given[dim]
                 vals = list(vals.values()) if isinstance(vals, dict) else list(vals) if isinstance(vals, (list, tuple)) else [vals]*n if np.ndim(vals) == 0 else list(sc.toarray(vals))
                 w = None if weights is None else weights[i]
-                vals = np.array([convert(v) for v in vals] + [np.nan], dtype=float)
-                if self.rest is not None: # A level left out of a starting value, and people with no value
-                    vals[-1] = self.rest
-                elif w is not None:
-                    vals[-1] = np.average(vals[:-1], weights=w)
+                vals = [convert(v) for v in vals]
+                if any(ss.internals.gradients.is_jax(v) for v in vals): # While the model is traced as a function of them (see ss.solvers.Engine.xp)
+                    jnp = ss.internals.gradients.jax().numpy
+                    vals = jnp.array(vals, dtype=float)
+                    last = self.rest if self.rest is not None else jnp.average(vals, weights=w) if w is not None else jnp.nan
+                    vals = jnp.append(vals, last)
+                else:
+                    vals = np.array(vals + [np.nan], dtype=float)
+                    if self.rest is not None: # A level left out of a starting value, and people with no value
+                        vals[-1] = self.rest
+                    elif w is not None:
+                        vals[-1] = np.average(vals[:-1], weights=w)
                 if len(sizes) == 1:
                     return vals
                 shape = [1]*len(sizes)

@@ -379,6 +379,19 @@ class par(Nameable, Expr):
         if (cache := getattr(getattr(module, 'engine', None), 'cache', None)) is not None: # Values worked out from the old one, read again
             cache.clear()
 
+    def in_own_unit(self, value):
+        """
+        A value for a sim that is already built (see `ss.Sim.restart()`), with a bare number in the unit of the value the model was built with, as
+        a new sim takes it (see `ss.solvers.build.bare_units()`), rather than the sim's, in which code sets it; whatever units earlier restarts gave
+        """
+        if 'own_unit' not in self.__dict__:
+            old = self.raw
+            if isinstance(old, ss.Dist):
+                old = next(iter(old.pars.values()), None)
+                old = old if isinstance(old, ss.Duration) else None
+            self.__dict__['own_unit'] = type(old) if isinstance(old, ss.TimePar) else None
+        return self.own_unit(value) if self.own_unit is not None and sc.isnumber(value) else value
+
     @property
     def raw(self):
         """ The current value (the module holds this parameter itself, so a value set there is this one) """

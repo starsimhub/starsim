@@ -2137,7 +2137,12 @@ def with_element(raw, i, val, whole=None):
         else:
             whole = np.array(raw, dtype=float)
     if isinstance(whole, ss.timeseries):
+        if ss.internals.gradients.is_jax(val): # While the model is traced: the values as a list, which can hold it
+            whole.values = list(whole.values)
         whole.values[i] = val
+    elif ss.internals.gradients.is_jax(val) or ss.internals.gradients.is_jax(whole): # While the model is traced (see ss.internals.gradients.tracing())
+        jnp = ss.internals.gradients.jax().numpy
+        whole = jnp.asarray(whole).ravel().at[i].set(val).reshape(np.shape(whole))
     else:
         whole.flat[i] = val
     return whole
@@ -2145,7 +2150,7 @@ def with_element(raw, i, val, whole=None):
 
 def typed(val, cls):
     """ A value as a number, or as the type of a typed parameter (see `start_values()`) """
-    return cls(val) if cls is not None else float(val)
+    return cls(val) if cls is not None else val if ss.internals.gradients.is_jax(val) else float(val)
 
 
 def to_pars(names, fitted, x, types, elements=None, external=None, levels=None):

@@ -317,7 +317,7 @@ Every kind of value that a fit can take as a parameter, and how it is named in `
 | A parameter of a module written as code | `ssl.HIV(beta=ss.par(0.01, bounds=[0.001, 0.1]))` | `beta`, or `hiv.beta` if the name is taken |
 | A value in a dict parameter | `cin_fn=dict(k=ss.par(0.3, bounds=[0.1, 0.5]))` | `cin_fn.k` |
 | A modifier's amount | `ss.modify(hiv.rel_sus, multiply=ss.par(2.7, bounds=[1, 4]))` | `multiply`, or its name as a parameter of a declared disease |
-| A parameter of a network, intervention, or other module | `ss.vaccinate(coverage=ss.par(0.5, bounds=[0.2, 0.9]))` | Its name, e.g. `coverage`, with its module's name if needed |
+| A parameter of a network, intervention, or other module | `ss.vaccinate(coverage=ss.par(0.5, bounds=[0.2, 0.9]))`, or a coverage that is an expression of parameters, `coverage=0.9*(1 - np.exp(-k*budget))` | Its name, e.g. `coverage` or `budget`, with its module's name if needed (a delivery's, its disease's) |
 | A keyword argument of a function given as a module | `def set_trans(sim, rel_trans=ss.par(...))` | `rel_trans` |
 | A likelihood's own parameter | `ss.nbinom(n=ss.par(5, bounds=[1, 100], name='dispersion'))` | `dispersion` (fitted only by a fit that uses the likelihood) |
 | A sim parameter | `ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000]))`, fitted with a new sim for each value | `n_agents` |

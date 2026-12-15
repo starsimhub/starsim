@@ -172,6 +172,9 @@ def set_par_values(sim):
             for mod in mods:
                 mod.pars.update({name:val})
             continue
+        p = mods[0].graph.pars.get(name) if getattr(mods[0], 'graph', None) is not None else None
+        if p is not None and ss.internals.expressions.has_values(sim): # A restart
+            val = p.in_own_unit(val)
         attrs = getattr(mods[0], '_par_attrs', {}).get(name) if name not in mods[0].pars else None
         if attrs is None:
             mods[0].pars.update({name:val})
@@ -601,11 +604,20 @@ def add_who_modifiers(sim):
 
 
 def adopt_modifier_pars(sim):
-    """ A parameter used only by a modifier (its amount, e.g. ss.par(0.6, bounds=[0.1, 1])) belongs to the module it modifies, so it can be set by name and fitted """
+    """
+    A parameter used only by a modifier (its amount, e.g. ss.par(0.6, bounds=[0.1, 1])) belongs to the module it modifies, and one used only by a
+    delivery (its coverage, or a parameter in an expression for it) to the disease it names (or the first), so it can be set by name and fitted
+    """
     for m in list(sim.pars.interventions.values()) + list(sim.pars.connectors.values()):
         if isinstance(m, ss.modify) and isinstance(m.amount, ss.par):
-            p = m.amount
-            target = next((mod for mod in sim.declared if mod.name == ss.internals.conditions.modname(m.target_module)), None)
+            pars, name = [m.amount], ss.internals.conditions.modname(m.target_module)
+        elif isinstance(m, ss.Event) and isinstance(cov := getattr(m, 'coverage', None), ss.internals.expressions.Expr) and sim.declared:
+            pars = [cov] if isinstance(cov, ss.par) else [leaf for leaf in cov.leaves if isinstance(leaf, ss.par) and leaf.name]
+            name = m._disease if isinstance(m._disease, str) else getattr(m._disease, 'name', None) or sim.declared[0].name
+        else:
+            continue
+        target = next((mod for mod in sim.declared if mod.name == name), None)
+        for p in pars:
             p.name = p.name or m.name
             if target is not None and p.name not in target.graph.pars:
                 target.graph.pars[p.name] = p

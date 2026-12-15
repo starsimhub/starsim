@@ -610,6 +610,20 @@ def test_equilibrium():
         warnings.simplefilter('error')
         sim.restart() # Solved again
     assert any('disease-free' in note for note in sim.notes)
+
+    strains = ss.Sim(measles(beta=0.35, init='equilibrium', init_prev=1e-3, strains=ss.Strains(['a', 'b'], rel_trans=[1, 1.2], fractions=[0.5, 0.5])), total_pop=1e6, stop=ss.days(5), verbose=0).run()
+    S = strains.results.measles.S.values
+    assert np.allclose(S, S[0], rtol=1e-9) # The strains' shares are the equilibrium's, not those at the start
+
+    S, I, R = ss.states('S I R')
+    beta = ss.par(ss.perday(0.3), name='beta')
+    waning = ss.Disease(S >> I @ beta*I, I >> R @ ss.days(10), R >> S @ ss.days(100), init='equilibrium', init_prev=0.01, name='sirs')
+    sim = ss.Sim(waning, total_pop=1e6, stop=ss.days(10), verbose=0).init()
+    for beta in [0.2, 0.5, 0.05, 0.3]: # From the last equilibrium, across the threshold
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            warm, cold = [sim.restart(pars=dict(beta=ss.perday(beta)), warm_start=w).diseases.sirs.y for w in [True, False]]
+        assert np.allclose(warm, cold, rtol=1e-7, atol=1e-3)
     return
 
 
