@@ -15,6 +15,7 @@ Each page of the user guide covers one topic in full, to read through or to look
 - [What is Starsim?](user_guide/intro_starsim.qmd): what it is for, when to use it instead of code of your own, and models built with it
 - [Conceptual overview](user_guide/intro_concepts.qmd): how the parts of a model fit together
 - [FAQ](user_guide/intro_faq.qmd): short answers, with links
+- [AI coding agents](user_guide/intro_ai.qmd): Starsim's skills for Claude Code, Codex, and other agents, and how to get the most out of them
 
 ## Building models
 

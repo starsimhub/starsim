@@ -669,7 +669,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         if self.counter is not None:
             self.counter.update_targets()
             for name,count in counts.items():
-                self.counter.arrive(name, count*self.state_split[name], self.counter.y)
+                self.counter.y = self.counter.arrive(name, count*self.state_split[name], self.counter.y)
         if fracs and self.sim.pars.branching:
             self.init_branching(fracs)
         elif fracs:

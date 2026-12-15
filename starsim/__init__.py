@@ -1,7 +1,12 @@
 """
-Import all Starsim modules
+Starsim: a fast, flexible disease modeling framework, from compartments to agents (https://docs.starsim.org)
 
-The order matters: each group builds on the ones before it, and within a group,
+For AI coding agents: each version of Starsim differs from the others, so work from the guide for the version installed
+("starsim ai show", which also lists the skills), and look up names with "starsim help <name>" (or help(ss.Sim)).
+"starsim init ai" installs the guide as skills. https://docs.starsim.org/llms.txt is a map of the docs and the API, for
+the latest release.
+
+How this file works: it imports all Starsim modules. The order matters: each group builds on the ones before it, and within a group,
 later modules use earlier ones as they are imported.
 
 The public names are imported by name, so that this file is the list of what `ss.X` is. Each module's
@@ -133,7 +138,7 @@ def __getattr__(name):
     """ A module of Starsim 3's top level that is internal now says where it is; any other name of Starsim 3's says what replaces it """
     if name in ['debugtools', 'arrays', 'time', 'timeline', 'parameters', 'modules', 'loop']:
         raise AttributeError(f'module "starsim" has no attribute "{name}": it is internal, ss.internals.{name}')
-    hint = '' if name.startswith('__') else internals.v3_deprecations.hint(names=name)
+    hint = '' if name.startswith('__') else internals.v3_deprecations.hint(names=name) or '; look up names with "starsim help <term>"'
     raise AttributeError(f'module "starsim" has no attribute "{name}"{hint}')
 
 # The backend: Rust if it has been built (or asked for by STARSIM_BACKEND), else Numba (see ss.options.backend)
@@ -141,6 +146,11 @@ options.set(backend=options.backend)
 
 # Say if Starsim has not been compiled yet
 solvers.backends.compiling.note_uncompiled()
+
+# Tell an AI coding agent without Starsim's skills where to read about this version
+from starsim_cli.ai import note_agent as _note_agent
+_note_agent(__version__)
+del _note_agent
 
 # Don't keep these in the module
 del sc

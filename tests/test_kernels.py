@@ -240,6 +240,41 @@ def test_compiled_step():
 
 @pytest.mark.numba # Compiles Numba's draws, so CI runs it only in the jobs for Numba (see pytest.ini)
 @sc.timer()
+def test_jit_sim():
+    sc.heading('ss.jit() of a sim gives the results of sim.restart().run(), from its equilibrium, for one set of parameters or several, and a function of them by group')
+    pytest.importorskip('jax')
+    S, I, R = ss.states('S I R')
+    beta = ss.par(ss.perday(0.4), name='beta', bounds=[0.2, 0.8])
+    p_death = ss.par(0.0, name='p_death')
+    dis = ss.Disease(infection=S >> I @ beta*I, recovery=ss.Transition(I, {R: None, ss.dead: p_death}, dur=ss.days(8)), births=ss.birth(S, rate=ss.peryear(0.2)),
+                     deaths=ss.death(rate=ss.peryear(0.2)), init='equilibrium', init_prev=1e-3, name='sir')
+    dis.stratify(age={0:0.3, 15:0.7}, ageing=ss.transfer(dict(age=('0-14', '15+')), rate=ss.peryear(ss.timeseries([0, 50], [0.4, 4])))) # At a rate that changes in time
+    sim = ss.Sim(dis, total_pop=1e6, stop=ss.days(50), aging=False, verbose=0).init()
+    run = ss.jit(sim)
+    betas = np.array([0.3, 0.6])
+    many = run(beta=betas, p_death=0.1)
+    for i,b in enumerate(betas):
+        res = sim.restart(pars=dict(beta=ss.perday(b), p_death=0.1)).run().results.sir
+        one = run(beta=ss.perweek(7*b), p_death=0.1) # With units of its own
+        for key in ['S', 'I', 'infection', 'recovery.dead']:
+            assert np.allclose(one[key], res[key].values, rtol=1e-5, atol=1e-3)
+            assert np.allclose(many[key][i], one[key], rtol=1e-9)
+    only = ss.jit(sim, pars='beta', results='I')
+    assert list(only()) == ['I']
+    jax = ss.internals.gradients.jax()
+    with jax.enable_x64(True): # As a function within JAX, its derivative is that of the sim's own runs
+        slope = jax.jacfwd(lambda x: only.fn(x)['I'][-1])(np.array([0.4]))[0]
+    up, down = [sim.restart(pars=dict(beta=ss.perday(b))).run().results.sir.I.values[-1] for b in [0.401, 0.399]]
+    assert np.isclose(slope, (up - down)/0.002, rtol=1e-3)
+    adults = ss.jit(sim, pars='beta', results=lambda res: res.sir.I.select(age='15+').values[-1]/res.sir.I.values[-1]) # A function of the results, compiled with the run
+    res = sim.restart().run().results.sir.I
+    assert np.isclose(adults(), res.select(age='15+').values[-1]/res.values[-1], rtol=1e-5)
+    with pytest.raises(ValueError, match='function of'):
+        run(gamma=2)
+    return
+
+
+@sc.timer()
 def test_exact_draws():
     sc.heading('Testing the exact draws: exp, log, log1p, expm1, and the inverse normal CDF; the counter-based uniforms; and the inverse CDFs of ss.Dist against SciPy')
     rng = np.random.default_rng(1)
@@ -283,6 +318,7 @@ if __name__ == '__main__':
     test_module_beside_kernels()
     test_threads()
     test_jit()
+    test_jit_sim()
     test_compiled_step()
     test_exact_draws()
     T.toc()

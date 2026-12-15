@@ -288,7 +288,7 @@ class Module(Base):
             valid = list(class_pars) + module_args + ss.Timeline.time_args
             how = '' if class_pars else '; parameters defined in __init__() are given to update_pars(), after define_pars()' # The usual slip without parameters in the class body: super().__init__(**kwargs)
             errormsg = (f'{type(self).__name__}() got {"an unexpected keyword" if len(unknown) == 1 else "unexpected keywords"} {sc.strjoin(f"{key}=" for key in unknown)}{ss.internals.expressions.did_you_mean(unknown[0], list(class_pars))}\n'
-                        f'     Valid keywords are {sc.strjoin(valid)}{how} (see the migrate-starsim3 skill for keywords that have changed)')
+                        f'     Valid keywords are {sc.strjoin(valid)}{how} ("starsim help {type(self).__name__}" describes them; the migrate-starsim3 skill lists keywords that have changed)')
             raise TypeError(errormsg)
         self.t = ss.Timeline(**kwargs, name=self.name, init=False) # Initialized in init_pre(), so the sim's dt is used if not supplied
 
@@ -703,7 +703,7 @@ class Module(Base):
         if len(remaining):
             remaining = sorted(remaining)
             valid = list(self.pars.keys()) + module_args + ss.Timeline.time_args
-            errormsg = f'{len(remaining)} unrecognized argument{"s" if len(remaining) > 1 else ""} for {self.name}: {sc.strjoin(remaining)}{ss.internals.expressions.did_you_mean(remaining[0], list(self.pars.keys()))}\n     Valid arguments are: {sc.strjoin(valid)}'
+            errormsg = f'{len(remaining)} unrecognized argument{"s" if len(remaining) > 1 else ""} for {self.name}: {sc.strjoin(remaining)}{ss.internals.expressions.did_you_mean(remaining[0], list(self.pars.keys()))}\n     Valid arguments are: {sc.strjoin(valid)} ("starsim help {type(self).__name__}" describes them)'
             if type(self) is ss.Network:
                 errormsg += '; its edges are given as p1=, p2=, weight=, or edges=dict(...) for any columns'
             errormsg += ss.internals.v3_deprecations.hint(keys=remaining, call=f"ss.{type(self).__name__}")

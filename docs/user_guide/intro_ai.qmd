@@ -1,0 +1,83 @@
+---
+title: AI coding agents
+authorship:
+  human: 10
+  ai: 90
+  note: Written by AI, from Starsim's skills and the starsim command
+---
+
+AI coding agents (Claude Code, Codex, and others) can write, run, and fit Starsim models. But each version of Starsim differs from the others (Starsim 4 a lot from Starsim 3), so an agent needs to work from the version you have installed, not from whichever versions it has seen before. Starsim comes with skills for agents that do this: they match the version installed, and tell the agent how to work with Starsim and which pages of these docs to read. This page shows how to set them up and how to get the most out of them.
+
+## Setting up
+
+In your project's folder, run:
+
+```bash
+starsim init ai
+```
+
+This links Starsim's skills into the project, in `.claude/skills/` (for Claude Code) and `.agents/skills/` (for Codex and other agents that read that folder). They are links into the installed package, so they follow Starsim when you upgrade it; since they are specific to your Python environment, don't commit them (the command lists what to add to `.gitignore`). Start a new session of your agent to load them.
+
+To have the skills in every project instead, run `starsim init ai --global`. This installs one short skill in your home folder, which loads the full skills from whichever Starsim the project uses.
+
+Without the skills, Starsim still tells an agent where to look: when an agent runs code that imports Starsim, it prints a note saying which version this is and to read its guide (`starsim ai show`) and look up names (`starsim help <name>`). Errors for names and keywords that don't exist also point to `starsim help`. The note is printed only under an agent (as its environment shows, e.g. `AI_AGENT` or `CLAUDECODE`), and not once the skills are installed; `starsim ai off` (or `STARSIM_SKILL_NOTE=0`) turns it off.
+
+| Command | What it does |
+|---|---|
+| `starsim ai` | Where the skills are installed |
+| `starsim ai list` | The skills, with what each is for |
+| `starsim ai show <skill>` | Prints a skill (with no skill, the main one) |
+| `starsim ai uninstall` | Removes the links from this project (`--global`, the skill for all projects) |
+| `starsim ai off` | Stops Starsim suggesting the skills, after `starsim` commands and on import under an agent (`starsim ai on` undoes it) |
+
+## The skills
+
+| Skill | What it is for |
+|---|---|
+| `starsim` | What an agent reads first: how to write, check, and run a model; the defaults and mistakes to know about; and which page to read for each task |
+| `convert-model` | Importing a model from another framework (odin, EpiModel, LASER, SBML, and others), or exporting one to it, and checking the result against the original |
+| `migrate-starsim3` | Upgrading Starsim 3 code to Starsim 4, and checking that the numbers still agree |
+
+The agent loads these on its own when your work involves Starsim. You can also ask for one by name (in Claude Code, `/starsim`).
+
+## Asking questions
+
+To ask a question without starting a session, run `starsim ai` with the question:
+
+```bash
+starsim ai "how would I model a leaky vaccine?"
+```
+
+This asks the agent that is installed (or the one named with `--agent=claude`, or in `STARSIM_AGENT`), telling it which version of Starsim you have; `-i` asks it in an interactive session instead. It reads but doesn't change any files.
+
+To look something up yourself, `starsim help <term>` prints the docstring of a name in your installed Starsim (`starsim help RandomNet`), or for any other term, the names and pages of the docs that mention it.
+
+## Converting models
+
+`starsim convert model.R --ai` has an agent convert a model from another framework, using the `convert-model` skill: it runs the mechanical import, translates by hand what the import could not, and checks the result against the original. Add `--headless` to have it run on its own rather than in an interactive session. See [Import/export](library_import.qmd) for the formats.
+
+## Agents without skills
+
+An agent or chatbot that can't use skills can still read the docs. [llms.txt](https://docs.starsim.org/llms.txt) is a map of them, written for language models: every tutorial and user guide page with a summary and a link to its text, then every public name with its signature, summary, and defaults; [llms-full.txt](https://docs.starsim.org/llms-full.txt) adds an example of each. Give the agent that link, and tell it to check names against it rather than working from memory. These are for the latest release; for an older version, `starsim help` reads the installed one.
+
+## Getting the most out of an agent
+
+The skills already tell the agent to work this way, but it helps to ask for it:
+
+- **Start small.** Ask for the smallest model that has the structure of your question, then add one thing at a time, rerunning each time.
+- **Ask what it assumed.** `sim.describe()` lists what each part of the model means, and marks each value Starsim filled in as `[Default]` or `[Guessed]`. Ask the agent to show it, and to say which values came from you, which from data, and which it chose.
+- **Check the numbers, not just the code.** A model that runs is not yet a model that is right. Ask for R0, the size and timing of the peak, and the units of each rate, and compare them with what you expect.
+- **Give it the values that matter.** A transmission rate for your setting, or the coverage of a program, should come from you or from data. A good agent asks; if it doesn't, check.
+- **Run several seeds.** For a stochastic model, one run is not a result: ask for `ss.parallel(sim, n_runs=10)` before comparing scenarios.
+- **Read the code.** Declared models (states and transitions) are short, and read close to the model's equations, so this is quick. Prefer them to code where possible.
+
+## Developing Starsim
+
+If you are working on Starsim itself rather than with it, `starsim init dev` (in a clone) also installs the skills, and the repository's `AGENTS.md` tells agents how the code is laid out and how to test a change. See [Contributing](../contributing/index.qmd).
+
+## Further reading
+
+- [Command line and options](running_cli.qmd): every `starsim` command
+- [Import/export](library_import.qmd): the formats that `starsim convert` reads and writes
+- [Migrating from Starsim 3](../migration/v3_v4.md): what the `migrate-starsim3` skill works from
+- [FAQ](intro_faq.qmd): common questions about Starsim

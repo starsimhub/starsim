@@ -220,6 +220,23 @@ def test_one_way():
     return msim
 
 
+@sc.timer()
+def test_restart_units():
+    sc.heading("A bare number given to a restart, or to many runs, is in the unit of the parameter, as for a new sim, rather than the sim's")
+    S, I, R = ss.states('S I R')
+    total = lambda sim: sim.results.sir.I.values.sum()
+    for given,val in [(ss.weeks(1), 2), (ss.expon(ss.weeks(1)), 2)]:
+        dis = ss.Disease(S >> I @ ss.perday(0.5)*I, ss.Transition(I, R, dur=ss.par(given, name='out')), init_prev=0.01, name='sir')
+        sim = ss.Sim(dis, stop=ss.days(50), verbose=0).init()
+        want = total(sim.new(pars=dict(out=val)).run())
+        many = ss.parallel(sim, pars=[dict(out=val), dict(out=2*val)])
+        assert np.isclose(total(many.sims[0]), want)
+        for _ in range(2): # Again, from the value the first one set
+            sim = sim.restart(pars=dict(out=val))
+            assert np.isclose(total(sim.run()), want)
+    return
+
+
 if __name__ == '__main__':
     T = sc.timer()
     test_parallel()
@@ -227,4 +244,5 @@ if __name__ == '__main__':
     test_multisim()
     test_scenarios()
     test_one_way()
+    test_restart_units()
     T.toc()

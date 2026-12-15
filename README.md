@@ -6,11 +6,13 @@
 
 [Starsim](https://starsim.org) is a fast, flexible disease modeling framework. It supports modeling multiple co-transmitting diseases, including infectious and non-infectious diseases plus other health states (such as pregnancy and birth), and captures their biological and behavioral interactions. It lets users compare intervention strategies, such as vaccines or treatments, across delivery methods like mass campaigns or targeted outreach. It also includes built-in tools for scenario analyses and calibrating models to real-world data.
 
-Models are written as close as possible to the equations describing them (`S >> I @ beta*I`, `I >> R @ ss.days(10)`). Starsim can then run the model as an ODE, a stochastic compartmental model, or as agents on contact networks. Starsim models can include arbitrary code (in Python or R) to execute as well. Models can be imported from and exported to more than a dozen other disease modeling frameworks.
+Models are written as close as possible to the equations describing them (e.g. an SIR model looks like this: `S >> I @ beta*I`, `I >> R @ ss.days(10)`). Starsim can then run the model as an ODE, a stochastic compartmental model, or as agents on contact networks. Starsim models can include arbitrary code (in Python or R) to execute as well. Models can be imported from and exported to more than a dozen other disease modeling frameworks.
 
 Starsim builds on our previous suite of disease-specific models, including [Covasim](https://covasim.org) and [HPVsim](https://hpvsim.org), as well as many other disease modeling frameworks (see below). It is designed to be simple and fast enough to enable rapid or exploratory analyses (from project start to calibrated model and scenario analyses in hours to days), while also being flexible enough to support complex, long-term research projects (such as intrahost immunity, data-driven spatial network transmission, and health economics optimization).
 
-For more information, see the [documentation](https://docs.starsim.org) or the [code](https://github.com/starsimhub/starsim). For Starsim for R, see [r.starsim.org](https://r.starsim.org). For Starsim's AI tools, see [ai.starsim.org](https://ai.starsim.org).
+For more information, see the [documentation](https://docs.starsim.org) or the [code](https://github.com/starsimhub/starsim). For Starsim for R, see [r.starsim.org](https://r.starsim.org).
+
+**Using an AI coding agent?** Run `starsim init ai` in your project to give it Starsim's skills, which match the version installed. Agents without the skills should run `starsim ai show` before writing Starsim code, and look up names with `starsim help <name>`, since each version of Starsim differs from the others. See [AI coding agents](https://docs.starsim.org/user_guide/intro_ai.html).
 
 
 ## Starsim features
@@ -30,7 +32,7 @@ Starsim includes an extensive library of features aimed to support a broad diver
 - **Intercompatibility:** Automated import from more than a dozen other disease modeling frameworks, and export to SBML, odin, and plain Python ([import and export](https://docs.starsim.org/user_guide/library_import.html)); interoperable with other disease modeling tools like [GeoPops](https://github.com/starsimhub/geopops) and [HubVerse](https://hubverse.io/);
 - **AI support:** Extensive set of skills and plugins that help implement Starsim models ([AI integration](#ai-integration)), including no-code chat interfaces for policymakers ([EpiChat](https://github.com/starsimhub/epichat)).
 
-Starsim "stands on the shoulders of giants", and aims to build on the best aspects of other disease modeling frameworks. It is especially indebted to [EpiModel](https://www.epimodel.org/), [MEmilio](https://github.com/SciCompMod/memilio), [SimInf](https://github.com/stewid/SimInf), [summer2](https://github.com/monash-emu/summer2), [camdl](https://github.com/vsbuffalo/camdl), [epidemics](https://epiverse-trace.github.io/epidemics/), and [epydemix](https://github.com/epistorm/epydemix) (see the [full list](https://docs.starsim.org/user_guide/intro_starsim.html)). If there's a feature you think Starsim should support, please [get in touch](mailto:info@starsim.org).
+Starsim "stands on the shoulders of giants", and aims to build on the best aspects of other disease modeling frameworks. It is especially indebted to [EpiModel](https://www.epimodel.org/), [camdl](https://github.com/vsbuffalo/camdl), [MEmilio](https://github.com/SciCompMod/memilio), [SimInf](https://github.com/stewid/SimInf), [summer2](https://github.com/monash-emu/summer2), and [epydemix](https://github.com/epistorm/epydemix) (see the [full list](https://docs.starsim.org/user_guide/intro_starsim.html)). If there's a feature you think Starsim should support, please [get in touch](mailto:info@starsim.org).
 
 
 ## Starsim models
@@ -182,7 +184,7 @@ More usage examples are available in the tutorials and user guide.
 
 ## AI integration
 
-Starsim comes with skills for AI coding agents (Claude Code, Codex, and others), which always match the version installed: how to write, check, and run a model, and how to import a model from another framework or upgrade one from Starsim v3. `starsim init ai` links them into your project, and `starsim ai install --global` sets them up for all your projects instead. You can also install them with other standard tools, such as `uvx library-skills`. `starsim ai "how would I model a leaky vaccine?"` asks your agent a question about Starsim (`-i` for an interactive session), and `starsim help RandomNet` looks a name or term up in the docs, without an agent. For anything else, [llms.txt](https://docs.starsim.org/llms.txt) is a map of the docs and the API for agents.
+Starsim comes with skills for AI coding agents (Claude Code, Codex, and others): how to write, check, and run a model, and how to import a model from another framework or upgrade one from Starsim v3. `starsim init ai` links them into your project, and `starsim ai install --global` sets them up for all your projects instead. You can also install them with other standard tools, such as `uvx library-skills`. `starsim ai "how would I model a leaky vaccine?"` asks your agent a question about Starsim (`-i` for an interactive session), and `starsim help RandomNet` looks a name or term up in the docs, without an agent. For anything else, [llms.txt](https://docs.starsim.org/llms.txt) is a map of the docs and the API for agents.
 
 
 ## Contributing
@@ -194,4 +196,4 @@ We welcome contributions of all kinds! Questions or comments can be directed to 
 
 We believe in being transparent about AI use. Each page comes with a little note estimating the human vs. AI contribution; hover to get more info. For this page:
 
-[*Authorship*: 🧠90%, 🤖10%](# "Humans wrote everything, except some of the code examples were AI-generated, which were then human-reviewed")
+[*Authorship*: 🧠90%, 🤖10%](# "Humans wrote everything, except some of the code examples and AI advice were AI-generated, which were then human-reviewed")

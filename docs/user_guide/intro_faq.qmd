@@ -18,7 +18,7 @@ To get started, follow [T1](../tutorials/t1_intro.qmd)–[T3](../tutorials/t3_di
 
 ### Can I use Starsim with an AI coding agent?
 
-Yes. Run `starsim init ai` in your project: it gives your agent (Claude Code, Codex, and others) Starsim's skills, which match the installed version, for writing, checking, running, and converting models. See [ai.starsim.org](https://ai.starsim.org).
+Yes. Run `starsim init ai` in your project: it gives your agent (Claude Code, Codex, and others) Starsim's skills, which match the installed version, for writing, checking, running, and converting models. See [AI coding agents](intro_ai.qmd).
 
 ### Why is Starsim built this way?
 

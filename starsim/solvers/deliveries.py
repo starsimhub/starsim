@@ -798,7 +798,8 @@ class CompartmentalDelivery(sc.prettyobj):
         cures = product is not None and not product.holds and bool(d.edges) # A treatment that cures, and is not held
         moves = (product is None and (d.move_states is None or self.plain_move())) or (product is not None and product.holds and not d.edges) or cures # A move between states only within each group, a product that is held (all or nothing too), or a cure; not a treatment that is held and cures
         coverage = d.coverage.raw if isinstance(d.coverage, ss.par) else d.coverage # A parameter (e.g. to fit or sweep) is fixed for the run if its value is
-        fixed = coverage is None or sc.isnumber(coverage) or isinstance(coverage, ss.by)
+        of_pars = isinstance(coverage, ss.internals.expressions.Expr) and all(isinstance(leaf, ss.par) and not callable(leaf.raw) for leaf in coverage.leaves) # An expression of parameters, e.g. 0.9*(1 - np.exp(-k*budget))
+        fixed = coverage is None or sc.isnumber(coverage) or isinstance(coverage, ss.by) or of_pars or ss.internals.gradients.is_jax(coverage) # (A JAX value while the model is traced)
         typed = d.rate is None or (isinstance(d.rate, ss.TimePar) and not d._in_rounds) # A rate among those eligible, the same fraction at each step
         if not moves:
             return 'moves people to other groups or with a strain, or gives a product that is neither held nor cures, or is held and cures'
@@ -921,7 +922,8 @@ class CompartmentalDelivery(sc.prettyobj):
         for ti in range(npts):
             due[ti] = d.ti_start <= ti < d.ti_stop and (d.round_tis is None or ti in d.round_tis)
         sel = d._offer(d._default_eligible() if d._who_now is None else selector.select(d._who_now))
-        cov = np.broadcast_to(np.clip(d._chance(selector), 0, 1), selector.shape)
+        xp = eng.xp if getattr(eng, 'compartmental', False) else np # JAX's while the model is traced (see ss.solvers.Engine.xp)
+        cov = xp.broadcast_to(xp.clip(d._chance(selector), 0, 1), selector.shape)
         cure = d.edges[0] if getattr(d, 'edges', None) else None # A treatment that cures (see cure_reason())
         changes = dict(d.changes) if d.product is None else {} if cure is not None else {sim.groups.dim_index(d.product.dim):1}
         offered = {sim.groups.dim_index(d._offered):1} if d._remembers else {}

@@ -34,9 +34,9 @@ __all__ = ['jit']
 gen_methods = ['binomial', 'poisson'] # NumPy Generator methods given arrays as Numba doesn't: see rng_binomial()
 
 
-def jit(func=None, *, nopython=True, parallel=False):
+def jit(func=None, *, nopython=True, parallel=False, pars=None, results=None):
     """
-    Make a function fast, by compiling it with Numba or JAX, with no change in what it does
+    Make a function, or a sim, fast, by compiling it with Numba or JAX, with no change in what it does
 
     The first call compiles it (once; it is kept on disk for later sessions, when it can be). If Numba can't
     compile it, that is an error, saying why; with `nopython=False`, it runs as written, as Python, and says why in
@@ -47,10 +47,20 @@ def jit(func=None, *, nopython=True, parallel=False):
 
     For a module, write the loop at the heart of a step as a function, and call it from the step (see the user guide's page on custom modules).
 
+    Given a sim of declared diseases run as an ODE, it writes the whole model as one JAX function, from the parameters
+    to the results, and compiles it: for a model run thousands of times, this is usually several times faster than `sim.restart(pars=...).run()`.
+    Call it with the values of the parameters, by name; with arrays of values, it runs them all at once. Its `fn` is
+    the function itself, to use within JAX (e.g. with `jax.jacfwd()`). A sim it can't take (a stochastic solver,
+    a module written as code, a rate that is a function of the sim, ...) raises `ss.CapabilityError` saying why;
+    `ss.solvers.why_not(sim, 'jax')` checks in advance, and the user guide's page on performance lists what is covered.
+    See `ss.internals.gradients.Compiled`.
+
     Args:
-        func (function): the function
+        func (function/`ss.Sim`): the function, or the sim
         nopython (bool): if False, run it as Python when Numba can't compile it, rather than raise an error
         parallel (bool): if True, its `nb.prange` loops are shared by threads (as many as `ss.options.threads` says), for a loop over a large population; each iteration must write only its own items
+        pars (list): for a sim, the parameters that can be given values, by name (default: every one that is a number)
+        results (list/function): for a sim, the results to return, by name (default: every state, transition, outcome, and expression); or a function of them (by module and name, as `sim.results`, each with `values` and `select()`), written with `jax.numpy`, which is compiled with the model and whose output is returned
 
     Examples:
         ```python
@@ -64,8 +74,17 @@ def jit(func=None, *, nopython=True, parallel=False):
         @ss.jit(nopython=False) # Compiled if it can be, else run as Python
         def positive(x):
             return sc.findinds(x > 0)
+
+        run = ss.jit(ss.Sim(ss.SIR(beta=0.2), solver='ode'), results='I') # A sim
+        run(beta=0.2).I.max() # One run
+        run(beta=np.linspace(0.1, 0.5, 100)).I.max(axis=1) # A hundred runs
+        peak = ss.jit(sim, results=lambda res: jnp.max(res.sir.I.values)) # A function of the results, compiled with them
         ```
     """
+    if isinstance(func, ss.Sim):
+        return ss.internals.gradients.Compiled(func, pars=pars, results=results)
+    elif pars is not None or results is not None:
+        raise TypeError('ss.jit() takes pars= and results= only for a sim')
     if func is None: # Called with options, as @ss.jit(nopython=False)
         return lambda func: Function(func, nopython=nopython, parallel=parallel)
     return Function(func, nopython=nopython, parallel=parallel)

@@ -18,12 +18,15 @@ Used with: compartments; declared modules
 """
 import os
 import sys
+import math
 import itertools
+import contextlib
+import traceback
 import numpy as np
 import sciris as sc
 import starsim as ss
 
-__all__ = ['jax', 'Run', 'JointRun', 'run', 'run_sets', 'gradient', 'of_results', 'Density', 'LogDensity', 'Unsupported'] # Used as ss.internals.gradients (not imported into ss); these are the names documented
+__all__ = ['jax', 'Run', 'JointRun', 'run', 'run_sets', 'gradient', 'of_results', 'Density', 'LogDensity', 'Compiled', 'JitResult', 'Unsupported'] # Used as ss.internals.gradients (not imported into ss); these are the names documented
 
 # The parts of the program that are numbers, and so can be differentiated (the rest says how the flows are put together)
 diff_fields = ['inflow', 'contacts', 'mat', 'sh_val', 'tgt_w', 'crd_w', 'maps', 'mov_rate']
@@ -32,7 +35,14 @@ table_fields = ['fixed', 'mult', 'consts', 'rel_trans'] # As tables over the ste
 
 def static_fields(program):
     """ The parts of the program that say how its flows are put together, rather than numbers: what decides whether a run can be reused (`Run.key()`) or taken with others (`check_same()`) """
-    return [name for name in program._fields if name not in diff_fields + table_fields]
+    return [name for name in program._fields if name not in diff_fields + table_fields + ['mov_base']] # mov_base is in mov_rate: see numbers_in()
+
+
+def numbers_in(program, xp=np):
+    """ The parts of the program that are numbers (`diff_fields`), as arrays (of NumPy, or `xp`); for movement whose rate is a parameter, `mov_rate` is its rate without it, which each step's value multiplies (see `Run.moving()`) """
+    out = {name:xp.array(getattr(program, name), dtype=float) for name in diff_fields}
+    out['mov_rate'] = xp.where(program.mov_par >= 0, program.mov_base, out['mov_rate'])
+    return out
 
 
 platform_advice = 'run JAX on the CPU: ss.options.jax_platform = "cpu" (or the environment variable STARSIM_JAX_PLATFORM=cpu, or JAX_PLATFORMS=cpu)' # What to do when JAX fails to start on a GPU
@@ -70,7 +80,7 @@ def jax():
     try:
         import jax
     except ImportError as E:
-        errormsg = 'Gradients need JAX, which is not installed: use pip install "starsim[jax]". Fitting by methods without gradients works without it.'
+        errormsg = 'Gradients, and ss.jit() of a sim, need JAX, which is not installed: use pip install "starsim[jax]". Fitting by methods without gradients works without it.'
         raise ImportError(errormsg) from E
     from jax._src import xla_bridge
     started = xla_bridge.backends_are_initialized() # By Starsim or anything else
@@ -247,6 +257,12 @@ class Run(sc.prettyobj):
         self.cv_next = np.array([c for s in slots for c in s[1:]], dtype=int)
         self.cv_exits = (p.src[None, :] == self.cv_last[:, None]).astype(float) # The other exits of the last slot of each conveyor, which act on the people there until they leave (see ss.solvers.numba.compartmental.release_rates())
         self.comp_mats = {}
+        self.write_flows(most_written if self.n_sub else most_written//4) # A step that chooses its own substeps has many more copies of the rates to compile
+        return
+
+    def write_flows(self, most):
+        """ Put the flows together one by one, if there are at most this many of them and of groups: see `derivs_written()` """
+        self.written = self.solver == 0 and self.nf <= most and self.ng <= most and not len(self.mapped) and not len(self.tgt_mapped)
         return
 
     def comp_matrices(self, nc):
@@ -388,6 +404,15 @@ class Run(sc.prettyobj):
         frm, to = (p.sh_pair[0], p.sh_pair[1]) if by_columns else (p.sh_pair[1], p.sh_pair[0]) # Taken from the entry's row and added to its column, or the reverse
         return jnp.zeros_like(v).at[to].add(X['sh_val'][:, None]*v[frm]).ravel()
 
+    def moving(self, X, consts):
+        """ The numbers of the run, with the rates of the movers whose rate is a parameter from the step's values (as `ss.solvers.numba.compartmental.set_movers()`) """
+        p = self.p
+        ent = np.flatnonzero(p.mov_par >= 0)
+        if not len(ent):
+            return X
+        consts = jax().numpy.broadcast_to(consts, (len(consts), self.ng)) # A table kept once for every group (see capture())
+        return dict(X, mov_rate=X['mov_rate'].at[ent].multiply(consts[p.mov_par[ent], p.mov_pair[0, ent]], unique_indices=True)) # (Which JAX needs told, for gradients)
+
     def mover(self, ys, X, m):
         """ The compartments that mover m moves between groups, the groups each entry moves them to, and the rate at which they move, by entry """
         p = self.p
@@ -396,9 +421,11 @@ class Run(sc.prettyobj):
         comps = p.mov_comps[p.mov_starts[0, m]:p.mov_starts[0, m+1]]
         return comps, frm, to, ys[comps][:, frm]*X['mov_rate'][ent]
 
-    def derivs(self, ys, rates, X, h):
-        """ The rate of change of each compartment, and of each transition and mover """
+    def derivs(self, ys, rates, X, h, written=True):
+        """ The rate of change of each compartment, and of each transition and mover (`written`: whether to write the flows out one by one, if the model is small enough, which is faster to run but slower to compile) """
         jnp = jax().numpy
+        if self.written and written:
+            return self.derivs_written(ys, rates, X)
         p = self.p
         nc = ys.shape[0]
         dy = jnp.zeros_like(ys)
@@ -434,13 +461,52 @@ class Run(sc.prettyobj):
             df = df + self.credit_mat @ ((self.gather_crd @ amount)*X['crd_w'])
         return dy, df
 
-    def stepper(self, X, clamp=False):
+    def derivs_written(self, ys, rates, X):
+        """
+        As `derivs()`, with every flow written out as its own sum, as by hand, rather than put together by matrices
+
+        XLA makes one piece of code of it, but runs each product with a matrix on its own, which for a small model takes 20 to 30 times longer; for a large
+        one, compiling it takes too long (it grows with the number of flows).
+        """
+        jnp = jax().numpy
+        p = self.p
+        zero = jnp.zeros(self.ng)
+        dy = [zero]*ys.shape[0]
+        df = [zero]*self.nflows
+        amounts = [rates[f]*(ys[src] if src >= 0 else X['inflow'][f]) for f,src in enumerate(p.src)]
+        for f in self.leaves:
+            dy[p.src[f]] = dy[p.src[f]] - amounts[f]
+        for f in self.plain:
+            df[p.index[f]] = df[p.index[f]] + amounts[f]
+        for t,(f,comp) in enumerate(zip(self.tgt_flow, p.tgt_comp)):
+            moved = amounts[f]*X['tgt_w'][t]
+            dy[comp] = dy[comp] + moved
+            if p.tgt_rec[t] >= 0:
+                df[p.tgt_rec[t]] = df[p.tgt_rec[t]] + moved
+        for c,(f,ind) in enumerate(zip(self.crd_flow, p.crd_index)):
+            df[ind] = df[ind] + amounts[f]*X['crd_w'][c]
+        for m in range(p.n_movers): # Movement between groups
+            ent = slice(p.mov_starts[1, m], p.mov_starts[1, m+1])
+            entries = list(zip(p.mov_pair[0, ent], p.mov_pair[1, ent], range(ent.start, ent.stop)))
+            for comp in p.mov_comps[p.mov_starts[0, m]:p.mov_starts[0, m+1]]:
+                out, into = [0.0]*self.ng, [0.0]*self.ng
+                for frm,to,e in entries:
+                    moved = ys[comp, frm]*X['mov_rate'][e]
+                    out[frm] = out[frm] + moved
+                    into[to] = into[to] + moved
+                out = jnp.stack([zero[0] + v for v in out])
+                dy[comp] = dy[comp] + jnp.stack([zero[0] + v for v in into]) - out
+                df[p.n_trans + m] = df[p.n_trans + m] + out
+        return jnp.stack(dy), jnp.stack(df) if df else jnp.zeros((0, self.ng))
+
+    def stepper(self, X, clamp=False, count=None):
         """
         One step of the run, as a function of the compartments at its start and its number: returns the compartments at its end, the flows over it, and the substeps it needed
 
         Args:
             X (dict): the numbers in the run (see `capture()`)
             clamp (bool): if True, a step takes at most `n_max` substeps, so that the run is the same function everywhere (for sampling, where it cannot be taken again with more)
+            count (int): the substeps to take in every step by RK4, whatever it needs; the error of each compartment is then returned instead of the substeps needed (see `function()`)
         """
         jx = jax()
         jnp = jx.numpy
@@ -466,25 +532,28 @@ class Run(sc.prettyobj):
                 self.rates(y, vals(ti), (held, fresh))
                 held = held.at[np.array(list(fresh))].set(jnp.stack(list(fresh.values())))
             latch = (held, None)
+            now = self.moving(X, vals(ti)[2])
             due = y[self.cv_last] # The people due to leave each conveyor, at a constant rate over the step (see ss.solvers.numba.compartmental.convey())
 
             if len(self.cv_flow): # The people due to leave each conveyor leave at a constant rate over the step, as the inflow of its flow (whose last target is its last slot, with a fraction of -1), lowered so that the slot is empty at its end with its other exits (see ss.solvers.numba.compartmental.release_rates())
                 x = self.cv_exits @ jnp.maximum(self.rates(y, vals(ti), latch), 0.0)*dt
                 small = x < 1e-12
                 frac = jnp.where(small, 1.0, jnp.where(small, 1.0, x)/jnp.expm1(jnp.where(small, 1.0, x)))
-                Xs = dict(X, inflow=X['inflow'].at[self.cv_flow].set(due/dt*frac))
+                Xs = dict(now, inflow=X['inflow'].at[self.cv_flow].set(due/dt*frac))
             else:
-                Xs = X
-            if self.n_sub:
+                Xs = now
+            if count is not None:
+                n = count
+            elif self.n_sub:
                 n = need = self.n_sub
             else: # Enough substeps that no compartment turns over by more than a quarter in one, nor grows by more than a quarter through its inflows (see ss.solvers.numba.compartmental.step())
                 rates0 = self.rates(y, vals(ti), latch)
                 fastest = jnp.max(rates0[self.leaves]) if len(self.leaves) else 0.0
                 if len(self.p.mov_rate):
-                    fastest = jnp.maximum(fastest, jnp.max(X['mov_rate']))
+                    fastest = jnp.maximum(fastest, jnp.max(now['mov_rate']))
                 dy0 = self.derivs(y, rates0, Xs, dt/jnp.maximum(jnp.ceil(fastest*dt/0.25), 1))[0]
                 for m in range(self.p.n_movers): # Not through people moving in from other groups, which the movers' rates allow for already (see ss.solvers.numba.compartmental.step())
-                    comps, frm, to, moved = self.mover(y, X, m)
+                    comps, frm, to, moved = self.mover(y, now, m)
                     dy0 = dy0.at[comps].add(-jnp.zeros((len(comps), self.ng)).at[:, to].add(moved))
                 least = 1e-9*y.sum() # Not a compartment that is only starting to fill: of everyone, not of its group (see ss.solvers.numba.compartmental.step())
                 filling = (dy0 > 0) & (y > least)
@@ -504,8 +573,8 @@ class Run(sc.prettyobj):
             def derivs(ys, h=h):
                 return self.derivs(ys, self.rates(ys, vals(ti), latch), Xs, h)
 
-            def sub(s, carry):
-                y, flows = carry
+            def substep(y, flows):
+                """ One substep: the compartments and flows after it, and the rates of change at its first and last stages """
                 dy1, df1 = derivs(y)
                 if rk4:
                     dy2, df2 = derivs(y + h/2*dy1)
@@ -514,14 +583,27 @@ class Run(sc.prettyobj):
                     new_y = y + h/6*(dy1 + 2*dy2 + 2*dy3 + dy4)
                     new_f = flows + h/6*(df1 + 2*df2 + 2*df3 + df4)
                 else:
+                    dy4 = dy1
                     new_y = y + h*dy1
                     new_f = flows + h*df1
+                return new_y, new_f, dy1, dy4
+
+            def sub(s, carry):
+                y, flows = carry
+                new_y, new_f, _, _ = substep(y, flows)
                 active = s < n
                 return jnp.where(active, new_y, y), jnp.where(active, new_f, flows)
 
             def substeps(y):
                 flows = jnp.zeros((self.nflows, self.ng))
-                if self.n_sub: # A given number of substeps: written out, which XLA runs faster than a loop inside the loop over steps
+                if count is not None:
+                    def even(s, carry):
+                        y, flows, last, error = carry
+                        y, flows, dy1, dy4 = substep(y, flows)
+                        return y, flows, dy4, jnp.where(s > 0, jnp.maximum(error, jnp.abs(h/6*(last - dy1))), error) # The change at the end of a substep is that at the start of the next, so how far the last stage was from it is its error (by the third-order method that uses it instead)
+                    y_end, flows, _, error = lax.fori_loop(0, count, even, (y, flows, jnp.zeros_like(y), jnp.zeros_like(y)))
+                    return y_end, flows, jnp.maximum(error, -y_end) # And a compartment below zero, as one that is unstable ends up
+                elif self.n_sub: # A given number of substeps: written out, which XLA runs faster than a loop inside the loop over steps
                     carry = (y, flows)
                     for s in range(self.n_sub):
                         carry = sub(s, carry)
@@ -534,8 +616,8 @@ class Run(sc.prettyobj):
                         y, flows = sub(s, (y, flows))
                         return s + 1, y, flows
                     y, flows = sub(0, (y, flows))
-                    count = jnp.where(fast, 1, n) if rk4 else n # A step by Dormand-Prince takes none of these: under vmap, both branches of the lax.cond() below are taken, so they would be worked out and thrown away
-                    _, y_end, flows = lax.while_loop(lambda carry: carry[0] < count, body, (1, y, flows))
+                    most = jnp.where(fast, 1, n) if rk4 else n # A step by Dormand-Prince takes none of these: under vmap, both branches of the lax.cond() below are taken, so they would be worked out and thrown away
+                    _, y_end, flows = lax.while_loop(lambda carry: carry[0] < most, body, (1, y, flows))
                 return y_end, flows, need
 
             def dormand_prince(y):
@@ -581,7 +663,7 @@ class Run(sc.prettyobj):
                 k, _, _, y_end, flows = carry[:5]
                 return y_end, flows, (k + carry[7]).astype(jnp.result_type(need))
 
-            if self.n_sub or not rk4:
+            if count is not None or self.n_sub or not rk4:
                 y_end, flows, need = substeps(y)
             else:
                 y_end, flows, need = lax.cond(fast, dormand_prince, substeps, y)
@@ -628,6 +710,7 @@ class Run(sc.prettyobj):
     def function(self, clamp=False):
         """
         The run, as a function of a dict of its numbers (see `capture()`): returns the compartments after the last step, at the start of each step, the flows over each step, and the most substeps a step needed
+        (or given a `count` of substeps to take in every step, the largest error of one: see `stepper()`)
 
         Args:
             clamp (bool): see `stepper()`
@@ -635,9 +718,9 @@ class Run(sc.prettyobj):
         jx = jax()
         jnp = jx.numpy
 
-        def run(X):
+        def run(X, count=None):
             X = self.prepare(X)
-            step = self.stepper(X, clamp)
+            step = self.stepper(X, clamp, count)
             steps = self.npts # One from each time point
             rows = {name:X[name][:steps] for name in table_fields if X[name].shape[0] > 1} # Each step's row of the tables that vary in time, given to it by the scan, rather than read from the whole table at each step (which reverse mode turns into adding into a table as large at every step)
             def body(carry, xs):
@@ -651,6 +734,8 @@ class Run(sc.prettyobj):
             latches = self.p.args[self.p.ops == ss.solvers.numba.compartmental.LATCH] # The row of each
             init = (X['y'], jnp.zeros((latches.max() + 1 if len(latches) else 0, self.ng))) # Every latch is off at the start
             (y_end, _), (stocks, flows, n) = checkpointed(body, init, (jnp.arange(steps), rows), steps, self.fixed and self.checkpoint(X)) # Step ti goes from time point ti to ti+1, with the values at the start of it; the compartments at each time point are those at the start of its step, as the kernels record them
+            if count is not None: # The error of a substep, relative to the most people in each compartment, since one that has only started to fill has few to be wrong about
+                n = n.max(axis=0)/(stocks.max(axis=0) + 1e-9*X['y'].sum())
             return y_end, stocks, flows, jnp.max(n)
 
         return run
@@ -667,6 +752,7 @@ class Run(sc.prettyobj):
         return self.compiled[kind]
 
 
+most_written = 100 # The most flows, and groups, that a run writes out one by one (see Run.derivs_written())
 checkpoint_bytes = 200e6 # What reverse mode may keep of a run before it is checkpointed (see Run.checkpoint())
 
 
@@ -751,8 +837,8 @@ class JointRun(sc.prettyobj):
         jnp = jax().numpy
         inner = self.run.function(clamp)
 
-        def run(Xs): # The joint states are looked up when traced, so a run shared by the sims of a model keeps only the latest one's (see `joint_runner()`)
-            y_end, stocks, flows, n = inner(self.joint.numbers(list(Xs), xp=jnp))
+        def run(Xs, count=None): # The joint states are looked up when traced, so a run shared by the sims of a model keeps only the latest one's (see `joint_runner()`)
+            y_end, stocks, flows, n = inner(self.joint.numbers(list(Xs), xp=jnp), count)
             parts = [self.joint.split(k, y_end, stocks, flows, xp=jnp) for k in range(len(Xs))]
             return tuple(part[0] for part in parts), tuple(part[1] for part in parts), tuple(part[2] for part in parts), n
 
@@ -768,16 +854,68 @@ def capture(engine, compact=True):
     Args:
         compact (bool): keep a table that is the same for every group once for all of them, rather than for each (as the kernels take it)
     """
+    xp = engine.xp # JAX's, while traced (see traced())
     args, tables = engine.run_args()
     y, program, dt, npts, solver, n_sub = args
-    X = {name:np.array(getattr(program, name), dtype=float) for name in diff_fields}
-    X.update({name:np.array(table if grouped or not compact else table[:, :, :1], dtype=float) for name,table,grouped in zip(table_fields, tables, engine.tables_by_group)})
-    X['y'] = np.array(y, dtype=float)
+    X = numbers_in(program, xp)
+    X.update({name:xp.array(table if grouped or not compact else table[:, :, :1], dtype=float) for name,table,grouped in zip(table_fields, tables, engine.tables_by_group)})
+    X['y'] = xp.array(y, dtype=float)
     sh = engine.shifts # The deliveries, with where each group's people go as matrices
     onehot = lambda to: np.eye(engine.n_groups)[to] if len(to) else np.zeros((0, engine.n_groups, engine.n_groups))
     X.update(sh_due=sh.due.astype(float), sh_sel=sh.sel, sh_cov=sh.cov, sh_to=onehot(sh.to), sh_rest=onehot(sh.rest), sh_take=sh.take, sh_miss=onehot(sh.miss), sh_land=sh.land, sh_moves=(sh.land.sum(axis=(1, 2)) > 0).astype(float),
              sh_cap=sh.cap, sh_credit=(sh.credit[None, :] == np.arange(program.n_trans + program.n_movers)[:, None]).astype(float)) # The flow each delivery's cures are counted in, as flows by deliveries
     return sc.obj(program=program, how=(dt, npts, solver, n_sub), X=X)
+
+
+def is_jax(val):
+    """ Whether a value is a JAX array, e.g. a parameter's value while the model is traced as a function of it (see `traced()`) """
+    return type(val).__module__.startswith(('jax', 'jaxlib'))
+
+
+@contextlib.contextmanager
+def tracing(engines, set_pars, x, x0):
+    """
+    Restart the sim with the parameter values x, a JAX array, so that the model's own code, and any function of the user's in it, works out the
+    numbers in the run from them, traced by JAX (see `ss.solvers.Engine.xp`); afterwards, the engines are put back as they were, and the sim
+    restarted with the values x0
+    """
+    saved = [dict(engine.__dict__) for engine in engines]
+    for engine in engines:
+        engine.xp = jax().numpy
+    try:
+        set_pars(x)
+        yield
+    except (TypeError, jax().errors.ConcretizationTypeError, jax().errors.TracerArrayConversionError) as E: # A function of the user's that JAX can't trace
+        where = user_frame(E)
+        if where is None or (isinstance(E, TypeError) and 'Tracer' not in str(E)): # Starsim's own, or not a tracing error
+            raise
+        raise ss.CapabilityError(f'{where} uses the value of a parameter in a way that JAX can\'t follow (e.g. float(), a NumPy function, or an if on its value), so it can\'t be compiled with the model; '
+                                 f'write it with arithmetic on the parameter and jax.numpy (e.g. jnp.sqrt(), jnp.where() for an if), or give it as an expression of parameters (e.g. 0.9*(1 - np.exp(-k*budget)))') from E
+    finally:
+        for engine,kept in zip(engines, saved):
+            engine.__dict__.clear()
+            engine.__dict__.update(kept)
+        set_pars(x0)
+    return
+
+
+def user_frame(E):
+    """ Where in the user's own code (not Starsim's or a package's) an error was raised, as 'name() at file:line'; None if nowhere """
+    own = os.path.dirname(ss.__file__)
+    frames = [f for f in traceback.extract_tb(E.__traceback__) if not f.filename.startswith(own) and 'site-packages' not in f.filename and not f.filename.startswith(os.path.dirname(os.__file__))]
+    if not frames:
+        return None
+    f = frames[-1]
+    name = 'a function' if f.name == '<lambda>' else f'{f.name}()'
+    return f'{name} at {os.path.basename(f.filename)}:{f.lineno}'
+
+
+def numbers(engine):
+    """ The numbers in an engine's run, as `capture()` gives them, with those its equilibrium is solved from (see `Equilibrium.capture()`) """
+    c = capture(engine)
+    if engine.graph.equilibrium:
+        c.X.update(Equilibrium.capture(engine, c.X))
+    return c
 
 
 runs = {} # The runs made in this session, by what they depend on apart from the numbers in them (see `Run.key()`), so a new sim of the same model is not traced and compiled again
@@ -1133,8 +1271,15 @@ class Unsupported(Exception):
     Something in the model that the log-density in JAX does not cover yet
 
     It exists so that the reason can be given to the user rather than a JAX error.
+
+    Args:
+        why (str): what is not covered
+        pars (list): the names of the fitted parameters it is because of, if it is (without which the rest is covered)
     """
-    pass
+    def __init__(self, why, pars=None):
+        super().__init__(why)
+        self.pars = pars or []
+        return
 
 
 def several(p):
@@ -1147,8 +1292,7 @@ def fitted_index(names, fitted, mods, sim, external=None):
     The position among the fitted parameters of each parameter object that stands for one (by id: the fitted parameter, and
     the parameter of a module's graph that its name gives), and the names of those that a modifier changes, which neither the
     log-density (`Density`) nor IF2 (`ss.fitting.Swarm`) covers. A parameter that belongs to a likelihood (`external`) stands for itself only.
-    One with several values (a value for each level, an array, or a time series) stands for none: each of its values is one of the
-    numbers that change linearly in the run (see `Density.init_program()`).
+    One with several values (a value for each level, an array, or a time series) stands for none.
     """
     index, modified = {}, []
     for i,(name,p) in enumerate(zip(names, fitted)):
@@ -1203,54 +1347,157 @@ def rate_flows(engine, fitted):
     return out
 
 
-def time_value(raw, ctx, years, values=None):
-    """ A value that varies in time (`ss.seasonal()` or `ss.timeseries()`), at each of the years, with the parameters inside it from ctx (as its series() works it out), or with the `values` of a time series fitted value by value """
-    jnp = ctx.xp
-    val = lambda v: ss.internals.expressions.evaluate(v, ctx) if isinstance(v, ss.internals.expressions.Expr) else ctx.engine.convert(v)
-    if any(isinstance(ss.internals.parameters.const_value(v), ss.prob) for name in raw.fields for v in sc.tolist(getattr(raw, name))):
-        raise Unsupported(f'a fitted parameter inside {raw}, which is a probability')
-    if isinstance(raw, ss.seasonal):
-        return val(raw.mean)*jnp.maximum(0.0, 1 + val(raw.amplitude)*jnp.cos(2*np.pi*(years - raw.peak_frac)/raw.period_years))
-    elif isinstance(raw, ss.timeseries):
-        _, i, j, w = raw.weights(years, ctx.engine.sim)
-        vals = jnp.stack([jnp.asarray(val(v), dtype=float) for v in raw.values] if values is None else values)
-        return vals[i]*(1 - w) + vals[j]*w
-    raise Unsupported(f'a fitted parameter inside {raw}')
+def with_deaths(engine, flows):
+    """ The flows of a run (steps by transitions, and perhaps groups), with the deaths of each transition that may end in death, as `ss.solvers.Compartmental.count_deaths()` """
+    ind = engine.tr_index
+    for tr in engine.graph.transitions.values():
+        if tr.may_die and tr._ends and not tr.stays:
+            flows = flows.at[:, ind[f'{tr.name}.dead']].set(flows[:, ind[tr.name]] - sum(flows[:, ind[f'{tr.name}.{dst.name}']] for dst in tr.dest))
+    return flows
+
+
+class Equilibrium(sc.prettyobj):
+    """
+    The compartments at a model's equilibrium, where a run with `init='equilibrium'` starts, as a function in JAX of the numbers in the run
+
+    The same method as `ss.solvers.Compartmental.equilibrium()`, which explains it, with exact derivatives in place of finite differences. The
+    equilibrium can be differentiated, in forward or reverse mode, though the loop that finds it can't: its last step is Newton's
+    method from where the loop ended, which does not move it but does have its derivatives. NaN if there is no stable equilibrium.
+
+    Args:
+        engine (`ss.solvers.Compartmental`): the engine, initialized
+        run (`Run`): its run, for the rates and the rate of change
+    """
+    def __init__(self, engine, run):
+        self.run = run
+        self.shape = engine.seed_y.shape
+        with engine.program_at():
+            labels = engine.components()
+        people = np.zeros(self.shape[0], dtype=bool)
+        people[engine.people_comps] = True
+        self.people = people
+        self.labels = labels
+        self.lab = np.broadcast_to(labels, self.shape).ravel()
+        self.member = ((labels[None, None, :] == np.arange(labels.max() + 1)[:, None, None]) & people[None, :, None]).reshape(labels.max() + 1, -1).astype(float) # The people's compartments of each set of groups that people move between
+        self.kept = engine.kept_sizes() # The groups whose sizes are put back
+        self.rows = np.argmax(self.member*np.maximum(engine.seed_y, 0).ravel(), axis=1) # The equation of each set replaced by its total
+        return
+
+    @staticmethod
+    def capture(engine, X):
+        """ The numbers it is worked out from, as `capture()` takes those of the run `X`: the compartments it is solved for from, and the program's values at the start of the first step (those of the run are at its middle) """
+        xp = engine.xp
+        with engine.program_at():
+            p = engine.program
+            out = {f'start_{name}':xp.array(getattr(p, name), dtype=float)[None] for name in table_fields} # As tables with a single row
+            if engine.checking and any(not np.array_equal(val, X[name]) for name,val in numbers_in(p).items()):
+                raise Unsupported('a start at the equilibrium of a model whose movement, or fractions, vary in time')
+        return dict(out, start_y=xp.array(engine.seed_y, dtype=float))
+
+    def __call__(self, X):
+        jx = jax()
+        jnp, lax = jx.numpy, jx.lax
+        n = self.lab.size
+        eye = jnp.eye(n)
+        run, member, lab, rows = self.run, self.member, self.lab, self.rows
+
+        def setup(X):
+            """ The rate of change of the shares (each set's people summing to 1) as a function of them, and the size of the set each is a share of """
+            X = run.prepare(X)
+            vals = [X[f'start_{name}'][0] for name in table_fields] + [X]
+            X = run.moving(X, vals[2])
+            latch = (jnp.zeros((n, run.ng)), None) # Every latch is off at the start
+            scale = (member @ X['start_y'].ravel())[lab]
+            def F(u):
+                ys = (u*scale).reshape(self.shape)
+                dz = run.derivs(ys, run.rates(ys, vals, latch), X, 0.0, written=n <= 30)[0].ravel()/scale
+                return dz - ((member @ dz)/(member @ u))[lab]*u
+            return F, scale
+
+        def newton(F, J, u, h):
+            """ The change in u over an implicit Euler step of length h (Newton's method, if it is long), each set's people kept """
+            return jnp.linalg.solve((eye/h - J).at[rows].set(member), F(u).at[rows].set(1 - member @ u))
+
+        held = {key:lax.stop_gradient(val) for key,val in X.items()}
+        F, scale = setup(held)
+        jac = jx.jacfwd(F)
+        exact = lambda J: jnp.max(jnp.linalg.eigvals(J).real)
+
+        def estimate(J, m=8):
+            """ The fastest growth, by Arnoldi's method, as `ss.solvers.Compartmental.growth()`, which is faster for a larger matrix """
+            above = 0.02*fastest
+            lu = jx.scipy.linalg.lu_factor(above*eye - J)
+            Q, H = jnp.zeros((m + 1, n)).at[0].set(1/np.sqrt(n)), jnp.zeros((m + 1, m))
+            def grow(j, carry):
+                Q, H = carry
+                w = jx.scipy.linalg.lu_solve(lu, Q[j])
+                for _ in range(2):
+                    along = Q @ w # Those not found yet are 0
+                    w = w - along @ Q
+                    H = H.at[:, j].add(along)
+                size = jnp.linalg.norm(w)
+                more = size > 1e-12
+                return Q.at[j+1].set(jnp.where(more, w/jnp.where(more, size, 1.0), 0.0)), H.at[j+1, j].set(jnp.where(more, size, 0.0))
+            Q, H = lax.fori_loop(0, m, grow, (Q, H))
+            vals = jnp.linalg.eigvals(H[:m, :m])
+            none = jnp.abs(vals) < 1e-12 # A direction that isn't there
+            return jnp.max(jnp.where(none, -jnp.inf, (above - 1/jnp.where(none, 1.0, vals)).real))
+
+        growth = exact if n <= 30 else estimate
+        level = 1e-9 if n <= 30 else 1e-7 # As ss.solvers.Compartmental.equilibrium()
+        u0 = held['start_y'].ravel()/scale
+        J0 = jac(u0)
+        fastest = jnp.maximum(jnp.max(jnp.abs(jnp.diag(J0))), 1e-12)
+
+        def step(carry):
+            it, tries, settled, found, u, h, J = carry # J is the derivatives at u, carried, since each place they are worked out is compiled apart
+            rate = lax.switch(jnp.where(found, 2, jnp.where(settled < 2, 1, 0)), [lambda J: 0.0, growth, exact], J)
+            stable = found & (rate <= 1e-6*fastest)
+            def off(u): # Off an unstable equilibrium, the way it is unstable (by inverse iteration), and again
+                v = jnp.ones(n)
+                for _ in range(3):
+                    v = jnp.linalg.solve((1.001*rate + 1e-9*fastest)*eye - J, v)
+                    v = v/jnp.max(jnp.abs(v))
+                return u + 1e-3*jnp.abs(v)
+            away = found & ~stable
+            h = jnp.where(found, 0.1/fastest, h)
+            tries = tries + away
+            settled = jnp.where(found, 0, settled)
+            growing = ~found & (settled < 2) & (rate > level*fastest)
+            h = jnp.where(growing, jnp.minimum(h, 0.5/jnp.where(growing, rate, 1.0)), h)
+            settled = jnp.where(growing, 0, settled + (it > 0))
+            du = newton(F, J, u, h)
+            falling = (du < 0) & (u > 0)
+            frac = jnp.min(jnp.where(falling, 0.9*u/jnp.where(falling, -du, 1.0), 1.0))
+            whole = frac >= 1
+            v = u + jnp.minimum(frac, 1.0)*du
+            v = jnp.where(v < 1e-15, 0.0, v)
+            done = whole & (h*fastest >= 1e6) & jnp.all(jnp.abs(du) <= 1e-10*jnp.abs(v) + 1e-14)
+            h = jnp.where(whole, jnp.minimum(h*jnp.where(settled >= 2, 1000.0, 10.0), 1e12/fastest), h/2)
+            u = lax.cond(away, off, lambda u: jnp.where(stable, u, v), u)
+            return it + 1, jnp.where(stable, -1, tries), settled, done & ~away, u, h, jac(u)
+
+        _, tries, _, _, u, _, J = lax.while_loop(lambda c: (c[0] < 600) & (c[1] >= 0) & (c[1] < 3), step, (0, 0, 0, False, u0, 0.1/fastest, J0)) # Tries is -1 once it is found, and stable
+        F, scale = setup(X)
+        u = u + newton(F, J, u, 1e8/fastest) # Not infinite, for a model with a line of equilibria (e.g. of strains that are the same)
+        y = (jnp.where(tries < 0, u, jnp.nan)*scale).reshape(self.shape)
+        have, want = [jx.ops.segment_sum(vals[self.people].sum(axis=0), self.kept, num_segments=run.ng)[self.kept] for vals in [y, X['start_y']]] # Each group's size is put back as it started
+        return jnp.maximum(y*ratio(want, have), 0.0)
 
 
 class Context(sc.prettyobj):
-    """ What expressions are evaluated with in JAX: the fitted parameters as JAX values, the others as the engine has them, and (for results) the number in each state """
-    def __init__(self, density, engine, x, n=None, series=False):
+    """ What the results' expressions are evaluated with in JAX: the parameters as the engine has them (the fitted ones as JAX values: see `tracing()`), and the number in each state """
+    def __init__(self, density, engine, x, n=None):
         self.density = density
         self.engine = engine
         self.x = x
         self.n = n
-        self.series = series # Whether a value that varies in time is wanted at every row of the tables, rather than now
+        self.series = False
         self.xp = jax().numpy
         return
 
     def value(self, p):
-        density = self.density
-        i = density.index.get(id(p))
-        if i is not None:
-            return density.convert(i, self.x[i])
-        levels = density.levels.get(id(p))
-        if levels is not None: # A value for each level: each group's, from the value of its level
-            if self.n is not None: # In a result, whose counts are summed over the groups
-                raise Unsupported(f'a result that uses a parameter with a value for each level ({p.raw})')
-            positions, M = levels
-            return self.xp.stack(density.values(positions, self.x, self.engine)) @ M
-        if self.n is not None and id(p) in density.arrays: # In a result, where its values are not among the numbers in the run
-            raise Unsupported(f'a result that uses a parameter whose value is an array ({p.raw})')
-        years = density.timed.get((id(self.engine), id(p)))
-        if years is not None: # A value that varies in time with fitted parameters inside it, or fitted value by value: at every row of the tables, or at every step for a result
-            positions = density.series_of.get(id(p))
-            val = time_value(p.raw, self, years, values=None if positions is None else density.values(positions, self.x, self.engine))
-            return val[:, None] if self.series else val
-        kept = self.engine.series.get(id(p)) if self.series else None
-        if kept is not None: # Rows by groups, as in the engine's tables
-            return kept[1]
-        return self.engine.value(p)
+        return self.engine.value(p) # The fitted parameters hold JAX values (see tracing())
 
     def prop(self, cond):
         """ A property of people, which is fixed for each group: as the engine has it """
@@ -1285,11 +1532,9 @@ class Density(sc.prettyobj):
     """
     The log of the posterior density of a sim's fitted parameters, as one function in JAX, so that it can be compiled and differentiated whole (see `sim.fit()` with method='nuts')
 
-    The numbers in the run are worked out from the parameters in JAX: the values in the rates
-    by evaluating the model's own expressions, and the rest (e.g. the compartments at the start)
-    from the change in them as each parameter changes, which has to be linear (checked at the corners
-    and the middle of the bounds when it is built). Then the run, the results that have data, and the
-    likelihood and priors. If anything is not covered, `Unsupported` says what.
+    The numbers in the run are worked out from the parameters by the model's own code, with the parameters as
+    JAX values (see `tracing()`), so whatever the model does with them is in the function. Then the run, the
+    results that have data, and the likelihood and priors. If anything is not covered, `Unsupported` says what.
 
     Args:
         sim (`ss.Sim`): an initialized sim that `ss.solvers.why_not(sim, 'jax')` allows
@@ -1300,8 +1545,10 @@ class Density(sc.prettyobj):
         weights (dict): a multiplier on each series' log-likelihood
         external (list): for each parameter, whether it belongs to a likelihood given at calibration time (rather than to the model)
         bounds (tuple): the lowest and highest value of each parameter, over which a step is allowed as many substeps as the run needs (default: each parameter's `bounds`)
+        priors (bool): whether the priors are included, or only the likelihood (as a best fit takes them, through its own penalty)
+        clamp (bool): whether to work out, and compile, the runs that the density takes
     """
-    def __init__(self, sim, fitted, x0, set_pars, likelihood=None, weights=None, external=None, bounds=None):
+    def __init__(self, sim, fitted, x0, set_pars, likelihood=None, weights=None, external=None, bounds=None, priors=True, clamp=True):
         import starsim.internals.fitting # For its likelihoods and priors, which are worked out here in JAX
         self.sim = sim
         self.fitted = list(fitted.values())
@@ -1312,66 +1559,20 @@ class Density(sc.prettyobj):
         self.weights = weights or {}
         self.external = external or [False]*len(x0)
         self.bounds = bounds
-        self.priors = True # Whether the priors are included, or only the likelihood (as a best fit takes them, through its own penalty)
+        self.priors = priors
+        self.clamp = clamp
         self.mods = list(sim.declared)
         self.engines = [mod.engine for mod in self.mods]
         self.units = units(sim)
-        self.index, modified = fitted_index(self.names, self.fitted, self.mods, sim, self.external)
-        self.init_several()
-        if modified:
-            raise Unsupported(f'a modifier of the fitted parameter "{modified[0]}"')
+        self.index, _ = fitted_index(self.names, self.fitted, self.mods, sim, self.external) # For the parameters of the likelihoods
         delays = [f'{mod.name}.{name}' for mod in self.mods for name,oc in mod.graph.outcomes.items() for p in [oc.delay, *ss.internals.graph.delay_pars(oc).values()] if isinstance(p, ss.par) and {p.name, f'{mod.name}.{p.name}'} & set(self.names)]
         if delays: # Its delay is a table of fractions by step (see ss.solvers.Engine.delay_kernel()), not a function of the value
             raise Unsupported(f'the fitted delay of the outcome "{delays[0]}"')
         self.init_program()
         self.init_outputs()
-        for p,val in zip(self.fitted, self.x0): # A prior that is not covered says so now, not when the density is first traced
+        for p,val in zip(self.fitted if priors else [], self.x0): # A prior that is not covered says so now, not when the density is first traced
             ss.fitting.logprior(p, val, xp=jax().numpy)
         return
-
-    def init_several(self):
-        """
-        For each parameter with several values (see `ss.fitting.expand()`), how its value is worked out from the fitted ones: a value
-        for each level as each group's (`levels`, the matrix from the levels to the groups), and a time series by interpolating
-        them (`series_of`), both exactly, as a parameter with one value is; an array (`arrays`) as the numbers in the run that change
-        linearly with it. Also the value of each entry as the parameter holds it (`raws`), for `convert()`.
-        """
-        self.raws = [p.raw for p in self.fitted]
-        self.levels, self.series_of, self.arrays = {}, {}, set()
-        for name,p,ext in zip(self.names, self.fitted, self.external):
-            if ext or not several(p) or id(p) in self.levels or id(p) in self.series_of or id(p) in self.arrays: # Each parameter once, by its first entry
-                continue
-            key = name.rpartition('[')[0]
-            raw = p.raw
-            if isinstance(raw, ss.by):
-                labels, values = ss.fitting.vector_labels(self.sim, raw, key), sc.tolist(raw.values)
-            elif isinstance(raw, ss.timeseries):
-                labels, values = [str(t) for t in raw.times], raw.values
-            else:
-                self.arrays.add(id(p))
-                continue
-            positions = [(self.names.index(f'{key}[{label}]') if f'{key}[{label}]' in self.names else None, v) for label,v in zip(labels, values)] # Each value's position among the fitted ones (None if it is not fitted), and its value as given
-            for i,v in positions:
-                if i is not None:
-                    self.raws[i] = v
-            if isinstance(raw, ss.by):
-                n = len(positions)
-                M = np.array([ss.by(**{raw.dim:list(np.eye(n)[k])}).per_group(self.sim) for k in range(n)], dtype=float) # The levels by the groups: each group's value is the value of its level (or a mean of them)
-                self.levels[id(p)] = (positions, M)
-            else:
-                self.series_of[id(p)] = positions
-        return
-
-    def values(self, positions, x, engine):
-        """ The values of a parameter with several values, in the sim's unit: those fitted from x, the others as given """
-        return [self.convert(i, x[i]) if i is not None else engine.convert(raw) for i,raw in positions]
-
-    def convert(self, i, val):
-        """ A fitted value as the engine uses it: in the sim's unit (see `convert_fitted()`) """
-        raw = self.raws[i]
-        if not (isinstance(raw, ss.TimePar) or self.external[i] or sc.isnumber(raw)):
-            raise Unsupported(f'the fitted parameter "{self.names[i]}" is a {type(raw).__name__}')
-        return convert_fitted(raw, val, self.sim.unit_base, jax().numpy)
 
     def limits(self):
         """ The lowest and highest value of each parameter (its initial value for one without bounds) """
@@ -1393,138 +1594,60 @@ class Density(sc.prettyobj):
     def capture(self, x):
         """ The numbers in the run of each engine with some parameter values, worked out in Python """
         self.set_pars(x)
-        return [capture(engine) for engine in self.engines]
+        return [numbers(engine) for engine in self.engines]
 
     def init_program(self):
-        """ Work out which numbers in the run depend on which parameters, and how """
+        """ The run of each set of engines that are run together, laid out as the model is at the values it starts from """
         captured = self.capture(self.x0)
-        self.timed = {} # The values that vary in time with fitted parameters inside them (e.g. the mean and amplitude of ss.seasonal()), which are not linear in them, so are worked out in JAX, by engine and parameter: the year of each row of the tables
-        for engine in self.engines:
-            for p in engine.time_pars:
-                if isinstance(p.raw, ss.internals.parameters.TimeValue) and (id(p) in self.series_of or any(id(q) in self.index for q in p.raw.pars)):
-                    years = self.timed[(id(engine), id(p))] = engine.table_years(p.raw)
-                    with jax().enable_x64(True):
-                        same = np.allclose(np.asarray(Context(self, engine, self.x0, series=True).value(p)), engine.series[id(p)][1], rtol=1e-12, atol=0)
-                    if not same:
-                        raise Unsupported(f'how {p.raw} varies in time')
         self.programs = [c.program for c in captured]
         self.hows = [c.how for c in captured]
         self.X0 = [c.X for c in captured]
-        keys = [Run.key(program, *how) for program,how in zip(self.programs, self.hows)]
-        same_layout = lambda captured: all(Run.key(c.program, *c.how) == key for c,key in zip(captured, keys))
-        corners = [] # The numbers at the corners of the bounds, where the run is laid out as at the start
-        for x in self.corners():
-            captured = self.capture(x)
-            if same_layout(captured):
-                corners.append((x, [c.X for c in captured]))
-        middle = np.mean(self.limits(), axis=0) # And at the middle of the bounds, where with many parameters all of them have moved (see corners())
-        captured = self.capture(middle)
-        checked = corners + [(middle, [c.X for c in captured])] if same_layout(captured) else corners
-
-        # The run of each set of engines that are run together, with room to spare for the substeps
+        self.keys = [Run.key(program, *how) for program,how in zip(self.programs, self.hows)]
         self.runs = []
         for unit in self.units:
             j = unit[0]
             joint = self.engines[j].joint if len(unit) > 1 else None
             parts = [(self.programs[i], self.hows[i]) for i in unit]
+            if not self.clamp:
+                self.runs.append(Run(parts[0][0], *parts[0][1], n_max=1) if joint is None else joint_runner(joint, parts, n_max=1))
+                continue
             base = runner(self.engines[j], *parts[0]) if joint is None else joint_runner(joint, parts)
             if not base.n_sub: # The most a step needs at the start and at the corners of the bounds, with room to spare, so that a draw anywhere within them gets the substeps it needs
                 need = np.asarray(call(base, 'run', of_unit(unit, self.X0))[3]).max() # As NumPy, since a JAX array's max() outside x64 warns that it is truncated
-                for x,Xs in corners:
-                    need = max(need, np.asarray(call(base, 'run', of_unit(unit, Xs))[3]).max())
+                for x in self.corners():
+                    corner = self.capture(x)
+                    if all(Run.key(c.program, *c.how) == key for c,key in zip(corner, self.keys)): # Laid out as at the start
+                        need = max(need, np.asarray(call(base, 'run', of_unit(unit, [c.X for c in corner]))[3]).max())
                 n_max = int(2**np.ceil(np.log2(max(2*need, 1))))
             else:
                 n_max = base.n_sub
-            program, how = parts[0]
-            self.runs.append(Run(program, *how, n_max=n_max) if joint is None else joint_runner(joint, parts, n_max=n_max))
-
-        # The values in the rates that are fitted, and the flows whose rate is worked out from fitted parameters alone
-        self.consts = []
-        self.fixed = []
-        for engine in self.engines:
-            fitted = lambda leaf: id(leaf) in self.index or id(leaf) in self.levels or (id(engine), id(leaf)) in self.timed
-            self.consts.append({k:p for k,p in enumerate(engine.prog_pars) if fitted(p)})
-            self.fixed.append([(f, flow, dw, np.reshape(engine.flow_mult(flow), -1).astype(float)) for f,flow,dw in rate_flows(engine, fitted)]) # The multiplier for each group, or once for all (as the table is then kept: see capture())
-
-        # The rest, by how they change with each parameter
-        h = 1e-4*np.where(self.x0 != 0, np.abs(self.x0), 1.0)
-        self.slopes = [{} for engine in self.engines]
-        for i in range(len(self.x0)):
-            sides = []
-            for sign in [1, -1]:
-                captured = self.capture(shifted(self.x0, i, sign*h[i]))
-                if not same_layout(captured):
-                    raise Unsupported(f'the fitted parameter "{self.names[i]}" changes how the model is laid out')
-                sides.append([c.X for c in captured])
-            for j,X0 in enumerate(self.X0):
-                for key in X0:
-                    slope = (sides[0][j][key] - sides[1][j][key])/(2*h[i])
-                    if np.any(slope != 0):
-                        self.slopes[j].setdefault(key, {})[i] = slope
+            self.runs.append(Run(parts[0][0], *parts[0][1], n_max=n_max) if joint is None else joint_runner(joint, parts, n_max=n_max))
         self.set_pars(self.x0)
-        self.check_linear(checked)
+        self.starts = [None]*len(self.engines) # How each engine that starts at its equilibrium finds it
+        for unit,run in zip(self.units, self.runs):
+            for j in unit:
+                if self.engines[j].graph.equilibrium: # Never one of several diseases tracked jointly (see ss.solvers.Compartmental.program_at())
+                    self.starts[j] = Equilibrium(self.engines[j], run)
         return
 
-    def check_linear(self, checked, rtol=1e-6, atol=1e-9):
-        """
-        Check that the numbers worked out from their slopes at the start (see `numbers()`) are what they are at other points (the
-        corners and the middle of the bounds), and raise `Unsupported` naming those that are not, e.g. a fraction of `q*q`
-
-        Args:
-            checked (list): each point, and the numbers in the run of each engine there
-            rtol (float): how far a number may be from its value, relative to it (the slopes, by central differences, put a number that is linear off by about 1e-12 of it, or 1e-8 with bounds 10^4 times the starting value)
-            atol (float): the same, relative to the largest of its kind (e.g. for a number found as the difference of two large ones)
-        """
-        for x,Xs in checked:
-            for j,X0 in enumerate(self.X0):
-                exact = dict(consts=list(self.consts[j]), fixed=[f for f,flow,dw,mult in self.fixed[j]]) # The values worked out exactly instead
-                for key,start in X0.items():
-                    slopes = self.slopes[j].get(key, {})
-                    line = start + sum(slope*(x[i] - self.x0[i]) for i,slope in slopes.items())
-                    value = Xs[j][key]
-                    off = ~np.isclose(line, value, rtol=rtol, atol=atol*max(np.abs(start).max(initial=0), np.abs(value).max(initial=0)))
-                    if key in exact:
-                        off[:, exact[key], :] = False
-                    if off.any():
-                        wheres = [tuple(where) for where in np.argwhere(off)]
-                        moved = [i for i in slopes if any(slopes[i][where] != 0 for where in wheres)] or [i for i in range(len(x)) if x[i] != self.x0[i]]
-                        names = sc.strjoin([f'"{self.names[i]}"' for i in sorted(moved)], sep=' and ')
-                        what = sc.strjoin(list(dict.fromkeys(self.describe(j, key, where) for where in wheres)), sep=' and ')
-                        raise Unsupported(f'{what}, which {"is" if " and " not in what else "are"} not linear in the fitted parameter{"s" if len(moved) > 1 else ""} {names}')
-        return
-
-    def describe(self, j, key, where):
-        """ What a number in the run of engine `j` is, for a message: the entry `where` of `key` """
-        engine = self.engines[j]
-        name = lambda c: 'outside the model' if c is None or c < 0 else engine.comps[c].state.name
-        if key == 'y':
-            return f'the initial number in {name(where[0])}'
-        if key == 'tgt_w':
-            program = self.programs[j]
-            f = np.searchsorted(program.tgt_starts, where[0], side='right') - 1
-            return f'the fraction of {name(engine.flows[f].src)} going to {name(program.tgt_comp[where[0]])}'
-        if key in ['inflow', 'fixed', 'mult']:
-            f = where[0] if key == 'inflow' else where[1]
-            return f'the {dict(inflow="inflow", fixed="rate", mult="multiplier of the rate")[key]} of "{engine.flows[f].tr.name}"'
-        kinds = dict(contacts='contacts', mat='mixing', rel_trans='relative transmissibility', consts='values in the rates', crd_w='fractions', maps='movement', mov_rate='movement')
-        return f'the {kinds.get(key, "deliveries" if key.startswith("sh_") else key)} in the run'
+    def tracing(self, x):
+        """ The sim, restarted with the parameter values x (JAX values) while the run is traced: see `tracing()` """
+        return tracing(self.engines, self.set_pars, x, self.x0)
 
     def numbers(self, x):
-        """ The numbers in the run of each engine, as JAX arrays, at some parameter values """
-        jnp = jax().numpy
+        """ The numbers in the run of each engine, as JAX arrays, at some parameter values: worked out by the model's own code, traced (call within `tracing()`) """
         out = []
         for j,engine in enumerate(self.engines):
-            X = {}
-            for key,X0 in self.X0[j].items():
-                val = jnp.asarray(X0)
-                for i,slope in self.slopes[j].get(key, {}).items(): # Linear in each parameter (checked in check_linear()); the values in the rates are replaced below by what they exactly are
-                    val = val + slope*(x[i] - self.x0[i])
-                X[key] = val
-            ctx = Context(self, engine, x, series=True)
-            for k,p in self.consts[j].items():
-                X['consts'] = X['consts'].at[:, k, :].set(ctx.value(p))
-            for f,flow,dw,mult in self.fixed[j]:
-                X['fixed'] = X['fixed'].at[:, f, :].set(fixed_rate(flow, dw, ctx)*mult)
+            c = numbers(engine)
+            if Run.key(c.program, *c.how) != self.keys[j]:
+                changed = [name for name in static_fields(c.program) if not np.array_equal(getattr(c.program, name), getattr(self.programs[j], name))]
+                raise Unsupported(f'a model laid out differently when its parameters are not the values it was built with ({sc.strjoin(changed)} of "{engine.mod.name}"), e.g. a rate of 0, which leaves a flow out', self.names)
+            X = {key:jax().numpy.asarray(c.X[key]) for key in self.X0[j]} # Kept as at the start (a table that is the same for every group, once), as JAX arrays, which the run can index with its step
+            changed = [key for key in X if np.shape(X[key]) != np.shape(self.X0[j][key])]
+            if changed: # E.g. a delivery taken in the run at some values and not at others
+                raise Unsupported(f'a model laid out differently when its parameters are not the values it was built with ({sc.strjoin(changed)} of "{engine.mod.name}")', self.names)
+            if self.starts[j] is not None:
+                X['y'] = self.starts[j](X)
             out.append(X)
         return out
 
@@ -1533,11 +1656,14 @@ class Density(sc.prettyobj):
     def init_outputs(self):
         """ Which result each data series is compared with, and the matrix that lines it up with the data """
         sim = self.sim
+        self.member = [np.array([[comp.state.name == name for comp in engine.comps] for name in engine.graph.states], dtype=float) for engine in self.engines] # Which compartments each state is
+        self.series = []
+        if sim.data is None: # For ss.jit(), which finds the results itself (see Compiled)
+            return
         liks = ss.fitting.likelihoods(sim, likelihood=self.likelihood)
         for col,lik in liks.items():
             if lik is not None and not isinstance(lik, ss.Dist):
                 raise Unsupported(f'the likelihood of "{col}", a function')
-        self.member = [np.array([[comp.state.name == name for comp in engine.comps] for name in engine.graph.states], dtype=float) for engine in self.engines] # Which compartments each state is
         self.series = ss.fitting.data_series(sim, liks, self.weights)
         for s in self.series:
             col, name = s.col, s.name
@@ -1590,7 +1716,7 @@ class Density(sc.prettyobj):
                 series = [s for s in self.series if s.j == j and (None if s.keep is None else tuple(s.keep)) == keep]
                 weight = 1.0 if keep is None else np.array(keep)
                 counts = (stocks[j]*weight).sum(axis=-1) @ self.member[j].T # Steps by states
-                totals = (flows[j]*weight).sum(axis=-1)
+                totals = with_deaths(engine, (flows[j]*weight).sum(axis=-1))
                 n = {name:counts[:, s] for s,name in enumerate(graph.states)}
                 new = {name:totals[:, ind] for name,ind in engine.tr_index.items()}
                 ctx = Context(self, engine, x, n=n)
@@ -1638,7 +1764,8 @@ class Density(sc.prettyobj):
 
     def states(self, x):
         """ The number in each state at each time point, at some parameter values: a dict of JAX arrays by 'module.state' """
-        stocks = self.run_units(x)[0]
+        with self.tracing(x):
+            stocks = self.run_units(x)[0]
         out = {}
         for j in [j for unit in self.units for j in unit]: # In the order the units run
             total = stocks[j].sum(axis=-1) # Over the groups
@@ -1652,8 +1779,9 @@ class Density(sc.prettyobj):
 
     def evaluate(self, x):
         """ The log of the posterior density at some parameter values, and the most substeps a step of any run needed (more than it took, if clamped by `n_max`) """
-        stocks, flows, need = self.run_units(x)
-        results = self.results(x, stocks, flows)
+        with self.tracing(x):
+            stocks, flows, need = self.run_units(x)
+            results = self.results(x, stocks, flows)
         total = 0.0
         for s in self.series:
             rows, cols, w, n_rows = s.W
@@ -1724,3 +1852,232 @@ class LogDensity(sc.prettyobj):
         """ The number in each state at each time point, at some values: a dict of arrays by 'module.state' """
         return {key:np.asarray(val) for key,val in self.apply(self._states, x).items()}
 
+
+
+#%% A sim as a compiled function
+
+class Compiled(sc.prettyobj):
+    """
+    A sim compiled into a function of its parameters: see `ss.jit()`
+
+    The model is written out as JAX code for it alone, with everything from the parameters to the results in one compiled call: the values in
+    the rates, the start, the run, and the results asked for. Each step is taken by fourth-order Runge-Kutta, with the same number of substeps in every step,
+    since choosing them step by step, as a sim does, takes longer than a small model's step. If the error of any is too large, the run is taken again with more.
+
+    Attributes:
+        pars (dict): the parameters, and their values by default
+        t (array): the time points of the results
+        fn (func): the function itself in JAX, from an array of the values (in the order of `pars`) to a dict of the results, to compose with JAX's own (e.g. `jax.vmap`, `jax.jacfwd`)
+
+    Args:
+        sim (`ss.Sim`): the sim, with declared diseases, run as an ODE
+        pars (list): the parameters that can be given values, by name (default: every one that is a number)
+        results (list/func): the results to return, by name (default: every state, transition, outcome, and expression); or a function of them (by module and name, as `sim.results`, each a `JitResult`), compiled with the model (so written with `jax.numpy`), whose output is returned instead
+    """
+    tol = 2e-5 # The error allowed in a substep (see `Run.stepper()`), which is estimated as 4-10 times what it is
+    first = 4 # The substeps to try first (at least 2, to show the error)
+    most = 10_000 # The most to try
+
+    def __init__(self, sim, pars=None, results=None):
+        sim = sim.new(verbose=0).init() # Its own copy
+        sim.data = None # The results are asked for by name, rather than by what there is data for
+        why = ss.solvers.why_not(sim, 'jax')
+        if why:
+            raise ss.CapabilityError(f'ss.jit() of a sim needs one that runs in JAX, and this one cannot, since {why}')
+        number = lambda mod, name, p: sc.isnumber(p.raw.value if isinstance(p.raw, ss.TimePar) else p.raw)
+        names = sc.tolist(pars) if pars is not None else list(declared_pars(sim, number))
+        if not names:
+            raise ValueError('The sim has no parameters that are numbers, so there is nothing for ss.jit() to make it a function of')
+        try:
+            while True:
+                try:
+                    self.init_density(sim, names)
+                    break
+                except Unsupported as E:
+                    if pars is not None or not E.pars or len(E.pars) >= len(self.pars):
+                        raise
+                    ss.note(f'ss.jit() keeps {sc.strjoin(E.pars)} at the value{"s" if len(E.pars) > 1 else ""} given, since it does not cover {E} yet')
+                    names = [name for name in self.pars if name not in E.pars]
+            self.func = results if callable(results) else None
+            self.find_results(None if self.func else results)
+        except Unsupported as E:
+            raise ss.CapabilityError(f'ss.jit() of a sim does not cover {E} yet') from E
+        for run in self.density.runs:
+            getattr(run, 'run', run).write_flows(most_written) # Those of joint states have a run of their own
+        self.compiled = {}
+        return
+
+    def init_density(self, sim, names):
+        """ Work out how the numbers in the run follow from the parameters named """
+        fitted, set_pars, x0, bounds = entries(sim, names)
+        self.pars = sc.objdict({name:p.raw for name,p in fitted.items()})
+        self.x0 = x0
+        self.density = Density(sim, fitted, x0, set_pars, bounds=bounds, priors=False, clamp=False)
+        self.t = sim.t.timevec
+        return
+
+    def find_results(self, names=None):
+        """ Find the results asked for, as `Density.results()` takes them """
+        density = self.density
+        have = {} # By module.name
+        for j,(mod,engine) in enumerate(zip(density.mods, density.engines)):
+            graph = engine.graph
+            for name in [*graph.states, *engine.tr_index, *engine.outcomes, *graph.exprs]:
+                have.setdefault(f'{mod.name}.{name}', sc.objdict(name=name, j=j, keep=None))
+        short = [item.name for item in have.values()]
+        found = []
+        for name in (have if names is None else sc.tolist(names)):
+            keys = [key for key,item in have.items() if name in [key, item.name]]
+            if len(keys) != 1:
+                options = sc.strjoin([key.split('.', 1)[1] if short.count(item.name) == 1 else key for key,item in have.items()])
+                raise ValueError(f'"{name}" is {"a result of several modules" if keys else "not a result that ss.jit() can return"}; choose from {options}')
+            item = have[keys[0]]
+            found.append(sc.objdict(item, col=name if names is not None else item.name if short.count(item.name) == 1 else keys[0]))
+        def covered(item):
+            """ Whether a result can be worked out in JAX; an error if it was asked for by name """
+            density.series = [item]
+            shapes = [(X['y'].shape, how[1], engine.n_trans + len(engine.movers)) for X,how,engine in zip(density.X0, density.hows, density.engines)]
+            spec = lambda *shape: jax().ShapeDtypeStruct(shape, float)
+            try:
+                with jax().enable_x64(True):
+                    jax().eval_shape(density.results, spec(len(density.x0)), [spec(npts, *y) for y,npts,nf in shapes], [spec(npts, nf, y[1]) for y,npts,nf in shapes])
+                return True
+            except Unsupported:
+                if names is not None:
+                    raise
+                return False
+        kept = [item for item in found if covered(item)]
+        if len(kept) < len(found):
+            ss.note(f'ss.jit() leaves out the results {sc.strjoin([item.col for item in found if item not in kept])}, which it does not cover yet')
+        density.series = kept
+        self.results = [item.col for item in kept]
+        return
+
+    def run(self, run, X):
+        """ The compartments and flows of a run, with enough substeps in every step """
+        lax, jnp = jax().lax, jax().numpy
+        func = run.function()
+        if run.n_sub or getattr(run, 'run', run).solver: # As many as the solver was given, or Euler's method
+            return func(X)[1:3]
+
+        def attempt(carry):
+            n = carry[0]
+            _, stocks, flows, error = func(X, n)
+            need = n*jnp.clip(1.2*(error/self.tol)**0.25, 0, 4) # The error of a substep goes with the fourth power of its length
+            more = jnp.where(jnp.isnan(error), 4*n, jnp.maximum(jnp.ceil(need), n + 1).astype(int)) # A NaN is from a substep far too long
+            return more, (error <= self.tol) | (n >= self.most), stocks, flows
+
+        blank = [jax().tree.map(lambda val: jnp.zeros(val.shape, val.dtype), part) for part in jax().eval_shape(func, X, self.first)[1:3]]
+        empty = jnp.isnan(sum(val['y'].sum() for val in (X if isinstance(X, tuple) else [X]))) # No equilibrium to start from
+        _, _, stocks, flows = lax.while_loop(lambda carry: ~carry[1], attempt, (jnp.asarray(self.first), empty, *blank))
+        return jax().tree.map(lambda val: jnp.where(empty, jnp.nan, val), (stocks, flows))
+
+    def fn(self, x):
+        jnp = jax().numpy
+        density = self.density
+        with density.tracing(x):
+            Xs = density.numbers(x)
+            stocks, flows = [None]*len(density.engines), [None]*len(density.engines)
+            for unit,run in zip(density.units, density.runs):
+                unit_stocks, unit_flows = self.run(run, of_unit(unit, Xs))
+                for k,j in enumerate(unit):
+                    stocks[j], flows[j] = (unit_stocks, unit_flows) if len(unit) == 1 else (unit_stocks[k], unit_flows[k])
+            out = density.results(x, stocks, flows)
+        npts = max(how[1] for how in density.hows)
+        out = {name:jnp.broadcast_to(out[name], (npts,)) for name in self.results}
+        return self.func(self.view(out, stocks, flows)) if self.func else out
+
+    def view(self, out, stocks, flows):
+        """ The results of a run, as a function of them takes them: by module and name, each state and transition by group (see `JitResult`) """
+        density = self.density
+        strats = density.sim.groups.strats
+        res = sc.objdict()
+        for j,(mod,engine) in enumerate(zip(density.mods, density.engines)):
+            mine = res[mod.name] = sc.objdict()
+            for col,val in out.items(): # Outcomes and expressions, in total
+                module, _, name = col.rpartition('.')
+                if module in ('', mod.name):
+                    mine[name] = JitResult(name, val[:, None], [])
+            for name,val in zip(engine.graph.states, jax().numpy.einsum('tcg,sc->stg', stocks[j], density.member[j])):
+                mine[name] = JitResult(name, val, strats)
+            moved = with_deaths(engine, flows[j])
+            for name,ind in engine.tr_index.items():
+                mine[name] = JitResult(name, moved[:, ind], strats)
+        return res
+
+    def __call__(self, pars=None, **kwargs):
+        """
+        Run the model
+
+        Args:
+            pars (dict): the values of parameters, by name (those not given have their defaults), with units, or as numbers in the unit each was given in (see `pars`); arrays run it once for each set of values
+            kwargs (dict): the same, as keywords
+
+        Returns:
+            The results by name, each an array by time (or by run and time, if any parameter is an array)
+        """
+        pars = sc.mergedicts(pars, kwargs)
+        wrong = [name for name in pars if name not in self.pars]
+        if wrong:
+            raise ValueError(f'ss.jit() made this sim a function of {sc.strjoin(self.pars.keys())}, not {sc.strjoin(wrong)}; to add one that is a number, name it in ss.jit(sim, pars=[...])')
+        def number(name, val, x):
+            """ A value in the unit the parameter was given in """
+            new = pars.get(name, x)
+            if isinstance(new, ss.TimePar):
+                if not isinstance(val, ss.TimePar):
+                    raise TypeError(f'"{name}" is a number without a unit, so cannot be given {new}')
+                new = new.to(type(val)).value
+            return np.asarray(new, dtype=float)
+        vals = [number(name, val, x) for (name, val),x in zip(self.pars.items(), self.x0)]
+        x = np.stack(np.broadcast_arrays(*vals), axis=-1)
+        if x.ndim > 2:
+            raise ValueError('The values of a parameter are a number, or a list or 1D array with one for each run')
+        jx = jax()
+        new = x.ndim not in self.compiled
+        with jx.enable_x64(True), ss.solvers.backends.timed_compile('the sim', 'JAX', 0.5, 10) if new else contextlib.nullcontext():
+            if new:
+                self.compiled[x.ndim] = jx.jit(self.fn if x.ndim == 1 else jx.vmap(self.fn) if jx.default_backend() != 'cpu' else lambda x: jx.lax.map(self.fn, x)) # One after another on a CPU, since together, each would wait for the one that takes the most substeps
+            out = jx.tree.map(np.array, self.compiled[x.ndim](x))
+        if self.func:
+            return out
+        lost = np.any([np.isnan(val).any(axis=-1) for val in out.values()], axis=0)
+        if lost.any() and any(start is not None for start in self.density.starts):
+            errormsg = f'No stable equilibrium to start from was found{f" for {lost.sum()} of {len(lost)} runs" if x.ndim == 2 else ""} with these values'
+            if lost.all():
+                raise RuntimeError(errormsg)
+            ss.warn(f'{errormsg}; their results are NaN')
+        return sc.objdict(out)
+
+
+class JitResult(sc.prettyobj):
+    """
+    A result of a run of `ss.jit()`, as a function of the results takes it (`ss.jit(sim, results=func)`), in JAX
+
+    Like a sim's result (`ss.Result`), it has its `values` over time and `select()` by group, which a function of
+    the results can use as it would a sim's, e.g. `res.tb.I.select(age='15+').values`.
+
+    Args:
+        name (str): its name
+        by_group (array): its values, by time point and group
+        strats (list): the stratifications of the groups (see `sim.groups`)
+    """
+    def __init__(self, name, by_group, strats):
+        self.name = name
+        self.by_group = by_group
+        self.strats = strats
+        return
+
+    @property
+    def values(self):
+        return self.by_group.sum(axis=-1)
+
+    def select(self, **dims):
+        """ The groups with these levels of each dimension (see `ss.Result.select()`), the others left out """
+        keep = np.ones(self.by_group.shape[-1], dtype=bool)
+        names = [strat.name for strat in self.strats]
+        for dim,levels in dims.items():
+            if dim not in names:
+                raise ValueError(f'"{self.name}" has no dimension "{dim}" to select by{f"; it has {sc.strjoin(names)}" if names else ""}')
+            strat = self.strats[names.index(dim)]
+            keep &= np.isin(self.strats[0].sim_coords[:, names.index(dim)], [strat.index(level) for level in sc.tolist(levels)])
+        return JitResult(self.name, self.by_group*keep, self.strats)

@@ -40,16 +40,28 @@ class Joint:
     def __repr__(self):
         return f'Joint({self.joint}, shape={self.shape})'
 
+    @property
+    def xp(self):
+        """ NumPy, or JAX's numpy while the model is traced (see `ss.solvers.Engine.xp`) """
+        return self.joint.engines[0].xp
+
     def __getitem__(self, key):
-        return np.where(self.valid[key], self.joint.y.ravel()[self.idx[key]], 0.0)
+        return self.xp.where(self.valid[key], self.joint.y.ravel()[self.idx[key]], 0.0)
 
     def __setitem__(self, key, value):
         idx, keep = self.idx[key], self.valid[key]
-        self.joint.y.flat[idx[keep]] = np.broadcast_to(value, idx.shape)[keep]
+        if self.xp is np:
+            self.joint.y.flat[idx[keep]] = np.broadcast_to(value, idx.shape)[keep]
+        else: # Traced: a new array
+            y = self.xp.asarray(self.joint.y)
+            self.joint.y = y.ravel().at[idx[keep]].set(self.xp.broadcast_to(value, idx.shape)[keep]).reshape(y.shape)
         return
 
     def __array__(self, dtype=None, copy=None):
         return np.asarray(self[:], dtype=dtype)
+
+    def __jax_array__(self):
+        return self[:]
 
     def copy(self):
         return self[:]
@@ -136,21 +148,21 @@ class JointStates:
     def joint(self, engine, y=None):
         """ The people in an engine (or `y`, some of them by its compartments of people and groups) as one array over the dimensions of the sim, with the engine's own compartments as the levels of its dimension """
         d = self.sim.groups.dim_index(engine.mod.name)
-        y = (engine.y[engine.people_comps] if y is None else y).reshape((-1,) + self.sim.groups.group_shape)
-        return np.moveaxis(np.take(y, 0, axis=d+1), 0, d)
+        xp = engine.xp
+        y = (engine.y[np.array(engine.people_comps, dtype=int)] if y is None else y).reshape((-1,) + self.sim.groups.group_shape)
+        return xp.moveaxis(xp.take(y, 0, axis=d+1), 0, d)
 
     def local(self, joint, engine):
         """ The people in a joint array, by an engine's compartments of people and groups """
         sim = self.sim
         d = sim.groups.dim_index(engine.mod.name)
         n = len(engine.people_comps)
-        y = np.zeros((n,) + sim.groups.group_shape)
-        y[(slice(None),)*(d+1) + (0,)] = np.moveaxis(joint, d, 0)
+        y = engine.put(np.zeros((n,) + sim.groups.group_shape), (slice(None),)*(d+1) + (0,), engine.xp.moveaxis(joint, d, 0))
         return y.reshape(n, -1)
 
     def set_joint(self, joint, engine):
         """ Give an engine the people in a joint array """
-        engine.y[engine.people_comps] = self.local(joint, engine)
+        engine.y = engine.put(engine.y, np.array(engine.people_comps, dtype=int), self.local(joint, engine))
         return
 
     def init(self):
@@ -168,7 +180,8 @@ class JointStates:
             others = [dd for dd in dims if dd != d] + [dd for dd,owner in self.private.items() if owner is not engine]
             marginal = self.joint(engine).sum(axis=tuple(others), keepdims=True)
             total = marginal.sum(axis=tuple(own), keepdims=True)
-            joint = joint*np.divide(marginal, total, out=np.zeros(marginal.shape), where=total>0)
+            xp = engine.xp
+            joint = joint*xp.where(total > 0, marginal/xp.where(total > 0, total, 1.0), 0.0)
         joint = joint*total # The number of people in each group is the same for every disease
         if self.engines[0].integer:
             joint = Compartmental.round_preserving(joint)
@@ -176,7 +189,7 @@ class JointStates:
         self.y = np.zeros((self.n_rows, self.n_cols))
         self.latch_on = np.zeros((0, self.n_cols)) # None: modifiers with until= are applied each step for diseases tracked jointly (see Compartmental.inline_modifiers())
         for k,(engine,L) in enumerate(zip(self.engines, self.layout)): # The people, from the first, and the other compartments from each; from now on, each engine's compartments are a view of these
-            rows = slice(None) if k == 0 else L.counts
+            rows = slice(None) if k == 0 else np.array(L.counts, dtype=int)
             view = Joint(self, L.idx)
             view[rows] = engine.y[rows]
             engine.y = view

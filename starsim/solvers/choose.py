@@ -1297,7 +1297,7 @@ def later_trigger(sim, mod):
 fixed = [ # The same, for what cannot change once the sim is initialized
     Rule('declared', own_lifecycle, STEPPED, '"{mod.name}" defines its own {name}()'),
     Rule('declared', lambda sim, mod: dict(name=mod.graph.funcs.keys()[0]) if mod.graph.funcs else None, STEPPED, '"{name}" of "{mod.name}" is called each step'),
-    Rule('declared', step_function, STEPPED, '"{name}" of "{mod.name}" is a function of the sim, so is called once a step and held through it (so an ODE run is only first order in dt)'),
+    Rule('declared', step_function, STEPPED, '"{name}" of "{mod.name}" is a function of the sim, so is called once a step and held through it (so an ODE run is only first order in dt); a value that changes in time can be written with ss.now instead (e.g. beta*(1 + amp*np.cos(2*np.pi*ss.now))), which is worked out for the whole run'),
     Rule('declared', changing_transfer, STEPPED, 'the rate of the transfer "{tf.name}" of "{mod.name}" {how}'),
     Rule('declared', later_trigger, STEPPED, '"{tr.name}" of "{mod.name}" is triggered by {tr._trigger}, so moves people between steps'),
     Rule('declared', lambda sim, mod: mod.t.npts != sim.t.npts, STEPPED, '"{mod.name}" has a timestep of its own'),
@@ -1322,7 +1322,6 @@ jax = [ # What stops JAX taking a whole run of the ODE
     Rule('sim', not_whole, COMPILED, '{reason}'),
     Rule('declared', lambda sim, mod: mod.engine.register is not None and len(mod.engine.register.src) > 0, COMPILED, '"{mod.name}" has a movement register'),
     Rule('declared', certain_rate, COMPILED, '"{mod.name}" has a probability of 1 over a period ({name}), an infinite rate, which a whole compiled run takes as everyone moving at once'),
-    Rule('declared', lambda sim, mod: [dict(name=name) for name,tf in mod.graph.transfers.items() if mod.engine.par_transfer(tf)][:1], COMPILED, 'the rate of the transfer "{name}" of "{mod.name}" changes in time, which only the kernels take at each step'),
     Rule('declared', lambda sim, mod: mod.engine.compartmental and mod.engine.time_branches(), COMPILED, 'a branch probability of "{mod.name}" changes in time, which only the kernels take at each step'),
     Rule('sim', lambda sim: sim.contact_rates.varying_amount() is not None, COMPILED, 'the movement between places changes in time, which only the kernels take at each step'),
     Rule('declared', lambda sim, mod: [dict(name=name) for name,tr in mod.graph.transitions.items() if tr.capacity is not None][:1], COMPILED, '"{name}" of "{mod.name}" has a capacity, which only the kernels hold it to'),

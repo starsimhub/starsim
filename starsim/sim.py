@@ -1109,6 +1109,9 @@ class Sim(ss.internals.modules.Base):
             raise ss.AlreadyRunError(errormsg)
         if self.contact_rates.space is not None:
             self.contact_rates.step_movement()
+        for dist in self.people.own_dists().values(): # As for a module's distributions, so that the draws of a step don't depend on how many there were before it
+            if dist.module is self.people: # Not a module's state's default, which its module jumps
+                dist.jump_dt(self.ti)
         if self.verbose or self.progress is not None:
             self.elapsed = self.timer.toc(output=True)
             t = self.t
@@ -1439,7 +1442,7 @@ class Sim(ss.internals.modules.Base):
         """
         return ss.internals.gradients.LogDensity(self.new(verbose=0).init(), pars=pars, likelihood=likelihood)
 
-    def restart(self, pars=None, rand_seed=None, allow_rebuild=None):
+    def restart(self, pars=None, rand_seed=None, allow_rebuild=None, warm_start=False):
         """
         Take a sim back to its start, optionally with new values of its parameters or a new seed, without running it
 
@@ -1456,9 +1459,10 @@ class Sim(ss.internals.modules.Base):
         `ss.parallel(sim, n_runs=...)` and `sim.fit()` use it where they can.
 
         Args:
-            pars (dict): values of module parameters by name, e.g. `dict(beta=0.1)`; a name that is not a parameter of the sim raises, so a misspelled one is not lost. For one set of values shared by several sims (e.g. a burn-in without treatment, and the main run), keep each sim's own: `{k:v for k,v in values.items() if k in sim.diseases.tb.pars}`
+            pars (dict): values of module parameters by name, e.g. `dict(beta=0.1)`, a bare number being in the parameter's own unit, as for `sim.new()`; a name that is not a parameter of the sim raises, so a misspelled one is not lost. For one set of values shared by several sims (e.g. a burn-in without treatment, and the main run), keep each sim's own: `{k:v for k,v in values.items() if k in sim.diseases.tb.pars}`
             rand_seed (int): the seed for the next run
             allow_rebuild (bool): for a sim that runs whole but must be built again for these values (see above), whether to say nothing (True), warn (None, the default), or raise an error (False, after it is built again, so the sim can still be used)
+            warm_start (bool): for a disease that starts at its equilibrium (`init='equilibrium'`), whether to solve for it from the one of the last restart that did so, which is 2 to 4 times faster. The result is the same unless the model has more than one stable equilibrium (e.g. one where the infection persists only if it is common at the start), where it can then depend on the runs before this one
 
         Returns:
             The sim (itself, or itself built again)
@@ -1507,7 +1511,7 @@ class Sim(ss.internals.modules.Base):
         for mod in self.declared:
             mod.t.ti = 0
             mod.finalized = False
-            mod.engine.restart()
+            mod.engine.restart(warm_start=warm_start)
         for joint in self.joint_states: # As in init()
             joint.init()
         self._kernels_known = True
@@ -1529,8 +1533,9 @@ class Sim(ss.internals.modules.Base):
         return compiled and not self._structural(pars)
 
     def _structural(self, pars):
-        """ Whether these values (a dict by name) need the sim built again, whatever it is: a distribution the compartments were not laid out for, or a sim parameter (e.g. n_agents) """
-        return any(isinstance(val, ss.Dist) or key in self.pars.bounded() for key,val in pars.items())
+        """ Whether these values (a dict by name) need the sim built again, whatever it is: a distribution the compartments were not laid out for, any value in place of one they were, or a sim parameter (e.g. n_agents) """
+        dists = {name for mod in self.declared for key,p in mod.graph.pars.items() if isinstance(p.raw, ss.Dist) for name in [key, f'{mod.name}.{key}']} if pars else {}
+        return any(isinstance(val, ss.Dist) or key in dists or key in self.pars.bounded() for key,val in pars.items())
 
     def finalize(self):
         """ Compute final results """

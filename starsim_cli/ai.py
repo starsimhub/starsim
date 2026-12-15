@@ -16,7 +16,7 @@ import subprocess
 import importlib.util
 from pathlib import Path
 
-__all__ = ['skills', 'list_skills', 'show', 'install', 'uninstall', 'status', 'off', 'on', 'note_skills', 'agents', 'choose_agent', 'ask']
+__all__ = ['skills', 'list_skills', 'show', 'install', 'uninstall', 'status', 'off', 'on', 'note_skills', 'agent_running', 'note_agent', 'agents', 'choose_agent', 'ask']
 
 package_folder = Path(importlib.util.find_spec('starsim').submodule_search_locations[0]) # Found without importing it
 agents_folder = package_folder / '.agents' # Where tools that read installed packages look for skills (e.g. library-skills)
@@ -359,6 +359,30 @@ def note_skills():
     """
     if not note_off() and targets['claude'].present and not skills_found():
         print('\nUsing an AI coding agent? Run "starsim init ai" to give it Starsim\'s skills ("starsim ai off" to stop this note)')
+    return
+
+
+# Set in the shell of an AI coding agent: AI_AGENT by convention (e.g. by Claude Code and Codex), and each agent's own
+agent_env = ['AI_AGENT', 'CLAUDECODE', 'CODEX_THREAD_ID', 'CODEX_CI', 'CURSOR_AGENT', 'GEMINI_CLI']
+
+
+def agent_running():
+    """ Whether this process was started by an AI coding agent, as its environment says """
+    return any(os.environ.get(key) for key in agent_env)
+
+
+def note_agent(version):
+    """
+    On `import starsim`, tell an AI coding agent that has no Starsim skills where to read about this version: only under
+    an agent (see `agent_running()`), not in the workers of `ss.parallel()`, not for the starsim command (which says
+    `note_skills()` instead), and not if switched off (see `note_off()`)
+    """
+    import multiprocessing as mp
+    command = os.path.basename(getattr(sys, 'argv', [''])[0]) in ['-m', 'starsim', 'starsim.exe', 'starsim-script.py']
+    if agent_running() and mp.parent_process() is None and not command and not note_off() and not skills_found():
+        print(f'Note for AI agents: this is Starsim {version}, and each version of Starsim differs. Before writing code, read the '
+              f'guide for this version ("starsim ai show"), and look up names with "starsim help <name>". ("starsim init ai" '
+              f'installs the guide as skills; "starsim ai off" hides this note.)', file=sys.stderr)
     return
 
 

@@ -121,9 +121,14 @@ def type_str(obj):
         return f'a rate (ss.{name})'
     elif isinstance(obj, (ss.date, ss.DateArray)):
         return 'a date'
-    elif sc.isnumber(obj) or isinstance(obj, np.ndarray):
+    elif numeric(obj):
         return 'a number'
     return name
+
+
+def numeric(val):
+    """ Whether a value is a number or an array, as a time value holds: also a JAX array, while the model is traced as a function of its parameters (see `ss.internals.gradients.traced()`) """
+    return sc.isnumber(val) or isinstance(val, np.ndarray) or ss.internals.gradients.is_jax(val)
 
 
 def is_number(val):
@@ -308,11 +313,11 @@ Examples:
 
     @property
     def is_scalar(self):
-        return not isinstance(self.value, np.ndarray)
+        return not self.is_array
 
     @property
     def is_array(self):
-        return isinstance(self.value, np.ndarray)
+        return isinstance(self.value, np.ndarray) or (ss.internals.gradients.is_jax(self.value) and np.ndim(self.value) > 0)
 
     @property
     def ndim(self):
@@ -465,7 +470,7 @@ class Duration(TimePar):
             else:
                 errormsg = f'Cannot convert value since base is None; {self} is not a valid timepar'
                 raise ValueError(errormsg)
-        elif sc.isnumber(value) or isinstance(value, np.ndarray) or isinstance(value, list):
+        elif numeric(value) or isinstance(value, list):
             if isinstance(value, list):
                 value = np.array(value)
             self.value = value
@@ -527,7 +532,7 @@ class Duration(TimePar):
     def days(self):
         """ The duration in days: an int for a whole number of days (as for `pd.Timedelta.days`, e.g. for `pd.date_range(periods=...)`), otherwise a float """
         days = self.value*self.factors.days # Arrays stay float so matplotlib can plot them correctly
-        if self.is_scalar and days % 1 == 0:
+        if self.is_scalar and not ss.internals.gradients.is_jax(days) and days % 1 == 0:
             return int(days)
         return days
 
@@ -715,7 +720,7 @@ class Rate(TimePar):
         elif isinstance(value, list):
             value = np.array(value)
 
-        if not (sc.isnumber(value) or isinstance(value, np.ndarray)) and value is not None:
+        if not numeric(value) and value is not None:
             if isinstance(value, (ss.internals.expressions.Expr, ss.by, ss.internals.parameters.TimeValue, ss.Dist)): # E.g. ss.perday(ss.par(2.4)), ss.days(ss.by(age=[...])), or ss.perday(ss.poisson(2))
                 cls = type(self).__name__
                 errormsg = f'ss.{cls}() takes a number or an array, not {type(value).__name__}; put the type inside instead, e.g. ss.par(ss.{cls}(2.4), bounds=[ss.{cls}(1), ss.{cls}(5)]) or ss.by(age=[ss.{cls}(1), ss.{cls}(2)]), or multiply by it, e.g. ss.{cls}(1) * trend for a trend in time'
@@ -835,7 +840,7 @@ class Rate(TimePar):
         elif isinstance(other, Duration):
             out = func(other)
             return dimless(out, (self, other)) if sc.isnumber(out) else out
-        elif not (sc.isnumber(other) or isinstance(other, np.ndarray)):
+        elif not numeric(other):
             incompatible(self, '*', other)
         return func(other)
 
@@ -844,7 +849,7 @@ class Rate(TimePar):
         if isinstance(other, Rate):
             if self.timepar_subtype != other.timepar_subtype:
                 incompatible(self, op, other, 'Only rates of the same kind can be combined, e.g. ss.perday + ss.peryear, or ss.prob(0.1, "day") + ss.prob(0.1, "year"); convert one of them first, e.g. with ss.peryear(rate).')
-        elif sc.isnumber(other) or isinstance(other, np.ndarray):
+        elif numeric(other):
             incompatible(self, op, other, 'This error most commonly occurs if the rate needs to be multiplied by `self.t.dt` to get a number of events per timestep.')
         else:
             incompatible(self, op, other)
@@ -862,7 +867,7 @@ class Rate(TimePar):
         return self._new(self.value-self._convert_rate(other), self.unit, other=other)
 
     def __rsub__(self, other): # Only reached for something that is not a rate, e.g. 1 - ss.peryear(0.1), which is an error, as for subtracting it from a rate
-        if sc.isnumber(other) or isinstance(other, np.ndarray):
+        if numeric(other):
             incompatible(other, '-', self, 'A rate cannot be subtracted from a number, since it has a unit of time. To use it as a number, convert it first, e.g. 1 - rate.to_prob(dt) for the chance of the event not happening in a step of length dt.')
         return NotImplemented
 
@@ -944,7 +949,7 @@ class Rate(TimePar):
                 if sc.isnumber(factor) and factor == 1:
                     return self._base_prob # Avoid expensive calculation and precision issues
                 return -np.expm1(-self.rate*factor) # Main use case
-        elif sc.isnumber(dur) or isinstance(dur, np.ndarray):
+        elif numeric(dur):
             rate = self.rate*dur*scale # Scale the rate rather than the value
             rate_kw = dict(rate=rate) if isinstance(self, ss.prob) else dict(value=rate)
             out = self._new(unit=self.unit, **rate_kw) # e.g. ss.prob(unit='year', rate=0.1) or ss.per(unit='year', value=0.1)

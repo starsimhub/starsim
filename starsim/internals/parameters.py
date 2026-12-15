@@ -752,7 +752,9 @@ class timeseries(TimeValue):
             vals = [const_value(v) for v in self.values]
             if any(isinstance(v, ss.prob) for v in vals): # A probability is not converted in proportion to its value
                 return super().series(years, sim, convert)
-            vals = np.array([convert(v) for v in vals], dtype=float) # Converted once, rather than at each time
+            vals = [convert(v) for v in vals] # Converted once, rather than at each time
+            jax_values = any(ss.internals.gradients.is_jax(v) for v in vals) # While the model is traced (see ss.internals.gradients.tracing())
+            vals = (ss.internals.gradients.jax().numpy if jax_values else np).array(vals, dtype=float)
         year, i, j, w = self.weights(np.asarray(years, dtype=float), sim)
         return vals[i]*(1 - w) + vals[j]*w
 
