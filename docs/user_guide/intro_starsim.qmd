@@ -4,7 +4,7 @@ jupyter: python3
 authorship:
   human: 30
   ai: 70
-  note: Written by AI, with parts adapted from the Starsim 3 pages "What is Starsim?" and "Starsim models"
+  note: Written by AI, with parts adapted from the Starsim v3 pages "What is Starsim?" and "Starsim models"
 ---
 
 ## Introduction
@@ -19,7 +19,7 @@ Mechanistic models of transmission differ in how they represent the population. 
 
 ![Types of model](assets/types_of_model.png)
 
-Tools differ as much in how a model is written: by hand in a general-purpose language (NumPy, deSolve), in a model language (odin), in configuration files (flepiMoP, Atomica), as a library of compartmental models (summer2, epydemix, MEmilio, SimInf), as a network or agent-based framework (EpiModel, LASER, EMOD, Mesa), or with statistical tools that fit mechanistic models to data (pomp, Stan). Models from many of these can be read into Starsim, and Starsim models written out to several (see [Import and export](library_import.qmd)); the [lingua_franca](https://github.com/starsimhub/lingua_franca) repo has a model from each written both ways, with how their results and speed compare. If you are coming from Starsim 3, see the [migration guide](../migration/v3_v4.md).
+Tools differ as much in how a model is written: by hand in a general-purpose language (NumPy, deSolve), in a model language (odin), in configuration files (flepiMoP, Atomica), as a library of compartmental models (summer2, epydemix, MEmilio, SimInf), as a network or agent-based framework (EpiModel, LASER, EMOD, Mesa), or with statistical tools that fit mechanistic models to data (pomp, Stan). Models from many of these can be read into Starsim, and Starsim models written out to several (see [Import and export](library_import.qmd)); the [lingua_franca](https://github.com/starsimhub/lingua_franca) repo has a model from each written both ways, with how their results and speed compare. If you are coming from Starsim v3, see the [migration guide](../migration/v3_v4.md).
 
 ## Where Starsim fits
 
@@ -49,7 +49,7 @@ Where to start, by the tool a model is in now. Each framework's page on the ling
 | summer2, epydemix, or MEmilio | `ss.import_from()`; age groups with `stratify()` and `ss.contacts()` ([Stratification](building_stratification.qmd)) | [summer2](https://starsim.org/lingua_franca/models/summer2/), [epydemix](https://starsim.org/lingua_franca/models/epydemix/), [MEmilio](https://starsim.org/lingua_franca/models/memilio/) |
 | LASER or Mesa | A model object run as a module, built in `init_post()` ([Using a model you already have](building_modules.qmd#using-a-model-you-already-have)); agents with `n_agents=` | [LASER](https://starsim.org/lingua_franca/models/laser/) |
 | Atomica or flepiMoP | `ss.import_from()` on the workbook or the configuration file | [Atomica](https://starsim.org/lingua_franca/models/atomica/), [flepiMoP](https://starsim.org/lingua_franca/models/flepimop/) |
-| Starsim 3 | `python -m starsim.converters.migrate` ([migration guide](../migration/v3_v4.md)) | |
+| Starsim v3 | `python -m starsim.converters.migrate` ([migration guide](../migration/v3_v4.md)) | |
 
 ## Why use a framework?
 

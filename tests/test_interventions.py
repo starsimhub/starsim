@@ -25,7 +25,7 @@ def make_pars(n_agents=2_000, start=2000, stop=2020):
 
 
 def make_dx():
-    """ Minimal diagnostic, as Starsim 3's table of results by state """
+    """ Minimal diagnostic, as Starsim v3's table of results by state """
     return ss.Diagnostic(sensitivity=0.95, specificity=0.99)
 
 
@@ -36,7 +36,7 @@ def test_products():
     vaccine = ss.Vaccine(efficacy=0.9)
     vx1 = ss.vaccinate(vaccine, who=~vaccine.ever, when=ss.schedule(every=ss.years(1), start=2005), coverage=0.5)
     vx2 = ss.vaccinate(vaccine, who=~vaccine.ever, when=ss.schedule(every=ss.years(1), start=2005), coverage=0.3)
-    cytology = ss.Diagnostic(outcomes=dict(high=dict(I=0.9), low={'I': 0.05, None: 0.02}, normal=None)) # Three results, most severe first (Starsim 3's ss.Dx table)
+    cytology = ss.Diagnostic(outcomes=dict(high=dict(I=0.9), low={'I': 0.05, None: 0.02}, normal=None)) # Three results, most severe first (Starsim v3's ss.Dx table)
     screening = ss.screen(cytology, when=ss.schedule(every=ss.years(1), start=2010), coverage=0.9)
     sim = ss.Sim(**make_pars(n_agents=5e3), interventions=[screening, vx1, vx2]).run()
 
@@ -51,7 +51,7 @@ def test_products():
     again = ss.Sim(**make_pars(n_agents=2e3), interventions=[ss.vaccinate(shared, when=[2005], coverage=0.5, name='a'), ss.vaccinate(shared, when=[2005], coverage=0.5, name='b')]).run()
     assert again.results.a.delivered.sum() + again.results.b.delivered.sum() > 1.2*shared.ti_delivered.notnan.sum() # Without who=~ever, a shared product reaches those who hold it too, each a dose, with their protection unchanged
 
-    # Treatment of a fixed number each step (Starsim 3's treat_num): those not served wait, and leave the queue if no longer infected
+    # Treatment of a fixed number each step (Starsim v3's treat_num): those not served wait, and leave the queue if no longer infected
     sis = ss.SIS(beta=ss.peryear(0.5), dur_inf=ss.years(10))
     treatment = ss.treat(ss.Treatment(cure=0.8), when=sis.infection, capacity=ss.capacity(50, queue=True))
     res = ss.Sim(**make_pars() | dict(diseases=sis), interventions=treatment).run().results.treatment
@@ -64,7 +64,7 @@ def test_delivery_years():
     sc.heading('Testing delivery by year: a window, a coverage that changes by year, a campaign of one year and of several, years outside the sim, and a probability per year')
     years = [2005, 2010, 2015]
     intvs = [
-        ss.screen(make_dx(), when=ss.schedule(every=ss.years(1), start=2008, stop=2013), coverage=1.0, name='window'), # The stop is not included, so Starsim 3's end_year=2012 is stop=2013
+        ss.screen(make_dx(), when=ss.schedule(every=ss.years(1), start=2008, stop=2013), coverage=1.0, name='window'), # The stop is not included, so Starsim v3's end_year=2012 is stop=2013
         ss.screen(make_dx(), when=ss.schedule(every=ss.years(1)), coverage=ss.timeseries(np.arange(2005, 2016), np.linspace(0.05, 0.95, 11), interpolation='linear'), name='scaleup'),
         ss.screen(make_dx(), when=[2010], coverage=0.5, name='once'),
         ss.screen(make_dx(), when=years, coverage=ss.timeseries(years, [0.3, 0.5, 0.7]), name='rounds'),
@@ -362,7 +362,7 @@ def test_doses_and_holding():
 
 
 def test_renamed_hooks():
-    """ Code written for Starsim 3's names warns, rather than silently doing nothing (a helper of the same name is valid) """
+    """ Code written for Starsim v3's names warns, rather than silently doing nothing (a helper of the same name is valid) """
     with pytest.warns(RuntimeWarning, match='record_states'):
         class Old(ss.Analyzer):
             def update_results(self):

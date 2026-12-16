@@ -6,7 +6,7 @@ authorship:
   note: Written by AI, from Starsim's skills and the starsim command
 ---
 
-AI coding agents (Claude Code, Codex, and others) can write, run, and fit Starsim models. But each version of Starsim differs from the others (Starsim 4 a lot from Starsim 3), so an agent needs to work from the version you have installed, not from whichever versions it has seen before. Starsim comes with skills for agents that do this: they match the version installed, and tell the agent how to work with Starsim and which pages of these docs to read. This page shows how to set them up and how to get the most out of them.
+AI coding agents (Claude Code, Codex, and others) can write, run, and fit Starsim models. But each version of Starsim differs from the others (Starsim v4 a lot from Starsim v3), so an agent needs to work from the version you have installed, not from whichever versions it has seen before. Starsim comes with skills for agents that do this: they match the version installed, and tell the agent how to work with Starsim and which pages of these docs to read. This page shows how to set them up and how to get the most out of them.
 
 ## Setting up
 
@@ -36,7 +36,7 @@ Without the skills, Starsim still tells an agent where to look: when an agent ru
 |---|---|
 | `starsim` | What an agent reads first: how to write, check, and run a model; the defaults and mistakes to know about; and which page to read for each task |
 | `convert-model` | Importing a model from another framework (odin, EpiModel, LASER, SBML, and others), or exporting one to it, and checking the result against the original |
-| `migrate-starsim3` | Upgrading Starsim 3 code to Starsim 4, and checking that the numbers still agree |
+| `migrate-starsim3` | Upgrading Starsim v3 code to Starsim v4, and checking that the numbers still agree |
 
 The agent loads these on its own when your work involves Starsim. You can also ask for one by name (in Claude Code, `/starsim`).
 
@@ -79,5 +79,5 @@ If you are working on Starsim itself rather than with it, `starsim init dev` (in
 
 - [Command line and options](running_cli.qmd): every `starsim` command
 - [Import/export](library_import.qmd): the formats that `starsim convert` reads and writes
-- [Migrating from Starsim 3](../migration/v3_v4.md): what the `migrate-starsim3` skill works from
+- [Migrating from Starsim v3](../migration/v3_v4.md): what the `migrate-starsim3` skill works from
 - [FAQ](intro_faq.qmd): common questions about Starsim

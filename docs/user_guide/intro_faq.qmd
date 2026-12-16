@@ -42,9 +42,9 @@ Yes. A model can be fully declared (states, transitions, and rates), fully writt
 
 They are starting points, not models of a particular setting. The [library](library_diseases.qmd) of diseases, networks, and maternal-child health modules is illustrative rather than validated: some parameter values are placeholders, and interfaces may change between versions. Copy one and adapt it, with parameters from the evidence for your setting and checks against data. The same goes for any runnable example in these docs.
 
-### I have a model in Starsim 3 or another framework. Can I bring it over?
+### I have a model in Starsim v3 or another framework. Can I bring it over?
 
-In almost all cases, yes. Starsim imports models from more than a dozen frameworks, including EpiModel, odin, and epydemix, and Starsim 3 code can be rewritten with `python -m starsim.converters.migrate`. See [Import/export](library_import.qmd) and the [migration guide](../migration/v3_v4.md). A model written as code of your own (a NumPy loop, an ODE's right-hand side, or an object from another package) can also run as a module as it is, with Starsim's scenarios, parallel runs, and fitting around it: see [Using a model you already have](building_modules.qmd#using-a-model-you-already-have). If a model doesn't translate, [email us](mailto:info@starsim.org) or [open an issue](https://github.com/starsimhub/starsim/issues).
+In almost all cases, yes. Starsim imports models from more than a dozen frameworks, including EpiModel, odin, and epydemix, and Starsim v3 code can be rewritten with `python -m starsim.converters.migrate`. See [Import/export](library_import.qmd) and the [migration guide](../migration/v3_v4.md). A model written as code of your own (a NumPy loop, an ODE's right-hand side, or an object from another package) can also run as a module as it is, with Starsim's scenarios, parallel runs, and fitting around it: see [Using a model you already have](building_modules.qmd#using-a-model-you-already-have). If a model doesn't translate, [email us](mailto:info@starsim.org) or [open an issue](https://github.com/starsimhub/starsim/issues).
 
 ## Running and fitting
 

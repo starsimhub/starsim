@@ -7,7 +7,7 @@ description: Build, run, fit, and debug disease models with Starsim (agent-based
 
 Starsim is a framework for modeling diseases in Python. The same model runs as an ODE, as a stochastic compartmental model, or as agents (`solver='ode'`, `'binomial'`, `'abm'`, and others; by default Starsim chooses one and says why in `sim.describe()`).
 
-Starsim 4 differs a lot from Starsim 3, and from what you may remember. Check names against the docs rather than working from memory (see "Where to read").
+Starsim v4 differs a lot from Starsim v3, and from what you may remember. Check names against the docs rather than working from memory (see "Where to read").
 
 ## A first model
 
@@ -43,7 +43,7 @@ msim.summarize()
 - **Declared or coded.** Declare a model as states and transitions where possible: it can then run under any solver, be described, drawn, fitted with gradients, and exported. Write a module as code only for what can't be declared, and declare the rest.
 - **Compartments or agents.** Leave `solver` unset at first. Use agents (`n_agents=`, or `solver='abm'`) when the question depends on individuals: a contact network, histories, or who infected whom. Use compartments for large populations and for fitting. Say which was chosen, and why, if it matters to the question.
 - **Built-in or new.** Check `import starsim.library as ssl` for an existing disease or network (HIV, cholera, measles, household networks, ...) before writing one, and read what it assumes: these are simple models. Everything else public is at the top level (`ss.Sim`, `ss.Disease`); don't import submodules.
-- **An existing model.** To bring one in from another framework, or take one out to another tool, use the `convert-model` skill. For Starsim 3 code, use `migrate-starsim3`.
+- **An existing model.** To bring one in from another framework, or take one out to another tool, use the `convert-model` skill. For Starsim v3 code, use `migrate-starsim3`.
 
 ## How to work
 
@@ -103,5 +103,5 @@ Starsim's numerical code (its backend) is in Rust, already compiled in the wheel
 Load one of these only when the task needs it (`starsim ai show <skill>`). The files a skill refers to (e.g. `references/`) are beside it, in the folder that `starsim ai show` names.
 
 - `convert-model`: translate a model to or from another framework, including the parts that do not map one to one, and check it against the original
-- `migrate-starsim3`: upgrade Starsim 3 code to Starsim 4
+- `migrate-starsim3`: upgrade Starsim v3 code to Starsim v4
 

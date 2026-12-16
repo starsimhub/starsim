@@ -4,7 +4,7 @@ jupyter: python3
 authorship:
   human: 11
   ai: 89
-  note: Written by AI, with parts adapted from the Starsim 3 user guide page on results
+  note: Written by AI, with parts adapted from the Starsim v3 user guide page on results
 ---
 
 A run produces results: for each disease, the number of people in each state at each time point, the number who made each transition in each step, and any other quantities the model declares. This page covers reading, resampling, grouping, summarizing, exporting, and plotting them. Results know their labels, time points, and kinds, so most plots take one line.

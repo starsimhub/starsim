@@ -4,7 +4,7 @@ jupyter: python3
 authorship:
   human: 24
   ai: 76
-  note: Written by AI, with deployment adapted from the Starsim 3 user guide
+  note: Written by AI, with deployment adapted from the Starsim v3 user guide
 ---
 
 Most Starsim models run fast with no help: a compartmental model of a year in daily steps reruns in under a millisecond, and agents take time in proportion to the number of agents and steps. The first half of this page covers what makes a run slow and what to do about it; the second, running many sims from a script, on a large computer, on a cluster, or behind a dashboard. How the solvers and backends work is in [Solvers and backends](running_solvers.qmd), and making and comparing many sims in [Scenarios](running_scenarios.qmd).

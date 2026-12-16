@@ -3,7 +3,7 @@ title: Library
 authorship:
   human: 30
   ai: 70
-  note: The introduction is from the Starsim 3 user guide page on library modules; the rest was written by AI
+  note: The introduction is from the Starsim v3 user guide page on library modules; the rest was written by AI
 ---
 
 Core Starsim (`import starsim as ss`) provides the framework and its generic building blocks: `ss.Disease`, `ss.SIR`, `ss.RandomNet`, `ss.Pregnancy`, and so on. The **Starsim library** (`import starsim.library as ssl`) is a separate collection of specific modules built on those:

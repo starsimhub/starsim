@@ -12,7 +12,7 @@ Load the guide for the version of Starsim that the user's project uses, and foll
 2. With a `uv.lock`: `uv run starsim ai show`
 3. Otherwise: `python -m starsim ai show`, or `starsim ai show`
 
-If Starsim isn't in that environment, say so and suggest `pip install starsim`. Its version is in the first line of what's printed; if a command says that `ai` is unknown, the project uses Starsim 3, which has no guide: work from its installed source and docs.
+If Starsim isn't in that environment, say so and suggest `pip install starsim`. Its version is in the first line of what's printed; if a command says that `ai` is unknown, the project uses Starsim v3, which has no guide: work from its installed source and docs.
 
 The guide lists further skills; load one (`starsim ai show <skill>`, with the same Python) only when the task needs it.
 

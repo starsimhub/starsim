@@ -156,7 +156,7 @@ class Result(ss.internals.arrays.BaseArr):
             raise TypeError(errormsg)
         self._set_kind(self._get_kind(name, kind), summarize_by)
         self.unit = unit
-        self.scale = self.kind != 'ratio' and dtype is not None and np.issubdtype(dtype, np.number) if scale == 'auto' else scale # A count scales with the population (as does a number with no kind, as in Starsim 3), a ratio does not
+        self.scale = self.kind != 'ratio' and dtype is not None and np.issubdtype(dtype, np.number) if scale == 'auto' else scale # A count scales with the population (as does a number with no kind, as in Starsim v3), a ratio does not
         if self.scale and dtype is not None and np.issubdtype(dtype, np.integer): # A count that scales holds floats, since scaled, or summed over agents of different weights, it need not be whole
             self.dtype = float
         self.columns = columns

@@ -404,7 +404,7 @@ class CountState:
         self.no_agents('.sum()')
 
     def __getattr__(self, attr):
-        ss.internals.v3_deprecations.check_attr(type(self), attr) # One of Starsim 3's, e.g. count()
+        ss.internals.v3_deprecations.check_attr(type(self), attr) # One of Starsim v3's, e.g. count()
         raise AttributeError(f'{type(self).__name__!r} object has no attribute {attr!r}')
 
     def __or__(self, other):   return ss.internals.conditions.as_cond(self) | ss.internals.conditions.as_cond(other) # As a condition, as agents' states are, e.g. (sir.I | sir.R).n

@@ -135,7 +135,7 @@ for _name in _internals:
 del _name, _internals
 
 def __getattr__(name):
-    """ A module of Starsim 3's top level that is internal now says where it is; any other name of Starsim 3's says what replaces it """
+    """ A module of Starsim v3's top level that is internal now says where it is; any other name of Starsim v3's says what replaces it """
     if name in ['debugtools', 'arrays', 'time', 'timeline', 'parameters', 'modules', 'loop']:
         raise AttributeError(f'module "starsim" has no attribute "{name}": it is internal, ss.internals.{name}')
     hint = '' if name.startswith('__') else internals.v3_deprecations.hint(names=name) or '; look up names with "starsim help <term>"'

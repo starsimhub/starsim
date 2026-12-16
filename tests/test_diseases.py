@@ -18,14 +18,14 @@ n_agents = 2_000
 def test_sir():
     sc.heading('Testing SIR dynamics')
 
-    # The textbook SIR: a duration is the mean of an exponential, and nobody dies (Starsim 3's lognormal and deaths are ssl.AgentSIR's)
+    # The textbook SIR: a duration is the mean of an exponential, and nobody dies (Starsim v3's lognormal and deaths are ssl.AgentSIR's)
     kw = dict(total_pop=1e6, dur=ss.days(365), solver='ode', verbose=0)
     def closed(sir):
         cl = ss.modify(sir.pars.beta, multiply=0.6, when=ss.schedule(start=ss.days(30), stop=ss.days(90)))
         return ss.Sim(sir, interventions=cl, **kw).run().results.sir
     a = closed(ss.SIR(beta=ss.par(ss.perday(2.5/7)), dur_inf=ss.days(7), init_n=dict(I=100)))
     b = closed(ss.SIR(beta=ss.par(ss.perday(2.5/7)), dur_inf=ss.expon(mean=ss.days(7)), init_n=dict(I=100)))
-    assert abs(a.infection.sum() - b.infection.sum())/b.infection.sum() < 0.01 # 714,770 each; 785,847 with Starsim 3's lognormal
+    assert abs(a.infection.sum() - b.infection.sum())/b.infection.sum() < 0.01 # 714,770 each; 785,847 with Starsim v3's lognormal
     assert a.death.sum() == 0
     return a
 
@@ -172,7 +172,7 @@ def test_ncd():
     assert count(ssl.Depression(rr_episode=3), 'recurrence') > 1.2*count(ssl.Depression(), 'recurrence') > 0
     assert count(ssl.Stroke(sbp_mean=150), 'first_stroke') > 1.5*count(ssl.Stroke(), 'first_stroke') > 0
 
-    # A disease written as code that is not an infection (as Starsim 3's ss.Disease), and an infection with no beta
+    # A disease written as code that is not an infection (as Starsim v3's ss.Disease), and an infection with no beta
     class Anemia(ss.Disease):
         def __init__(self, **kwargs):
             super().__init__()

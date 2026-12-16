@@ -1,7 +1,7 @@
 """
-What replaces each name of Starsim 3 that Starsim 4 does not have
+What replaces each name of Starsim v3 that Starsim v4 does not have
 
-Code written for Starsim 3 that uses one of these names gets an error that says what to use instead, rather
+Code written for Starsim v3 that uses one of these names gets an error that says what to use instead, rather
 than a bare "unexpected keyword". Most names are looked up in the migration script's tables (`hint()`, from
 `ss.converters.migrate`); `replaced` below holds the rest, whose replacement needs saying in words.
 
@@ -15,7 +15,7 @@ import starsim as ss
 __all__ = ['replaced', 'keys', 'check', 'check_attr', 'check_methods', 'hint']
 
 guide = 'https://docs.starsim.org/migration/v3_v4.html' # The migration guide: the page itself, since a short link is a JavaScript redirect, which AI agents can't follow
-migrating = f'To migrate Starsim 3 code, run "python -m starsim.converters.migrate <path> --check" and see {guide} (AI agents: run "starsim ai show migrate-starsim3")' # The end of each error; no full stop, since Python may add one with "Did you mean"
+migrating = f'To migrate Starsim v3 code, run "python -m starsim.converters.migrate <path> --check" and see {guide} (AI agents: run "starsim ai show migrate-starsim3")' # The end of each error; no full stop, since Python may add one with "Did you mean"
 
 
 # What replaces each, by (class, method, name): method '__init__' is a keyword of the class, a method's name is a keyword of that method, and None is an attribute. A class matches its subclasses too (e.g. 'Event' covers ss.vaccinate); a class of None is a function, e.g. ss.parallel()
@@ -70,7 +70,7 @@ replaced = {
     ('Intervention', '__init__', 'eligibility'): 'use who=, a condition on people or a function of the sim, e.g. ss.Intervention(who=lambda sim: sim.people.age < 5); check_eligibility() returns the people it holds for',
     ('Event', '__init__', 'product'): 'give it as the first argument, e.g. ss.Delivery(vaccine)',
 
-    # Methods that a module written as code defines, which Starsim 4 would never call (see check_methods())
+    # Methods that a module written as code defines, which Starsim v4 would never call (see check_methods())
     ('Module', 'def', 'update_results'): 'split it into record_states(), for the results that are the state at the start of the step (e.g. a count of a state), and record_events(), for those about what happened in the step (e.g. new infections); see ss.internals.loop.Loop',
     ('Disease', 'def', 'infect'): 'the transmission pass, infect(self), is transmit() now (infect(uids) infects people from code); in ss.AgentDisease, it returns the UIDs of the new cases (see ss.AgentDisease.transmit())',
 
@@ -95,7 +95,7 @@ def find(cls, method, key):
 
 
 def keys(cls, method='__init__'):
-    """ The names Starsim 3 took that `replaced` has for `cls` (a class, or its name) and `method`, e.g. `keys('Sim')` """
+    """ The names Starsim v3 took that `replaced` has for `cls` (a class, or its name) and `method`, e.g. `keys('Sim')` """
     return {key for key in {k for c,m,k in replaced} if find(cls, method, key)}
 
 
@@ -112,7 +112,7 @@ def call_name(cls, method):
 
 def check(cls, method, given):
     """
-    Raise a `TypeError` for the first of the keywords given that Starsim 3 took and Starsim 4 does not, saying what replaces it
+    Raise a `TypeError` for the first of the keywords given that Starsim v3 took and Starsim v4 does not, saying what replaces it
 
     Args:
         cls (type/str): the class (or its name) whose method was called; None for a function
@@ -122,34 +122,34 @@ def check(cls, method, given):
     for key in given:
         text = find(cls, method, key)
         if text is not None:
-            raise TypeError(f'{call_name(cls, method)} takes no {key}= in Starsim 4: {text}.\n     {migrating}')
+            raise TypeError(f'{call_name(cls, method)} takes no {key}= in Starsim v4: {text}.\n     {migrating}')
     return
 
 
 def check_attr(cls, attr):
-    """ Raise an `AttributeError` for an attribute that Starsim 3 had and Starsim 4 does not, saying what replaces it; do nothing for any other """
+    """ Raise an `AttributeError` for an attribute that Starsim v3 had and Starsim v4 does not, saying what replaces it; do nothing for any other """
     text = find(cls, None, attr)
     if text is not None:
         names = [c.__name__ for c in cls.__mro__] if isinstance(cls, type) else [cls]
         obj = next((instances[n] for n in names if n in instances), names[0].lower()) # e.g. arr for any state of the agents
-        raise AttributeError(f'{obj}.{attr} was removed in Starsim 4: {text}.\n     {migrating}')
+        raise AttributeError(f'{obj}.{attr} was removed in Starsim v4: {text}.\n     {migrating}')
     return
 
 
 def check_methods(cls):
-    """ Warn of a method of Starsim 3's that a class defines (method 'def' in `replaced`), which Starsim 4 would never call: one that takes only self, where its bases have none or one that takes more (e.g. Starsim 3's infect(self)); a helper of the same name that the class calls itself is valid, so this does not raise """
+    """ Warn of a method of Starsim v3's that a class defines (method 'def' in `replaced`), which Starsim v4 would never call: one that takes only self, where its bases have none or one that takes more (e.g. Starsim v3's infect(self)); a helper of the same name that the class calls itself is valid, so this does not raise """
     for name in [k for c,m,k in replaced if m == 'def' and inspect.isfunction(vars(cls).get(k))]:
         text = find(cls, 'def', name)
         base = getattr(cls.__mro__[1], name, None)
         only_self = len(inspect.signature(vars(cls)[name]).parameters) == 1
         if text is not None and only_self and (base is None or len(inspect.signature(base).parameters) > 1):
-            ss.warn(f'{cls.__name__} defines {name}(), which Starsim 4 never calls (unless your own code does): {text}.\n     {migrating}')
+            ss.warn(f'{cls.__name__} defines {name}(), which Starsim v4 never calls (unless your own code does): {text}.\n     {migrating}')
     return
 
 
 def hint(names=None, keys=None, call='ss.Sim'):
     """
-    The end of an error for a name of Starsim 3's (`ss.<name>`) or keywords that Starsim 4 does not have, saying what replaces it and where the migration guide is; '' if none is one
+    The end of an error for a name of Starsim v3's (`ss.<name>`) or keywords that Starsim v4 does not have, saying what replaces it and where the migration guide is; '' if none is one
 
     Args:
         names (str/list): names looked up at the root of Starsim, e.g. 'lognorm_ex'
@@ -160,7 +160,7 @@ def hint(names=None, keys=None, call='ss.Sim'):
     found = [(f'ss.{name}', migrate.removed(name)) for name in sc.tolist(names)] + [(f'{key}=', migrate.removed_keyword(key, call)) for key in sc.tolist(keys)]
     for subject, text in found:
         if text:
-            if not re.search(r"Starsim 3|removed", text): # Otherwise the text says it already
-                text = f'{subject} is from Starsim 3: {text}'
+            if not re.search(r"Starsim v3|removed", text): # Otherwise the text says it already
+                text = f'{subject} is from Starsim v3: {text}'
             return f'\n     {text}.\n     {migrating}'
     return ''

@@ -1,5 +1,5 @@
 """
-Rewrite Starsim 3 code for Starsim 4
+Rewrite Starsim v3 code for Starsim v4
 
 Makes the mechanical changes of the upgrade in place, and lists what needs a person
 (or an assistant with the migrate-starsim3 skill), by file and line:
@@ -11,16 +11,16 @@ It reads `.py` files, and the Python code cells of notebooks (`.ipynb`), Quarto 
 
 The changes made are the renames (e.g. `ss.time_prob()` to `ss.probperyear()`, `ss.MFNet` and `ss.SexualNetwork` to `ss.SexualNet`,
 and `ss.library.X` to `ssl.X`), `verbose=-1` (now `verbose=0`), `res.annualize()` (now `res.resample('year')`), subclasses of
-Starsim 3's SIR, SIS, and SEIR written as code (e.g. `ss.SIS` to `ssl.AgentSIS`; Starsim 3's `ss.Disease` keeps
+Starsim v3's SIR, SIS, and SEIR written as code (e.g. `ss.SIS` to `ssl.AgentSIS`; Starsim v3's `ss.Disease` keeps
 its meaning, and `ss.Infection` is now `ss.AgentDisease`), a `beta` pair on `ss.MFNet` (`beta={'mf': [0.08, 0.04]}`, which was [men to women, women to men]: now
 `ss.peract(m2f=0.08, f2m=0.04)`) or on a mother-to-child network (`[b, 0]`, which is now `b`, since those networks transmit one
 way), `ss.uids.cat()` (now `ss.uids.concatenate()`), an override of `step_die(uids)` (now `on_death(uids)`), `preg.breastfeeding`
-(now `preg.lactating`), `ss.RandomNet(uniform_targets=True)` (now `method='uniform'`), the keywords of `ss.SIR`, `ss.SIS`, and `ss.SEIR` that Starsim 3 read itself
+(now `preg.lactating`), `ss.RandomNet(uniform_targets=True)` (now `method='uniform'`), the keywords of `ss.SIR`, `ss.SIS`, and `ss.SEIR` that Starsim v3 read itself
 (`init_prev=ss.bernoulli(0.1)` and `p_death=ss.bernoulli(0.1)` are numbers, `init_prev=ss.choose_n(20)` is `init_n=20`, and `dur_inf=10` is
-`ss.years(10)`, since a bare number for them is in days, the unit of their defaults), `p_loss=` of `ss.Pregnancy` (now `loss_rate=ss.probperweek(...)`), `rate_units=` (now `rate_per=`, 1000 for Starsim 3's 1e-3; with none, `rate_per=1000` is added to `ss.Births`, `ss.Deaths`, and `ss.Pregnancy` given a rate, since Starsim 3's were per 1,000 by default and Starsim 4's are per person), `rr_ptb=` (now `preterm=ss.preterm(rel=...)`, listed), `embryos_per_pregnancy=` (now `children=`), `people.person()` (now `people.get_person()`), `ss.MaternalNet` (now `ss.PrenatalNet`, so `maternalnet` keys are `prenatalnet`), `ss.MixingPools` (now `ss.networks.MixingPools`), `ss.AgeGroup(lo, hi)` (now a condition on age), `src=` and `dst=` of mixing pools (now `source=` and `target=`), `age_range=[lo, hi]` of `ss.RandomNet` (now `who=`, a condition on age), and the counts of the states of Starsim's own
+`ss.years(10)`, since a bare number for them is in days, the unit of their defaults), `p_loss=` of `ss.Pregnancy` (now `loss_rate=ss.probperweek(...)`), `rate_units=` (now `rate_per=`, 1000 for Starsim v3's 1e-3; with none, `rate_per=1000` is added to `ss.Births`, `ss.Deaths`, and `ss.Pregnancy` given a rate, since Starsim v3's were per 1,000 by default and Starsim v4's are per person), `rr_ptb=` (now `preterm=ss.preterm(rel=...)`, listed), `embryos_per_pregnancy=` (now `children=`), `people.person()` (now `people.get_person()`), `ss.MaternalNet` (now `ss.PrenatalNet`, so `maternalnet` keys are `prenatalnet`), `ss.MixingPools` (now `ss.networks.MixingPools`), `ss.AgeGroup(lo, hi)` (now a condition on age), `src=` and `dst=` of mixing pools (now `source=` and `target=`), `age_range=[lo, hi]` of `ss.RandomNet` (now `who=`, a condition on age), and the counts of the states of Starsim's own
 modules after results (`results.n_alive`, `res['n_infected']`, now `results.alive`, `res['infected']`; a result the code makes
 itself keeps its name, and other counts are listed), the results of `ss.Infection` (`new_infections` is `infection`, and `cum_infections` is
-`infection.cum`), the deaths and emigrants of the sim (`new_deaths` is `death`, `cum_deaths` is `death.cum`, and `new_emigrants` is `emigration`) and of a disease (`death`), results of demographics (`births.new` is `births.birth`, `deaths.cumulative` is `deaths.death.cum`, `pregnancy.n_preterm` is `pregnancy.preterm`, `maternal_deaths` is `maternal_death`), `on=` of a modifier (now `who=`), `ss.change()` (now `ss.modify()` of an `ss.timeseries()`), `use_aging=` (now `aging=`), `n_cpus=` (now `workers=`), `sim.profile()` (now `sim.perf_profile()`), and `debug=True` of a MultiSim (now `workers=1`); `dur=0` of `ss.RandomNet` (the default, removed); `arr.true()` (now `arr.uids`), `dist.filter(uids, both=True)` (now `dist.split(uids)`), `msim.run_pars` (now `msim.runs`), and the modules of the machinery (`ss.loop.Loop` is `ss.internals.loop.Loop`, or `ss.X` where `X` is at the top level, e.g. `ss.time.TimePar` is `ss.TimePar`). It also rewrites the spellings of Starsim 4 before its release: `record_stocks()` and `record_flows()` (now `record_states()` and `record_events()`), `where=` of `ss.Transition` and `ss.modify` (now `who=`), `on=` of `ss.Transition`, `ss.attr`, and `ss.birth` (now `when=`; a transition's `dur=` with it is `when=ss.on(event, delay=...)`), and `start=` and `stop=` of `ss.modify` (now `when=ss.schedule(start=..., stop=...)`); and lists `fractions=` and `adjust=` of `stratify()`, `sim.run(n_runs=)`, `ss.fixed_for_life()`, `modules=` passed on to `super().__init__()` of a subclass of `ss.Sim`. Read the diff
+`infection.cum`), the deaths and emigrants of the sim (`new_deaths` is `death`, `cum_deaths` is `death.cum`, and `new_emigrants` is `emigration`) and of a disease (`death`), results of demographics (`births.new` is `births.birth`, `deaths.cumulative` is `deaths.death.cum`, `pregnancy.n_preterm` is `pregnancy.preterm`, `maternal_deaths` is `maternal_death`), `on=` of a modifier (now `who=`), `ss.change()` (now `ss.modify()` of an `ss.timeseries()`), `use_aging=` (now `aging=`), `n_cpus=` (now `workers=`), `sim.profile()` (now `sim.perf_profile()`), and `debug=True` of a MultiSim (now `workers=1`); `dur=0` of `ss.RandomNet` (the default, removed); `arr.true()` (now `arr.uids`), `dist.filter(uids, both=True)` (now `dist.split(uids)`), `msim.run_pars` (now `msim.runs`), and the modules of the machinery (`ss.loop.Loop` is `ss.internals.loop.Loop`, or `ss.X` where `X` is at the top level, e.g. `ss.time.TimePar` is `ss.TimePar`). It also rewrites the spellings of Starsim v4 before its release: `record_stocks()` and `record_flows()` (now `record_states()` and `record_events()`), `where=` of `ss.Transition` and `ss.modify` (now `who=`), `on=` of `ss.Transition`, `ss.attr`, and `ss.birth` (now `when=`; a transition's `dur=` with it is `when=ss.on(event, delay=...)`), and `start=` and `stop=` of `ss.modify` (now `when=ss.schedule(start=..., stop=...)`); and lists `fractions=` and `adjust=` of `stratify()`, `sim.run(n_runs=)`, `ss.fixed_for_life()`, `modules=` passed on to `super().__init__()` of a subclass of `ss.Sim`. Read the diff
 afterwards: each change is listed with its line.
 
 Used with: agents; coded modules
@@ -36,7 +36,7 @@ import sciris as sc
 __all__ = ['migrate']
 
 
-# Names whose rename is mechanical: Starsim 3 spelling (a regular expression) to Starsim 4's
+# Names whose rename is mechanical: Starsim v3 spelling (a regular expression) to Starsim v4's
 counted = 'alive|female|susceptible|infected|recovered|exposed|infectious' # The states that Starsim's own modules count (n_alive is now alive)
 renames = [
     (r'\bss\.time_prob\(',         'ss.probperyear(',                'ss.time_prob is ss.probperyear'),
@@ -46,16 +46,16 @@ renames = [
     (r'\bss\.(ClusterNet|HybridNet|StaticNet)\b', r'ssl.\1', 'these networks moved to the library (ssl.)'),
     (r'\bss\.MFNet\b',            'ss.SexualNet',                   "ss.MFNet is ss.SexualNet (between='mf' is its default)"),
     (r'\bss\.(networks\.)?SexualNetwork\b', 'ss.SexualNet',         'ss.SexualNetwork is ss.SexualNet, which has parameters and forms partnerships itself; a subclass with a step() of its own forms its own, unless it calls super().step()'),
-    (r'\bss\.MSMNet\(\)',          "ss.SexualNet(between='mm')",       "ss.MSMNet is ss.SexualNet(between='mm'), whose defaults are those of ss.SexualNet: give participation=0.1, dur=ss.lognormal(mean=ss.years(2), std=ss.years(1)) for Starsim 3's"),
-    (r'\bss\.MSMNet\(',            "ss.SexualNet(between='mm', ",      "ss.MSMNet is ss.SexualNet(between='mm'), whose defaults are those of ss.SexualNet: give participation=0.1, dur=ss.lognormal(mean=ss.years(2), std=ss.years(1)) for Starsim 3's"),
+    (r'\bss\.MSMNet\(\)',          "ss.SexualNet(between='mm')",       "ss.MSMNet is ss.SexualNet(between='mm'), whose defaults are those of ss.SexualNet: give participation=0.1, dur=ss.lognormal(mean=ss.years(2), std=ss.years(1)) for Starsim v3's"),
+    (r'\bss\.MSMNet\(',            "ss.SexualNet(between='mm', ",      "ss.MSMNet is ss.SexualNet(between='mm'), whose defaults are those of ss.SexualNet: give participation=0.1, dur=ss.lognormal(mean=ss.years(2), std=ss.years(1)) for Starsim v3's"),
     (r'\bss\.NCD\b',              'ssl.NCD',                        'ss.NCD moved to the library (ssl.NCD)'),
     (r'\bss\.Route\b',             'ss.networks.Route',              'ss.Route is ss.networks.Route'),
     (r'\bss\.InfectionLog\b',      'ss.diseases.InfectionLog',       'ss.InfectionLog is ss.diseases.InfectionLog'),
     (r'\.annualize\(\)',           ".resample('year')",              "res.annualize() is res.resample('year') (a flow is summed, a stock taken at the year's end, a ratio averaged)"),
     (r'''(\bverbose['"]?\s*[=:]\s*)(-1|['"]brief['"])(?![\w.])''', r'\g<1>0', 'verbose=-1 ("brief") is verbose=0'),
     (r'''(\b(?:rvs|ss\.\w+)\(.*\bround\s*=\s*)(True|['"]stochastic['"])(?![\w.])''', r"\g<1>'random'", "round=True (or 'stochastic') is round='random', which rounds up or down at random, keeping the mean"),
-    (r'\bss\.Infection\b', 'ss.AgentDisease',                      "Starsim 3's ss.Infection, a disease written as code with transmission over the networks, is ss.AgentDisease (it runs only as agents; a declared disease is an ss.Disease)"),
-    (r'\bss\.demographics\.Pregnancy\b', 'ss.Pregnancy', "Starsim 3's pregnancy written as code is now ss.Pregnancy, the declared pregnancy (with Starsim 3's arguments; its states and results have v4's names)"),
+    (r'\bss\.Infection\b', 'ss.AgentDisease',                      "Starsim v3's ss.Infection, a disease written as code with transmission over the networks, is ss.AgentDisease (it runs only as agents; a declared disease is an ss.Disease)"),
+    (r'\bss\.demographics\.Pregnancy\b', 'ss.Pregnancy', "Starsim v3's pregnancy written as code is now ss.Pregnancy, the declared pregnancy (with Starsim v3's arguments; its states and results have v4's names)"),
     (r'\b(\w*preg\w*)\.pregnant\b',  r'\1.P',                        "ss.Pregnancy's pregnant is its state P"),
     (r'\b(\w*preg\w*)\.ti_pregnant\b', r'\1.ti_P',                   "ss.Pregnancy's ti_pregnant is ti_P, the step P was entered"),
     (r'\b(\w*preg\w*)\.(stillbirth|miscarriage|birth)s\b', r'\1.\2', "ss.Pregnancy's results are its flows: stillbirth, miscarriage, birth"),
@@ -109,10 +109,10 @@ renames = [
     (r'(?<![\w.])((?!cv\.|np\.|sc\.|ss\.)[A-Za-z_][\w.]*)\.false\(\)', r'(~\1).uids', 'arr.false() is (~arr).uids, the UIDs of the active agents for whom a boolean array is False'),
     (r'\.filter\(\s*both\s*=\s*True\s*\)', '.split()',                 'dist.filter(both=True) is dist.split(), which gives those for whom it is True and those for whom it is False'),
     (r'\.filter\(([^()]*?),\s*both\s*=\s*True\s*\)', r'.split(\1)',   'dist.filter(uids, both=True) is dist.split(uids), which gives those for whom it is True and those for whom it is False'),
-    (r'\brecord_stocks\b',          'record_states',                  "record_stocks() of the Starsim 4 release candidates is record_states(), for the results that are the state at the start of the step"),
-    (r'\brecord_flows\b',           'record_events',                  "record_flows() of the Starsim 4 release candidates is record_events(), for the results about what happened in the step"),
-    (r'\.count_agents\(',             '.sum(',                          "arr.count_agents() of the Starsim 4 release candidates is arr.sum(), the number of agents it is True for"),
-    (r'\b(\w*msim\w*)\.run_pars\b',  r'\1.runs',                       "msim.run_pars of the Starsim 4 release candidates is msim.runs, which also has each run's scenario and seed"),    (r'\bss\.(debugtools\.)?check_sims_match\(', 'not ss.diff_sims(',   'ss.check_sims_match(*sims) is not ss.diff_sims(*sims), which compares two or more sims'),
+    (r'\brecord_stocks\b',          'record_states',                  "record_stocks() of the Starsim v4 release candidates is record_states(), for the results that are the state at the start of the step"),
+    (r'\brecord_flows\b',           'record_events',                  "record_flows() of the Starsim v4 release candidates is record_events(), for the results about what happened in the step"),
+    (r'\.count_agents\(',             '.sum(',                          "arr.count_agents() of the Starsim v4 release candidates is arr.sum(), the number of agents it is True for"),
+    (r'\b(\w*msim\w*)\.run_pars\b',  r'\1.runs',                       "msim.run_pars of the Starsim v4 release candidates is msim.runs, which also has each run's scenario and seed"),    (r'\bss\.(debugtools\.)?check_sims_match\(', 'not ss.diff_sims(',   'ss.check_sims_match(*sims) is not ss.diff_sims(*sims), which compares two or more sims'),
 ]
 
 # Internal helpers that are now only in their submodules, by submodule
@@ -133,7 +133,7 @@ for submodule, names in moved.items():
 renames.append((r'\bss\.(compile_status)\b', r'ss.solvers.\1', 'ss.compile_status() is ss.solvers.compile_status()'))
 
 # The modules of the machinery, which are reached as ss.internals.X (e.g. ss.internals.loop.Loop); a name in one that is also at the top level is ss.X (e.g. ss.TimePar)
-internal_modules = 'debugtools arrays time timeline parameters modules loop'.split() # Those of Starsim 3's top level
+internal_modules = 'debugtools arrays time timeline parameters modules loop'.split() # Those of Starsim v3's top level
 def internal_name(match):
     """ ss.X for a name at the top level, else ss.internals.<module>.X """
     import starsim as ss # When used, so that the migration's tables load without Starsim
@@ -141,7 +141,7 @@ def internal_name(match):
     return f'ss.{name}' if name and not name.startswith('_') and name in vars(ss) else f'ss.internals.{module}' + (f'.{name}' if name else '')
 renames.append((rf"(?<![\w.])ss\.({'|'.join(internal_modules)})\b(?:\.(\w+))?", internal_name, 'the modules of the machinery are in ss.internals (e.g. ss.internals.loop.Loop), and a name that is also at the top level is used from there (e.g. ss.TimePar for ss.time.TimePar)'))
 
-# The keywords of the distributions that Starsim 4 names by their moments (or shape), by distribution
+# The keywords of the distributions that Starsim v4 names by their moments (or shape), by distribution
 dist_keywords = {f'ss.{name}':mapping for name,mapping in dict(
     normal    = dict(loc='mean', scale='std'),
     truncnorm = dict(loc='mean', scale='std'),
@@ -162,28 +162,28 @@ flags = [
     (r'\bss\.RandomSafeNet\b', "ss.RandomSafeNet is ss.RandomNet(method='safe'), with n_contacts twice its n_edges"),
     (r'\b(ss\.RandomNet|ssl?\.(ClusterNet|HybridNet)|ss\.(networks\.)?MixingPools?)\(.*\bbeta\s*=', "a network or mixing pool takes no beta=: the beta of each route is the disease's, by route, e.g. ss.SIS(beta=dict(randomnet=0.05, h=0.15)) (for ssl.HybridNet, Covasim's relative weights of its layers were h=3, s=0.6, w=0.6, c=0.3)"),
     (r'\bss\.(networks\.)?MixingPools?\(.*\bdiseases\s*=', 'a mixing pool takes no diseases=: every communicable disease transmits over it, and one that does not spread there gives it a beta of 0, e.g. ss.SIS(beta=dict(mixingpool=0, randomnet=0.05))'),
-    (r'\bss\.(networks\.)?MixingPools\(', "the contacts matrix of ss.networks.MixingPools is read as a contact survey: row i is the contacts of a person in target group i, with each source group by column (Starsim 3's was [source, target]): transpose it. A number in it is now the same for everyone in the group (Starsim 3's was the mean of a Poisson draw for each person): for Starsim 3's contacts, give n_contacts=ss.poisson(M.T)"),
+    (r'\bss\.(networks\.)?MixingPools\(', "the contacts matrix of ss.networks.MixingPools is read as a contact survey: row i is the contacts of a person in target group i, with each source group by column (Starsim v3's was [source, target]): transpose it. A number in it is now the same for everyone in the group (Starsim v3's was the mean of a Poisson draw for each person): for Starsim v3's contacts, give n_contacts=ss.poisson(M.T)"),
     (r'\bss\.ErdosRenyiNet\b|\bErdosRenyiNet\b', 'ss.ErdosRenyiNet was removed: ssl.StaticNet(p=...) is a fixed random (Erdos-Renyi) graph, and ss.RandomNet(n_contacts=...) random contacts drawn again each step'),
     (r'\bss\.(distributions\.)?(scale_types|rand_raw)\b', "ss.scale_types and ss.rand_raw were removed: a distribution's scaling is a string on the class ('predraw', 'postdraw', both as a list, or None; see the ss.Dist docstring), and raw uint64 draws for ss.combine_rands() are ss.randint(low=0, high=np.iinfo('uint64').max, dtype=np.uint64)"),
-    (r'\bss\.(routine|campaign)_(vx|screening|triage)\b', "a delivery: ss.vaccinate(efficacy=e, coverage=p, when=ss.schedule(every=ss.years(1), start=y)) for routine (Starsim 3's prob= was a fraction reached each year), when=[...] for a campaign; ss.screen() for screening, and for triage a second ss.screen(when=screening.positive) of its own"),
-    (r'\bss\.(RoutineDelivery|CampaignDelivery|BaseTest|BaseScreening|BaseTriage|BaseTreatment|BaseVaccination)\b', "Starsim 3's delivery classes were removed: ss.screen(), ss.vaccinate(), or ss.treat() with coverage= or rate= (prob=p is rate=ss.probperyear(p), offered at every step), when=ss.schedule(start=, stop=) (start_year=, end_year=; stop is not included), when=[...] (a campaign's years=), and who= (eligibility=); a subclass that overrides step() is an ss.Intervention written as code"),
+    (r'\bss\.(routine|campaign)_(vx|screening|triage)\b', "a delivery: ss.vaccinate(efficacy=e, coverage=p, when=ss.schedule(every=ss.years(1), start=y)) for routine (Starsim v3's prob= was a fraction reached each year), when=[...] for a campaign; ss.screen() for screening, and for triage a second ss.screen(when=screening.positive) of its own"),
+    (r'\bss\.(RoutineDelivery|CampaignDelivery|BaseTest|BaseScreening|BaseTriage|BaseTreatment|BaseVaccination)\b', "Starsim v3's delivery classes were removed: ss.screen(), ss.vaccinate(), or ss.treat() with coverage= or rate= (prob=p is rate=ss.probperyear(p), offered at every step), when=ss.schedule(start=, stop=) (start_year=, end_year=; stop is not included), when=[...] (a campaign's years=), and who= (eligibility=); a subclass that overrides step() is an ss.Intervention written as code"),
     (r'\bss\.treat_num\b', 'ss.treat(cure=e, when=dis.infection (or when=screening.positive), capacity=ss.capacity(n, queue=True)): those not served wait, and leave the queue when no longer eligible'),
-    (r'\bss\.(Dx|Tx|Vx)\b', "Starsim 3's products written as code were removed: ss.Diagnostic (a table of more than two results is outcomes=dict(...), most severe first), ss.Treatment (cure=, or cure=dict(<state>=...) by state), ss.Vaccine (efficacy=); an administer() of your own is administer(self, uids) on a subclass of ss.Product, returning its outcomes as dict(positive=uids)"),
+    (r'\bss\.(Dx|Tx|Vx)\b', "Starsim v3's products written as code were removed: ss.Diagnostic (a table of more than two results is outcomes=dict(...), most severe first), ss.Treatment (cure=, or cure=dict(<state>=...) by state), ss.Vaccine (efficacy=); an administer() of your own is administer(self, uids) on a subclass of ss.Product, returning its outcomes as dict(positive=uids)"),
     (r'\bself\.results(\.new\b|\.cumulative\b|\[.(new|cumulative).\])', "if this is a subclass of ss.Births or ss.Deaths, the flow is results.birth or results.death (was new), and its total is .cum (was cumulative), so nothing stores it"),
     (r'\bss\.simple_vx\b', 'ss.Vaccine(efficacy=e)'),
-    (r'\bclass\s+\w+\(\s*(ss\.)?Pregnancy\s*\)', "ss.Pregnancy is now the declared module (states and transitions, with Starsim 3's arguments), and Starsim 3's pregnancy written as code was removed: its old methods are never called, so a subclass that overrides them does nothing. Rewrite onto its seams: conception_rate(sim) for who conceives, ss.modify() of its transitions (preg.conception, preg.miscarriage, ...), infant_death_rate= for infant mortality, since_birth and preg.lactating for postpartum and breastfeeding, ss.on(preg.birth) or preg.add_callback(preg.birth, fn) at a delivery"),
+    (r'\bclass\s+\w+\(\s*(ss\.)?Pregnancy\s*\)', "ss.Pregnancy is now the declared module (states and transitions, with Starsim v3's arguments), and Starsim v3's pregnancy written as code was removed: its old methods are never called, so a subclass that overrides them does nothing. Rewrite onto its seams: conception_rate(sim) for who conceives, ss.modify() of its transitions (preg.conception, preg.miscarriage, ...), infant_death_rate= for infant mortality, since_birth and preg.lactating for postpartum and breastfeeding, ss.on(preg.birth) or preg.add_callback(preg.birth, fn) at a delivery"),
     (r'\.add_(conception|delivery)_callback\(', "ss.Pregnancy's add_conception_callback(fn) is preg.add_callback(preg.conception, fn); add_delivery_callback(fn), which was called with (mothers, newborns), is preg.add_callback(preg.birth, fn), called with the newborns (their mothers are sim.people.parent[newborns]). Both are called at the end of the pregnancy's step"),
     (r'\bss\.(demographics\.)?PregnancyPars\b', "ss.PregnancyPars was removed: ss.Pregnancy defines its parameters itself, and ss.Pregnancy().pars has them (e.g. k in ss.Pregnancy().pars; its fertility_rate is the conception rate, a method, so leave it out when passing the values on). A subclass of it is an ss.Pars with the keys it uses"),
     (r'\b(slot_scale|min_slots|p_survive_maternal_death|trimesters)\s*=(?!=)', "if this is a parameter of ss.Pregnancy, it was removed, since nothing read it: drop slot_scale, min_slots, and p_survive_maternal_death; for trimesters, the gestational age is preg.P.time_in (e.g. preg.P & (preg.P.time_in < ss.weeks(13)))"),
-    (r'\.find_(unborn_)?children\(', "People.find_children() and Starsim 3's pregnancy's find_unborn_children() were removed: the children of some parents are ss.uids(ppl.auids[np.isin(ppl.parent, parents)]); with fetuses as agents (ss.Pregnancy(fetal_agents=True)), those not yet born are also preg.fetal"),
+    (r'\.find_(unborn_)?children\(', "People.find_children() and Starsim v3's pregnancy's find_unborn_children() were removed: the children of some parents are ss.uids(ppl.auids[np.isin(ppl.parent, parents)]); with fetuses as agents (ss.Pregnancy(fetal_agents=True)), those not yet born are also preg.fetal"),
     (r'\bss\.(utils\.)?(parse_age_range|apply_age_range)\(', "ss.parse_age_range() and ss.utils.apply_age_range() moved to STIsim (sti.parse_age_range(), sti.apply_age_range()); in Starsim, an age band is a condition, e.g. (ppl.age >= 15) & (ppl.age < 25), or a stratification (sim.stratify(age=[15, 25, 50]))"),
-    (r'\b\w*preg\w*\.ti_delivery\b', "ss.Pregnancy's scheduled delivery is ti_exit_P (fractional: np.ceil(preg.ti_exit_P[uids]) is Starsim 3's step); a loss can end the pregnancy first"),
+    (r'\b\w*preg\w*\.ti_delivery\b', "ss.Pregnancy's scheduled delivery is ti_exit_P (fractional: np.ceil(preg.ti_exit_P[uids]) is Starsim v3's step); a loss can end the pregnancy first"),
     (r'\b\w*preg\w*\.tri[123]_uids\b', "ss.Pregnancy has no trimesters: the gestational age is the time in P, e.g. weeks = (sim.ti - preg.ti_P[uids])*sim.t.dt_year*52 for the pregnant (preg.P.uids), or preg.P.time_in in a declared condition"),
     (r'\b\w*preg\w*\.(gestation|n_miscarriages|n_stillbirths|carrying_multiple)\b', "removed from ss.Pregnancy: the gestational age is the time in P (preg.P.time_in); losses per woman are ss.attr(1, when=preg.miscarriage, combine='sum')"),
-    (r'\.(make_embryos|make_pregnancies|make_p_conceive|select_conceivers|process_delivery|process_newborns|process_maternal_deaths|process_neonatal_deaths|process_prenatal_deaths|progress_pregnancies|update_breastfeeding|update_maternal_deaths|set_breastfeeding|set_rel_sus|draw_dur_pregnancy|updates_pre)\(', "a method of Starsim 3's pregnancy written as code, which was removed; ss.Pregnancy does this with its transitions and events (preg.conception, preg.delivery, preg.birth), or preg.add_callback(event, fn) from code"),
+    (r'\.(make_embryos|make_pregnancies|make_p_conceive|select_conceivers|process_delivery|process_newborns|process_maternal_deaths|process_neonatal_deaths|process_prenatal_deaths|progress_pregnancies|update_breastfeeding|update_maternal_deaths|set_breastfeeding|set_rel_sus|draw_dur_pregnancy|updates_pre)\(', "a method of Starsim v3's pregnancy written as code, which was removed; ss.Pregnancy does this with its transitions and events (preg.conception, preg.delivery, preg.birth), or preg.add_callback(event, fn) from code"),
     (r'\bss\.SIS\(.*\b(waning|imm_boost)\s*=', "ssl.AgentSIS(waning=..., imm_boost=...): the declared ss.SIS has no immunity level"),
-    (r'''\bss\.(SIR|SIS|SEIR)\(|\b(type|diseases)\s*=\s*['"](sir|sis|seir)['"]''', "ss.SIR, ss.SIS, and ss.SEIR are now the textbook models (an exponential dur_inf and dur_exp, and p_death=0), with the defaults of a respiratory infection, in days (Starsim 3's were in years: e.g. ss.SIR had beta=0.1 a year and dur_inf=6 years): for Starsim 3's model (a lognormal dur_inf and p_death=0.01, with its defaults), use ssl.AgentSIR, ssl.AgentSIS, or ssl.AgentSEIR"),
-    (r'\b(ssl|sse|library|diseases)\.(Measles|Cholera|Ebola)\(', "ssl.Measles, ssl.Cholera, and ssl.Ebola are now declared (any solver, no network needed): beta is a rate per day (per contact on a network), each duration is a distribution, as before (a single duration given is the mean of an exponential), and each probability a number (p_death=0.005, not ss.bernoulli(0.005)); results are by state (E, I, R; Cholera's W and env_conc; Ebola's Sev, D, burial). For Starsim 3's agent model, subclass ssl.AgentSEIR"),
+    (r'''\bss\.(SIR|SIS|SEIR)\(|\b(type|diseases)\s*=\s*['"](sir|sis|seir)['"]''', "ss.SIR, ss.SIS, and ss.SEIR are now the textbook models (an exponential dur_inf and dur_exp, and p_death=0), with the defaults of a respiratory infection, in days (Starsim v3's were in years: e.g. ss.SIR had beta=0.1 a year and dur_inf=6 years): for Starsim v3's model (a lognormal dur_inf and p_death=0.01, with its defaults), use ssl.AgentSIR, ssl.AgentSIS, or ssl.AgentSEIR"),
+    (r'\b(ssl|sse|library|diseases)\.(Measles|Cholera|Ebola)\(', "ssl.Measles, ssl.Cholera, and ssl.Ebola are now declared (any solver, no network needed): beta is a rate per day (per contact on a network), each duration is a distribution, as before (a single duration given is the mean of an exponential), and each probability a number (p_death=0.005, not ss.bernoulli(0.005)); results are by state (E, I, R; Cholera's W and env_conc; Ebola's Sev, D, burial). For Starsim v3's agent model, subclass ssl.AgentSEIR"),
     (r'\binit_prev\s*=\s*ss\.(bernoulli|choose_n)\(', "if this is a declared disease (ss.SIR, ss.Disease with transitions, ...): init_prev is a fraction (init_n= is a number of people), or a function of (sim, uids) giving a fraction; for a function that took (self, sim, uids), drop self. A disease written as code keeps its distribution"),
     (r'\bdur_(inf|exp)\s*=\s*(dict\(|\{|\[)', "if this is ss.SIR, ss.SIS, or ss.SEIR: give the distribution itself, e.g. dur_inf=ss.lognormal(mean=ss.years(10), std=ss.years(2)) for [10, 2] or dict(type='lognormal', ...); a duration is otherwise the mean of an exponential"),
     (r'\bdef net_beta\(', "net_beta() of a network is called for the edges of a disease written as code as net_beta(disease_beta=None, inds=None, disease=None): the edges are inds= (not uids=), and disease_beta has a value for each of them. A declared disease does not call it on a network with acts: use ss.modify(dis.infection, network=net.name, efficacy=e, frac=s)"),
@@ -195,9 +195,9 @@ flags = [
     (r'\bss\.AgeGroup\(', "ss.AgeGroup was removed: a group of a mixing pool is a condition on people, e.g. (ss.person.age >= 5) & (ss.person.age < 15), or ss.person.age >= 65 for an open group"),
     (r'\bss\.seasonality\b', 'ss.modify(dis.rel_trans, multiply=ss.seasonal(amplitude=a, peak=p)), in connectors='),
     (r'\bss\.multi_run\(', 'ss.parallel(sim, n_runs=n).sims (iterpars= is pars=)'),
-    (r'\bss\.fixed_for_life\(', 'ss.fixed_for_life() of the Starsim 4 release candidates was removed: give the function itself (it is worked out at each step)'),
+    (r'\bss\.fixed_for_life\(', 'ss.fixed_for_life() of the Starsim v4 release candidates was removed: give the function itself (it is worked out at each step)'),
     (r'\bpop_scale\s*=(?!=)', 'pop_scale= of the sim was removed: give total_pop= (the number of people, n_agents*pop_scale) with n_agents=; sim.pop_scale is then total_pop/n_agents'),
-    (r'\bnum_threads\b', 'if this is ss.options.num_threads (STARSIM_NUM_THREADS) of the Starsim 4 release candidates, it has been removed: the threads of BLAS are ss.options.blas_threads (STARSIM_BLAS_THREADS), and those of Starsim itself ss.options.threads (STARSIM_THREADS)'),
+    (r'\bnum_threads\b', 'if this is ss.options.num_threads (STARSIM_NUM_THREADS) of the Starsim v4 release candidates, it has been removed: the threads of BLAS are ss.options.blas_threads (STARSIM_BLAS_THREADS), and those of Starsim itself ss.options.threads (STARSIM_THREADS)'),
     (r'\bss\.single_run\(', 'ss.single_run() was removed: sim.run() runs one sim (sim.copy().run() keeps the original as it was), and ss.parallel() runs many; a subclass of ss.MultiSim changes the sim of each run in its make_run()'),
     (r'\bss\.Debugger\b', 'ss.Debugger was removed: run the sims a part at a time with sim.run(until=...), and compare them with ss.diff_sims()'),
     (r'\bss\.required\(', '@ss.required() was removed: a module whose start_step(), finalize(), or finalize_results() does not call the base method warns when its class is defined'),
@@ -206,11 +206,11 @@ flags = [
     (r'\boptions\.precision\b|\bSTARSIM_PRECISION\b', 'ss.options.precision was removed: agents use float32 (ss.dtypes)'),
     (r'\.init_mock\(|\bModule\.create\(', 'Module.init_mock() and Module.create() were removed: add the module to a small sim (ss.Sim(mod, n_agents=100).init())'),
     (r'\bss\.check_version\(',"ss.check_version() was removed: compare ss.__version__ yourself, e.g. sc.compareversions(ss.__version__, '>=4.0')"),
-    (r'\b(prenatal|postnatal|congenital)_death_keys\b', "Starsim 3's congenital outcomes on ss.Infection (prenatal_death_keys and the like) were removed: ssl.CongenitalDisease's set_prognoses() calls set_congenital(uids) for those infected before birth (their mothers are people.parent[uids]), and ssl.CongenitalDisease (import starsim.library as ssl) schedules the outcomes at birth (birth_outcome_keys=, each with a ti_<key> state)"),
-    (r'\.compute_transmission\(', "Starsim 3's route.compute_transmission() was removed: a disease written as code transmits over every route with self.transmit(rel_trans=..., rel_sus=...), which gives the new infections (and records their sources and routes in an ss.infection_log)"),
+    (r'\b(prenatal|postnatal|congenital)_death_keys\b', "Starsim v3's congenital outcomes on ss.Infection (prenatal_death_keys and the like) were removed: ssl.CongenitalDisease's set_prognoses() calls set_congenital(uids) for those infected before birth (their mothers are people.parent[uids]), and ssl.CongenitalDisease (import starsim.library as ssl) schedules the outcomes at birth (birth_outcome_keys=, each with a ti_<key> state)"),
+    (r'\.compute_transmission\(', "Starsim v3's route.compute_transmission() was removed: a disease written as code transmits over every route with self.transmit(rel_trans=..., rel_sus=...), which gives the new infections (and records their sources and routes in an ss.infection_log)"),
     (r'\b(?!(?:np|pd|jnp|torch)\b)\w+\.concat\(', "if this is the concat() of ss.uids, it is concatenate() (x.concatenate(y), or ss.uids.concatenate(x, y))"),
-    (r'\bss\.(calibration\.)?(Calibration|CalibComponent|BetaBinomial|Binomial|DirichletMultinomial|GammaPoisson|Normal)\b|\bss\.calibration\b|\b(linear_interp|linear_accum|step_containing)\b', "Starsim 3's calibration was removed: bounds on the parameters (ss.par(v, bounds=[lo, hi])), the data on the sim (ss.Sim(..., data=df)), and sim.fit(); a likelihood by series (likelihood=dict(prevalence=ss.normal(scale=s)), or ss.binom, ss.nbinom, ss.poisson), or loss=fn(sim) for a measure of your own"),
-    (r'\bss\.MultiSim\((?![^)]*\bn_runs\s*=)', 'ss.MultiSim(sim) of one sim runs it once (Starsim 3 ran it 4 times): give n_runs=4, or use ss.parallel(sim, n_runs=4)'),
+    (r'\bss\.(calibration\.)?(Calibration|CalibComponent|BetaBinomial|Binomial|DirichletMultinomial|GammaPoisson|Normal)\b|\bss\.calibration\b|\b(linear_interp|linear_accum|step_containing)\b', "Starsim v3's calibration was removed: bounds on the parameters (ss.par(v, bounds=[lo, hi])), the data on the sim (ss.Sim(..., data=df)), and sim.fit(); a likelihood by series (likelihood=dict(prevalence=ss.normal(scale=s)), or ss.binom, ss.nbinom, ss.poisson), or loss=fn(sim) for a measure of your own"),
+    (r'\bss\.MultiSim\((?![^)]*\bn_runs\s*=)', 'ss.MultiSim(sim) of one sim runs it once (Starsim v3 ran it 4 times): give n_runs=4, or use ss.parallel(sim, n_runs=4)'),
     (r'\.compare\(', 'if this is msim.compare(), it is msim.summarize(each=True) (a column for each run), with t= for the values at one time point'),
     (r'\.plot_compare\(', 'msim.summarize(each=True) gives a column for each run (t= for the values at one time point), to plot as a table, e.g. msim.summarize(each=True).T.plot.barh(subplots=True)'),
     (r'''\bss\.Result\((?![^)]*\bkind\s*=)(?!\s*['"](\w*new_|n_|\w*cum_|\w*prevalence))''', "ss.Result() should say its kind: ss.FlowResult (a number of events in each step), ss.StockResult (a quantity at each time point), or ss.RatioResult(numerator=, denominator=) (one over another), unless the name says it (new_..., n_..., cum_..., prevalence); otherwise it has no kind, so it can't be summarized or resampled"),
@@ -220,7 +220,7 @@ flags = [
     (r'''\[\s*['"]timevec['"]\s*\]|columns=dict\(timevec=''', "if this is a column of to_df(), the times are the column time (sim.results.timevec is unchanged)"),
     (r'\bss\.(Samples|Dataset|samples)\b', 'ss.Samples and ss.Dataset were removed: ss.parallel(sim, n_runs=n) gives the runs (msim.results, msim.to_df()); save their dataframes to keep them'),
     (r'\bss\.rate\(', 'ss.peryear(x) (a rate), or ss.freqperyear(x) (a count per unit time)'),
-    (r'^\s*[\w.]+\.(reduce|mean|median)\(\)\s*(#.*)?$', 'if this reduces a MultiSim in place: its results have a run axis first, e.g. res = msim.results.sis.prevalence; res.median(), res.mean(), or low, mid, high = res.quantiles([0.1, 0.5, 0.9]) (the flattened msim.results.sis_prevalence is gone); these reduce each scenario (each label of the sims) separately, where Starsim 3 pooled every sim, so give sims one label to pool them'),
+    (r'^\s*[\w.]+\.(reduce|mean|median)\(\)\s*(#.*)?$', 'if this reduces a MultiSim in place: its results have a run axis first, e.g. res = msim.results.sis.prevalence; res.median(), res.mean(), or low, mid, high = res.quantiles([0.1, 0.5, 0.9]) (the flattened msim.results.sis_prevalence is gone); these reduce each scenario (each label of the sims) separately, where Starsim v3 pooled every sim, so give sims one label to pool them'),
     (r'\bss\.Sim\(.*\b(birth|death)_rate\s*=', 'demographics=[ss.Births(birth_rate=..., rate_per=1000), ss.Deaths(death_rate=..., rate_per=1000)] (per 1,000, as before), or ss.birth(rate=..., rate_per=1000) and ss.death(rate=..., rate_per=1000), which run under every solver (rates are per person unless rate_per= says otherwise)'),
     (r'\bss\.(MFNet|SexualNet)\(.*\bduration\s*=', 'dur= (as every other network); net.pars.duration is net.pars.dur'),
     (r'\brel_part_rates\s*=', 'participation= (rel_part_rates was removed: its multiplier goes in the probability, e.g. participation=0.45 for 0.9 times 0.5)'),
@@ -250,7 +250,7 @@ def find_names(texts):
     """
     What the code given defines, which says what its names of results mean: the names of the results it makes itself (e.g.
     `ss.Result('n_exposed')`, with f-strings as templates, e.g. 'n_{}'), which keep their names; and the names of the boolean
-    states it declares, whose counts Starsim 3 made as results named `n_<state>`
+    states it declares, whose counts Starsim v3 made as results named `n_<state>`
     """
     own, templates, states = set(), set(), set()
     for text in texts:
@@ -349,7 +349,7 @@ def count_flags(line, names, context):
     found = [m.group(1) or m.group(3) for m in re.finditer(r"""(?<!people)(?<!ppl)\.n_(\w+)\b|(['"])(?:\w+[._])?n_(\w+)\2""", line)] # Not people.n_alive, which is listed by itself (in flags)
     found = [s for s in found if s in states and f'n_{s}' not in names.own]
     if found:
-        out.append(f"if this is the count of a state that Starsim 3 made (n_{found[0]}: a module's results, a key of them, or a column of sim.to_df()), it is now named after the state ({found[0]}); a result the code defines itself keeps its name")
+        out.append(f"if this is the count of a state that Starsim v3 made (n_{found[0]}: a module's results, a key of them, or a column of sim.to_df()), it is now named after the state ({found[0]}); a result the code defines itself keeps its name")
     for m in re.finditer(fstring_pattern, line):
         if re.sub(r'\{[^}]*\}', '{}', m.group(2)) not in names.templates:
             out.append("if this makes the name of a state's count (e.g. f'n_{state}'), the count is now the result named after the state, e.g. f'{state}'")
@@ -360,7 +360,7 @@ def count_flags(line, names, context):
 
 
 def removed(name):
-    """ What replaces `ss.<name>`, a name of Starsim 3's that Starsim 4 does not have at its root, from the tables above; or None """
+    """ What replaces `ss.<name>`, a name of Starsim v3's that Starsim v4 does not have at its root, from the tables above; or None """
     for text in [f'ss.{name}(', f'ss.{name}.']:
         for pattern, repl, note in renames:
             if re.search(pattern, text):
@@ -372,21 +372,21 @@ def removed(name):
 
 
 def removed_keyword(key, call='ss.Sim'):
-    """ What replaces `key=` of `call` (e.g. 'ss.Sim', 'ss.Pregnancy'), a keyword of Starsim 3's that Starsim 4 does not take, from the migration of `call(key=True)`; or None """
+    """ What replaces `key=` of `call` (e.g. 'ss.Sim', 'ss.Pregnancy'), a keyword of Starsim v3's that Starsim v4 does not take, from the migration of `call(key=True)`; or None """
     notes = lambda text: [note for line, note in sum(migrate_text(text)[1:], []) if line] # Line 0 is about the imports
     new = [note for note in notes(f'{call}({key}=True)\n') if note not in notes(f'{call}()\n')] # Only what the keyword brings, not what the call itself does (e.g. ss.SIR's flag)
     return new[0] if new else None
 
 
 targeted = ['ss.Delivery', 'ss.vaccinate', 'ss.screen', 'ss.treat', 'ss.modify', 'ss.Transition'] # What takes who=, where=, when=, or on=
-agent_states = ['susceptible', 'exposed', 'infected', 'recovered', 'ti_exposed', 'ti_infected', 'ti_recovered'] # The agent states of Starsim 3's ss.SIR, ss.SIS, and ss.SEIR
-agent_bases = {'SIR': 'ssl.AgentSIR', 'SIS': 'ssl.AgentSIS', 'SEIR': 'ssl.AgentSEIR'} # Starsim 3's diseases written as code, which are declared in Starsim 4
+agent_states = ['susceptible', 'exposed', 'infected', 'recovered', 'ti_exposed', 'ti_infected', 'ti_recovered'] # The agent states of Starsim v3's ss.SIR, ss.SIS, and ss.SEIR
+agent_bases = {'SIR': 'ssl.AgentSIR', 'SIS': 'ssl.AgentSIS', 'SEIR': 'ssl.AgentSEIR'} # Starsim v3's diseases written as code, which are declared in Starsim v4
 mf_keys = {'mf', 'mfnet'} # ss.MFNet (now ss.SexualNet), which puts men in p1, so a pair [p1 to p2, p2 to p1] is [m2f, f2m]
 one_way_keys = {'prenatal', 'prenatalnet', 'maternal', 'maternalnet', 'postnatal', 'postnatalnet', 'breastfeeding', 'breastfeedingnet'} # Mother to child only
 
 
 def is_declared(cls):
-    """ Whether a class declares states or transitions, in its body or its methods, e.g. in __init__() (Starsim 4 code, left alone) """
+    """ Whether a class declares states or transitions, in its body or its methods, e.g. in __init__() (Starsim v4 code, left alone) """
     for node in ast.walk(cls):
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.RShift):
             return True
@@ -459,7 +459,7 @@ def find_analyzers(texts):
 
 
 def migrate_ast(text, analyzers=None):
-    """ The changes that need the structure of the code: the bases of diseases written as code; and what to check about the results, which are recorded at the start of a step (stocks, `record_states()`) and at its end (flows, `record_events()`), where Starsim 3 recorded both at its end in `update_results()` """
+    """ The changes that need the structure of the code: the bases of diseases written as code; and what to check about the results, which are recorded at the start of a step (stocks, `record_states()`) and at its end (flows, `record_events()`), where Starsim v3 recorded both at its end in `update_results()` """
     tree = ast.parse(text)
     edits = Edits(text)
     found = [] # (line, message) for a person
@@ -485,15 +485,15 @@ def migrate_ast(text, analyzers=None):
             if name in agent_bases and not is_declared(cls):
                 new = agent_bases[name]
                 uses_ssl = True
-                edits.add(b, new, f'Starsim 3\'s ss.{name}, written as code, is {new} (ss.{name} is now declared)')
+                edits.add(b, new, f'Starsim v3\'s ss.{name}, written as code, is {new} (ss.{name} is now declared)')
         for stmt in cls.body:
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 visit_func(stmt, analyzer)
 
     if analyzer_steps:
-        found.append((analyzer_steps[0], f'an analyzer\'s step() (line{"s" if len(analyzer_steps) > 1 else ""} {sc.strjoin(analyzer_steps)}) runs at the end of each step, so the people it sees are as they are at the next time point: a result about the state at the step\'s start (as Starsim 3 recorded at the step\'s index) goes in record_states() instead'))
+        found.append((analyzer_steps[0], f'an analyzer\'s step() (line{"s" if len(analyzer_steps) > 1 else ""} {sc.strjoin(analyzer_steps)}) runs at the end of each step, so the people it sees are as they are at the next time point: a result about the state at the step\'s start (as Starsim v3 recorded at the step\'s index) goes in record_states() instead'))
 
-    # A beta pair for each network, e.g. beta={'mf': [0.08, 0.04]}: Starsim 3's [p1 to p2, p2 to p1] has direction names in Starsim 4
+    # A beta pair for each network, e.g. beta={'mf': [0.08, 0.04]}: Starsim v3's [p1 to p2, p2 to p1] has direction names in Starsim v4
     def is_beta(node):
         """ Whether an assignment target or keyword is a beta, e.g. beta=, pars['beta'] =, or self.pars.beta = """
         return 'beta' in ast.unparse(node) if isinstance(node, ast.AST) else node == 'beta'
@@ -508,13 +508,13 @@ def migrate_ast(text, analyzers=None):
             continue
         for key, val in items:
             if isinstance(val, ast.Constant) and type(val.value) in (int, float) and val.value and str(key).lower() not in mf_keys:
-                found.append((val.lineno, f'the beta {val.value} on "{key}" is a bare number: Starsim 3 used it as a probability per step, but Starsim 4 reads it as a rate per unit of time, which at monthly steps is about 12 times too low. Give its meaning, e.g. ss.prob({val.value}, "month") for monthly steps'))
+                found.append((val.lineno, f'the beta {val.value} on "{key}" is a bare number: Starsim v3 used it as a probability per step, but Starsim v4 reads it as a rate per unit of time, which at monthly steps is about 12 times too low. Give its meaning, e.g. ss.prob({val.value}, "month") for monthly steps'))
             if not (isinstance(val, (ast.List, ast.Tuple)) and len(val.elts) == 2):
                 continue
             a, b = [ast.unparse(e) for e in val.elts]
             key = str(key).lower()
             if key in mf_keys and re.search(r'\bss\.\w+\(', a + b): # A typed rate, which is not a probability per act
-                found.append((val.lineno, f'the beta pair {ast.unparse(val)} on "{key}" has typed values: a beta on ss.SexualNet is a probability per act in each direction, ss.peract(m2f=..., f2m=...) (in Starsim 3, a rate was converted to a probability per step and then raised to the acts)'))
+                found.append((val.lineno, f'the beta pair {ast.unparse(val)} on "{key}" has typed values: a beta on ss.SexualNet is a probability per act in each direction, ss.peract(m2f=..., f2m=...) (in Starsim v3, a rate was converted to a probability per step and then raised to the acts)'))
             elif key in mf_keys:
                 edits.add(val, f'ss.peract(m2f={a}, f2m={b})', 'a beta pair on ss.MFNet (now ss.SexualNet; [p1 to p2, p2 to p1], with men in p1) is ss.peract(m2f=..., f2m=...), a probability per act in each direction')
             elif key in one_way_keys and b in ['0', '0.0']:
@@ -522,7 +522,7 @@ def migrate_ast(text, analyzers=None):
             else:
                 found.append((val.lineno, f'the beta pair {ast.unparse(val)} on "{key}" was [p1 to p2, p2 to p1]: on a network with acts, give ss.peract() with a value for each of its directions (net.directions, e.g. m2f and f2m for sides m and f); on any other network, one value'))
 
-    # Keywords of Starsim 3 that are removed or renamed, only in calls to the functions that took them (never in a def, whose parameters are its own)
+    # Keywords of Starsim v3 that are removed or renamed, only in calls to the functions that took them (never in a def, whose parameters are its own)
     def remove_kw(call, kw, note):
         """ Remove a keyword and its comma from a call written on one line """
         if kw.lineno != kw.end_lineno:
@@ -545,17 +545,17 @@ def migrate_ast(text, analyzers=None):
 
     for call in [n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == 'ss.People']:
         if not any(kw.arg in ['age_data', None] for kw in call.keywords) and len(call.args) < 2: # No ages given (None is **kwargs)
-            found.append((call.lineno, "ss.People(n) with no age_data= gives agents the world's ages (Starsim 3's were uniform from 0 to 60): for Starsim 3's, ss.People(n, age_data=ss.uniform(0, 60))"))
+            found.append((call.lineno, "ss.People(n) with no age_data= gives agents the world's ages (Starsim v3's were uniform from 0 to 60): for Starsim v3's, ss.People(n, age_data=ss.uniform(0, 60))"))
 
     for node in [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and not n.level and (n.module or '').split('.')[0] == 'starsim']: # E.g. from starsim.interventions import treat_num
         try:
             module = importlib.import_module(node.module)
         except ImportError:
-            found.append((node.lineno, f'{node.module} is not a module of Starsim 4: import starsim as ss, and see what replaces the names imported'))
+            found.append((node.lineno, f'{node.module} is not a module of Starsim v4: import starsim as ss, and see what replaces the names imported'))
             continue
         for alias in node.names:
             if alias.name != '*' and not hasattr(module, alias.name):
-                found.append((node.lineno, f'{alias.name} is not in {node.module} in Starsim 4: {removed(alias.name) or "see the tables of the migrate-starsim3 skill"}'))
+                found.append((node.lineno, f'{alias.name} is not in {node.module} in Starsim v4: {removed(alias.name) or "see the tables of the migrate-starsim3 skill"}'))
 
     for call in [n for n in ast.walk(tree) if isinstance(n, ast.Call)]:
         func = ast.unparse(call.func)
@@ -594,7 +594,7 @@ def migrate_ast(text, analyzers=None):
                 found.append((kw.lineno, f'on= of {func} is who=, and this call has a {"who" if "who" in keywords else "where"}= too: join them with &'))
             else:
                 edits.replace(kw.lineno, kw.col_offset, kw.col_offset + len('on'), 'who', f'on= of {func} is who=')
-        if func in targeted and 'when' in keywords and isinstance(keywords['when'].value, ast.Lambda): # Starsim 3's was a function of the timeline
+        if func in targeted and 'when' in keywords and isinstance(keywords['when'].value, ast.Lambda): # Starsim v3's was a function of the timeline
             found.append((keywords['when'].lineno, f'when= of {func} as a function is of the date (e.g. lambda now: now.year >= 2025), not of the timeline; for a window, start= and stop=; anything else of the sim goes in who='))
         if func == 'ss.change' and call.args and call.lineno == call.end_lineno and {'at', 'by', 'to'} & set(keywords):
             values = keywords.get('by', keywords.get('to'))
@@ -607,7 +607,7 @@ def migrate_ast(text, analyzers=None):
             rest = [ast.unparse(arg) for arg in call.args] + [f'{key}={amount}', f'when=ss.schedule(start={ast.unparse(literals[0][0])})'] + [ast.unparse(kw) if kw.arg is None else f'{kw.arg}={ast.unparse(kw.value)}' for kw in call.keywords if kw.arg not in ['at', 'by', 'to']]
             edits.add(call, f'ss.modify({", ".join(rest)})', 'ss.change() is ss.modify() of a time series, from its first time')
 
-    # Keywords of Starsim 4 before its release, which now raise an error naming what replaces them: who= and when= everywhere
+    # Keywords of Starsim v4 before its release, which now raise an error naming what replaces them: who= and when= everywhere
     for call in [n for n in ast.walk(tree) if isinstance(n, ast.Call)]:
         func = ast.unparse(call.func)
         keywords = {kw.arg:kw for kw in call.keywords}
@@ -638,7 +638,7 @@ def migrate_ast(text, analyzers=None):
         if func.endswith('.run') and 'n_runs' in keywords:
             found.append((call.lineno, 'sim.run() takes no n_runs=: msim = ss.parallel(sim, n_runs=...) runs a sim many times and returns the runs (sim.run() always returns the sim)'))
 
-    # Keywords of ss.SIR, ss.SIS, and ss.SEIR that Starsim 3 read itself, and of ss.Pregnancy
+    # Keywords of ss.SIR, ss.SIS, and ss.SEIR that Starsim v3 read itself, and of ss.Pregnancy
     def bernoulli_p(node):
         """ The probability of `ss.bernoulli(p)` or `ss.bernoulli(p=p)` as source code, if it is a number or a typed value, not a function """
         if isinstance(node, ast.Call) and ast.unparse(node.func) == 'ss.bernoulli' and len(node.args) + len(node.keywords) == 1:
@@ -652,7 +652,7 @@ def migrate_ast(text, analyzers=None):
         keywords = {kw.arg:kw for kw in call.keywords}
         if func in ['ss.SIR', 'ss.SIS', 'ss.SEIR']:
             if sexual and not {'beta', 'pars', None} & set(keywords) and not call.args:
-                found.append((call.lineno, f"{func}() on a network with acts needs a beta: a rate per unit time, its default, has no meaning there. Give the probability per act, e.g. {func}(beta=ss.peract(0.05)); Starsim 3 read the default so"))
+                found.append((call.lineno, f"{func}() on a network with acts needs a beta: a rate per unit time, its default, has no meaning there. Give the probability per act, e.g. {func}(beta=ss.peract(0.05)); Starsim v3 read the default so"))
             for key in ['init_prev', 'p_death']:
                 p = bernoulli_p(keywords[key].value) if key in keywords else None
                 if p is not None:
@@ -663,33 +663,33 @@ def migrate_ast(text, analyzers=None):
                     edits.add(keywords['init_prev'], f'init_n={ast.unparse(value.args[0])}', f'init_prev= of {func} is a fraction; init_n= is a number of people, as ss.choose_n() was')
             beta = keywords['beta'].value if 'beta' in keywords else None
             if isinstance(beta, ast.Constant) and type(beta.value) in (int, float) and beta.value:
-                edits.add(beta, f'ss.peryear({beta.value})', f"a bare number is in the unit of the default (per day for {func}) or of unit=; Starsim 3's beta of {func} was a rate per year (only a bare number in a beta dict was a probability per step)")
+                edits.add(beta, f'ss.peryear({beta.value})', f"a bare number is in the unit of the default (per day for {func}) or of unit=; Starsim v3's beta of {func} was a rate per year (only a bare number in a beta dict was a probability per step)")
             for key in ['dur_inf', 'dur_exp']:
                 value = keywords[key].value if key in keywords else None
                 if isinstance(value, ast.Constant) and isinstance(value.value, (int, float)):
-                    edits.add(value, f'ss.years({value.value})', f"a bare number is in the unit of the default (days for {func}) or of unit=; Starsim 3's {key} was in years")
-        if func in demog_rates and demog_rates[func] in keywords and not {'rate_per', 'pars', None} & set(keywords) and not call.args: # Starsim 3's rates were per 1,000 (rate_units=1e-3) by default; Starsim 4's are per person
+                    edits.add(value, f'ss.years({value.value})', f"a bare number is in the unit of the default (days for {func}) or of unit=; Starsim v3's {key} was in years")
+        if func in demog_rates and demog_rates[func] in keywords and not {'rate_per', 'pars', None} & set(keywords) and not call.args: # Starsim v3's rates were per 1,000 (rate_units=1e-3) by default; Starsim v4's are per person
             kw = keywords[demog_rates[func]]
-            if not (isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str)) and kw.lineno == kw.end_lineno: # Not a place by name, whose rates Starsim 4 knows
-                edits.replace(kw.end_lineno, kw.end_col_offset, kw.end_col_offset, ', rate_per=1000', f'the rates of {func} were per 1,000 in Starsim 3 by default (rate_units=1e-3); in Starsim 4 they are per person unless rate_per=1000 is given')
+            if not (isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str)) and kw.lineno == kw.end_lineno: # Not a place by name, whose rates Starsim v4 knows
+                edits.replace(kw.end_lineno, kw.end_col_offset, kw.end_col_offset, ', rate_per=1000', f'the rates of {func} were per 1,000 in Starsim v3 by default (rate_units=1e-3); in Starsim v4 they are per person unless rate_per=1000 is given')
         if func == 'ss.Pregnancy' and 'p_loss' in keywords:
             value = keywords['p_loss'].value
             p = bernoulli_p(value) or ast.unparse(value)
             edits.add(keywords['p_loss'], f'loss_rate={p}' if re.match(r'ss\.\w+\(', p) else f'loss_rate=ss.probperweek({p})', "p_loss of ss.Pregnancy is loss_rate, the hazard of a spontaneous loss")
 
-    # Code that reads or sets the agent states of Starsim 3's ss.SIR, ss.SIS, or ss.SEIR (e.g. sim.diseases.sir.infected), which the declared models do not have
+    # Code that reads or sets the agent states of Starsim v3's ss.SIR, ss.SIS, or ss.SEIR (e.g. sim.diseases.sir.infected), which the declared models do not have
     declared = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) in ['ss.SIR', 'ss.SIS', 'ss.SEIR']]
     if declared:
         diseases = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) and (n.value in declared or '.diseases' in ast.unparse(n.value)) for t in n.targets if isinstance(t, ast.Name)}
         lines = {n.lineno for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr in agent_states and ((isinstance(n.value, ast.Name) and n.value.id in diseases) or '.diseases' in ast.unparse(n.value))}
         for line in sorted(lines):
-            found.append((line, f"this uses an agent state of Starsim 3's ss.SIR, ss.SIS, or ss.SEIR (e.g. infected), which the declared models of Starsim 4 do not have (their states are S, E, I, and R): for code that reads or sets agents' states, use ssl.AgentSIR, ssl.AgentSIS, or ssl.AgentSEIR in place of {ast.unparse(declared[0].func)} (line {declared[0].lineno})"))
+            found.append((line, f"this uses an agent state of Starsim v3's ss.SIR, ss.SIS, or ss.SEIR (e.g. infected), which the declared models of Starsim v4 do not have (their states are S, E, I, and R): for code that reads or sets agents' states, use ssl.AgentSIR, ssl.AgentSIS, or ssl.AgentSEIR in place of {ast.unparse(declared[0].func)} (line {declared[0].lineno})"))
 
     # Calls to the methods of the base written as code, e.g. ss.SIS.set_prognoses(self, ...)
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and base_name(node.value) in ['SIR', 'SIS', 'SEIR'] and isinstance(node.ctx, ast.Load):
             name = base_name(node.value)
-            edits.add(node.value, agent_bases[name], f'Starsim 3\'s ss.{name}, written as code, is {agent_bases[name]}')
+            edits.add(node.value, agent_bases[name], f'Starsim v3\'s ss.{name}, written as code, is {agent_bases[name]}')
             uses_ssl = True
 
     # sim.profile() is sim.perf_profile()
@@ -704,7 +704,7 @@ def migrate_ast(text, analyzers=None):
 
 
 ssl_import = r'^\s*import starsim\.library as ssl'
-demog_rates = {'ss.Births':'birth_rate', 'ss.Deaths':'death_rate', 'ss.Pregnancy':'fertility_rate'} # The rates that Starsim 3 read as per 1,000 by default (see migrate_ast())
+demog_rates = {'ss.Births':'birth_rate', 'ss.Deaths':'death_rate', 'ss.Pregnancy':'fertility_rate'} # The rates that Starsim v3 read as per 1,000 by default (see migrate_ast())
 
 
 def migrate_text(text, analyzers=None, imported=False, names=None, context=None):
@@ -814,7 +814,7 @@ def replace_blocks(path, text, new):
 
 def migrate(*paths, check=False, verbose=True):
     """
-    Rewrite the Starsim 3 code in files or folders for Starsim 4, in place
+    Rewrite the Starsim v3 code in files or folders for Starsim v4, in place
 
     Args:
         paths (str): files, or folders whose `.py`, `.ipynb`, `.qmd`, and `.md` files are migrated (the code cells only, in all but `.py`), except in hidden folders (e.g. `.jupyter_cache`) and built copies (`build/`, `dist/`, `*.egg-info`, ...)
@@ -875,7 +875,7 @@ def migrate(*paths, check=False, verbose=True):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='Rewrite Starsim 3 code for Starsim 4, in place')
+    parser = argparse.ArgumentParser(description='Rewrite Starsim v3 code for Starsim v4, in place')
     parser.add_argument('paths', nargs='+', help='files or folders')
     parser.add_argument('--check', action='store_true', help='only report what would change')
     args = parser.parse_args()

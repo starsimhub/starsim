@@ -4,7 +4,7 @@ jupyter: python3
 authorship:
   human: 5
   ai: 95
-  note: Written by AI, with a little from the Starsim 3 demographics tutorial
+  note: Written by AI, with a little from the Starsim v3 demographics tutorial
 ---
 
 **How big will this outbreak get, and would a vaccination campaign now make a difference?**

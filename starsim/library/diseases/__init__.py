@@ -1,7 +1,7 @@
 """
 Example disease models: cholera, COVID, dengue, Ebola, gonorrhea, HIV, influenza, malaria, measles, pertussis,
 polio, RSV, syphilis, TB, typhoid, and non-communicable diseases (diabetes, depression, stroke, and a general example,
-NCD), and Starsim 3's SIR, SEIR, and SIS written as agent-based code.
+NCD), and Starsim v3's SIR, SEIR, and SIS written as agent-based code.
 
 These are illustrative, lightly-parameterized models intended as starting points
 for building your own disease modules, not as validated models for any specific

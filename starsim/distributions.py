@@ -46,7 +46,7 @@ def has_function(pars):
 
 
 def no_keywords(dist, method, kwargs):
-    """ Raise for keywords a method does not take, saying what replaces one of Starsim 3's (e.g. `filter(both=True)`) """
+    """ Raise for keywords a method does not take, saying what replaces one of Starsim v3's (e.g. `filter(both=True)`) """
     ss.internals.v3_deprecations.check(type(dist), method, kwargs)
     if kwargs:
         raise TypeError(f'{type(dist).__name__}.{method}() got an unexpected keyword {list(kwargs)[0]}=')

@@ -4,7 +4,7 @@ jupyter: python3
 authorship:
   human: 10
   ai: 90
-  note: Written by AI, with parts adapted from the Starsim 3 user guide page on adding modules and its diseases tutorial
+  note: Written by AI, with parts adapted from the Starsim v3 user guide page on adding modules and its diseases tutorial
 ---
 
 **When people hear about an outbreak, some of them go and get vaccinated. How much does that slow the outbreak down, and what limits it?**

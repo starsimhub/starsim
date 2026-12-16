@@ -32,7 +32,7 @@ def sort_inputs(models, kwargs, pars, given, names):
     Sort what `ss.Sim()` is given into the modules by kind, the sim parameters, and the values of the modules' parameters; not for the user
 
     The model (modules, transitions, or dicts of sim parameters, given as arguments), `pars=`, and the other keywords can each hold any of the three,
-    so that `pars=` alone can be a whole sim, as in Starsim 3. Each step below takes one of them out:
+    so that `pars=` alone can be a whole sim, as in Starsim v3. Each step below takes one of them out:
 
     1. `take_modules()`: a whole `ss.SimPars` given as `pars=`, or the modules by kind in `pars=`, as if given in place of the model
     2. `settings_in_models()`: a dict in the model holds sim parameters (the keywords given win)
@@ -51,7 +51,7 @@ def sort_inputs(models, kwargs, pars, given, names):
     Returns:
         An `sc.obj` with `mods` (the modules by kind; `modules` for those sorted when the sim is initialized), `settings` (the sim parameters by name), and `par_values` (the values of the modules' parameters by name, or None)
     """
-    ss.internals.v3_deprecations.check('Sim', '__init__', kwargs) # E.g. modules=, which Starsim 3 took
+    ss.internals.v3_deprecations.check('Sim', '__init__', kwargs) # E.g. modules=, which Starsim v3 took
     kwargs = dict(kwargs)
     models, pars = take_modules(models, pars)
     kwargs = settings_in_models(models, kwargs, given)
@@ -103,7 +103,7 @@ def settings_in_pars(pars, kwargs, given, mods):
     """
     The sim parameters, and the values of the modules' parameters by name, from `pars=` and the other keywords
 
-    `pars=` can hold sim parameters too (as in Starsim 3), e.g. `pars=dict(n_agents=1000, beta=0.1)`: a name is a sim parameter if no module parameter has it
+    `pars=` can hold sim parameters too (as in Starsim v3), e.g. `pars=dict(n_agents=1000, beta=0.1)`: a name is a sim parameter if no module parameter has it
     (so `pars=fit.pars` works with a parameter called `dur`); a keyword given outright wins over it. A sim parameter given as `ss.par` (e.g. `n_agents=ss.par(...)`,
     when it is fitted) takes its value from `pars=` too (`pars=fit.pars`).
 
@@ -308,7 +308,7 @@ class SimPars(ss.Pars):
             raise AttributeError(f"'{type(self).__name__}' object has no attribute '{attr}'") from None
 
     def check_key_mismatch(self, pars):
-        """ As for any parameters, but a sim parameter of Starsim 3's says what replaces it """
+        """ As for any parameters, but a sim parameter of Starsim v3's says what replaces it """
         ss.internals.v3_deprecations.check('Sim', '__init__', [key for key in pars if key not in self]) # Not modules, the slot for those to sort
         return super().check_key_mismatch(pars)
 
