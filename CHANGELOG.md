@@ -12,6 +12,7 @@ All notable changes to the codebase are documented in this file. Changes that ma
 - As agents, a starting share read for each agent (e.g. a table by single year of age, finer than the age groups) can be given for the first state too, as it can by group; shares that don't sum to 1 raise an error.
 - *GitHub info*: PR [1683](https://github.com/starsimhub/starsim/pull/1683)
 
+
 ## Version 4.0.2 (2026-12-14)
 - *Regression*: newborns' random numbers now come from their parent's, so the same birth has the same sex, durations, etc. in every scenario, even after the scenarios' births differ. This changes the results of any agent-based model with births, unless `ss.options.crn` is off (PR [1680](https://github.com/starsimhub/starsim/pull/1680)).
 - `ss.jit()` can now compile an ODE sim into one JAX function of its parameters, usually several times faster than `sim.restart().run()`; gradients and fits trace the model's own code, so they cover more models, including a delivery's coverage (closes issue [1681](https://github.com/starsimhub/starsim/issues/1681)).
