@@ -1,6 +1,6 @@
 # Importing and exporting
 
-Reading models from other frameworks into Starsim, writing Starsim models out to them, and rewriting Starsim 3 code. See the user guide's [Import/export](https://docs.starsim.org/user_guide/library_import.html).
+Reading models from other frameworks into Starsim, writing Starsim models out to them, and rewriting Starsim v3 code. See the user guide's [Import/export](https://docs.starsim.org/user_guide/library_import.html).
 
 ```python
 sim = ss.import_from('model.yaml')                       # The format is told from the file where it can be
@@ -39,4 +39,4 @@ Some frameworks can't be installed alongside Starsim, so their models are first 
 
 ## Migrating
 
-`migrate.py` rewrites Starsim 3 code for Starsim 4: `python -m starsim.converters.migrate mypackage/`.
+`migrate.py` rewrites Starsim v3 code for Starsim v4: `python -m starsim.converters.migrate mypackage/`.

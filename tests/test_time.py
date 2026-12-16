@@ -377,7 +377,7 @@ def test_now():
 
     # A NumPy function a rate cannot use says which it can
     with pytest.raises(TypeError, match='heaviside'):
-        np.arctan(ss.now)
+        np.isnan(ss.now)
     return
 
 

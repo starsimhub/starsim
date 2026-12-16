@@ -4,7 +4,7 @@ jupyter: python3
 authorship:
   human: 34
   ai: 66
-  note: Adapted by AI from the Starsim 3 user guide page on array indexing, with new sections
+  note: Adapted by AI from the Starsim v3 user guide page on array indexing, with new sections
 ---
 
 When a model runs as agents, each person's properties (age, sex, the state of each disease) are kept in arrays with one value per agent. Code that reads or changes them, in a [module written as code](building_modules.qmd) or in an analysis after a run, needs to pick out agents correctly, including when some of them have died. This page covers the arrays, how agents are identified, and the rules for indexing them.

@@ -12,7 +12,6 @@ license = "MIT"
 keywords = ["disease modeling", "epidemiology", "infectious disease", "simulation", "compartmental model", "stochastic model", "metapopulation model", "agent-based model"]
 
 authors = [
-  { name = "Starsim Development Team", email = "info@starsim.org" },
   { name = "Cliff Kerr" },
   { name = "Robyn Stuart" },
   { name = "Romesh Abeysuriya" },
@@ -20,6 +19,7 @@ authors = [
   { name = "Jamie Cohen" },
   { name = "Daniel Klein" }
 ]
+maintainers = [{ name = "Starsim Development Team", email = "info@starsim.org" }]
 
 classifiers = [
   "Intended Audience :: Science/Research",

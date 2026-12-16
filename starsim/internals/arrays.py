@@ -93,7 +93,7 @@ class BaseArr(np.lib.mixins.NDArrayOperatorsMixin):
         try:
             return object.__getattribute__(self, 'values').__getattribute__(attr) # Be explicit to avoid possible recursion
         except AttributeError:
-            ss.internals.v3_deprecations.check_attr(type(self), attr) # One of Starsim 3's, e.g. count()
+            ss.internals.v3_deprecations.check_attr(type(self), attr) # One of Starsim v3's, e.g. count()
             raise
 
     def __setattr__(self, attr, value):

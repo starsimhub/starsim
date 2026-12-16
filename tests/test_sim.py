@@ -56,7 +56,7 @@ def test_api():
     sir = ss.SIR()
     s4 = ss.Sim(sir, networks='random', pars=dict(beta=0.2), start=2000, dur=2, n_agents=300, verbose=0) # The model's parameters in pars=, the settings by keyword
     assert s4.pars.n_agents == 300 and s4.pars.dur == 2 and s4._par_values == dict(beta=0.2)
-    s5 = ss.Sim(ss.SIR(), pars=dict(n_agents=200, networks='random', beta=0.2), n_agents=250, verbose=0).init() # Settings and modules in pars= too, as in Starsim 3; a keyword wins
+    s5 = ss.Sim(ss.SIR(), pars=dict(n_agents=200, networks='random', beta=0.2), n_agents=250, verbose=0).init() # Settings and modules in pars= too, as in Starsim v3; a keyword wins
     assert s5.pars.n_agents == 250 and len(s5.networks) == 1 and s5._par_values == dict(beta=0.2)
     with pytest.raises(TypeError, match='no standard kind'): # custom= is for modules of no standard kind
         ss.Sim(custom=[sir, ss.RandomNet()]).init()
@@ -157,7 +157,7 @@ def test_add_module():
 
 
 def test_pars():
-    """ Parameters that don't exist can't be set, nor the run's settings; a single value for a distribution sets its main parameter, as in Starsim 3 """
+    """ Parameters that don't exist can't be set, nor the run's settings; a single value for a distribution sets its main parameter, as in Starsim v3 """
     sim = ss.Sim(n_agents=n_agents, diseases='sis', networks='random').init()
     with pytest.raises(sc.KeyNotFoundError):
         sim.diseases.sis.pars.bta = 0.1

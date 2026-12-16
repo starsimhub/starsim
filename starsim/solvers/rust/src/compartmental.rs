@@ -63,6 +63,10 @@ pub const STORE: i64 = 24;
 pub const GROUP: i64 = 25; // A count in the group each rate is for (compartmental.py's GROUP)
 pub const NOISE: i64 = 26; // Gamma white noise on a rate, under the chain binomial (compartmental.py's NOISE)
 pub const LATCH: i64 = 27; // A modifier's until=: on once its when= holds, until its until= does, worked out at the start of the step (compartmental.py's LATCH)
+pub const FLOOR: i64 = 28; // Functions of one value (compartmental.py's FLOOR, RINT, ATAN, and ERF)
+pub const RINT: i64 = 29;
+pub const ATAN: i64 = 30;
+pub const ERF: i64 = 31;
 
 pub const GOLDEN: u64 = 0x9e3779b97f4a7c15;
 pub const SPARSE_FLOWS: usize = 256; // The flows above which the exact solver by place follows only the compartments that hold anyone

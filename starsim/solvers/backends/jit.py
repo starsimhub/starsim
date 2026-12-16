@@ -45,6 +45,11 @@ def jit(func=None, *, nopython=True, parallel=False, pars=None, results=None):
     can be differentiated; otherwise it is compiled by Numba, which suits loops. The function as written is
     `.py_func`.
 
+    Called on expressions (counts, parameters, time) in a rate, it gives an expression: each argument reaches it as an
+    array with a value for each group (e.g. each age group), so it can do what NumPy's functions of an expression can't,
+    such as work across groups or use JAX's own functions. Only an ODE run in JAX takes it (`solver='ode'`, which then
+    runs in JAX), with gradients.
+
     For a module, write the loop at the heart of a step as a function, and call it from the step (see the user guide's page on custom modules).
 
     Given a sim of declared diseases run as an ODE, it writes the whole model as one JAX function, from the parameters
@@ -74,6 +79,11 @@ def jit(func=None, *, nopython=True, parallel=False, pars=None, results=None):
         @ss.jit(nopython=False) # Compiled if it can be, else run as Python
         def positive(x):
             return sc.findinds(x > 0)
+
+        @ss.jit # In a rate
+        def saturating(i, k):
+            return i/(1 + k*np.sqrt(i))
+        infection = S >> I @ beta*saturating(I.frac, k)
 
         run = ss.jit(ss.Sim(ss.SIR(beta=0.2), solver='ode'), results='I') # A sim
         run(beta=0.2).I.max() # One run
@@ -149,6 +159,8 @@ class Function:
         return
 
     def __call__(self, *args, **kwargs):
+        if any(isinstance(a, ss.internals.expressions.Expr) for a in args): # In a rate: an expression, which the run in JAX traces
+            return ss.internals.expressions.Func(self.py_func.__name__, *args, fn=self)
         if any(is_jax(a) for a in args) or any(is_jax(v) for v in kwargs.values()):
             return self.call_jax(args, kwargs)
         return self.call_numba(args, kwargs)

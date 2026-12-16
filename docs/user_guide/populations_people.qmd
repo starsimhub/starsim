@@ -4,7 +4,7 @@ jupyter: python3
 authorship:
   human: 8
   ai: 92
-  note: Written by AI, with parts adapted from the Starsim 3 user guide pages on people and demographics
+  note: Written by AI, with parts adapted from the Starsim v3 user guide pages on people and demographics
 ---
 
 Every model has a population: its size, the ages and sex of its people, and anything else about them the model needs. Over years, births, deaths, and aging change it.

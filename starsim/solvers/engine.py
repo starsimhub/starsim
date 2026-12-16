@@ -404,7 +404,7 @@ class CountState:
         self.no_agents('.sum()')
 
     def __getattr__(self, attr):
-        ss.internals.v3_deprecations.check_attr(type(self), attr) # One of Starsim 3's, e.g. count()
+        ss.internals.v3_deprecations.check_attr(type(self), attr) # One of Starsim v3's, e.g. count()
         raise AttributeError(f'{type(self).__name__!r} object has no attribute {attr!r}')
 
     def __or__(self, other):   return ss.internals.conditions.as_cond(self) | ss.internals.conditions.as_cond(other) # As a condition, as agents' states are, e.g. (sir.I | sir.R).n
@@ -1890,6 +1890,7 @@ class Engine(Effects):
         counts = sc.obj({s.name:0.0 for s in graph.count_states})
         by_count = {} # Starting values read from the numbers in other states, e.g. init=m*N: worked out from the others, once they are known
         exact = True # Whether fracs are the fractions people start in, rather than leaving out those chosen agent by agent (see describe_graph())
+        per_agent = set() # The states whose fractions are read for each agent (see Agents.init_post())
         for state in graph.states.values():
             is_n = state.init_n is not None # init_n= is a number of people, and init= a fraction of them (or, for a state that is not people, its amount)
             init = state.init_n if is_n else state.init
@@ -1905,6 +1906,7 @@ class Engine(Effects):
             if isinstance(init, ss.internals.expressions.Expr) and ss.internals.expressions.per_person_in(init): # An expression of people's properties and parameters, e.g. 1 - (A - age)/(k*age + A)
                 if state.people and not is_n and self.solver.agents: # Read for each person, as agents: see Agents.init_post()
                     exact = False
+                    per_agent.add(state.name)
                     continue
                 init = np.asarray(self.eval(init), dtype=float)[()] # For each group
             elif isinstance(init, ss.internals.expressions.Expr): # An expression of parameters, e.g. I0/2
@@ -1917,6 +1919,7 @@ class Engine(Effects):
                 raise ValueError(errormsg)
             if isinstance(init, ss.by) and state.people and not is_n and self.solver.agents and init.on_people(self.sim): # Read from each person's own properties, as agents: see Agents.init_post()
                 exact = False
+                per_agent.add(state.name)
                 continue
             if isinstance(init, ss.by): # A value for each level of one or more dimensions: a number of people, or a fraction of the people at that level
                 sim = self.sim
@@ -2015,7 +2018,9 @@ class Engine(Effects):
             left = self.checking and np.max(np.abs(rest)) > 1e-9
             if self.checking:
                 self.rest_empty = not left # Where the rest start does not matter, since there are none (see describe_graph())
-            if graph.rest is None and left:
+            if graph.rest is None and graph.default_state.name in per_agent: # The first state, read for each agent too, takes whoever the others leave (see Agents.init_post())
+                fracs[graph.default_state.name] += rest
+            elif graph.rest is None and left:
                 first = graph.default_state.name
                 unset = [s.name for s in graph.people_states if not s.given_init]
                 where = f'Say where the rest start, e.g. {unset[-1]}={np.max(rest):.4g}' if unset else 'Give initial values that sum to 1'

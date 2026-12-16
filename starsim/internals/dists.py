@@ -1479,7 +1479,7 @@ class Dist:
     def validate_round(round):
         """ Check that the rounding option is valid; not for the user """
         if round is True or round not in [None, False, 'random', 'nearest']: # True (1) is not 'nearest'
-            errormsg = f"Invalid rounding option {round!r}: must be round='nearest' (to the nearest integer), round='random' (up or down at random, keeping the mean, as round=True and 'stochastic' did in Starsim 3), or False"
+            errormsg = f"Invalid rounding option {round!r}: must be round='nearest' (to the nearest integer), round='random' (up or down at random, keeping the mean, as round=True and 'stochastic' did in Starsim v3), or False"
             raise ValueError(errormsg)
         return round
 

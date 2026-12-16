@@ -3,6 +3,14 @@
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
 
+## Version 4.0.3 (2026-12-15)
+- Compiled rates can use many more NumPy functions, including rounding, inverse trigonometric functions, `np.where()`, `np.interp()`, SciPy's `erf()`, and the operators `abs()`, `round()`, `%`, and `//`. (Non-compiled rates can be anything, as before.)
+- A function decorated with `@ss.jit` can be used in a rate, for an ODE run in JAX.
+- `init='equilibrium'` now handles equilibria of larger models (more than 30 compartments).
+- *Regression*: as agents, the number starting in each state of a group is rounded at random, keeping each count right on average and the group's total, so a rare state is no longer always rounded to zero agents (see TBsim issue [456](https://github.com/starsimhub/tbsim/issues/456)).
+- *GitHub info*: PR [1683](https://github.com/starsimhub/starsim/pull/1683)
+
+
 ## Version 4.0.2 (2026-12-14)
 - *Regression*: newborns' random numbers now come from their parent's, so the same birth has the same sex, durations, etc. in every scenario, even after the scenarios' births differ. This changes the results of any agent-based model with births, unless `ss.options.crn` is off (PR [1680](https://github.com/starsimhub/starsim/pull/1680)).
 - `ss.jit()` can now compile an ODE sim into one JAX function of its parameters, usually several times faster than `sim.restart().run()`; gradients and fits trace the model's own code, so they cover more models, including a delivery's coverage (closes issue [1681](https://github.com/starsimhub/starsim/issues/1681)).
@@ -40,7 +48,7 @@ All notable changes to the codebase are documented in this file. Changes that ma
 
 ## Version 4.0.0 (2026-12-10)
 
-Starsim 4 adds a way to write models using declared states and transitions, which can then be run as an ODE, as a stochastic compartmental model, or as agents. Models written as "code" (i.e. the Starsim v3 approach, with custom `step()` methods) still run, but their results are slightly different. The [migration guide](https://docs.starsim.org/migration/v3_v4.html) maps Starsim v3 code to Starsim v4, and every change is listed in detail in the [full changelog](https://docs.starsim.org/migration/v4_changelog.html).
+Starsim v4 adds a way to write models using declared states and transitions, which can then be run as an ODE, as a stochastic compartmental model, or as agents. Models written as "code" (i.e. the Starsim v3 approach, with custom `step()` methods) still run, but their results are slightly different. The [migration guide](https://docs.starsim.org/migration/v3_v4.html) maps Starsim v3 code to Starsim v4, and every change is listed in detail in the [full changelog](https://docs.starsim.org/migration/v4_changelog.html).
 
 ### New features
 - **States and transitions**: declare a disease from `ss.State` and `ss.Transition` (`S >> I @ beta*I`), shown with `describe()`, `diagram()` (a figure) and `equations()`, also for a whole sim (`sim.diagram()`), with `R0()` and `Rt()`; diseases can also be written as code, or both.
@@ -54,16 +62,16 @@ Starsim 4 adds a way to write models using declared states and transitions, whic
 - **Demographics**: declared `ss.Pregnancy`, `ss.birth()`, `ss.death()` and `ss.migration()`, the one way to give births and deaths; UN data by country (`ss.population('Kenya')`, `ss.birth(rate='Kenya')`).
 - **Fitting**: `ss.outcome()` and `sim.fit()` by optimization, MCMC (with gradients in JAX), particle MCMC (keeping a run with each draw, which `fit.project()` continues), iterated filtering or ABC-SMC; process noise on a rate (`noise=`); `sim.sensitivity_analysis()` and `sim.optimize()`.
 - **Runs**: `ss.parallel()` returns a MultiSim with summaries, bands and comparisons by scenario.
-- **Importing and exporting**: `ss.import_from()` and `ss.export_to()` for 14 frameworks (EMULSION, odin, SBML, SimInf, flepiMoP, summer2, Atomica, camdl, EpiModel, epidemics, epipack, epydemix, epymorph, MEmilio); `python -m starsim.converters.migrate` rewrites Starsim 3 code.
+- **Importing and exporting**: `ss.import_from()` and `ss.export_to()` for 14 frameworks (EMULSION, odin, SBML, SimInf, flepiMoP, summer2, Atomica, camdl, EpiModel, epidemics, epipack, epydemix, epymorph, MEmilio); `python -m starsim.converters.migrate` rewrites Starsim v3 code.
 - **R packages for outbreak analytics**: `ss.converters.r_epi` reads parameters from epiparameter (`parameter()`) and contact matrices from socialmixr (`contacts()`), and writes a sim's outbreak as a line list, incidence, and chains of transmission (`linelist()`, `incidence()`, `chains()`, `offspring()`) for R packages (from Epiverse-TRACE, and incidence2); `ss.data.age_edges()` and `ss.contacts()` read age groups labeled as intervals (`'[0,5)'`).
 - **Library**: `starsim.library` (`ssl`) holds models of many diseases (measles, influenza, RSV, pertussis, polio and typhoid by age, after published models, with their vaccines), maternal and newborn health, more networks, health economics, and pathogen genomes with case and wastewater sampling (`ssl.Genomes`, `ssl.CaseSampler`, `ssl.EnvironmentalSampler`).
 - **Command line and speed**: `starsim init`, `convert`, `help` and `ai`; Numba kernels throughout, with Rust copies that give the same numbers; optional JAX.
 
 ### Changes that may affect results
-- *Regression*: a stock at `ti` is the state at the start of the step that starts there, and a flow at `ti` the number during that step; diseases written as code record their stocks one step later than in Starsim 3.
+- *Regression*: a stock at `ti` is the state at the start of the step that starts there, and a flow at `ti` the number during that step; diseases written as code record their stocks one step later than in Starsim v3.
 - *Regression*: `ss.SIR`, `ss.SIS` and `ss.SEIR` are the textbook models, with defaults in days.
 - *Regression*: a bare number given as a time is a calendar year from 1800 on, else a time from 0 in the sim's unit.
-- *Regression*: a birth, death or fertility rate (bare, typed, or a table) is per person unless `rate_per=` (was `rate_units=`) says otherwise; Starsim 3's were per 1,000, so give `rate_per=1000`.
+- *Regression*: a birth, death or fertility rate (bare, typed, or a table) is per person unless `rate_per=` (was `rate_units=`) says otherwise; Starsim v3's were per 1,000, so give `rate_per=1000`.
 - *Regression*: `ss.Births` and `ss.Deaths` hold each period's rate until the next.
 - *Regression*: a number in an `ss.MixingPools` matrix is the same for everyone in the group.
 - *Regression*: results have a `kind=` (flow, stock or ratio), which sets their scaling and summaries; one whose kind can't be told from its name warns.
@@ -72,10 +80,10 @@ Starsim 4 adds a way to write models using declared states and transitions, whic
 - *Regression*: a module's random numbers are seeded by the name given (`name=`), else its default name, numbered within its kind in the order given (`sir`, `sir2`), never by its variable, so renaming a variable doesn't change a run, and scenarios keep common random numbers however their variables are named.
 
 ### Changes that may require migration
-- *Migration*: removed Starsim 3 names have no aliases, only errors naming the replacement; the [migration guide](https://docs.starsim.org/migration/v3_v4.html) and `python -m starsim.converters.migrate` cover them.
+- *Migration*: removed Starsim v3 names have no aliases, only errors naming the replacement; the [migration guide](https://docs.starsim.org/migration/v3_v4.html) and `python -m starsim.converters.migrate` cover them.
 - *Migration*: `ss.Infection` is `ss.AgentDisease`, which transmits in `transmit()`; new infections are counted by `infect()`.
 - *Migration*: `sim.calibrate()` is `sim.fit()`, with a method's settings as keywords (`sim.fit(method='nuts', draws=1000)`).
-- *Migration*: results are named after states and transitions (`sim.results.sir.I`, `infection`, `infection.cum`); `ss.Births` and `ss.Deaths` give `birth` and `death`, the sim gives `birth`, `death`, and `emigration` (each if anything in it makes them) however births and deaths are given, and `ss.Births`, `ss.Deaths`, and `ss.Pregnancy` give the crude rates (`cbr`, `cmr`) (Starsim 3's `new_deaths` and `new_emigrants` are `death` and `emigration`).
+- *Migration*: results are named after states and transitions (`sim.results.sir.I`, `infection`, `infection.cum`); `ss.Births` and `ss.Deaths` give `birth` and `death`, the sim gives `birth`, `death`, and `emigration` (each if anything in it makes them) however births and deaths are given, and `ss.Births`, `ss.Deaths`, and `ss.Pregnancy` give the crude rates (`cbr`, `cmr`) (Starsim v3's `new_deaths` and `new_emigrants` are `death` and `emigration`).
 - *Migration*: interventions are deliveries of products (`ss.vaccinate()`, `ss.screen()`, `ss.treat()`; were `ss.routine_vx()` etc.), with `who=` (was `eligibility=`) and `when=`, `start=` and `stop=` (were `years=`, `start_year=` and `end_year=`).
 - *Migration*: distributions take their means by name: `ss.normal(mean=, std=)` and `ss.poisson(mean=)` (were `loc=`, `scale=`, `lam=`).
 - *Migration*: a network's edge weight is `weight` (was `beta`); a route's transmissibility is the disease's.

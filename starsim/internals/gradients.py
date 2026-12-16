@@ -372,9 +372,14 @@ class Run(sc.prettyobj):
                 if not self.simple:
                     local = self.place.local(local)
                 stack.append(ratio(local, local_n) if op == kn.FRAC else local) # As ss.solvers.numba.compartmental.leaf_frac()
+            elif op == kn.CALL: # A function of your own (@ss.jit), of a value for each group
+                fn, n = ss.internals.expressions.jax_funcs[arg]
+                xs = [jnp.broadcast_to(x, (self.ng,)) for x in stack[len(stack)-n:]]
+                del stack[len(stack)-n:]
+                stack.append(jnp.broadcast_to(fn(*xs), (self.ng,)))
             elif op >= kn.EXP:
                 x = stack.pop()
-                func = {kn.EXP:jnp.exp, kn.LOG:jnp.log, kn.SQRT:jnp.sqrt, kn.ABS:jnp.abs, kn.SIN:jnp.sin, kn.COS:jnp.cos}[op]
+                func = {kn.EXP:jnp.exp, kn.LOG:jnp.log, kn.SQRT:jnp.sqrt, kn.ABS:jnp.abs, kn.SIN:jnp.sin, kn.COS:jnp.cos, kn.FLOOR:jnp.floor, kn.RINT:jnp.rint, kn.ATAN:jnp.arctan, kn.ERF:jax().scipy.special.erf}[op]
                 stack.append(func(x))
             else:
                 y = stack.pop()
@@ -2070,6 +2075,29 @@ class JitResult(sc.prettyobj):
     @property
     def values(self):
         return self.by_group.sum(axis=-1)
+
+    # Used as its values, as a sim's result is (an array): indexed, summed, or in arithmetic
+    def __jax_array__(self): return self.values
+    def __getitem__(self, key): return self.values[key]
+    def __len__(self): return len(self.values)
+    def __neg__(self): return -self.values
+    def __abs__(self): return abs(self.values)
+    def __add__(self, other): return self.values + other
+    def __radd__(self, other): return other + self.values
+    def __sub__(self, other): return self.values - other
+    def __rsub__(self, other): return other - self.values
+    def __mul__(self, other): return self.values*other
+    def __rmul__(self, other): return other*self.values
+    def __truediv__(self, other): return self.values/other
+    def __rtruediv__(self, other): return other/self.values
+    def __pow__(self, other): return self.values**other
+
+    @property
+    def shape(self):
+        return self.values.shape
+
+    def sum(self, *args, **kwargs):
+        return self.values.sum(*args, **kwargs)
 
     def select(self, **dims):
         """ The groups with these levels of each dimension (see `ss.Result.select()`), the others left out """

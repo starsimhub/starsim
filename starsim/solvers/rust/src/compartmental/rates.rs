@@ -3,6 +3,10 @@
 
 use super::*;
 
+unsafe extern "C" {
+    fn erf(x: f64) -> f64; // The C library's, as Numba's math.erf
+}
+
 /// A function of one value, as an operation on the stack of a rate (`unary()`)
 #[inline(always)]
 pub fn unary(op: i64, x: f64) -> f64 {
@@ -13,6 +17,10 @@ pub fn unary(op: i64, x: f64) -> f64 {
         ABS => x.abs(),
         SIN => x.sin(),
         COS => x.cos(),
+        FLOOR => x.floor(),
+        RINT => x.round_ties_even(),
+        ATAN => x.atan(),
+        ERF => unsafe { erf(x) },
         _ => f64::NAN,
     }
 }

@@ -279,7 +279,7 @@ class Network(Route):
         if 'one_way' in kwargs: # Whether it transmits only from p1 to p2
             self.one_way = kwargs.pop('one_way')
         edges = dict(edges) if edges is not None else {} # dict() also handles dataframes
-        ss.internals.v3_deprecations.check(type(self), '__init__', list(kwargs) + list(edges)) # E.g. Starsim 3's beta= for the weight of each edge
+        ss.internals.v3_deprecations.check(type(self), '__init__', list(kwargs) + list(edges)) # E.g. Starsim v3's beta= for the weight of each edge
         edges.update({k:kwargs.pop(k) for k in list(kwargs) if k in self.meta})
         for key, value in edges.items():
             self.edges[key] = np.array(value, dtype=self.meta.get(key)) # Overwrite dtype if supplied, else keep original

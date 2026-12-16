@@ -32,7 +32,7 @@ pars = sc.obj(
 def make_sim(**kwargs):
     """ The default sim for testing the baseline """
     diseases = [dict(type='sir', beta=dict(random=ss.peryear(0.1), sexual=ss.peract(0.02)), dur_inf=ss.years(6)), # A probability per act on ss.SexualNet, about the default rate's chance in a step of 0.2 years
-                dict(type='sis', beta=dict(random=ss.peryear(0.05), sexual=ss.peract(0.01)), dur_inf=ss.years(10))] # Durations in years (Starsim 3's defaults), as the rest of the sim
+                dict(type='sis', beta=dict(random=ss.peryear(0.05), sexual=ss.peract(0.01)), dur_inf=ss.years(10))] # Durations in years (Starsim v3's defaults), as the rest of the sim
     networks = ['random', 'sexual']
     return ss.Sim(**(pars | kwargs), networks=networks, diseases=diseases, demographics=True)
 

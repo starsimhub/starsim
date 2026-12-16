@@ -906,7 +906,7 @@ class Pregnancy(Demographics, ss.Disease):
         return sc.mergedicts(pars, {k:kwargs.pop(k) for k in list(kwargs) if not own(k)})
 
     def _check_given(self, given):
-        """ Check the parameters given (Starsim 3's, `p_maternal_death`, `preterm`, and unknown names) """
+        """ Check the parameters given (Starsim v3's, `p_maternal_death`, `preterm`, and unknown names) """
         ss.internals.v3_deprecations.check(type(self), '__init__', given)
         p_md = given.get('p_maternal_death')
         if p_md is not None and not (isinstance(p_md, ss.bernoulli) or (sc.isnumber(p_md) and 0 <= p_md <= 1)):

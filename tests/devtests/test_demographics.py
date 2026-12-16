@@ -66,7 +66,7 @@ def test_compartmental():
 @sc.timer()
 def test_fertility():
     sc.heading('Testing the TFR and ASFR, with women pregnant at the start (burnin=)')
-    abm = ss.Sim(demographics=ss.Pregnancy(fertility_rate=ss.peryear(0.1), p_abortion=0.1), n_agents=20_000, start=2000, stop=2003, dt=ss.months(1), verbose=0, stratify=strat).run() # With aging, as mothers conceive just under 15 (fertility_age='delivery'); the TFR: about the fertility rate over the ages women can conceive at, as in Starsim 3
+    abm = ss.Sim(demographics=ss.Pregnancy(fertility_rate=ss.peryear(0.1), p_abortion=0.1), n_agents=20_000, start=2000, stop=2003, dt=ss.months(1), verbose=0, stratify=strat).run() # With aging, as mothers conceive just under 15 (fertility_age='delivery'); the TFR: about the fertility rate over the ages women can conceive at, as in Starsim v3
     tfr = abm.results.pregnancy.tfr[12:24].mean() # Per year at each step, whatever the step
     assert 2.5 < tfr < 3.5, f'TFR {tfr}'
     assert abm.results.pregnancy.tfr.kind == 'ratio' # So it is averaged over time, not summed

@@ -21,7 +21,7 @@ Classes can be accessed either at the top level (`ssl.Measles`) or via their sub
 
 ### Diseases (`diseases/`)
 
-About twenty diseases: declared models of measles, Ebola, cholera, malaria, TB, COVID, influenza, RSV, pertussis, dengue, typhoid, polio, syphilis, gonorrhea, diabetes, depression, and stroke; and, written as code, HIV with treatment and CD4 counts, a general non-communicable disease, and Starsim 3's SIR, SIS, and SEIR. Each says in its docstring where its structure and its default parameters came from. The user guide page [Library: diseases](https://docs.starsim.org/user_guide/library_diseases.html) describes them, with their sources, and its appendix lists every one, generated from the classes: whether it is declared or written as code, its default parameters (flagging placeholders), and its results.
+About twenty diseases: declared models of measles, Ebola, cholera, malaria, TB, COVID, influenza, RSV, pertussis, dengue, typhoid, polio, syphilis, gonorrhea, diabetes, depression, and stroke; and, written as code, HIV with treatment and CD4 counts, a general non-communicable disease, and Starsim v3's SIR, SIS, and SEIR. Each says in its docstring where its structure and its default parameters came from. The user guide page [Library: diseases](https://docs.starsim.org/user_guide/library_diseases.html) describes them, with their sources, and its appendix lists every one, generated from the classes: whether it is declared or written as code, its default parameters (flagging placeholders), and its results.
 
 ### Networks (`networks/`)
 

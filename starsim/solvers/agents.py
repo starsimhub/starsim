@@ -248,6 +248,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
             finally:
                 dist.sim, dist.module = sim, module
         add('init', ss.random())
+        add('init_round', ss.random()) # Which way the number in each state of a group is rounded: see round_random()
         add('seed_who', ss.random()) # Who is seeded, by an init_prev for each agent: see init_post()
         add('seed_where', ss.random()) # Where the seeded go, if a new infection has several destinations: see seed()
         add('move', ss.random()) # Who code moves (ss.move()): see move_some()
@@ -687,7 +688,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                 inds = uids[groups == g]
                 inds = inds[np.argsort(rvs[groups == g], kind='stable')] # In a random order
                 frac = np.array([np.broadcast_to(fracs[name], self.sim.groups.n_groups)[g] for name in names])
-                plan[g] = (inds, frac*len(inds), Compartmental.round_preserving(frac*len(inds))) # The number in each state is exact, as it is in a compartmental run
+                plan[g] = (inds, frac*len(inds), self.round_random(frac*len(inds), self.draw('init_round', inds[:1])[0])) # The number in each state is exact, rounded at random to whole agents
                 wanted += frac*len(inds)
                 placed += plan[g][2]
             groups_ = self.sim.groups
@@ -714,6 +715,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                     self.stamp(name, chosen, self.seed_ti(name))
             rest = self.graph.default_state if self.graph.rest is None else self.graph.rest # Where the people not yet placed are (see init_fractions())
             left = np.ones(self.n_slots) # The fraction of people like each agent who are not yet placed
+            own = None # The share of the state the others are drawn from, if it is read for each agent too
             left[uids] = np.broadcast_to(fracs[rest.name], groups_.n_groups)[groups]
             for state in self.graph.people_states: # A fraction given for each person's own properties (e.g. init=dict(I=ss.by(dict(age=[0, 15], value=[0, 0.1])))): drawn for each agent not yet placed
                 init = state.init.raw if isinstance(state.init, ss.par) else state.init
@@ -721,12 +723,23 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                 if per_person or (isinstance(init, ss.by) and init.on_people(self.sim)):
                     waiting = self.members(rest)
                     frac = self.values_for(init, waiting) if per_person else init.lookup(self.sim, self.convert)[waiting]
+                    if state is rest: # The state the others are drawn from keeps who is left, which is its own share if the shares sum to 1: checked below
+                        own = np.full(self.n_slots, np.nan)
+                        own[waiting] = frac
+                        continue
                     chosen = waiting[self.draw(f'init_{state.name}', waiting)*left[waiting] < frac] # A fraction of everyone like them, not only of those not yet placed
                     left[waiting] -= frac
                     mod[rest.name][chosen] = False
                     self.clear_exit(rest.name, chosen)
                     mod[state.name][chosen] = True
                     self.stamp(state.name, chosen, self.seed_ti(state.name))
+            if own is not None and self.checking:
+                stayed = self.members(rest) # Who was in every draw, so what is left of them is after every state's share
+                off = np.abs(left[stayed] - own[stayed])
+                if np.max(off, initial=0) > 1e-6:
+                    i = stayed[np.argmax(off)]
+                    errormsg = f'The initial values of "{mod.name}" read for each agent sum to {1 - left[i] + own[i]:n} for some agents, not 1: give shares that sum to 1 for everyone, or leave {rest.name} without one, to start the rest there'
+                    raise ValueError(errormsg)
             seed = self.seed_dist()
             if seed is not None:
                 first = self.members(self.graph.default_state)
@@ -760,6 +773,22 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         self.n_seen = self.sim.people.uid.len_used # Agents made after this (e.g. born of ss.Births) are put in the first state: see place_newcomers()
         self.count_stocks() # The results at the first time point are the start
         return
+
+    @staticmethod
+    def round_random(y, u):
+        """
+        Round to whole numbers, keeping the total: each value goes down or up, at random with chances that keep it right on
+        average (systematic sampling of the remainders, from one uniform `u`), so a value below 1 is not always rounded to 0
+        """
+        out = np.floor(y)
+        rem = y - out
+        extra = int(round(rem.sum()))
+        if extra > 0:
+            edges = np.cumsum(rem)
+            edges *= extra/edges[-1] # (Exactly the number to add, despite rounding error)
+            picks = np.searchsorted(edges, u + np.arange(extra), side='right') # Each remainder is less than 1, so it is picked at most once, with a chance equal to it
+            out[picks] += 1
+        return out
 
     def seed_dist(self):
         """

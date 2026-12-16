@@ -1,7 +1,7 @@
 """
-Diseases written as code: Starsim 3's SIR, SEIR, and SIS
+Diseases written as code: Starsim v3's SIR, SEIR, and SIS
 
-These are the Starsim 3 library models, written as `ss.AgentDisease` subclasses with
+These are the Starsim v3 library models, written as `ss.AgentDisease` subclasses with
 per-agent states and methods. They are teaching examples: they spell out, step by step
 in plain Python, what the declared `ss.SIR`, `ss.SIS`, and `ss.SEIR` do under the hood
 when run as agents, and they are starting points for a disease of your own written as
@@ -44,17 +44,17 @@ def plot_results(mod, keys, **kwargs):
 
 class AgentSIR(ss.AgentDisease):
     """
-    An SIR model written as code: Starsim 3's `ss.SIR`
+    An SIR model written as code: Starsim v3's `ss.SIR`
 
     A basic SIR model, with deaths, as per-agent arrays updated in code (see `ss.AgentDisease`): a teaching
     example, showing in code what the declared `ss.SIR` does as agents, and a starting point for a disease
     written as code (e.g. `ssl.HIV`).
 
-    Its defaults are Starsim 3's: a lognormal `dur_inf` (a mean of 6 years, std 1 year)
+    Its defaults are Starsim v3's: a lognormal `dur_inf` (a mean of 6 years, std 1 year)
     and `p_death=0.01`, where the declared `ss.SIR` is the textbook SIR, with an
-    exponential `dur_inf` and no deaths. Use it to keep a Starsim 3 model's parameters;
+    exponential `dur_inf` and no deaths. Use it to keep a Starsim v3 model's parameters;
     its timing is the agent engine's (see above), so each case is infectious for half a
-    step longer on average than in Starsim 3.
+    step longer on average than in Starsim v3.
 
     Note: CRN safe.
 
@@ -143,7 +143,7 @@ class AgentSIR(ss.AgentDisease):
 
 class AgentSEIR(AgentSIR):
     """
-    An SEIR model written as agent-based code rather than declared: Starsim 3's `ss.SEIR` 
+    An SEIR model written as agent-based code rather than declared: Starsim v3's `ss.SEIR` 
     (see `ssl.AgentSIR`), with its lognormal `dur_exp` and `dur_inf` and `p_death=0.01`.
 
     This class extends `AgentSIR` with an exposed state: agents who are infected but not
@@ -218,7 +218,7 @@ class AgentSEIR(AgentSIR):
 
 class AgentSIS(ss.AgentDisease):
     """
-    An SIS model with waning immunity, written as code: Starsim 3's `ss.SIS` (see `ssl.AgentSIR`), with its lognormal `dur_inf`
+    An SIS model with waning immunity, written as code: Starsim v3's `ss.SIS` (see `ssl.AgentSIR`), with its lognormal `dur_inf`
 
     This class implements a basic SIS model with states for susceptible,
     infected/infectious, and back to susceptible, with a per-agent immunity level

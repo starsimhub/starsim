@@ -4,7 +4,7 @@ jupyter: python3
 authorship:
   human: 8
   ai: 92
-  note: Written by AI, with parts adapted from the Starsim 3 user guide page on networks
+  note: Written by AI, with parts adapted from the Starsim v3 user guide page on networks
 ---
 
 A disease model says how infectious people are; the mixing says who meets whom, and how often. This page goes from the simplest mixing to the most detailed: homogeneous mixing, mixing pools, contact matrices between groups (such as age groups), and networks of individual contacts. Everything but networks runs as written as compartments or as agents; networks are about particular people, so only agents run them as written, and a compartmental solver approximates them ([below](#which-solver-runs-it)). Movement between places is in [Places and data](populations_places.qmd#movement-between-places), and the tutorial [T4 – Mixing](../tutorials/t4_mixing.qmd) builds up the same material as a single worked path.

@@ -248,7 +248,7 @@ replaced = dict( # A guard: keywords of Event._init() that would otherwise pass 
 
 
 def check_replaced(kwargs, cls):
-    """ An error for a keyword that an event or delivery does not take (Starsim 3's, one of `replaced`, or one only a delivery takes), saying what to give instead """
+    """ An error for a keyword that an event or delivery does not take (Starsim v3's, one of `replaced`, or one only a delivery takes), saying what to give instead """
     ss.internals.v3_deprecations.check(cls, '__init__', kwargs)
     delivery = issubclass(cls, Delivery)
     for key in kwargs:

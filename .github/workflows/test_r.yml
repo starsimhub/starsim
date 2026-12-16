@@ -1,6 +1,6 @@
 # Run Starsim from R: the R tests of Starsim, and the tests of R-Starsim (the R package).
 #
-# For now, R-Starsim's v4 branch is tested; set `ref` back to main once Starsim 4 is released.
+# For now, R-Starsim's v4 branch is tested; set `ref` back to main once Starsim v4 is released.
 
 name: R
 on:

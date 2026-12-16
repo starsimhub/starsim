@@ -4,7 +4,7 @@ jupyter: python3
 authorship:
   human: 7
   ai: 93
-  note: Written by AI, with diseases written as code adapted from the Starsim 3 user guide
+  note: Written by AI, with diseases written as code adapted from the Starsim v3 user guide
 ---
 
 A disease in Starsim is declared the way a compartmental model is drawn: as states (the compartments) and the transitions between them (the flows), each driven by a rate or a duration. It runs as a compartmental model or as agents, unchanged. For a step-by-step introduction, see [T2 – Building a model](../tutorials/t2_model.qmd) and [T3 – Building a disease](../tutorials/t3_disease.qmd); for the syntax itself, see [Writing models](building_writing.qmd#shorthand-and-its-written-out-form).

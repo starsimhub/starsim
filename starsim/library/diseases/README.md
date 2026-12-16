@@ -2,7 +2,7 @@
 
 Example disease models, as `ssl.diseases.X` (and also as `ssl.X`); see the library's README for each.
 
-- `agents.py`: Starsim 3's SIR, SEIR, and SIS, written as code
+- `agents.py`: Starsim v3's SIR, SEIR, and SIS, written as code
 - `cholera.py`: cholera, with direct and environmental (waterborne) transmission
 - `covid.py`: COVID-19, as a SECIR model
 - `dengue.py`: dengue, with several serotypes and a mosquito vector

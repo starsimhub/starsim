@@ -15,7 +15,8 @@ from ..internals.expressions import Func, comparisons
 
 __all__ = ['Source', 'Code', 'write', 'build', 'tested', 'tested_with', 'check_version']
 
-funcs = dict(exp='exp', log='log', sqrt='sqrt', abs='absolute', fabs='absolute', sin='sin', cos='cos', min='minimum', max='maximum', pmin='minimum', pmax='maximum') # Names in other languages, and the names allowed in a rate
+funcs = dict(exp='exp', log='log', sqrt='sqrt', abs='absolute', fabs='absolute', sin='sin', cos='cos', min='minimum', max='maximum', pmin='minimum', pmax='maximum',
+             floor='floor', ceiling='ceil', ceil='ceil', trunc='trunc', round='rint', atan='arctan', asin='arcsin', acos='arccos', atan2='arctan2', erf='erf') # Names in other languages, and the names allowed in a rate
 total = '__total__' # A placeholder for the number of people in the model
 
 # The version of each framework that its converter was written and tested with (the lingua_franca repo's docs/models/<framework>/requirements.txt), by format: (the framework, its version, its Python package, if it has one, for checking the one installed)
@@ -426,11 +427,11 @@ class Rates(sc.prettyobj):
 
 #%% Writing the code
 
-# What a rate can use besides the model's states and parameters: typed quantities from Starsim (perday(0.5)), and functions from NumPy (and SciPy's expit)
+# What a rate can use besides the model's states and parameters: typed quantities from Starsim (perday(0.5)), and functions from NumPy (and SciPy's expit and erf)
 time_names = ['days', 'weeks', 'months', 'years', 'perday', 'perweek', 'permonth', 'peryear',
               'probperday', 'probperweek', 'probpermonth', 'probperyear', 'freqperday', 'freqperweek', 'freqpermonth', 'freqperyear']
 func_names = [name for name in Func.names if name not in comparisons and name != 'latch'] # exp, log, ..., heaviside, tanh, ...
-reserved = {'ss', 'ssl', 'np', 'pd', 'expit', 'sim'} # Names the code uses for itself
+reserved = {'ss', 'ssl', 'np', 'pd', 'expit', 'erf', 'sim'} # Names the code uses for itself
 
 
 class Code(str):
@@ -445,7 +446,7 @@ class Code(str):
 def expr_code(text, names):
     """
     A rate, a fraction, or a result as Python: each name in it must be a state or parameter of the model (in names);
-    functions are NumPy's (and SciPy's expit), typed quantities Starsim's, and people's properties (people.age) ss.person's.
+    functions are NumPy's (and SciPy's expit and erf), typed quantities Starsim's, and people's properties (people.age) ss.person's.
     Anything else raises a ValueError, so that a flow the code cannot say is listed as not translated
     """
     def visit(n):
@@ -468,7 +469,7 @@ def expr_code(text, names):
             return ast.Compare(visit(n.left), n.ops, [visit(n.comparators[0])])
         elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and not n.keywords and n.func.id in time_names + func_names:
             name = n.func.id
-            func = ast.Name(name) if name == 'expit' else ast.Attribute(ast.Name('ss' if name in time_names else 'np'), name)
+            func = ast.Name(name) if name in Func.scipy else ast.Attribute(ast.Name('ss' if name in time_names else 'np'), name)
             return ast.Call(func, [visit(a) for a in n.args], [])
         errormsg = f'"{ast.unparse(n)}" has no form in Starsim'
         raise ValueError(errormsg)
@@ -925,7 +926,7 @@ def write(sources, **kwargs):
     footer = ['Not translated (ImportIncomplete):'] + [f'  {name}: {why}' for name,why in incomplete] if incomplete else []
     body = '\n'.join(lines)
     imports = ['import numpy as np'] * bool(re.search(r'\bnp\.', body)) + ['import pandas as pd'] * bool(re.search(r'\bpd\.', body)) + ['import starsim as ss'] \
-            + ['import starsim.library as ssl'] * bool(re.search(r'\bssl\.', body)) + ['from scipy.special import expit'] * bool(re.search(r'\bexpit\(', body))
+            + ['import starsim.library as ssl'] * bool(re.search(r'\bssl\.', body)) + [f'from scipy.special import {sc.strjoin(names)}' for names in [[name for name in Func.scipy if re.search(rf'\b{name}\(', body)]] if names]
     text = '\n'.join([f'# {line}'.rstrip() for line in header] + [''] + imports + [''] + lines + [''] + [f'# {line}' for line in footer] + ([''] if footer else [])
                      + ["if __name__ == '__main__':", '    sim.run()', '    sim.plot()', ''])
     return sc.obj(code=text, choices=choices, guessed=guessed)

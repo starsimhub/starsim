@@ -50,7 +50,7 @@ def as_sims(*args):
 
 
 def check_run_options(kwargs, options=run_options, call=(None, 'parallel')):
-    """ A clear error for a keyword that is not an option for running many sims: one of Starsim 3's, a sim given by keyword, or an unknown one; `call` is the (class, method) it was given to, as `ss.internals.v3_deprecations.check()` takes them """
+    """ A clear error for a keyword that is not an option for running many sims: one of Starsim v3's, a sim given by keyword, or an unknown one; `call` is the (class, method) it was given to, as `ss.internals.v3_deprecations.check()` takes them """
     for key,val in kwargs.items():
         ss.internals.v3_deprecations.check(*call, [key])
         if isinstance(val, ss.Sim):
@@ -295,7 +295,7 @@ class MultiSim:
         return {key:kwargs.pop(key) for key in self.run_options if key not in run_options and key in kwargs}
 
     def __getattr__(self, attr):
-        """ Called only if the attribute isn't found: what replaced Starsim 3's methods that reduced the sims """
+        """ Called only if the attribute isn't found: what replaced Starsim v3's methods that reduced the sims """
         ss.internals.v3_deprecations.check_attr(type(self), attr)
         raise AttributeError(f"'{type(self).__name__}' object has no attribute '{attr}'")
 

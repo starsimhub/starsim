@@ -252,7 +252,7 @@ class Module(Base):
     default_dt = None # The step the module's class suits (dt = ss.weeks(1) in its body), used only if the sim is given no dt= (see ss.solvers.build.init_unit())
 
     def __init_subclass__(cls, **kwargs):
-        """ A module that defines a method of Starsim 3's that is never called (e.g. `update_results()`) says what replaces it; a `dt` in the class body is its default step """
+        """ A module that defines a method of Starsim v3's that is never called (e.g. `update_results()`) says what replaces it; a `dt` in the class body is its default step """
         super().__init_subclass__(**kwargs)
         if 'dt' in cls.__dict__ and not isinstance(cls.__dict__['dt'], property): # dt = ss.weeks(1): a default, which the sim's dt= overrides; dt= given to the module is its own step, which wins
             dt = cls.__dict__['dt']
@@ -674,7 +674,7 @@ class Module(Base):
         if isinstance(pars, ss.Pars): # E.g. a package's full set of defaults for the module: those given as ss.par keep their bounds
             pars = pars.with_bounded()
         pars = sc.mergedicts(pars, kwargs)
-        ss.internals.v3_deprecations.check(type(self), '__init__', [key for key in pars if key not in self.pars]) # A keyword of Starsim 3's that it no longer takes, saying what replaces it
+        ss.internals.v3_deprecations.check(type(self), '__init__', [key for key in pars if key not in self.pars]) # A keyword of Starsim v3's that it no longer takes, saying what replaces it
 
         # Pull out the named arguments of this module's nearest __init__ (found by identity, so a wrapper or an overriding update_pars() doesn't hide it)
         frame = ss.utils.getframe(1)

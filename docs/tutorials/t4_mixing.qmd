@@ -4,7 +4,7 @@ jupyter: python3
 authorship:
   human: 4
   ai: 96
-  note: Written by AI, with text and examples from the Starsim 3 networks tutorial
+  note: Written by AI, with text and examples from the Starsim v3 networks tutorial
 ---
 
 **Who meets whom, and why does it matter?** So far, everyone in the town mixes equally. In reality, children have more contacts than adults, mostly with other children; people travel between towns; and some infections pass only between people who know each other, such as sexual partners. This tutorial goes from equal mixing, to a contact matrix between age groups, to movement between places, to contacts between particular people. The last part runs as agents.

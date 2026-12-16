@@ -32,7 +32,7 @@ What it carries: the sim parameters; each declared disease's parameters (with th
 bounds, priors, and descriptions), states, transitions (rates, dwell times, splits, and
 minimum stays), initial values, results, and stratifications; and every other module
 (networks, interventions, ...) by its type and the parameters that differ from its
-defaults, as Starsim 3's dict input gave them, and a contact matrix over the model's
+defaults, as Starsim v3's dict input gave them, and a contact matrix over the model's
 stratifications as the arguments of `ss.contacts()`. What it does not carry yet (outcomes,
 modifiers, deliveries and events, functions, strains, transfers, conditions, a module of
 the user's own class) is listed as `ss.errors.LossyExport`.

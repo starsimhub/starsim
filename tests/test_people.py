@@ -43,7 +43,7 @@ def test_people():
     assert 'auids' not in sim._before_init.pars.people.__dict__ # A People not yet in a sim has no arrays per agent
     assert ppl.slot.shared is ppl.uid and ppl.parent.shared and ppl.scale.shared and sir.rel_sus.shared
     assert ppl.auids.dtype == np.int64 and ppl.ti_dead.raw.dtype == np.float32
-    ppl.scale[ppl.auids[:10]] = 2 # Setting one (as a Starsim 3 module does) gives it its own values
+    ppl.scale[ppl.auids[:10]] = 2 # Setting one (as a Starsim v3 module does) gives it its own values
     assert ppl.scale.weighted and ppl.scale.shared is None and ppl.scale[ppl.auids[:11]].sum() == 21
     return ppl
 
