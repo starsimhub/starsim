@@ -328,6 +328,34 @@ def test_init_prev_by_agent():
 
 
 @sc.timer()
+def test_init_by_age():
+    """ Starting states from a table by single year of age, as agents: right on average in small groups, and with a share for every state """
+    sc.heading('Testing starting states by age, as agents')
+    ages = list(range(101))
+    table = lambda v: ss.by(pd.DataFrame(dict(age=ages, value=v)))
+    def make(init, strat, seed=1, n=20_000):
+        sim = ss.Sim(diseases=ss.SIR(beta=0, init=init), people=ss.population('India', year=1950, n_agents=n), total_pop=n, start=1950, stop=1951, solver='abm', rand_seed=seed, **kw)
+        return sim.stratify(age=strat).init()
+
+    # A rare state in small groups (single years) is not always rounded to nobody: 0.3% of the agents aged 50+, on average over seeds
+    old, want = [], []
+    for seed in range(5):
+        sim = make(dict(I=table(0.003)), ages, seed=seed)
+        older = sim.people.age.raw[sim.people.auids] >= 50
+        old.append(sim.diseases.sir.I[sim.people.auids[older]].sum())
+        want.append(0.003*older.sum())
+    assert 0.5*sum(want) < sum(old) < 1.5*sum(want), f'{sum(old)} infected agents aged 50+, not about {sum(want):.0f}'
+
+    # A share for every state, the first included, read for each agent (a table finer than the age groups); one that sums to more than 1 is refused
+    sim = make(dict(S=table(0.4), I=table(0.1), R=table(0.5)), list(range(0, 101, 5)))
+    shares = [getattr(sim.diseases.sir, k).sum()/len(sim.people.auids) for k in 'SIR']
+    assert np.allclose(shares, [0.4, 0.1, 0.5], atol=0.02), shares
+    with pytest.raises(ValueError, match='sum to'):
+        make(dict(S=table(0.5), I=table(0.1), R=table(0.5)), list(range(0, 101, 5)))
+    return sim
+
+
+@sc.timer()
 def test_mobility_varies():
     sc.heading('Testing movement between places that changes in time: off by ss.modify(), and on from a date by a time series, as compartments and as agents')
     def run(solver, away=0.01, off=False):

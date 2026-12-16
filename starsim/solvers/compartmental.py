@@ -3498,7 +3498,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         The fastest rate at which anything grows in the linear system dx/dt = J*x (the largest real part of the eigenvalues of J), and the direction that grows
 
         A small matrix is taken whole. For a larger one, whose eigenvalues are most of the cost of finding an equilibrium, it is estimated by
-        Arnoldi's method on the inverse of (above*I - J), from one factorization: good enough to choose a step by, not to say that an equilibrium is stable.
+        Arnoldi's method on the inverse of (above*I - J), from one factorization, less how far it may be off: good enough to choose a step by, not to say that an equilibrium is stable.
 
         Args:
             J (array): the matrix
@@ -3525,7 +3525,9 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                 break
             Q[j+1] = w/H[j+1, j]
         vals, vecs = np.linalg.eig(H[:m, :m])
-        rates = (above - 1/np.where(vals == 0, 1e-300, vals)).real
+        vals = np.where(vals == 0, 1e-300, vals)
+        off = H[m, m-1]*np.abs(vecs[-1])/np.abs(vals)**2 # How far each rate may be off (the residual of its direction, through 1/vals): a rate counts only as far as it is certain, since one that is not can be far too high
+        rates = (above - 1/vals).real - off
         k = np.argmax(rates)
         return rates[k], np.abs((vecs[:, k] @ Q[:m]).real) + 1e-6 # Never quite without any direction
 

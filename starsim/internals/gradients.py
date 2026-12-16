@@ -2076,6 +2076,29 @@ class JitResult(sc.prettyobj):
     def values(self):
         return self.by_group.sum(axis=-1)
 
+    # Used as its values, as a sim's result is (an array): indexed, summed, or in arithmetic
+    def __jax_array__(self): return self.values
+    def __getitem__(self, key): return self.values[key]
+    def __len__(self): return len(self.values)
+    def __neg__(self): return -self.values
+    def __abs__(self): return abs(self.values)
+    def __add__(self, other): return self.values + other
+    def __radd__(self, other): return other + self.values
+    def __sub__(self, other): return self.values - other
+    def __rsub__(self, other): return other - self.values
+    def __mul__(self, other): return self.values*other
+    def __rmul__(self, other): return other*self.values
+    def __truediv__(self, other): return self.values/other
+    def __rtruediv__(self, other): return other/self.values
+    def __pow__(self, other): return self.values**other
+
+    @property
+    def shape(self):
+        return self.values.shape
+
+    def sum(self, *args, **kwargs):
+        return self.values.sum(*args, **kwargs)
+
     def select(self, **dims):
         """ The groups with these levels of each dimension (see `ss.Result.select()`), the others left out """
         keep = np.ones(self.by_group.shape[-1], dtype=bool)

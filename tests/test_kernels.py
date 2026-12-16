@@ -269,6 +269,8 @@ def test_jit_sim():
     adults = ss.jit(sim, pars='beta', results=lambda res: res.sir.I.select(age='15+').values[-1]/res.sir.I.values[-1]) # A function of the results, compiled with the run
     res = sim.restart().run().results.sir.I
     assert np.isclose(adults(), res.select(age='15+').values[-1]/res.values[-1], rtol=1e-5)
+    share = lambda res: res.sir.I.select(age='15+')[-1]/(res.sir.I.select(age='0-14') + res.sir.I.select(age='15+'))[-1] # Written as for a sim's results, which are arrays
+    assert np.isclose(ss.jit(sim, pars='beta', results=share)(), share(sim.results), rtol=1e-5)
     with pytest.raises(ValueError, match='function of'):
         run(gamma=2)
     return
