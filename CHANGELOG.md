@@ -6,10 +6,8 @@ All notable changes to the codebase are documented in this file. Changes that ma
 ## Version 4.0.3 (2026-12-15)
 - Compiled rates can use many more NumPy functions, including rounding, inverse trigonometric functions, `np.where()`, `np.interp()`, SciPy's `erf()`, and the operators `abs()`, `round()`, `%`, and `//`. (Non-compiled rates can be anything, as before.)
 - A function decorated with `@ss.jit` can be used in a rate, for an ODE run in JAX.
-- In a function of the results given to `ss.jit(sim, results=...)`, a result (and a `select()` of one) can be indexed, summed, and used in arithmetic, as a sim's result can, so the same function works on both.
-- `init='equilibrium'` no longer refuses some stable equilibria of larger models (more than 30 compartments) as unstable: the estimate of how fast anything grows, which sets the steps toward the equilibrium, counts a rate only as far as it is certain.
-- *Regression*: as agents, the number starting in each state of a group is rounded at random, keeping each count right on average and the group's total, so a rare state in a small group (e.g. active TB at older ages, by single year of age) is no longer always rounded to nobody. Starting counts can change by one agent per group (tbsim issue [456](https://github.com/starsimhub/tbsim/issues/456)).
-- As agents, a starting share read for each agent (e.g. a table by single year of age, finer than the age groups) can be given for the first state too, as it can by group; shares that don't sum to 1 raise an error.
+- `init='equilibrium'` now handles equilibria of larger models (more than 30 compartments).
+- *Regression*: as agents, the number starting in each state of a group is rounded at random, keeping each count right on average and the group's total, so a rare state is no longer always rounded to zero agents (see TBsim issue [456](https://github.com/starsimhub/tbsim/issues/456)).
 - *GitHub info*: PR [1683](https://github.com/starsimhub/starsim/pull/1683)
 
 
