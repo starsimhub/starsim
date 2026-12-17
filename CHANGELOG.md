@@ -9,7 +9,7 @@ All notable changes to the codebase are documented in this file. Changes that ma
 
 ### Fitting
 - Checks of a fit: `fit.check_predictive()`, `fit.cross_validate()`, and `fit.check_recovery()`; `fit.refit(data)` fits the same way to other data.
-- `sim.fit(method='smc', chains=4)` pools independent chains and gives R-hat; `fit.summarize()` gives a fit's cost in evaluations (`fit.diagnostics.evaluations`).
+- `sim.fit(method='smc')` splits its population between 4 independent chains by default (`chains=`), at no extra cost, and gives R-hat, so a population stuck on part of a ridge no longer reports convergence; `fit.summarize()` gives a fit's cost in evaluations (`fit.diagnostics.evaluations`).
 - A value for each combination of two stratifications (`ss.by()` with `dims=`, or a table) can be fitted and set by name, except in JAX; values given by label are fitted by label.
 - `sim.fit(method='optuna', sampler=...)` takes an Optuna sampler, and a prior can be a SciPy distribution.
 - `ss.parallel()` shares the sets of values between workers when there are enough runs (e.g. 4.3 s rather than 6.8 s for 1,000 runs).
