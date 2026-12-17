@@ -1502,6 +1502,8 @@ class Engine(Effects):
     def series_over(self, func, years, key):
         """ The values of something that varies in time at some years, kept under `key`, as (func, the values of any parameters inside it, which can change between runs, values) """
         inner = tuple(p.raw for p in getattr(func, 'pars', []))
+        if any(self.traced(v) for v in inner): # Traced for a gradient: worked out afresh, since the values can't be compared (or kept past the trace)
+            return (func, inner, func.series(years, self.sim, self.convert))
         kept = self.held_series.get((id(func), key))
         if kept is None or kept[0] is not func or kept[1] != inner:
             kept = self.held_series[(id(func), key)] = (func, inner, func.series(years, self.sim, self.convert))

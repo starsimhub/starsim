@@ -3765,7 +3765,7 @@ def fit_smc(problem, samples=1000, chains=4, particles=None, workers=None, max_m
 
     Args:
         problem (Problem): the fit, as `sim.fit()` sets it up
-        samples (int): the size of the population, over all the chains (split equally between them), which are the draws of the posterior
+        samples (int): the size of the population, over all the chains (split equally between them, rounded up), which are the draws of the posterior
         chains (int): the number of populations, each moved to the posterior on its own and pooled, for an R-hat and an effective sample size
         particles (int): the particles of the filter that estimates the likelihood of a stochastic compartmental sim (default 200); not for a deterministic sim, or one the filter cannot run
         workers (int): the processes that evaluate points at once (default: one per CPU; 1 runs them in this process)
@@ -3851,8 +3851,8 @@ def fit_smc(problem, samples=1000, chains=4, particles=None, workers=None, max_m
     try:
         outs = []
         seeds = [p.rand_seed, *np.random.default_rng(p.rand_seed).integers(2**31, size=chains-1)] # Each from a seed of its own, the first from the fit's, the others drawn from it (as particle MCMC's chains)
-        sizes = [samples//chains + (c < samples % chains) for c in range(chains)] # The population split between the chains
-        for c,(seed,size) in enumerate(zip(seeds, sizes)):
+        size = -(-samples//chains) # The population split between the chains, the same in each (so at least samples in all)
+        for c,seed in enumerate(seeds):
             if p.verbose and chains > 1:
                 print(f'SMC: chain {c+1} of {chains}')
             root, ext = os.path.splitext(storage) if storage is not None else (None, None)

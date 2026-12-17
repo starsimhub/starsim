@@ -13,7 +13,7 @@ All notable changes to the codebase are documented in this file. Changes that ma
 - A value for each combination of two stratifications (`ss.by()` with `dims=`, or a table) can be fitted and set by name, except in JAX; values given by label are fitted by label.
 - `sim.fit(method='optuna', sampler=...)` takes an Optuna sampler, and a prior can be a SciPy distribution.
 - `ss.parallel()` shares the sets of values between workers when there are enough runs (e.g. 4.3 s rather than 6.8 s for 1,000 runs).
-- Fixed: values given as `ss.par` in a table to `ss.by()` are fitted, `sim.fit()` keeps the bounds given as a list, NUTS works with a fitted `ss.seasonal()` amplitude, `ss.fitting.loglik()` of a sim not yet run raises an error, and a parameter given to a declared class for one of its own (`ssl.COVID(p_death=k, deaths=ss.outcome(k*ssl.COVID.outcome))`) is one parameter, not two.
+- Fixed: values given as `ss.par` in a table to `ss.by()` are fitted, `sim.fit()` keeps the bounds given as a list, NUTS works with a fitted `ss.seasonal()` amplitude (also with `init='equilibrium'`), `ss.fitting.loglik()` of a sim not yet run raises an error, and a parameter given to a declared class for one of its own (`ssl.COVID(p_death=k, deaths=ss.outcome(k*ssl.COVID.outcome))`) is one parameter, not two.
 - *Migration*: a fit's `penalty=` gets each parameter whole (an `ss.by`), not each of its values by name.
 - *Migration*: `ss.fitting.nuts()` and `ss.fitting.pmmh()` return an objdict (`out.draws`, `out.logdens`, and so on), not a tuple.
 

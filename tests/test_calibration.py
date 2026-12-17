@@ -93,11 +93,12 @@ def test_fit_keywords():
         ss.fitting.loglik(ss.Sim(sir, data=data, **pars).run().restart(pars=dict(beta=0.6)), likelihood=ss.poisson())
     # A fitted seasonal amplitude, traced by JAX (as NUTS traces it): the log-density's gradient matches finite differences
     amp = ss.par(0.1, bounds=[0, 0.5], name='amp')
-    seas = ss.Disease(S >> I @ ss.seasonal(mean=ss.peryear(30), amplitude=amp, peak=0)*I, I >> R @ ss.days(10), R >> S @ ss.years(2), init_prev=0.01, name='sir')
     yearly = pd.DataFrame(dict(year=np.arange(2001, 2006), **{'sir.infection': np.full(5, 3000)}))
-    ld = ss.Sim(seas, total_pop=1e5, start=2000, stop=2006, dt=ss.days(7), data=yearly, verbose=0).log_density(likelihood=ss.poisson())
-    eps = 1e-6
-    assert np.isclose(ld.grad(ld.x0)[0], (ld(ld.x0 + eps) - ld(ld.x0 - eps))/(2*eps), rtol=1e-4)
+    for init in [dict(init_prev=0.01), dict(init='equilibrium')]: # Also from an equilibrium, solved within the trace
+        seas = ss.Disease(S >> I @ ss.seasonal(mean=ss.peryear(30), amplitude=amp, peak=0)*I, I >> R @ ss.days(10), R >> S @ ss.years(2), name='sir', **init)
+        ld = ss.Sim(seas, total_pop=1e5, start=2000, stop=2006, dt=ss.days(7), data=yearly, verbose=0).log_density(likelihood=ss.poisson())
+        eps = 1e-6
+        assert np.isclose(ld.grad(ld.x0)[0], (ld(ld.x0 + eps) - ld(ld.x0 - eps))/(2*eps), rtol=1e-4), init
     # Spending allocated to reach a goal
     S, I, R = ss.states(3)
     a, b = ss.par(50.0, name='spend_a'), ss.par(50.0, name='spend_b') # Program a cuts transmission twice as much as b
@@ -287,8 +288,10 @@ def test_smc():
     lo, hi = np.interp([0.025, 0.975], cdf/cdf[-1], grid)
     log_evidence = spsp.logsumexp(loglik) + np.log(grid[1] - grid[0]) - np.log(0.9)
     fit = sim.fit(method='smc', samples=200, max_moves=4, workers=1) # Few steps, to be quick: the interval and the evidence are rougher
-    t = fit.table
-    assert fit.converged and fit.diagnostics.beta == 1 and 'rhat' not in t and 'ess' not in t and 0 < t.distinct[0] <= 200 # One population: no R-hat, and its distinct draws are not an effective sample size
+    t, diag = fit.table, fit.diagnostics
+    assert fit.converged and diag.beta == 1 and set(fit.samples.chain) == {0, 1, 2, 3} and len(fit.samples) == 200 # 4 chains by default, sharing the population
+    assert t.rhat[0] < 1.05 and 0 < t.ess[0] <= t.distinct[0] <= 200 # An R-hat, and an effective sample size of at most the distinct draws
+    assert len(diag.log_evidence_chains) == 4 and np.isclose(diag.log_evidence, spsp.logsumexp(diag.log_evidence_chains) - np.log(4))
     assert abs(t.lower[0] - lo) < 0.003 and abs(t.upper[0] - hi) < 0.003, (t.lower[0], t.upper[0], lo, hi)
     assert abs(fit.diagnostics.log_evidence - log_evidence) < 0.5, (fit.diagnostics.log_evidence, log_evidence)
     assert fit.trajectories is None # An ODE's run at each draw is its trajectory
@@ -308,7 +311,7 @@ def test_smc():
         resumed = sim.fit(method='smc', samples=200, max_moves=4, workers=1, storage=storage)
         early = resumed.refit(data.iloc[:8]) # Fitted afresh, not resumed from the storage of the fit to all the data
     assert np.array_equal(resumed.samples.beta, fit.samples.beta) and resumed.diagnostics.log_evidence == fit.diagnostics.log_evidence
-    assert not np.array_equal(early.samples.beta, fit.samples.beta) and 'rhat' not in fit.table # One population: no R-hat
+    assert not np.array_equal(early.samples.beta, fit.samples.beta)
     with pytest.warns(ss.errors.NotConverged, match='max_time'): # And by max_time=
         short = sim.fit(method='smc', samples=50, workers=1, max_time=0)
     assert not short.converged and short.diagnostics.beta < 1
@@ -324,12 +327,10 @@ def test_smc():
     assert abs(t.lower[0] - lo) < 0.003 and abs(t.upper[0] - hi) < 0.003, (t.lower[0], t.upper[0], lo, hi)
     assert abs(fit.diagnostics.log_evidence - log_evidence) < 0.5, (fit.diagnostics.log_evidence, log_evidence)
 
-    # Several chains, pooled: an R-hat and an effective sample size, the evidence of each, and the posterior predictive over their draws
-    chains = sim.fit(method='smc', samples=50, max_moves=3, workers=1, chains=2)
-    t, diag = chains.table, chains.diagnostics
-    assert len(chains.samples) == 100 and set(chains.samples.chain) == {0, 1} and np.isfinite(t.rhat[0]) and 0 < t.ess[0] <= t.distinct[0]
-    assert len(diag.log_evidence_chains) == 2 and np.isclose(diag.log_evidence, spsp.logsumexp(diag.log_evidence_chains) - np.log(2)) and diag.evaluations > 2*50
-    pred = chains.check_predictive(n_runs=20).table
+    # One chain: no R-hat or effective sample size, only the distinct draws; and the posterior predictive over the draws
+    one = sim.fit(method='smc', samples=50, max_moves=3, workers=1, chains=1)
+    assert len(one.samples) == 50 and 'rhat' not in one.table and 'ess' not in one.table and one.table.distinct[0] <= 50
+    pred = one.check_predictive(n_runs=20).table
     assert len(pred) == len(data) and pred.inside.mean() >= 0.8
 
     # It needs a likelihood
@@ -338,7 +339,7 @@ def test_smc():
 
     # A stochastic sim: the particle filter's estimate, and a run kept with each draw
     stoch = ss.Sim(sir, data=data.iloc[:6], solver='binomial', **pars)
-    fit = stoch.fit(method='smc', samples=40, particles=30, workers=1, max_moves=3)
+    fit = stoch.fit(method='smc', samples=40, particles=30, workers=1, max_moves=3, chains=1) # One population, since 4 chains of 10 draws are too few to agree
     assert len(fit.trajectories) == len(fit.samples) == 40 and fit.trajectories[0].sir.ti == 42
     assert fit.converged and fit.diagnostics.loglik_sd < 2
 

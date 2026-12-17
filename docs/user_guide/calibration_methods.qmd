@@ -151,10 +151,10 @@ Sequential Monte Carlo moves a population of `samples=` values (1,000) from the 
 
 The population is split between `chains=` chains (4), each moved on its own and from its own seed, and pooled, so that `fit.table` has an R-hat and an effective sample size, the fit has converged only if the chains agree, and `fit.diagnostics.log_evidence_chains` gives the evidence of each, whose spread shows how precise it is. Four chains of 250 cost the same as one of 1,000, since the runs are the same in all; the chains run one after another, each using all the workers, as do `max_runs=` and `max_time=`, which are split between them. One population can report that it has converged when it hasn't: on a posterior that is a narrow ridge, populations from different seeds each settle in a different part of it, which only several chains show. `chains=1` gives one population, with no R-hat or effective sample size, only the number of distinct values of each parameter among its draws (`distinct` in `fit.table`).
 
-Here it fits the ODE, as a posterior without gradients, with a small population and few steps at each temperature to run quickly, and in this process (`workers=1`), since an ODE's runs are too quick for workers to pay off:
+Here it fits the ODE, as a posterior without gradients, with a small population in one chain and few steps at each temperature to run quickly (split four ways, 100 values are too few for the chains to agree; here they need about 400), and in this process (`workers=1`), since an ODE's runs are too quick for workers to pay off:
 
 ```{python}
-fit = fit_by('smc', deterministic, likelihood=likelihood, samples=100, max_moves=3, workers=1)
+fit = fit_by('smc', deterministic, likelihood=likelihood, samples=100, chains=1, max_moves=3, workers=1)
 fit.table
 ```
 
@@ -234,7 +234,7 @@ choices = {
 }
 scores = []
 for name, lik in choices.items():
-    fit = deterministic.fit(method='smc', likelihood=dict(cases=lik), samples=50, max_moves=3, workers=1, verbose=False)
+    fit = deterministic.fit(method='smc', likelihood=dict(cases=lik), samples=50, chains=1, max_moves=3, workers=1, verbose=False)
     table = fit.table.set_index('par')
     scores.append(dict(likelihood=name, log_evidence=fit.diagnostics.log_evidence, beta=table.loc['beta', 'median'],
                      beta_interval=f"{table.loc['beta', 'lower']:.3f} to {table.loc['beta', 'upper']:.3f}",

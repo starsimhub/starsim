@@ -181,9 +181,9 @@ def test_sbc(method):
         assert abs(table.best.beta - truth) < rtols[method]*truth and fit.converged # The optimizer recovers the value that made the data
     else:
         assert table.lower.beta < truth < table.upper.beta # The posterior covers the value that made the data
-        assert method in ['smc', 'abc-smc'] or table.rhat.beta < (1.3 if method == 'pmcmc' else 1.1) # The chains agree (two chains of 100 draws of particle MCMC are short and sticky, so their R-hat is noisy)
+        assert method == 'abc-smc' or table.rhat.beta < (1.3 if method == 'pmcmc' else 1.1) # The chains agree (two chains of 100 draws of particle MCMC are short and sticky, so their R-hat is noisy)
         assert (fit.converged is None) == (method == 'abc-smc') # Chains this short are not converged by the rule of an R-hat of at most 1.01, and say so; ABC-SMC makes no claim
-        assert method != 'smc' or (fit.converged and fit.diagnostics.beta == 1 and np.isfinite(fit.diagnostics.log_evidence)) # SMC brought the likelihood wholly in
+        assert method != 'smc' or (fit.diagnostics.beta == 1 and np.isfinite(fit.diagnostics.log_evidence)) # SMC brought the likelihood wholly in (its 4 chains of 25 are too few to meet the R-hat rule, which it says)
     if method == 'if2': # And a rate that varies in time (the summer2 pattern), whose values each particle's rates are worked out from, a data point at a time
         model = models.detect
         kw = dict(solver='binomial', total_pop=1e5)
