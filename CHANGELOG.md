@@ -3,6 +3,13 @@
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
 
+## Version 4.0.4 (unreleased)
+- A routine delivery (no `when=`) with a capacity, or an event that moves everyone eligible (e.g. imported infections, `ss.Event(S >> I, n=ss.peryear(20))`), no longer keeps a record of who was offered it, so a compartmental run with one runs whole, as fast as on a schedule (30–50 times faster than before) (closes issue [1684](https://github.com/starsimhub/starsim/issues/1684)).
+- `init=` of a disease can be a function of the sim, giving the share of each group's people in each compartment (laid out as `dis.y`), e.g. an equilibrium solved for another way; and the start can be set once the disease is made, `dis.init = ...` (a dict, `'equilibrium'`, or a function), including on a sim's copy, which takes it at the next restart. As before, the default `init_prev` (1%) applies only if nothing else is given (issue [1685](https://github.com/starsimhub/starsim/issues/1685)).
+- `init=` can be keyed by states as well as their names (`init={S: 0.9, I: 0.1}`), and a share above 1 (e.g. `init=dict(S=990)`, a number of people) is refused when the disease is made, not only when the sim is initialized.
+- The docs of `sim.restart()` and `init='equilibrium'`, the performance page, and the bundled AI skill now say how to run a model many times quickly, including when `ss.jit(sim)` gains little (issue [1685](https://github.com/starsimhub/starsim/issues/1685)).
+
+
 ## Version 4.0.3 (2026-12-15)
 - Compiled rates can use many more NumPy functions, including rounding, inverse trigonometric functions, `np.where()`, `np.interp()`, SciPy's `erf()`, and the operators `abs()`, `round()`, `%`, and `//`. (Non-compiled rates can be anything, as before.)
 - A function decorated with `@ss.jit` can be used in a rate, for an ODE run in JAX.

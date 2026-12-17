@@ -2075,9 +2075,7 @@ class Engine(Effects):
         name, mod = state.name, self.mod.name
         vals = np.asarray(vals, dtype=float)[()]
         if np.any(vals > 1 + 1e-12):
-            top = np.max(vals)
-            errormsg = f'init= of "{name}" in "{mod}" is {np.format_float_positional(top, trim="-")}, but init= is a fraction of people (1.0 is everyone); for a number of people, use init_n=dict({name}={np.format_float_positional(top, trim="-")})'
-            raise ValueError(errormsg)
+            raise ValueError(ss.internals.graph.share_error(name, mod, vals))
         if whole and np.any(vals == 1):
             ss.warn(f'init= of "{name}" in "{mod}" is the whole number 1, which is read as a fraction: everyone starts in {name}. Write 1.0 for everyone, or init_n=dict({name}=1) for one person')
         return np.minimum(vals, 1.0)[()]

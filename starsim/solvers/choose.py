@@ -1328,6 +1328,7 @@ jax = [ # What stops JAX taking a whole run of the ODE
     Rule('declared', lambda sim, mod: mod.engine.compartmental and mod.engine.time_branches(), COMPILED, 'a branch probability of "{mod.name}" changes in time, which only the kernels take at each step'),
     Rule('sim', lambda sim: sim.contact_rates.varying_amount() is not None, COMPILED, 'the movement between places changes in time, which only the kernels take at each step'),
     Rule('declared', lambda sim, mod: [dict(name=name) for name,tr in mod.graph.transitions.items() if tr.capacity is not None][:1], COMPILED, '"{name}" of "{mod.name}" has a capacity, which only the kernels hold it to'),
+    Rule('declared', lambda sim, mod: mod.graph.init_fn is not None, COMPILED, '"{mod.name}" starts from a function of your own (init=), which JAX does not trace'),
 ]
 
 rules = capabilities + layouts + compiled + fixed + jax # The whole table, as solver_table() shows it

@@ -230,7 +230,7 @@ def test_pmcmc():
 
     proj = fit.project(n_runs=5, rand_seed=1, stop=100, restart=True) # Each draw from the start instead
     assert proj.results.sir.I.values.shape == (5, 101) and proj.sims[0].results_ready
-    vaccination = ss.vaccinate(efficacy=0.9, start=50, capacity=ss.perday(20)) # An intervention the kernels don't take, so the runs can't be continued
+    vaccination = ss.vaccinate(efficacy=0.9, start=50, coverage=lambda sim: 0.5) # An intervention the kernels don't take, so the runs can't be continued
     with pytest.warns(RuntimeWarning, match='from the start'):
         proj = fit.project(dict(vx=vaccination), n_runs=3, rand_seed=1, stop=100)
     assert proj.sims[0].results_ready

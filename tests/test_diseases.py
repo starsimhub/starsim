@@ -483,6 +483,45 @@ def test_init_in_class():
     return
 
 
+@sc.timer()
+def test_init_forms():
+    sc.heading('init= by state or name, "equilibrium", or a function of the sim, and set after the disease is made, with init_prev only a default')
+    S, I, R = ss.states('S I R')
+    def sir(**kwargs):
+        return ss.Disease(infection=S >> I @ ss.perday(1.9)*I, recovery=I >> R @ ss.days(8), births=ss.birth(S, rate=ss.peryear(0.02)), deaths=ss.death(rate=ss.peryear(0.02)), name='sir', **kwargs)
+    assert sir(init={S: 0.9, I: 0.1}).init == dict(S=0.9, I=0.1) # By state, as by name
+    with pytest.raises(ValueError, match='init_n=dict'):
+        sir(init=dict(S=990, I=10)) # A number of people, refused when the disease is made
+
+    # A function giving the share of each group in each compartment: here the equilibrium, worked out by hand, which init='equilibrium' finds too
+    mu = 0.02/365
+    S_eq = (1/8 + mu)/1.9
+    I_eq = mu*(1 - S_eq)/(1/8 + mu)
+    start = lambda sim: np.array([S_eq, I_eq, 1 - S_eq - I_eq])
+    kw = dict(total_pop=1e6, stop=ss.days(5), verbose=0)
+    fn, eq = [ss.Sim(sir(init=init), **kw).init().diseases.sir for init in [start, 'equilibrium']]
+    assert fn.graph.init_prev is None and np.allclose(fn.y, eq.y, rtol=1e-9)
+    agents = ss.Sim(sir(init=start), n_agents=10_000, **kw).init()
+    assert agents.diseases.sir.I.sum() == round(1e4*I_eq)
+    with pytest.raises(ValueError, match='init_prev'):
+        sir(init=start, init_prev=0.01)
+
+    # Set after the disease is made: replacing the start, with the default init_prev only if nothing else is given
+    d = sir()
+    d.init = dict(I=0.2)
+    assert d.init == dict(I=0.2) and 'init_prev' not in d.pars
+    with pytest.raises(ValueError):
+        d.init = dict(I=5)
+    assert d.init == dict(I=0.2) # A value refused changes nothing
+    d.init = {}
+    assert d.pars.init_prev.value == 0.01
+    for solver in ['ode', 'abm']: # On the sim's copy, taken at the next restart, whether the sim is restarted or built again
+        sim = ss.Sim(sir(), solver=solver, n_agents=1000, **kw).run()
+        sim.diseases.sir.init = dict(I=0.3)
+        assert sim.restart().run().results.sir.I[0] == sim.restart(pars=dict(beta=ss.perday(1.5))).run().results.sir.I[0] == 0.3e6 # (Agents stand for the same 1e6 people)
+    return
+
+
 def test_derived_results():
     sc.heading('Testing the infected states and their results, a list of transitions, and | for sources')
 
@@ -652,6 +691,7 @@ if __name__ == '__main__':
     test_coded_defaults()
     test_define_transitions()
     test_init_in_class()
+    test_init_forms()
     test_derived_results()
     test_declared_transmit()
     test_rel_dists()

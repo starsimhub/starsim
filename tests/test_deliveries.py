@@ -388,6 +388,15 @@ def test_whole_and_stepped():
             for mod,key in [('sir', 'infection'), ('vx', 'delivered')]:
                 assert np.array_equal(whole.results[mod][key].values, split.results[mod][key].values), f'{solver}, stepped={stepped}: {mod}.{key}'
 
+    def imports(routine): # Imports at a rate (routine, with a capacity) are those on a daily schedule, and run whole: nobody needs to be recorded as offered them
+        S, I, R = ss.states('S I R')
+        d = ss.Disease(S, I, R, infection=S >> I @ ss.perday(0.3)*I, recovery=I >> R @ ss.days(8), waning=R >> S @ ss.days(200), init=dict(I=0.001), name='d')
+        ev = ss.Event(S >> I, n=ss.perday(1), name='ev') if routine else ss.Event(S >> I, n=1, when=ss.schedule(every=ss.days(1)), name='ev')
+        return ss.Sim(d, interventions=ev, solver='ode', total_pop=10_000, dt=ss.days(1), dur=ss.days(100), verbose=0).run()
+    routine, scheduled = imports(True), imports(False)
+    assert routine._runs_whole() and not routine.interventions.ev._remembers
+    assert np.allclose(routine.results.d.I.values, scheduled.results.d.I.values) and np.array_equal(routine.results.ev.delivered.values, scheduled.results.ev.delivered.values)
+
     vx = lambda: ss.vaccinate(efficacy=0.85, who=ss.at_age(ss.years(1)), coverage=0.8, name='vx')
     def make(ivs=None): # With aging by cohort, which a stepped run takes before the interventions, as the kernels do
         S, I, R = ss.states('S I R')

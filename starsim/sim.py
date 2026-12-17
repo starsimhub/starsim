@@ -1456,7 +1456,8 @@ class Sim(ss.internals.modules.Base):
         repeated runs many times faster; any other sim (or a change the compartments were
         not laid out for, such as a new distribution) is built again, as `sim.new()` would. A sim that is built again only once its
         values are set (one that now varies in time where it did not, or the reverse) warns, as `allow_rebuild=` says.
-        `ss.parallel(sim, n_runs=...)` and `sim.fit()` use it where they can.
+        `ss.parallel(sim, n_runs=...)` and `sim.fit()` use it where they can. For an ODE run thousands of times, one set of values at
+        a time, `ss.jit(sim)` compiles it whole and is usually faster still (see the user guide's page on performance).
 
         Args:
             pars (dict): values of module parameters by name, e.g. `dict(beta=0.1)`, a bare number being in the parameter's own unit, as for `sim.new()`; a name that is not a parameter of the sim raises, so a misspelled one is not lost. For one set of values shared by several sims (e.g. a burn-in without treatment, and the main run), keep each sim's own: `{k:v for k,v in values.items() if k in sim.diseases.tb.pars}`

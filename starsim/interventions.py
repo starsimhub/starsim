@@ -627,10 +627,11 @@ class Event(ss.products.EventSource, Intervention):
 
     @property
     def _remembers(self):
-        """ Whether the model has to record who has been offered the product; not if everyone eligible receives something they then hold for good, nor for a rate among those eligible """
-        full = self.coverage is None and self.capacity is None and self._when_date is None
+        """ Whether the model has to record who has been offered the product; not if everyone eligible receives something they then hold for good, or is moved out of eligibility, nor for a rate among those eligible """
+        full = self.coverage is None and self._when_date is None # A capacity does not need the record: those it leaves out are not marked as offered (see `_serve()`), so they are offered it again at the next step
         lost = self._holds and self.product.waning is not None # Once lost (or for waning by a function, at once), they would be eligible again, and given it again at the next step
-        return self._routine and self.rate is None and (self._at_age is not None or not ((self._holds or self.move) and full and not lost))
+        moves = self.move or self.move_states is not None # A move between states (e.g. ss.Event(S >> I)) or to another level
+        return self._routine and self.rate is None and (self._at_age is not None or not ((self._holds or moves) and full and not lost))
 
     @property
     def _age_years(self):

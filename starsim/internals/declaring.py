@@ -193,8 +193,8 @@ def build(dis, args, members, pars, kwargs, names=None, strains=None):
             kwargs[key] = ss.attr(kwargs[key], name=key)
     instance = any(key in kwargs for key in ['init_prev', 'init', 'init_n']) # Starting values given to the instance replace the class's, as they do the default 1%
     for key in ['init_prev', 'init', 'init_n']: # Or in the class body, e.g. init = dict(I=0.01), as for default_state below
-        given = getattr(type(dis), key, None)
-        if not instance and (isinstance(given, dict) or sc.isnumber(given) or given == 'equilibrium'):
+        given = getattr(type(dis), '_class_init' if key == 'init' else key, None) # (A class-body init is kept aside: see ss.Disease.__init_subclass__())
+        if not instance and (isinstance(given, dict) or sc.isnumber(given) or given == 'equilibrium' or (key == 'init' and callable(given))):
             kwargs[key] = dict(given) if isinstance(given, dict) else given
     init_prev = kwargs.pop('init_prev', None)
     init = kwargs.pop('init', None)

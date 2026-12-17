@@ -879,6 +879,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         burnin = self.mod.burnin_plan(self) # People part way through at the start (ss.Pregnancy's burnin=)
         if burnin is not None:
             self.backfill_burnin(burnin)
+        if self.graph.init_fn is not None: # From a function of the sim (init=)
+            self.y = self.given_start(self.y)
         if self.graph.equilibrium: # Its people split among the compartments as at the model's equilibrium, from where they start
             self.seed_y = self.y
             if self.checking: # Traced, it is solved for in JAX instead (see ss.internals.gradients.Equilibrium)
@@ -899,6 +901,30 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         self.n_start = sum(self.y[np.array(self.state_comps[s.name], dtype=int)].sum() for s in self.graph.infected if s.people) # The number infected at the start: see note_chance()
         self.mod.setattribute('dists', None) # Compartments draw from the engine's own generator, so the module's distributions are never sampled and need not be advanced each step
         return
+
+    def given_start(self, y):
+        """
+        The compartments at the start from `init=` given as a function of the sim: it gives the share of each group's people in each
+        compartment, laid out as `y` (one column, or a 1-D array, if there are no groups), and each group keeps its size as placed in `y`;
+        a compartment that is not people (e.g. mosquitoes) takes its amount as given
+        """
+        name = self.mod.name
+        shares = np.array(ss.utils.call_fn(self.graph.init_fn, self=self.mod, sim=self.sim), dtype=float)
+        if shares.ndim == 1 and self.n_groups == 1:
+            shares = shares[:, None]
+        if shares.shape != y.shape:
+            rows = sc.strjoin(f'{state}: {rows}' for state,rows in self.state_comps.items())
+            errormsg = f'init= of "{name}" is a function, which must give the share of each group in each compartment, laid out as {name}.y: shape {y.shape} (rows {rows}), not {shares.shape}'
+            raise ValueError(errormsg)
+        people = self.people_comps
+        totals = shares[people].sum(axis=0)
+        sizes = y[people].sum(axis=0)
+        if not np.all(np.isfinite(shares)) or np.any(shares < 0) or np.any((np.abs(totals - 1) > 1e-6) & (sizes > 0)):
+            errormsg = f'init= of "{name}" is a function, which must give shares that are not negative and that sum to 1 over the compartments of people in each group; the sums are {np.round(totals, 6)}'
+            raise ValueError(errormsg)
+        out = shares.copy()
+        out[people] = shares[people]/np.where(totals > 0, totals, 1)*sizes
+        return out
 
     def backfill_burnin(self, sp):
         """
@@ -960,7 +986,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         """ The parameters read by the start and the branches (see `start_key()`), or False if something else can change them, or doing it has an effect of its own """
         graph = self.graph
         plain = [track for tracks in self.tracks.values() for track in tracks]
-        if self.joint is not None or self.triggers or self.sim.contact_rates.register is not None or self.mod.burnin_plan(self) is not None or self.branch_adjust or self.graph.equilibrium:
+        if self.joint is not None or self.triggers or self.sim.contact_rates.register is not None or self.mod.burnin_plan(self) is not None or self.branch_adjust or self.graph.equilibrium or self.graph.init_fn is not None:
             return False
         if any(getattr(track, 'apart', False) or getattr(track, 'trigger', False) or getattr(track.tr, '_who_now', None) is not None for track in plain):
             return False

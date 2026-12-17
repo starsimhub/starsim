@@ -122,6 +122,24 @@ def split_hint(name, exits, total):
     return out
 
 
+def share_error(name, mod, val):
+    """ The error for a share of people above 1 given with init=, which is probably a number of people """
+    val = np.format_float_positional(np.max(val), trim="-")
+    return f'init= of "{name}" in "{mod}" is {val}, but init= is a fraction of people (1.0 is everyone); for a number of people, use init_n=dict({name}={val})'
+
+
+def parse_init(init, name):
+    """ What `init=` of a module says: whether it starts at the equilibrium, the function that gives its start (if any), and the starting value of each state """
+    if isinstance(init, str) and init == 'equilibrium':
+        return True, None, None
+    if callable(init) and not isinstance(init, dict):
+        return False, init, None
+    if init is not None and not isinstance(init, dict):
+        errormsg = f'init= of "{name}" is a dict of the starting value of each state, e.g. init=dict(I=0.01), "equilibrium", or a function of the sim that gives the share of each group in each compartment (laid out as {name}.y), not {init!r}; a fraction of people seeded through the transmission is init_prev={init!r}'
+        raise TypeError(errormsg)
+    return False, None, init
+
+
 class Graph:
     """
     The states and transitions of one module
@@ -156,11 +174,7 @@ class Graph:
         if isinstance(init_prev, par): # So it can be fitted
             init_prev.name = init_prev.name or ('init_n' if seed_n else 'init_prev')
         name = getattr(module, 'name', None) or type(module).__name__
-        self.equilibrium = isinstance(init, str) and init == 'equilibrium' # Start at the equilibrium (see ss.solvers.Compartmental.equilibrium())
-        init = None if self.equilibrium else init
-        if init is not None and not isinstance(init, dict):
-            errormsg = f'init= of "{name}" is a dict of the starting value of each state, e.g. init=dict(I=0.01), or "equilibrium", not {init!r}; a fraction of people seeded through the transmission is init_prev={init!r}'
-            raise TypeError(errormsg)
+        self.equilibrium, self.init_fn, init = parse_init(init, name) # Start at the equilibrium (see ss.solvers.Compartmental.equilibrium()), or from a function of the sim
         if init_n is not None and not isinstance(init_n, dict): # A number is a seeding, turned into init_prev before here (see ss.Disease.init_graph())
             errormsg = f'init_n= of "{name}" is a number of people seeded through the transmission, or a dict of the number in each state, e.g. init_n=dict(I=10), not {init_n!r}'
             raise TypeError(errormsg)
@@ -408,18 +422,57 @@ class Graph:
             state.module = self.module
             self.add(self.states, state.name, state)
 
-        # Initial conditions given on the module
+        self.apply_init()
+        self.people_states = [s for s in statelist if s.people] # Every state, unless it is declared a count (ss.State(people=False), e.g. mosquitoes or bacteria in the water)
+        self.count_states = [s for s in statelist if not s.people]
+        return
+
+    def apply_init(self):
+        """ Put the starting values given on the module (`init=`, `init_n=`, by state or by name) on its states, and check them """
         for key,given in [('init', self.init), ('init_n', self.init_n)]:
+            named = {}
             for name,val in given.items():
+                name = getattr(name, 'name', name) # A state, e.g. init={I: 0.01}, or its name
                 if name not in self.states:
                     raise sc.KeyNotFoundError(f'{key}= names a state "{name}" that "{self.module.name}" does not have. States are {sc.strjoin(self.states.keys())}.')
                 setattr(self.states[name], key, val)
                 self.states[name].init_from_module = True
-        for state in statelist:
+                named[name] = val
+            setattr(self, key, named)
+        for state in self.states.values():
             if state.init is not None and state.init_n is not None:
                 raise ValueError(f'"{state.name}" of "{self.module.name}" is given both init= (a fraction of people) and init_n= (a number of people); give one or the other')
-        self.people_states = [s for s in statelist if s.people] # Every state, unless it is declared a count (ss.State(people=False), e.g. mosquitoes or bacteria in the water)
-        self.count_states = [s for s in statelist if not s.people]
+            if state.people and sc.isnumber(state.init) and state.init > 1 + 1e-12: # A share of people given as a plain number is checked now; any other value, once it is worked out (see Engine.check_frac()); a count (people=False) is an amount
+                raise ValueError(share_error(state.name, self.module.name, state.init))
+        if self.init_fn is not None and self.init_n:
+            raise ValueError(f'init= of "{self.module.name}" is a function, which gives the start of every state, so it can\'t also be given init_n= for {sc.strjoin(self.init_n)}')
+        return
+
+    def set_init(self, init):
+        """
+        Set the starting values after the module was made (`dis.init = ...`; see `ss.Disease.init`): they replace every state's `init=`
+        (`init_n=` is kept), and `init_prev` follows the same rule as when the module was made, the default 1% only if nothing else is given
+        """
+        states = self.states.values()
+        before = (self.equilibrium, self.init_fn, self.init, [(state.init, state.init_from_module) for state in states])
+        try:
+            self.equilibrium, self.init_fn, init = parse_init(init, self.module.name)
+            for state in states:
+                state.init = None
+            self.init = dict(init or {})
+            self.apply_init()
+            if self.init_fn is not None or any(state.given_init for state in states):
+                self.unset_default_init_prev()
+            self.resolve_rest()
+        except Exception: # As it was, so a value refused changes nothing
+            self.equilibrium, self.init_fn, self.init, inits = before
+            for state,(init, from_module) in zip(states, inits):
+                state.init, state.init_from_module = init, from_module
+            raise
+        if self.init_prev is None: # Nothing given now: the default
+            self.resolve_init_prev()
+            if self.init_prev is not None:
+                self.module.define_pars(init_prev=self.init_prev)
         return
 
     def resolve_transitions(self):
@@ -499,7 +552,7 @@ class Graph:
 
     def resolve_init_prev(self):
         """ By default, 1% of people start infected, seeded through the transmission (frequency- or density-dependent), unless a state is given a starting value """
-        given = any(state.given_init for state in self.states.values())
+        given = self.init_fn is not None or any(state.given_init for state in self.states.values())
         transmitted = any(tr.contact or self.counted(tr) for tr in self.transitions.values())
         if self.init_prev is None and not given and transmitted:
             self.init_prev = par(0.01)
@@ -625,6 +678,8 @@ class Graph:
         with no initial value, with a note in `guessed`; with none or several, there is no such state, and the initial values
         must sum to 1 (see `Engine.init_fractions()`)
         """
+        if self.init_fn is not None and self.init_prev is not None:
+            raise ValueError(f'"{self.module.name}" is given both init_prev= and init= as a function, which gives the start of every state; give one or the other')
         seeded = {id(st) for tr in self.transitions.values() if tr.contact for st in tr.dest or []} if self.init_prev is not None else set() # Where init_prev puts people
         both = [s for s in self.people_states if id(s) in seeded and s.given_init]
         if both:

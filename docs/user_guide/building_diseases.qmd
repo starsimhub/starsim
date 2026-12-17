@@ -424,6 +424,10 @@ sim$results$measles$I$plot() # Flat
 ```
 :::
 
+To start from an equilibrium worked out another way (e.g. a faster solve that uses what you know of the model), or from any start of your own, give `init=` a function of the sim. It returns the share of each group's people in each compartment, laid out as `measles.y` (a row for each compartment, a column for each group), and each group keeps its size. Each restart calls it again, with the values then. It is not traced by JAX, so `ss.jit(sim)` and gradients refuse it.
+
+The start can also be changed once the disease is made: `measles.init = dict(I=0.01)`, `'equilibrium'`, or a function, on the disease before the sim is made, or on the sim's copy (`sim.diseases.measles.init = ...`), which takes it from the next `sim.init()`, `sim.restart()`, or run from the start. It replaces the starting share of every state, and the default `init_prev=` (1%) applies only if nothing else is given.
+
 ## Diseases as classes
 
 `ss.SIR`, `ss.SIS`, and `ss.SEIR` are declared diseases written as classes, with the parameters `beta`, `dur_inf`, `init_prev`, `p_death` (0 by default), and `dur_exp` for the SEIR. The "Explicit" tab shows what `ss.SIR` is:

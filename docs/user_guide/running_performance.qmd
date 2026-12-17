@@ -69,7 +69,7 @@ print(run(beta=0.3).I.max()) # One run
 print(run(beta=[0.2, 0.3, 0.4]).I.max(axis=1)) # Several
 ```
 
-It takes a few seconds to compile, or up to about ten for a model with dozens of flows. After that, most models run 3 to 7 times faster than with `sim.restart()`, but those with rates that are very fast for the time step can be slower, so compare the two. It takes the same number of RK4 substeps in every step, as many as keep each compartment within about 1e-5 of the exact solution.
+It takes a few seconds to compile, or up to about ten for a model with dozens of flows. After that, most models run 3 to 7 times faster than with `sim.restart()`, but those with rates that are very fast for the time step can be slower, so compare the two. A model that starts at its equilibrium gains less, since solving for it can take most of a short run: for one of 110 compartments run for a day, it was no faster than `sim.restart(pars=..., warm_start=True)`. It takes the same number of RK4 substeps in every step, as many as keep each compartment within about 1e-5 of the exact solution.
 
 If what you need from each run is a few numbers worked out from the results (e.g. targets to fit), give `results=` a function of them, written with `jax.numpy`. It is compiled with the model, so it adds little to each run. It gets the results by module and name, as `sim.results`, and each can be selected by group:
 

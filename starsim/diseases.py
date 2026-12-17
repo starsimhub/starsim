@@ -71,7 +71,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         results (list): extra results: sums and ratios of states
         outcomes (list): `ss.outcome` objects
         init_prev (float): the initial prevalence, a fraction of people (up to 1), seeded through the transmission (by default 0.01, unless a state is given an initial value)
-        init (dict): the fraction of people who start in each state, e.g. `dict(S=0.90, I=0.01, R=0.09)`, and, for a state that is not people, its amount, which can be read from the people (e.g. `dict(Sv=m*N)`, with `N = (S + I).n`); each value can be an `ss.by` or a function of the sim (in the class form, `init = dict(I=0.01)` in the class body; likewise `init_n` and `init_prev`). Or `init='equilibrium'`, to start at the model's equilibrium, with the values at the start: the one it settles into from its seeding (`init_prev`), with each group keeping its size as given (as agents, or with a stochastic solver, the shares of the ODE's, rounded to people); a warning says if that is the disease-free one. See `deriv()` for the rate of change it solves for
+        init (dict): the fraction of people who start in each state, e.g. `dict(S=0.90, I=0.01, R=0.09)`, and, for a state that is not people, its amount, which can be read from the people (e.g. `dict(Sv=m*N)`, with `N = (S + I).n`); each value can be an `ss.by` or a function of the sim (in the class form, `init = dict(I=0.01)` in the class body; likewise `init_n` and `init_prev`). Keys can be states or their names. Or `init='equilibrium'`, to start at the model's equilibrium, with the values at the start: the one it settles into from its seeding (`init_prev`), with each group keeping its size as given (as agents, or with a stochastic solver, the shares of the ODE's, rounded to people); a warning says if that is the disease-free one. See `deriv()` for the rate of change it solves for; to solve for it again with new values, `sim.restart(pars=..., warm_start=True)`. Or a function of the sim, giving the share of each group's people in each compartment, laid out as `dis.y`, e.g. an equilibrium solved for another way. Can be set once the disease is made (see `ss.Disease.init`)
         init_n (int/dict): instead, a number of people: one number is seeded through the transmission, as `init_prev` is (e.g. `init_n=10`, a parameter, like `init_prev`); a dict is the number who start in each state, e.g. `dict(I=1)` for one person
         default_state (str/State): the state that everyone not put elsewhere starts in, and is born into (its name, or the state): by default, the one named `S` or `susceptible`, else the first state of people made (in the class form, `default_state = 'N'` in the class body). A state with a name of its own given under another keyword (e.g. `first=S`) raises, rather than being renamed
         strains (Strains): its strains (`ss.Strains`), which share its states; then `dis.strains`
@@ -133,6 +133,9 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
     def __init_subclass__(cls, **kwargs):
         """ A class that declares states or transitions takes its transitions through its engine, which never calls the methods of ss.AgentDisease's transmission, so overriding one (e.g. set_prognoses() on a subclass of ss.SIS) would be silently ignored """
         super().__init_subclass__(**kwargs)
+        if 'init' in vars(cls) and not isinstance(vars(cls)['init'], property): # Starting values in the class body (init = dict(I=0.01)), kept aside so that they don't hide the init property (see declaring.build())
+            cls._class_init = vars(cls)['init']
+            delattr(cls, 'init')
         overridden = [name for name in cls._infection_methods if name in vars(cls)]
         if overridden and any(not isinstance(val, ss.par) for val in ss.internals.transitions.class_members(cls).values()): # Parameters alone may be those of a disease written as code
             base = next((f'ssl.Agent{b.__name__}' for b in cls.__mro__ if b.__module__ == __name__ and b.__name__ in ['SIR', 'SIS', 'SEIR']), None)
@@ -396,6 +399,46 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
                 cond.owner = mod # So a delivery whose condition reads it is for this disease (see ss.internals.conditions.state_refs())
                 mod.setattribute(strat.name, cond)
         return mod
+
+    @property
+    def init(self):
+        """
+        The starting values, as `init=` gives them (see `ss.Disease`): the share of people who start in each state (a dict of each state given one, by name), "equilibrium", or the function that gives the start
+
+        Set it to start the disease another way, before the sim is made or on the sim's copy (`sim.diseases.sir.init = ...`), which takes it from the next
+        `sim.init()`, `sim.restart()`, or `sim.run()` from the start. It replaces every state's `init=` (keeping `init_n=`), and the default `init_prev` (1%)
+        applies only if nothing else is given, as when the disease is made:
+
+            sir.init = dict(S=0.9, I=0.1) # Or {S: 0.9, I: 0.1}, by state
+            sir.init = 'equilibrium'
+            sir.init = my_start # A function of the sim, giving the share of each group in each compartment, laid out as sir.y
+        """
+        graph = self.graph
+        if graph is None:
+            return None
+        if graph.equilibrium:
+            return 'equilibrium'
+        if graph.init_fn is not None:
+            return graph.init_fn
+        return {name:state.init for name,state in graph.states.items() if state.init is not None}
+
+    @init.setter
+    def init(self, value):
+        if self.graph is None:
+            errormsg = f'"{self.name}" is written as code, with no declared states to give starting values to; set its states in its own init_post(), or give it init_prev='
+            raise ss.CapabilityError(errormsg)
+        self.check_not_given('Setting init')
+        self.graph.set_init(value)
+        sim = self.__dict__.get('sim')
+        if sim is not None and sim.initialized:
+            base = sim._before_init # The copy that a rebuild (and sim.new()) starts from: given the same start
+            if base is not None:
+                for mod in [m for kind in ss.internals.simpars.module_kinds() for m in sc.tolist(base.pars.get(kind))]:
+                    if isinstance(mod, Disease) and mod.name == self.name and mod is not self:
+                        mod.graph.set_init(value)
+            if self.engine is not None and hasattr(self.engine, 'start_deps'): # Its start is worked out again (see Compartmental.start_key())
+                self.engine.start_deps = self.engine.start_held = None
+        return
 
     @property
     def abm(self):
