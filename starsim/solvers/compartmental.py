@@ -202,6 +202,11 @@ def timed(leaf):
     return isinstance(raw, ss.internals.parameters.TimeValue) or (isinstance(raw, ss.by) and raw.varies)
 
 
+def step_point(start, end, at):
+    """ The time in a step (or each of an array of them) at which the ODE takes a value that varies in time: its middle (`at=0.5`), or its start (0) or end (1), just inside the step, so that a jump between steps (e.g. where a series with a period starts again) is in neither (see `parabola()`) """
+    return {0:start + 1e-6*(end - start), 0.5:(start + end)/2, 1:end - 1e-6*(end - start)}[at]
+
+
 def parabola(mid, start, end, xp=np):
     """
     The coefficients a and b of the parabola mid + a*s + b*s² through a value (or array of them) at the middle, start (s = -1), and end (s = 1)
@@ -3325,7 +3330,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         if self.smooth and not self.euler:
             years, ti = self.mod.t.yearvec, self.mod.t.ti
             end = years[ti+1] if ti + 1 < len(years) else years[-1] + (years[-1] - years[-2] if len(years) > 1 else 0) # As table_years() has it, to the last bit
-            self.year = {0:years[ti], 0.5:(years[ti] + end)/2, 1:end}[at]
+            self.year = step_point(years[ti], end, at)
             self.cache.clear()
         return
 
@@ -4042,7 +4047,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         t = self.mod.t
         years = np.array(t.yearvec, dtype=float)
         ends = np.append(years[1:], years[-1] + (years[-1] - years[-2] if len(years) > 1 else 0))
-        return years if is_step_function(raw) or self.euler else {0:years, 0.5:(years + ends)/2, 1:ends}[at]
+        return years if is_step_function(raw) or self.euler else step_point(years, ends, at)
 
     def run_args(self, tables=True):
         """ What the kernels need for a whole run, apart from the seed (and the tables, unless `tables=False`) """

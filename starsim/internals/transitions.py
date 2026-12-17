@@ -431,6 +431,12 @@ class on(Shared):
         self.delay = delay # For an event: the time after it (see ss.Transition, and ss.Event's when=)
         return
 
+    def __deepcopy__(self, memo):
+        """ Shared, unless its delay holds a parameter, which goes with the copy (e.g. a sim's copy of the module whose parameter it is), so that setting the parameter sets the delay """
+        if not any(isinstance(part, ss.par) for part in ss.internals.expressions.nodes(self.delay)):
+            return self
+        return on(self.x, delay=copy.deepcopy(self.delay, memo))
+
     @property
     def event(self):
         """ Whether it is an event (edge-triggered) rather than a condition (level-triggered) """

@@ -77,8 +77,11 @@ def rebind_member(obj, memo):
 def rebind_conditions(tr, memo):
     """ In place: who a transition applies to (`_who_now`), and its `when=` as resolved (`_trigger`), reading the copies in `memo` (see `rebind_member()`) """
     tr._who_now = ss.internals.conditions.rebind(tr._who_now, memo)
-    if tr._trigger is not None and (x := ss.internals.conditions.rebind(tr._trigger.x, memo)) is not tr._trigger.x:
-        tr._trigger = ss.on(x, delay=tr._trigger.delay)
+    if tr._trigger is not None:
+        x = ss.internals.conditions.rebind(tr._trigger.x, memo)
+        delay = ss.internals.expressions.rebind(tr._trigger.delay, memo) # The instance's copy of a delay that is the class's parameter, e.g. when=ss.on(symptoms, delay=dur_symp2care)
+        if x is not tr._trigger.x or delay is not tr._trigger.delay:
+            tr._trigger = ss.on(x, delay=delay)
     return
 
 
