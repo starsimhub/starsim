@@ -107,6 +107,17 @@ def test_fit_keywords():
     sim = ss.Sim(sir, total_pop=10_000, unit='day', stop=100, verbose=0)
     best = sim.optimize(ss.fitting.minimize('sir.R'), spend=['spend_a', 'spend_b'])
     assert best.value < best.value_before and best.alloc['spend_a'] > best.alloc['spend_b'] # The program that does more gets more
+
+    # Parameters that the data can tell apart only by their product: not when one also appears alone, as in an outcome (rho*infection)
+    def pairs(cases):
+        S, I, R, F = ss.states('S I R F')
+        rho, cfr = ss.par(0.3, bounds=[0.05, 1]), ss.par(0.02, bounds=[0.005, 0.06])
+        infection = S >> I @ ss.perday(0.3)*I
+        outcomes = dict(cases=ss.outcome(rho*infection)) if cases else {}
+        dis = ss.Disease(infection, ss.Transition(I, {F: rho*cfr, R: None}, dur=ss.days(7)), **outcomes, init_prev=0.01, name='px')
+        return ss.fitting.product_pairs(ss.Sim(dis, total_pop=1e4, unit='day', stop=10, verbose=0).init(), ['rho', 'cfr'])
+    assert pairs(cases=False) == [('rho', 'cfr', 'product')] and pairs(cases=True) == []
+    assert 'solver="ode"' in ss.fitting.ParticleFilter.reason(ss.Sim(ss.SIR(), unit='day', stop=10, verbose=0)) # A sim not yet initialized is
     return fit
 
 

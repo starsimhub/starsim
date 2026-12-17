@@ -366,7 +366,9 @@ class ParticleFilter(sc.prettyobj):
 
     @staticmethod
     def reason(sim):
-        """ Why the particle filter cannot run a sim (apart from any data series without a likelihood), if it cannot """
+        """ Why the particle filter cannot run a sim (apart from any data series without a likelihood), if it cannot; the sim is initialized if it is not, as for `ss.solvers.why_not()` """
+        if not sim.initialized: # The answer depends on what it is built into
+            sim.init()
         if not sim.declared: # Labelled solver="ode", though its modules may draw at random
             return 'its modules are written as code, and the particle filter runs a declared model\'s compartments'
         elif not isinstance(sim.solver, (ss.solvers.binomial, ss.solvers.gillespie, ss.solvers.tau)):
@@ -1109,7 +1111,7 @@ def pmmh(logpost, z0, draws='auto', warmup=1000, chains=4, particles=None, rand_
         rhat (float): with `draws='auto'`, the R-hat to stop at
         max_draws (int): with `draws='auto'`, the most draws to take from each chain
         batch (int): with `draws='auto'`, the draws each chain takes between checks
-        max_time (float): with `draws='auto'`, the most seconds to take, checked between batches (default: no limit)
+        max_time (float): with `draws='auto'`, the most seconds to take, checked between batches, after the warm-up (default: no limit)
 
     Returns:
         An objdict: the draws (`draws`, chains × draws × values), the estimate of the log-density at each (`logdens`, chains × draws), the fraction of proposals accepted after the warm-up in each chain (`acceptance`), the number of particles that each chain used (`particles`), the number of times each chain evaluated `logpost` (`evals`: its cost, with the warm-up's),
@@ -1239,7 +1241,7 @@ def nuts(logdensity, z0, draws='auto', warmup=300, chains=4, traced=False, forwa
         rhat (float): with `draws='auto'`, the R-hat to stop at
         max_draws (int): with `draws='auto'`, the most draws to take from each chain
         batch (int): with `draws='auto'`, the draws each chain takes between checks
-        max_time (float): with `draws='auto'`, the most seconds to take, checked between batches (default: no limit)
+        max_time (float): with `draws='auto'`, the most seconds to take, checked between batches (default: no limit); the warm-up, which is run whole, is not stopped by it (its time is printed)
 
     Returns:
         An objdict: the draws (`draws`, chains × draws × values), the log-density at each (`logdens`, chains × draws), whether each followed a divergent trajectory (`divergent`, chains × draws), and the number of times each chain evaluated the log-density and its gradient (`evals`: its integration steps, in its warm-up and its draws)
@@ -1263,6 +1265,13 @@ def nuts(logdensity, z0, draws='auto', warmup=300, chains=4, traced=False, forwa
         return sc.objdict(zip(['draws', 'logdens', 'divergent', 'evals'], out))
     finally:
         jax.config.update('jax_enable_x64', x64)
+
+
+def warming(verbose, chains, warmup, stop):
+    """ Say that the warm-up is starting, which is run whole: so it prints nothing as it goes, and max_time= cannot stop it """
+    if verbose:
+        print(f'NUTS: warming up {chains} chain{"s" if chains != 1 else ""}, each of {warmup} draws' + ('; max_time= is checked once the draws start' if stop.max_time is not None else ''))
+    return sc.timer()
 
 
 def nuts_batches(sample, stop):
@@ -1305,6 +1314,7 @@ def nuts_callback(jax, blackjax, logdensity, starts, key, warmup, verbose, stop)
 
     logp.defvjp(forward, backward)
     T = sc.timer()
+    W = warming(verbose, chains, warmup, stop)
     states, steps, warm_steps = [], [], []
     for c in range(chains):
         key, start_key, warm_key = jax.random.split(key, 3)
@@ -1314,6 +1324,8 @@ def nuts_callback(jax, blackjax, logdensity, starts, key, warmup, verbose, stop)
         states.append(state)
         steps.append(jax.jit(blackjax.nuts(logp, **params).step))
         warm_steps.append(int(np.sum(info.info.num_integration_steps)))
+        if verbose:
+            print(f'NUTS: chain {c+1} of {chains} warmed up in {W.tt(output=True):.1f} s')
 
     def sample(n):
         nonlocal key
@@ -1388,7 +1400,10 @@ def nuts_traced(jax, blackjax, logdensity, starts, key, warmup, verbose, stop, f
         held = lowered.out_info[:2] # The chains' states and settings, as the batches take them
         compiled[n0] = together(draw_n(n0)).lower(split(jax.random.split(jax.random.key(0), chains)), *held).compile()
     compiling = T.tt(output=True) # Which starts the timer again, for the sampling
-    state, params, warm_steps = compiled['warm'](*warm_args)
+    W = warming(verbose, chains, warmup, stop)
+    state, params, warm_steps = jax.block_until_ready(compiled['warm'](*warm_args)) # Done, rather than only started, to be timed
+    if verbose:
+        print(f'NUTS: warmed up in {W.tt(output=True):.1f} s')
 
     def sample(n):
         nonlocal state, key
@@ -2029,7 +2044,8 @@ def product_pairs(sim, names):
         for tf in graph.transfers.values():
             uses += [tf.rate, tf.dur] + sc.tolist(tf.p)
         for oc in graph.outcomes.values():
-            uses += [oc.source, oc.delay, oc.dur]
+            source = [weight for _,weight in oc.source.items] if isinstance(oc.source, ss.internals.transitions.FlowSum) else [oc.source] # The weights of a sum of flows, e.g. rho in ss.outcome(rho*infection)
+            uses += source + [oc.delay, oc.dur]
         uses += list(graph.exprs.values()) + [init for state in graph.states.values() for init in [state.init, state.init_n]]
     uses += [m.efficacy if isinstance(m, ss.products.Effect) else m.amount for mods in sim.modifiers.values() for m in mods] # A product's effect is its efficacy
     uses = [use for use in uses if isinstance(use, ss.internals.expressions.Expr)]
@@ -4047,7 +4063,7 @@ class method(sc.prettyobj):
 
             - SciPy methods: `scan` (the points spread over the bounds to try first: 10 per parameter, at most 100), `restarts` (the searches from the best of them that are apart: 3, or 1 for one parameter of a deterministic sim), and SciPy's own options, e.g. `maxiter=500` (see `scipy.optimize.show_options()`)
             - `'optuna'`: `n_trials` (default: 50 per fitted parameter, at least 100), `particles` (for a stochastic sim that the particle filter can run, with a likelihood for every data series: the particles of the filter that scores each point, 200; see `ss.fitting.ParticleFilter`), `workers` (processes that run trials at once, sharing what they learn: 1), `storage` (a file name, a database URL, or an Optuna storage, where the trials are kept so that calling the fit again resumes it), `max_time` (the most seconds to take, as Optuna's `timeout`), `sampler` (Optuna's sampler: its TPE sampler, seeded by the fit), and Optuna's own keywords for `study.optimize()`, e.g. `gc_after_trial=True`
-            - `'nuts'`: `draws='auto'` (until the chains agree, with an R-hat of at most 1.01, and every value has 400 effective draws; or a number), `warmup=300`, `chains=4`, `scan` (each chain starts from one of the best points of a scan that are apart), and for `draws='auto'`: `ess=400`, `rhat=1.01`, `max_draws=5000`, `batch=100`, `max_time` (the most seconds to take, checked between batches: no limit)
+            - `'nuts'`: `draws='auto'` (until the chains agree, with an R-hat of at most 1.01, and every value has 400 effective draws; or a number), `warmup=300`, `chains=4`, `scan` (each chain starts from one of the best points of a scan that are apart), and for `draws='auto'`: `ess=400`, `rhat=1.01`, `max_draws=5000`, `batch=100`, `max_time` (the most seconds to take, checked between batches of draws, not during the warm-up: no limit)
             - `'pmcmc'`: `draws='auto'` (as for NUTS), `warmup=1000`, `chains=4`, `max_draws=20000`, `batch=250`, `max_time` (as for NUTS), `particles` (of the particle filter: by default chosen by each chain in its warm-up; see `ss.fitting.pmmh()`; none for a deterministic sim, whose likelihood is exact), `scan` (each chain starts from one of the best points of a scan that are apart), `parallel=True` (to run the chains in parallel processes)
             - `'if2'`: `particles=1000` (of the particle filter), `iterations=50` (passes of the filter in each chain), `cooling=0.5` (the fraction of the first size of the random walk's steps that is left after 50 passes, as pomp's `cooling.fraction.50`), `sd=0.05` (that first size, on the scale searched on), `chains=4`
             - `'smc'`: `samples=1000` (the population, over all the chains, which are the draws of the posterior), `chains=4` (populations, each a share of `samples` moved on its own, pooled, for an R-hat and an effective sample size; 1 for none), `particles` (of the particle filter that estimates the likelihood of a stochastic compartmental sim: 200; none for a deterministic sim, or one the filter cannot run, whose likelihood is the mean over `n_runs` runs), `workers` (processes that evaluate points at once: one per CPU; 1 runs them in this process), `max_moves=20` (steps of the population at each temperature), `max_runs` (the most points to evaluate: no limit), `max_time` (the most seconds to take, checked before each step of the population: no limit); if either stops SMC before β = 1, it warns; `storage` (a file where the population is kept after each step, so that calling the fit again resumes it, as for Optuna)
