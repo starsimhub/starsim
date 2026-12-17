@@ -56,7 +56,7 @@ jobs:
         include:
           - {model: STIsim,     repo: starsimhub/stisim,          ref: main, dir: stisim,     install: uv pip install -e . -r tests/requirements.txt}
           - {model: HPVsim,     repo: starsimhub/hpvsim,          ref: v4, dir: hpvsim,     install: 'uv pip install -e ".[hiv]" -r tests/requirements.txt git+https://github.com/starsimhub/stisim@main && hpvsim-download-data'} # [hiv] pulls in stisim, which the HIV tests need, from its main branch rather than the release
-          - {model: TBsim,      repo: starsimhub/tbsim,           ref: v4, dir: tbsim,      install: uv pip install -e . -r tests/requirements.txt}
+          - {model: TBsim,      repo: starsimhub/tbsim,           ref: main, dir: tbsim,      install: uv pip install -e . -r tests/requirements.txt}
           - {model: FPsim,      repo: starsimhub/fpsim,           ref: v4, dir: fpsim,      install: uv pip install -e . -r tests/requirements.txt}
           - {model: malariasim, repo: starsimhub/starsim-malaria, ref: v4, dir: malariasim, install: 'uv pip install -e ".[dev]" pytest-xdist'}
           - {model: Covasim,    repo: starsimhub/covasim,         ref: main, dir: covasim,    install: 'uv pip install -e ".[test]"'}
