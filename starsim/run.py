@@ -1420,7 +1420,7 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None, allow_rebuil
     for (modname,key),vals in values.items():
         if (modname, key) in held:
             continue
-        mod_res = next(sim.results[modname] for sim in runners if modname in sim.results) # A delivery may be in some of the sims only
+        mod_res = next(sim.results[modname] for sim in runners if modname in sim.results and key in sim.results[modname]) # A delivery, or a state (e.g. a new step of a cascade of care), may be in some of the sims only
         res = mod_res[key]
         vals = join(vals)
         if len(vals) == len(runs): # A result that every sim has

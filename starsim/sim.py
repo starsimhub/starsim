@@ -85,7 +85,7 @@ class Sim(ss.internals.modules.Base):
     """
     # The attributes a sim sets on itself (in __init__(), init(), or only for some sims, e.g. imported): a module can't take one of these from its variable
     # (see _name_modules()), since sim.<name> would not find it, and the sim would find the module where it looks for its own
-    _attrs = {'capabilities', 'clipped', 'complete', 'created', 'data', 'declared', 'diagnostics', 'dists', 'elapsed', 'filename', 'gathered', 'given', 'given_pyramid',
+    _attrs = {'built_pars', 'capabilities', 'clipped', 'complete', 'created', 'data', 'declared', 'diagnostics', 'dists', 'elapsed', 'filename', 'gathered', 'given', 'given_pyramid',
               'groups', 'imported', 'initialized', 'joint_states', 'laid', 'layouts', 'loop', 'metadata', 'mixed', 'contact_rates', 'modifiers', 'module', 'named_people',
               'named_unsized', 'notes', 'overlaps', 'pars', 'people_from', 'pop_from', 'progress', 'results', 'results_ready', 'rng_rescale', 'shrunken', 'sim',
               'solver_reason', 'stopped', 't', 'timer', 'unit_base', 'unit_source', 'unitless'}
@@ -1470,6 +1470,8 @@ class Sim(ss.internals.modules.Base):
         """
         if not self.initialized:
             self.init()
+        if pars:
+            ss.solvers.build.check_par_names(self, pars)
         self.loop.index = 0
         def rebuild(why=None):
             """ Build the sim again, as sim.new() would, with the values of earlier restarts; saying why, as allow_rebuild= says, for a sim that would otherwise have been restarted """
@@ -1487,10 +1489,17 @@ class Sim(ss.internals.modules.Base):
         if pars:
             moving = [p for mod in self.declared for strat in mod.graph.strats if strat.mobility is not None for p in strat.mobility.fitted().values()]
             before = [repr(p.raw) for p in moving]
+            kept = (self._par_values, base._par_values if base is not None else None)
             self._par_values = sc.mergedicts(self._par_values, pars)
             if base is not None:
                 base._par_values = sc.mergedicts(base._par_values, pars)
-            ss.solvers.set_par_values(self)
+            try:
+                ss.solvers.set_par_values(self)
+            except Exception: # E.g. a name that is not a parameter: the sim keeps the values it had, so it can still be restarted
+                self._par_values = kept[0]
+                if base is not None:
+                    base._par_values = kept[1]
+                raise
             varies = lambda raw: isinstance(raw, ss.internals.parameters.TimeValue) or (isinstance(raw, ss.by) and raw.varies)
             for mod in self.declared: # The kernels' program knows which values vary in time from when it was built
                 built = getattr(mod.engine, 'time_pars', None)
@@ -1509,6 +1518,8 @@ class Sim(ss.internals.modules.Base):
         self.t.ti = 0
         ss.solvers.hold_flows(self, restore=True) # The results the run writes to
         ss.results.unfold_deliveries(self)
+        for _,_,res in self.results.walk(): # New arrays for the run to write to, so results read from the last run (sim.results.sir.I.values) keep their values
+            res.values = res.values.copy()
         for mod in self.declared:
             mod.t.ti = 0
             mod.finalized = False
@@ -1534,9 +1545,9 @@ class Sim(ss.internals.modules.Base):
         return compiled and not self._structural(pars)
 
     def _structural(self, pars):
-        """ Whether these values (a dict by name) need the sim built again, whatever it is: a distribution the compartments were not laid out for, any value in place of one they were, or a sim parameter (e.g. n_agents) """
+        """ Whether these values (a dict by name) need the sim built again, whatever it is: a distribution the compartments were not laid out for, any value in place of one they were, a sim parameter (e.g. n_agents), or one read only when the sim is built (see ss.solvers.build.adopt_built_pars()) """
         dists = {name for mod in self.declared for key,p in mod.graph.pars.items() if isinstance(p.raw, ss.Dist) for name in [key, f'{mod.name}.{key}']} if pars else {}
-        return any(isinstance(val, ss.Dist) or key in dists or key in self.pars.bounded() for key,val in pars.items())
+        return any(isinstance(val, ss.Dist) or key in dists or key in self.pars.bounded() or key in getattr(self, 'built_pars', {}) for key,val in pars.items())
 
     def finalize(self):
         """ Compute final results """

@@ -772,7 +772,7 @@ class ParticleCtx(ss.internals.gradients.Context):
         i = self.density.index.get(id(p))
         if i is not None: # A fitted value, one for each particle
             return self.density.convert(i, self.x[i])
-        kept = self.engine.series.get(id(p)) # Any other value, as the engine has it: one that varies in time at the rows asked for
+        kept = self.engine.series.get((id(p), 0.5)) # Any other value, as the engine has it: one that varies in time at the rows asked for (at the middle of each step: see ss.solvers.Compartmental.time_series())
         return kept[1][self.rows] if kept is not None else self.engine.value(p)
 
 
@@ -1495,7 +1495,7 @@ class Fit(sc.prettyobj):
         scoring (dict): how the fit scored a run, for `fit.loglik()` and `fit.mismatch()`: the `likelihood`, `weights`, and `loss` given to `sim.fit()`, and the best values of a likelihood's own parameters that were fitted (`lik_pars`, by name: the parameter and its value)
         stages (list): with a list of methods, the `Fit` of each stage that was run, in order (including this one), e.g. `fit.stages[0].samples` for the draws of a posterior method that came first; else None
         study (`optuna.Study`): with `method='optuna'`, Optuna's study, e.g. for its plots (`optuna.visualization.plot_param_importances(fit.study)`)
-        diagnostics (dict): what else the method reports: `divergences` (with `method='nuts'`, the number of draws that followed a divergent trajectory, which suggests the sampler missed part of the posterior), `acceptance` (with `method='pmcmc'`, the fraction of proposals that each chain accepted after its warm-up; with `'abc-smc'`, that of its last generation), `tolerance` and `generations` (with `'abc-smc'`, the tolerance of its last generation, which sets how close its posterior is, and the number of generations run), `log_evidence`, `beta`, and `loglik_sd` (with `'smc'`, the log of the evidence, the marginal likelihood of the data, whose difference between two models fitted to the same data with the same likelihoods is the log of their Bayes factor; the final β, 1 unless `max_runs=` or `max_time=` stopped it; and for a stochastic sim, how much the estimate of the log-likelihood varies between runs at the best draw, which above 2 leaves the population stuck), and `band` (with a posterior, for each data series, the 2.5th and 97.5th percentiles of the model's value over draws from it, at each step, or for a flow with data at a longer period than the step, of its totals over the data's periods; with `'pmcmc'`, each from a run with a seed of its own, so the band includes chance)
+        diagnostics (dict): what else the method reports: `divergences` (with `method='nuts'`, the number of draws that followed a divergent trajectory, which suggests the sampler missed part of the posterior), `acceptance` (with `method='pmcmc'`, the fraction of proposals that each chain accepted after its warm-up; with `'abc-smc'`, that of its last generation), `tolerance` and `generations` (with `'abc-smc'`, the tolerance of its last generation, which sets how close its posterior is, and the number of generations run), `log_evidence`, `beta`, and `loglik_sd` (with `'smc'`, the log of the evidence, the marginal likelihood of the data, whose difference between two models fitted to the same data with the same likelihoods is the log of their Bayes factor; the final β, 1 unless `max_runs=` or `max_time=` stopped it; and for a stochastic sim, how much the estimate of the log-likelihood varies between runs at the best draw, which above 2 leaves the population stuck), `runs` (with `'smc'` and `'abc-smc'`, the number of points it evaluated, each by a run of the sim, or by `n_runs` runs or a particle filter for a stochastic one: its cost, apart from workers and the machine), and `band` (with a posterior, for each data series, the 2.5th and 97.5th percentiles of the model's value over draws from it, at each step, or for a flow with data at a longer period than the step, of its totals over the data's periods; with `'pmcmc'`, each from a run with a seed of its own, so the band includes chance)
     """
     def __init__(self, sim, before, pars, table, trials, method, objective, objective_before, measure, samples, diagnostics, converged, why, scores, scoring=None, study=None, trajectories=None):
         self.sim = sim
@@ -1613,7 +1613,8 @@ class Fit(sc.prettyobj):
         draws = self.samples.sample(n=n_runs, replace=len(self.samples) < n_runs, random_state=rand_seed)[names]
         if self.trajectories is None or restart:
             return ss.parallel(*sims, priors=draws) # Draws, not a sweep: runs of each scenario
-        starts = [self.trajectories[i] for i in draws.index]
+        layouts = {owner_name(mod.engine):ss.solvers.compartmental.start_layout(owner(mod.engine)) for mod in self.sim.declared} # So a scenario laid out otherwise (e.g. with a vaccine, or a new state) can continue them (see relaid())
+        starts = [{key:sc.mergedicts(start, dict(layout=layouts.get(key)), _copy=False) for key,start in self.trajectories[i].items()} for i in draws.index]
         ti = max(start.ti for start in starts[0].values()) # The time points before it are the fit's
         same = lambda sim: sim.t.npts >= ti and np.array_equal(sim.t.timevec[:ti], self.sim.t.timevec[:ti])
         restarted = None
@@ -2077,7 +2078,7 @@ def bounded_pars(probe, pars=None, unused=()):
             fitted[f'{mod.name}.{name}' if taken else name] = p
             if any(mod is net for net in mixed):
                 contacts.append(f'{mod.name}.{name}')
-    for name,p in probe.pars.bounded().items(): # A sim parameter given as ss.par, e.g. ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000])): each value is a new sim (see ss.Sim.new())
+    for name,p in (probe.pars.bounded() | getattr(probe, 'built_pars', {})).items(): # A sim parameter given as ss.par, e.g. ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000])), or one read when the sim is built (see ss.solvers.build.adopt_built_pars()): each value is a new sim (see ss.Sim.new())
         if p.bounds is not None and (pars is None or name in pars) and name not in fitted:
             fitted[name] = p
     return fitted, contacts
@@ -2559,7 +2560,7 @@ class Problem(sc.prettyobj):
         unused = [id(val) for mod in probe.declared for oc in mod.graph.outcomes.values() if oc.likelihood is not None for val in lik_pars(oc.likelihood).values() if id(val) not in used]
         fitted, contacts = bounded_pars(probe, pars, unused)
         staged = staged_pars(probe, fitted)
-        settings = [key for key in fitted if key in probe.pars.bounded()] # Sim parameters, for which the sim is built again
+        settings = [key for key in fitted if key in probe.pars.bounded() or key in getattr(probe, 'built_pars', {})] # Sim parameters, and those read when the sim is built, for which it is built again
         fitted, self.levels, self.elements = expand(probe, fitted) # A value for each level, an array, or a time series: each value fitted on its own
         levels, elements = self.levels, self.elements
         self.n_model = len(fitted)
@@ -3077,7 +3078,7 @@ class Problem(sc.prettyobj):
             print(f'The {self.label} is {final:.4g} at the best values and {self.objective_before:.4g} at the initial values')
         best_pars = sc.obj(to_pars(names, self.fitted, best, self.types, self.elements, external=self.external, levels=self.levels)) # The sim's, with levels gathered as the parameter was given; a likelihood's own are in scoring
         diagnostics = sc.obj(divergences=out.get('divergences'), acceptance=out.get('acceptance'), tolerance=out.get('tolerance'), generations=out.get('generations'), band=out.get('band'), rhat_target=out.get('rhat_target', RHAT_TARGET),
-                             log_evidence=out.get('log_evidence'), beta=out.get('beta'), loglik_sd=out.get('loglik_sd'))
+                             log_evidence=out.get('log_evidence'), beta=out.get('beta'), loglik_sd=out.get('loglik_sd'), runs=out.get('runs'))
         lik_pars = {name:(p, float(val)) for name,p,val,ext in zip(names, self.fitted.values(), best, self.external) if ext} # Set on the parameter itself, see to_pars()
         scoring = sc.obj(likelihood=self.likelihood, weights=self.weights, loss=self.loss, lik_pars=lik_pars)
         trajectories = None
@@ -3394,7 +3395,7 @@ def fit_abc_smc(problem, samples=200, generations=8, quantile=0.5, tolerance=Non
     why = (f'ABC-SMC gives an approximate posterior, whose accuracy depends on the tolerance it reached ({final:.4g}, after {len(tolerances)} generation{"s" if len(tolerances) != 1 else ""} and {n_abc} runs'
            + (f', with {rate:.0%} of the last generation\'s proposals accepted' if rate is not None else '') + f', and an effective sample size of {ess:.0f}); '
            'there is no rule for when it is close enough, so its convergence is not assessed; a smaller tolerance (more generations, generations=) brings it closer to the posterior, at the cost of more runs')
-    return sc.obj(zs=zs, logdens=logdens, ess=ess, converged=None, why=why, tolerance=final, generations=len(tolerances), acceptance=[rate] if rate is not None else None, paths=paths) # Never "converged": a tolerance that stops shrinking says only that the runs can come no closer to the data
+    return sc.obj(zs=zs, logdens=logdens, ess=ess, converged=None, why=why, tolerance=final, generations=len(tolerances), acceptance=[rate] if rate is not None else None, paths=paths, runs=n_abc) # Never "converged": a tolerance that stops shrinking says only that the runs can come no closer to the data
 
 
 smc_point = None # What a worker of fit_smc() evaluates a point with, set as the worker starts
@@ -3547,7 +3548,7 @@ def fit_smc(problem, samples=1000, particles=None, workers=None, max_moves=20, m
     logdens = (out.loglik + logprior_z(z))[None] # The log of the posterior density of each draw, on the sampler's scale
     paths = [out.kept] if out.kept is not None else None
     return sc.obj(zs=z[None], logdens=logdens, ess=distinct, converged=converged, why=why, acceptance=[last['acceptance']], paths=paths,
-                  log_evidence=out.log_evidence, beta=beta, loglik_sd=noise)
+                  log_evidence=out.log_evidence, beta=beta, loglik_sd=noise, runs=out.runs)
 
 
 def laplace_starts(problem, optima, chains, curvature, inflate=2.0):

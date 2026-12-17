@@ -1774,6 +1774,8 @@ DP_A = np.array([[0, 0, 0, 0, 0, 0, 0],
                  [9017/3168, -355/33, 46732/5247, 49/176, -5103/18656, 0, 0],
                  [35/384, 0, 500/1113, 125/192, -2187/6784, 11/84, 0]])
 DP_B = DP_A[6].copy() # The weights are where the last stage is worked out
+DP_C = np.array([0, 1/5, 3/10, 4/5, 8/9, 1, 1]) # The time of each stage in its substep, as a fraction of the substep (and RK4_C, RK4's), for values that vary smoothly within a step (see at_stage())
+RK4_C = np.array([0, 1/2, 1/2, 1])
 DP_E = DP_B - np.array([5179/57600, 0, 7571/16695, 393/640, -92097/339200, 187/2100, 1/40])
 
 
@@ -1830,7 +1832,7 @@ def into_many(expr, caller, callee):
 
 
 @kernel(inline=into_many)
-def step(rng, y, latch, p, w, dt, n_sub, solver, flows, varying):
+def step(rng, y, latch, p, w, dt, n_sub, solver, flows, varying, tables, row):
     """
     Take one timestep
 
@@ -1850,6 +1852,7 @@ def step(rng, y, latch, p, w, dt, n_sub, solver, flows, varying):
         solver (int): which of `solvers` to use
         flows (array): filled in with the total of each transition and mover over the step
         varying (bool): whether the program's values can differ from those of the step before (only the exact solver by place, which keeps each place's rates, needs to know)
+        tables, row (tuple, int): the tables the program's values were set from, and their row (see `set_step()`), for the ODE to take values that vary smoothly within the step at the time of each stage (see `at_stage()`)
     """
     rates, exposures, stack, groups, cells, dy, df, yt, chain, credits, rows = w
     n, local_n, vals, infectious = groups[0], groups[1], groups[2], groups[3]
@@ -1876,9 +1879,16 @@ def step(rng, y, latch, p, w, dt, n_sub, solver, flows, varying):
         for g in range(ng):
             flows[f, g] = 0
     moved_in = np.zeros((nc, ng) if auto and p.n_movers else (0, 0)) # The people moving into each compartment and group from other groups, at the start of the step: left out of the growth that sets the substeps
+    parts = (p.fixed, p.mult, p.consts, p.rel_trans)
+    stagewise = solver == RK4 and row >= 0 and staged(parts, tables, row) # Whether values vary smoothly within the step, so are taken at the time of each stage
     while True:
         for stage in range(first, stages):
             ys = y if stage == 0 else yt # Where the rates are worked out
+            if stagewise: # The values at the time of the stage, from -1 at the start of the step to 1 at its end
+                at = elapsed + DP_C[stage]*h if dp else (sub + RK4_C[stage])*h
+                at_stage(parts, tables, row, 2*at/dt - 1)
+                set_movers(p)
+                set_targets(p)
 
             # The rate of every flow, by group: per member of its source compartment, or in total for an inflow
             for f in range(nf):
@@ -2545,7 +2555,35 @@ def set_step(parts, ti, tables):
     """
     for k in range(4):
         if ti < len(tables[k]):
-            parts[k][:] = tables[k][ti]
+            parts[k][:] = tables[k][ti, :len(parts[k])] # Its values at the middle of the step, if it has a parabola for each (see staged())
+    return
+
+
+@kernel(inline='always')
+def staged(parts, tables, row):
+    """
+    Whether any of the tables has, at the row of a step, three entries for each value that varies smoothly in time: its value at the
+    middle of the step, then (as two more blocks of rows) the coefficients a and b of the parabola v + a*s + b*s² through its values at the
+    start (s = -1), middle (s = 0), and end of the step (s = 1), for the ODE to take it at the time of each stage (see `at_stage()` and
+    `ss.solvers.Compartmental.tables()`)
+    """
+    for k in range(4):
+        n = len(parts[k])
+        if n and row < len(tables[k]) and tables[k].shape[1] == 3*n:
+            return True
+    return False
+
+
+@kernel(inline='always')
+def at_stage(parts, tables, row, s):
+    """ Set the parts of the program whose tables are staged (see `staged()`) to their values at s, from -1 at the start of the step to 1 at its end """
+    for k in range(4):
+        part, table = parts[k], tables[k]
+        n = part.shape[0]
+        if n and row < table.shape[0] and table.shape[1] == 3*n:
+            for i in range(n):
+                for g in range(part.shape[1]):
+                    part[i, g] = table[row, i, g] + s*(table[row, n+i, g] + s*table[row, 2*n+i, g])
     return
 
 
@@ -2565,12 +2603,14 @@ def set_movers(p):
 @kernel(inline='always')
 def set_targets(p):
     """ The fractions of the targets and credits that vary in time (with a branch probability that does), from their rows of consts at a step or stage (see `Program`) """
-    for t in range(len(p.tgt_par)):
+    for t in range(len(p.tgt_par)): # Number by number, since a copy of a row, even one not made, slows the stages of a small model that call this by half
         if p.tgt_par[t] >= 0:
-            p.tgt_w[t, :] = p.consts[p.tgt_par[t], :]
+            for g in range(p.tgt_w.shape[1]):
+                p.tgt_w[t, g] = p.consts[p.tgt_par[t], g]
     for t in range(len(p.crd_par)):
         if p.crd_par[t] >= 0:
-            p.crd_w[t, :] = p.consts[p.crd_par[t], :]
+            for g in range(p.crd_w.shape[1]):
+                p.crd_w[t, g] = p.consts[p.crd_par[t], g]
     return
 
 
@@ -2597,7 +2637,7 @@ def time_point(rng, y, latch, p, w, ti, row, dt, n_sub, solver, flows, tables, r
     set_step((p.fixed, p.mult, p.consts, p.rel_trans), row, tables)
     set_movers(p)
     set_targets(p)
-    step(rng, y, latch, p, w, dt, n_sub, solver, flows, varies(tables))
+    step(rng, y, latch, p, w, dt, n_sub, solver, flows, varies(tables), tables, row)
     if len(sh.to):
         credit_shifts(sh, ti, tally, flows)
     short = 0.0
@@ -2625,7 +2665,7 @@ def run(rng, y, latch, p, dt, npts, solver, n_sub, fixed, mult, consts, rel_tran
         n_sub (int): for the ODE, the number of substeps (see `step()`)
         rng (Generator): the random numbers to draw from
         fixed, mult, consts, rel_trans (arrays): the values of these parts of the program at each step, or a single
-            entry if they are the same throughout
+            entry if they are the same throughout (and for the ODE, those that vary within a step as parabolas: see `staged()`)
         reg (Register): the events of a movement register, applied at the end of the step before the time point they are dated at (those of the start are already in y)
         sh (Shifts): the deliveries, applied at the start of each step they happen in; `due` is by the step, the time point it starts from
         tally (array): filled in with what each delivery did, by group, at the step it happened in (time points by deliveries by N_TALLY by groups)
@@ -2642,7 +2682,7 @@ def run(rng, y, latch, p, dt, npts, solver, n_sub, fixed, mult, consts, rel_tran
     stocks = np.empty((npts - start, y.shape[0], y.shape[1]))
     flows = np.zeros((npts - start, p.n_trans + p.n_movers, y.shape[1]))
     short = 0.0
-    tables = (fixed, mult, consts, rel_trans)
+    tables = borrow((fixed, mult, consts, rel_trans)) # Held by the caller, since step() reads them at each stage
     for ti in range(start, npts): # Step ti goes from time point ti to ti+1, with the values at the start of it
         k = ti - start
         stocks[k] = y
@@ -2678,7 +2718,7 @@ def run_many(rngs, ys, latches, p, dt, start, npts, solver, n_sub, fixed, mult, 
     ws = workspace(ys[0], p)
     w, p = borrow((ws, p)) # Held to the end, and by the caller
     now = np.empty((nflows, ng))
-    tables = (fixed, mult, consts, rel_trans)
+    tables = borrow((fixed, mult, consts, rel_trans)) # Held by the caller, since step() reads them at each stage
     now_sh = np.zeros((len(sh.to), N_TALLY, ng))
     for r in range(len(rngs)):
         rng = borrow(rngs[r])
@@ -2745,7 +2785,7 @@ def advance(rngs, p, ys, latches, first, last, dt, start, end, solver, n_sub, fi
     for r in range(first, last):
         rng = borrow(rngs[r])
         y = own[r - first]
-        tables = (mine[0][r - first if len(fixed) > 1 else 0], mine[1][r - first if len(mult) > 1 else 0], mine[2][r - first if len(consts) > 1 else 0], mine[3][r - first if len(rel_trans) > 1 else 0])
+        tables = borrow((mine[0][r - first if len(fixed) > 1 else 0], mine[1][r - first if len(mult) > 1 else 0], mine[2][r - first if len(consts) > 1 else 0], mine[3][r - first if len(rel_trans) > 1 else 0])) # Held in mine, since step() reads them at each stage
         set_step(parts, 0, tables) # The values of this run, for those that are held for the whole run
         if len(sh_vals) > 1:
             p.sh_val[:] = sh_vals[r]
@@ -2766,7 +2806,7 @@ def advance(rngs, p, ys, latches, first, last, dt, start, end, solver, n_sub, fi
             set_step(parts, ti - row0, tables)
             set_movers(p)
             set_targets(p)
-            step(rng, y, latch, p, w, dt, n_sub, solver, now, varies(tables)) # Compiled into advance(): see into_many()
+            step(rng, y, latch, p, w, dt, n_sub, solver, now, varies(tables), tables, ti - row0) # Compiled into advance(): see into_many()
             if len(sh.to):
                 credit_shifts(sh, ti, tally, now)
             if len(reg.src):
@@ -2808,7 +2848,7 @@ def one_step(rng, y, latch, p, dt, solver, n_sub, tables, row):
         set_step((p.fixed, p.mult, p.consts, p.rel_trans), row, tables)
         set_movers(p)
         set_targets(p)
-    step(rng, y, latch, p, workspace(y, p), dt, n_sub, solver, flows, row >= 0)
+    step(rng, y, latch, p, workspace(y, p), dt, n_sub, solver, flows, row >= 0, tables, row)
     return y, flows
 
 
@@ -2823,6 +2863,6 @@ def deriv(rng, ys, latch, p, tables, row):
         set_targets(p)
     out = np.empty_like(ys)
     for k in range(len(ys)):
-        step(rng, ys[k].copy(), latch.copy(), p, w, 0.0, 1, EULER, flows, row >= 0)
+        step(rng, ys[k].copy(), latch.copy(), p, w, 0.0, 1, EULER, flows, row >= 0, tables, row)
         out[k] = w.dy[0]
     return out

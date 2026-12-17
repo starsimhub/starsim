@@ -6,6 +6,7 @@ import pytest
 import numpy as np
 import sciris as sc
 import starsim as ss
+import starsim.library as ssl
 import corpus
 
 stochastic = ['binomial', 'gillespie', 'abm']
@@ -284,6 +285,48 @@ def test_behavior_solvers():
     mean, se = runs.mean(axis=0), runs.std(axis=0, ddof=1)/np.sqrt(len(runs))
     assert np.all(np.abs(mean - ode) < 3*se), f'Agents {mean} against the ODE {ode}, z = {(mean - ode)/se}'
     return ode
+
+
+
+# %% Every parameter is a value of the model
+
+library = ['Measles', 'Cholera', 'Ebola', 'Malaria', 'TB', 'COVID', 'Influenza', 'RSV', 'Pertussis', 'Dengue', 'Typhoid', 'Polio'] # The library diseases that run as an ODE
+
+def outputs(sim):
+    """ Each result of each declared module """
+    return {f'{mod.name}.{key}':res.values.copy() for mod in sim.declared for key,res in mod.results.items() if isinstance(res, ss.Result)}
+
+
+@pytest.mark.parametrize('name,solver', [(name, solver) for name in corpus.compartmental for solver in ['ode', 'abm']] + [(name, 'ode') for name in library]) # The library as an ODE, to keep it quick
+def test_every_par(name, solver):
+    """
+    Each parameter that is a number, set a fifth lower by sim.restart(), gives the results of a sim built with that value; as an ODE,
+    it also changes them, and ss.jit() of the sim (if it can take it) gives them too
+    """
+    make = lambda **kw: corpus.models[name](solver=solver, **kw) if name in corpus.models else ss.Sim(getattr(ssl, name)(), solver=solver, verbose=0, **(dict(dur=ss.years(1)) if name == 'Influenza' else {}), **kw) # A year, to reach the vaccine's campaign
+    sim = make().init()
+    number = lambda mod, key, p: sc.isnumber(p.raw.value if isinstance(p.raw, ss.TimePar) else p.raw)
+    given = {key:p.raw for key,p in ss.internals.gradients.declared_pars(sim, number).items()}
+    on = {key:0.2 for key,val in given.items() if sc.isnumber(val) and val == 0} # Every part of the model in use, e.g. a vaccine's coverage
+    given |= on
+    base = outputs(sim.restart(pars=given).run())
+    run = ss.jit(sim) if solver == 'ode' and not ss.solvers.why_not(sim, 'jax') else None
+    for key,val in given.items():
+        if not np.any(val.value if isinstance(val, ss.TimePar) else val):
+            continue
+        pars = on | {key:val*0.8}
+        res = outputs(sim.restart(pars=given | pars).run()) # Every value, since a restart keeps those given to the one before
+        new = outputs(make(pars=pars).run())
+        for k in res:
+            assert np.allclose(res[k], new[k], rtol=1e-9, atol=1e-9), f'{name}: {key} set by sim.restart() gives another {k} than a sim built with it'
+        if solver == 'ode': # As agents, a small run can go the same way (e.g. die out) with either value
+            assert any(not np.allclose(res[k], base[k], rtol=1e-6, atol=0) for k in res), f'{name}: {key} changes no result'
+        if run is not None:
+            got = run(**pars)
+            for k in res:
+                out = got.get(k, got.get(k.partition('.')[2]))
+                assert out is None or np.allclose(out, res[k], rtol=1e-3, atol=1e-3*np.abs(res[k]).max()), f'{name}: ss.jit() gives another {k} than sim.restart() with {key}' # Their substeps differ (the sim's by the rates, ss.jit()'s by the error): 7e-4 of the peak apart for ssl.Malaria
+    return
 
 
 if __name__ == '__main__':

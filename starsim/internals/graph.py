@@ -887,6 +887,7 @@ class Graph:
             used += [(oc.name, val) for val in list(oc.likelihood_pars.values()) + [oc.delay] + list(delay_pars(oc).values()) if isinstance(val, par)]
         for state in self.states.values(): # An initial value, so it can be fitted
             used += [(f'init of {state.name}', init) for init in [state.init, state.init_n] if isinstance(init, Expr)]
+            used += [(f'init of {state.name}', q) for init in [state.init, state.init_n] if isinstance(init, ss.by) for q in inner_pars(init)] # Inside a value by level, e.g. init=dict(I=ss.by(patch=[I0, 0, 0]))
         for name,tf in self.transfers.items(): # The rate of a transfer
             used += [(name, expr) for expr in [tf.rate, tf.dur] + sc.tolist(tf.p)]
         for name,a in self.attrs.items(): # The value of an attribute, in each case or after each event

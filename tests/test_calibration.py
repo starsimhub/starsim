@@ -220,6 +220,12 @@ def test_pmcmc():
     for k,i in enumerate(rows):
         assert np.array_equal(proj.results.sir.I.values[k, :42], fit.trajectories[i].sir.stocks.sir[:, 1]) # Up to the last data point, the run kept
     assert len(set(proj.results.sir.I.values[:, 41])) > 1 and proj.results.sir.I.values.shape == (5, 101)
+    vx = fit.project(dict(vx=ss.vaccinate(efficacy=0.9, coverage=0.5, when=[60])), n_runs=5, rand_seed=1, stop=100, restart=False) # A vaccine adds a dimension (who holds it), which the runs continue in
+    assert np.array_equal(vx.results.sir.I.values[:, :60], proj.results.sir.I.values[:, :60]) # The same runs until it is given
+    T = ss.State('T') # A new step of care, which the runs continue into, starting empty; with a new stratification, split by its fractions
+    care = ss.Disease(infection, I >> R @ ss.days(8), I >> T @ ss.days(20), T >> R @ ss.days(2), ss.outcome(0.5*infection, name='cases'), init=dict(I=0.001), name='sir')
+    care = fit.project(dict(base=None, care=dict(diseases=care), risk=dict(diseases=sir.copy().stratify(risk={'low':0.7, 'high':0.3}))), n_runs=5, rand_seed=1, stop=100, restart=False)
+    assert np.array_equal(care.results.sir.I.values[:5, :42], care.results.sir.I.values[5:10, :42]) and care.results.sir.I.values.shape == (15, 101)
     # IF2, with a fitted rate that also has a parameter that is not fitted
     gamma, k = ss.par(0.1, bounds=[0.05, 0.3], name='gamma'), ss.par(1.0, name='k')
     sis = ss.Disease(S >> I @ 0.3*I, I >> R @ gamma*k, init=dict(I=0.01), name='sir')

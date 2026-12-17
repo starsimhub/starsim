@@ -872,7 +872,8 @@ class Now(TimeValue):
 
     It is read as a bare time is (see `ss.timeseries`): in a sim with a calendar, the year as a decimal (2020.5 is the middle
     of 2020); otherwise, the time in the sim's unit from 0. Like `ss.timeseries`, it is taken once a step, at the middle of
-    the step (at its start for Euler's method), so a formula that changes quickly needs a short enough step. It can be used
+    the step (at its start for Euler's method), so a formula that changes quickly needs a short enough step; the ODE (by RK4)
+    takes it at each of its substeps instead, through its values at the start, middle, and end of the step. It can be used
     wherever a number can, with arithmetic and NumPy functions.
 
     Examples:

@@ -23,6 +23,30 @@ def run_each(make, stop=150, **kwargs):
 
 # %% Modifiers
 
+def test_par_names():
+    sc.heading('A parameter given to a delivery or product without a name is named by its keyword, and restarts set it, leaky or all or nothing')
+    def make(leaky, **kwargs):
+        vx = ss.vaccinate(efficacy=ss.par(0.9), leaky=leaky, coverage=ss.par(0.5), when=[10], name='campaign')
+        return ss.Sim(make_sir(), interventions=vx, **kwargs)
+    for leaky in [True, False]:
+        for solver,sim in run_each(lambda **kw: make(leaky, **kw), stop=60, solvers=('ode', 'abm')).items():
+            assert {'efficacy', 'coverage'} <= set(sim.diseases.sir.pars), (leaky, solver)
+            infected = lambda **pars: sim.restart(pars=pars).run().results.sir.infection.values.sum()
+            assert infected(efficacy=0.9) < infected(efficacy=0.1) < infected(efficacy=0.9, coverage=0.0), (leaky, solver)
+    with pytest.raises(sc.KeyNotFoundError):
+        sim.restart(pars=dict(cover=0.5)).run()
+    assert infected(efficacy=0.9) > 0 # A name that is not a parameter changes nothing, so the sim can still be restarted
+    def scaling(sim, scale=ss.par(1.0)): # A function given as a module: its parameters are set by name too
+        sim.interventions.scaling.seen = scale
+    sim = ss.Sim(make_sir(), interventions=scaling, solver='ode', stop=5, verbose=0).init()
+    assert sim.restart(pars=dict(scale=0.5)).run().interventions.scaling.seen == 0.5
+    treated = lambda cure, **kw: ss.Sim(make_sir(), interventions=ss.treat(ss.Treatment(cure=cure), when=[5]), solver='ode', stop=40, verbose=0, **kw).init()
+    sim = treated(ss.par(0.9)) # One read only when the sim is built, such as a treatment's cure, is set by building it again
+    I = lambda sim: sim.run().results.sir.I.values.sum()
+    assert list(sim.built_pars) == ['cure'] and np.isclose(I(sim.restart(pars=dict(cure=0.1))), I(treated(0.1))) and not np.isclose(I(treated(0.1)), I(treated(0.9)))
+    return
+
+
 def test_change():
     sc.heading('Testing changes at given times: ss.modify() of a time series, of each form of parameter, and by date')
     def make(**kwargs):

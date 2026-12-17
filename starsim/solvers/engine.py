@@ -1934,8 +1934,8 @@ class Engine(Effects):
                     vals = grid[index] # For each group
                     size = self.total_pop*split
                     fracs[state.name] = np.divide(vals, size, out=np.zeros(sim.groups.n_groups), where=size>0) if is_n else vals
-                    lost = (vals > 0) & (size <= 0) # Given where the split puts nobody
-                    if np.any(lost):
+                    lost = (vals > 0) & (size <= 0) if self.checking else None # Given where the split puts nobody (checked when the defaults were run, not when traced)
+                    if lost is not None and np.any(lost):
                         strats = sim.groups.strats
                         cells = sorted({'(' + ', '.join(f'{strats[d].name}={strats[d].labels[ix[g]]}' for d,ix in zip(ds, index) if ix[g] < strats[d].n) + ')' for g in np.flatnonzero(lost)})
                         msg = f'init= of "{state.name}" in "{self.mod.name}" is given at {sc.strjoin(cells[:3])}{" and more" if len(cells) > 3 else ""}, where the split puts nobody'
@@ -2072,6 +2072,8 @@ class Engine(Effects):
         Returns:
             The fractions, with any rounding above 1 taken off
         """
+        if not self.checking: # Traced (see xp): checked when the defaults were run
+            return vals
         name, mod = state.name, self.mod.name
         vals = np.asarray(vals, dtype=float)[()]
         if np.any(vals > 1 + 1e-12):

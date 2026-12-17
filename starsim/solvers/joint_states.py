@@ -641,9 +641,17 @@ class JointStates:
         for key in keys:
             if key in ss.internals.gradients.table_fields: # Tables, with a row for each step (or one for all of them)
                 vals = [xp.broadcast_to(X[key], X[key].shape[:2] + (engine.n_groups,)) for X,engine in zip(Xs, self.engines)] # By group, if kept once for all of them (see ss.internals.gradients.capture())
-                T = max(len(v) for v in vals)
-                parts = [v[:, I[:, None], C] for v,(I,C) in zip(vals, self.pieces[dict(fixed='flows', mult='flows').get(key, key)])]
-                out[key] = cat([xp.broadcast_to(part, (T,) + part.shape[1:]) for part in parts], axis=1)
+                pieces = self.pieces[dict(fixed='flows', mult='flows').get(key, key)]
+                def join(vals):
+                    T = max(len(v) for v in vals)
+                    parts = [v[:, I[:, None], C] for v,(I,C) in zip(vals, pieces)]
+                    return cat([xp.broadcast_to(part, (T,) + part.shape[1:]) for part in parts], axis=1)
+                sizes = [len(getattr(engine.program, key)) for engine in self.engines]
+                if any(n and v.shape[1] == 3*n for v,n in zip(vals, sizes)): # Values that vary smoothly within a step (see ss.solvers.compartmental.parabola()): each part joined on its own, held over the step where an engine's do not vary
+                    parts = [xp.split(v, 3, axis=1) if n and v.shape[1] == 3*n else [v, xp.zeros_like(v), xp.zeros_like(v)] for v,n in zip(vals, sizes)]
+                    out[key] = cat([join(list(part)) for part in zip(*parts)], axis=1)
+                else:
+                    out[key] = join(vals)
             elif key in ['inflow', 'tgt_w', 'crd_w']:
                 out[key] = cat([X[key][I[:, None], C] for X,(I,C) in zip(Xs, self.pieces[dict(inflow='flows', tgt_w='tgt', crd_w='crd')[key]])])
             elif key == 'maps':
@@ -745,12 +753,15 @@ class JointStates:
         progs = [e.program for e in self.engines]
         p = self.build(progs)
         row = 0 if any(r >= 0 for tables,r in steps) else -1
-        Xs = [dict(fixed=q.fixed[None], mult=q.mult[None], consts=q.consts[None], rel_trans=q.rel_trans[None], contacts=q.contacts, mov_rate=q.mov_rate) for q in progs]
+        fields = ss.internals.gradients.table_fields
+        Xs = [dict(zip(fields, tables) if len(tables[0]) else [(key, getattr(q, key)[None]) for key in fields], contacts=q.contacts, mov_rate=q.mov_rate) for q,(tables,r) in zip(progs, steps)] # Its tables, if it has values that vary within the step (see ss.solvers.Compartmental.step_tables())
         J = self.numbers(Xs)
         p.contacts[:] = J['contacts']
         p.mov_rate[:] = J['mov_rate']
-        p.fixed[:], p.mult[:], p.consts[:], p.rel_trans[:] = [J[key][0] for key in ss.internals.gradients.table_fields]
-        return no_tables, row
+        tables = [np.ascontiguousarray(J[key]) for key in fields]
+        for key,table in zip(fields, tables):
+            getattr(p, key)[:] = table[0, :len(getattr(p, key))]
+        return (tuple(tables), 0) if any(len(t[0]) > len(getattr(p, key)) for key,t in zip(fields, tables)) else (no_tables, row)
 
     def flows_of(self, flows):
         """ Each engine's flows over a step, by its groups, from the program's """
@@ -791,7 +802,7 @@ class JointStates:
             by_group = (self.engine_stocks(k, stocks_g), self.engine_flows(k, flows_g), states, range(engine.n_trans + len(engine.movers)), group_ti) if grouped else None
             e_stocks, e_flows = self.engine_stocks(k, stocks, by_group=False), self.engine_flows(k, flows, by_group=False)
             if start is not None: # What came before, as given
-                e_stocks[:, :ti, :, 0], e_flows[:, :ti, :, 0] = start['stocks'][engine.mod.name], start['flows'][engine.mod.name]
+                e_stocks[:, :ti, :, 0], e_flows[:, :ti, :, 0] = ss.solvers.compartmental.kept_history(start, engine)
             out = engine.collect(e_stocks, e_flows, grouped=by_group, seeds=seeds)
             out.deliveries = sc.obj()
             outs.append((engine.mod.name, out))

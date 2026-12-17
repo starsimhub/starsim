@@ -322,6 +322,8 @@ Every kind of value that a fit can take as a parameter, and how it is named in `
 | A likelihood's own parameter | `ss.nbinom(n=ss.par(5, bounds=[1, 100], name='dispersion'))` | `dispersion` (fitted only by a fit that uses the likelihood) |
 | A sim parameter | `ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000]))`, fitted with a new sim for each value | `n_agents` |
 
+A parameter in any other place in a declared model or one of Starsim's deliveries, products, or modifiers, such as a screen's sensitivity (`ss.Diagnostic(sensitivity=ss.par(0.9, bounds=[0.5, 1]))`) or a vaccine's waning, is read only when the sim is built. It is named by its place (`sensitivity`, or `sensitivity_screen` if that name is taken; an item of a list or expression by its position, e.g. `doses_0`), unless it has a `name=`, and listed in `sim.built_pars`. It is set by name and fitted like any other, but each new value builds the sim again, as for a sim parameter, so a fit of it is slower.
+
 ### Likelihoods and priors
 
 The likelihoods that `likelihood=` (or `ss.outcome(..., likelihood=)`) takes, and the data each suits. "In JAX" means the log-likelihood can be taken in JAX, as gradient-based fits and NUTS need:

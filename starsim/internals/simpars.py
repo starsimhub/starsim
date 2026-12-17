@@ -53,6 +53,7 @@ def sort_inputs(models, kwargs, pars, given, names):
     """
     ss.internals.v3_deprecations.check('Sim', '__init__', kwargs) # E.g. modules=, which Starsim v3 took
     kwargs = dict(kwargs)
+    models = [m for arg in models for m in (module_list(arg) if isinstance(arg, dict) and arg and all(isinstance(v, ss.Module) for v in arg.values()) else [arg])] # A dict of modules (e.g. ssl.Dengue(), its serotypes) is those modules, not sim parameters
     models, pars = take_modules(models, pars)
     kwargs = settings_in_models(models, kwargs, given)
     models = [arg for arg in models if not isinstance(arg, dict)] + module_list(given['modules']) + module_list(kwargs.pop('modules', None)) # modules= (by keyword, or in pars= or a dict of sim parameters) is the same as giving them as arguments

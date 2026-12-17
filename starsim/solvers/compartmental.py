@@ -104,14 +104,74 @@ def run_many_parts(owner, rngs, ys, args, n_cols, outputs, state_of, rows, grp_s
     return
 
 
+def start_layout(owner):
+    """
+    How the compartments of an engine or joint states (`owner`) are laid out, for a start kept from its runs (see `given_start()`): the name and labels of
+    each dimension, the levels of each group in each, the key of each compartment (None for joint states), and by disease its states and the column of each flow
+    """
+    joint = isinstance(owner, ss.solvers.joint_states.JointStates)
+    g, engines = owner.sim.groups, owner.engines if joint else [owner]
+    mods = [e.mod.name for e in engines]
+    return sc.obj(dims=[(st.name, list(st.labels)) for st in g.strats], levels=np.asarray(g.group_levels).reshape(g.n_groups, -1),
+                  comps=None if joint else [(c.state.name, str(c.track), c.stage) for c in owner.comps],
+                  states={m:list(e.graph.states) for m,e in zip(mods, engines)}, flows={m:e.tr_index | e.transfer_index for m,e in zip(mods, engines)})
+
+
+def relaid(y, old, owner, y0):
+    """
+    The compartments of a start kept from a sim laid out as `old` (see `start_layout()`), for the runs of `owner`, whose sim may add a dimension (e.g. a
+    vaccine held by no one yet, or a new stratification) or a state (e.g. a new step of a cascade of care): those in each group are shared among the groups
+    it becomes as the run would start (`y0`), and a new state starts empty; None if it can't be (a state, dimension, or level taken away, or joint states laid out otherwise)
+    """
+    new = start_layout(owner)
+    if old.comps != new.comps:
+        if old.comps is None or new.comps is None or not set(old.comps) <= set(new.comps):
+            return None
+        rows = [old.comps.index(key) if key in old.comps else None for key in new.comps]
+        y = np.stack([y[..., r, :] if r is not None else np.zeros(y.shape[:-2] + y.shape[-1:]) for r in rows], axis=-2)
+    if [d for d,_ in old.dims] == [d for d,_ in new.dims]:
+        return y
+    names = [name for name,_ in new.dims]
+    if any(name not in names or labels != new.dims[names.index(name)][1] for name,labels in old.dims):
+        return None
+    pos = [names.index(name) for name,_ in old.dims]
+    k = np.array([{tuple(row):i for i,row in enumerate(old.levels)}[tuple(row[pos])] for row in new.levels]) # The old group of each new one
+    pop = np.asarray(y0, dtype=float).sum(axis=0)
+    total = np.bincount(k, pop, minlength=len(old.levels))
+    share = np.where(total[k] > 0, pop/np.where(total[k] > 0, total[k], 1), 0.0)
+    return y[..., k]*share
+
+
+def kept_history(start, engine):
+    """ The totals of each state and flow before the start (see `given_start()`), by the engine's states and flows: none for those the start's sim did not have """
+    name = engine.mod.name
+    stocks, flows = start['stocks'][name], start['flows'][name]
+    old = start.get('layout')
+    if old is None:
+        return stocks, flows
+    states = list(engine.graph.states)
+    s = np.zeros(stocks.shape[:-1] + (len(states),))
+    for i,state in enumerate(states):
+        if state in old.states[name]:
+            s[..., i] = stocks[..., old.states[name].index(state)]
+    f = np.zeros(flows.shape[:-1] + (engine.n_trans + len(engine.movers),))
+    for key,i in (engine.tr_index | engine.transfer_index).items():
+        if key in old.flows[name]:
+            f[..., i] = flows[..., old.flows[name][key]]
+    return s, f
+
+
 def given_start(owner, start, ys, npts):
     """ The compartments of each run at the time point to take the runs from, and that time point, checked against the engine or joint states (`owner`) that takes them: see `ss.solvers.Compartmental.run_many()` """
     ti = int(start['ti'])
-    y = np.broadcast_to(np.asarray(start['y'], dtype=float), ys.shape).copy() if np.shape(start['y'])[-2:] == ys.shape[1:] else None
+    y = start['y']
+    if np.shape(y)[-2:] != ys.shape[1:] and start.get('layout') is not None: # Kept from a sim laid out otherwise, e.g. a fit projected with a vaccine
+        y = relaid(np.asarray(y, dtype=float), start['layout'], owner, ys[0])
+    y = np.broadcast_to(np.asarray(y, dtype=float), ys.shape).copy() if y is not None and np.shape(y)[-2:] == ys.shape[1:] else None
     if y is None or not 0 <= ti <= npts:
         what = f'compartments laid out as {np.shape(start["y"])[-2:]}, not as {ys.shape[1:]}' if y is None else f'time point {ti}, but the runs have {npts}'
         errormsg = f'The runs of {sc.strjoin(owner.names) if hasattr(owner, "names") else owner.mod.name} cannot be taken from the start given, since it has {what}; was it from a sim with another structure?'
-        raise ValueError(errormsg)
+        raise ss.CapabilityError(errormsg)
     return y, ti # A copy, since a broadcast is read-only, and Numba's kernels refuse to write to it (Rust's don't check)
 
 
@@ -140,6 +200,17 @@ def timed(leaf):
     if not isinstance(leaf, ss.par) or isinstance(raw, ss.internals.parameters.by_func):
         return False
     return isinstance(raw, ss.internals.parameters.TimeValue) or (isinstance(raw, ss.by) and raw.varies)
+
+
+def parabola(mid, start, end, xp=np):
+    """
+    The coefficients a and b of the parabola mid + a*s + b*s² through a value (or array of them) at the middle, start (s = -1), and end (s = 1)
+    of a step, as the ODE takes a value that varies smoothly within a step (see `ss.solvers.numba.compartmental.staged()`); exactly 0 for
+    a value held over the step (a step function, even an infinite rate)
+    """
+    a = xp.where(end == start, 0.0, (end - start)/2)
+    b = xp.where((end == mid) & (start == mid), 0.0, (end - 2*mid + start)/2)
+    return a, b
 
 
 def counts_graph(graph):
@@ -3087,20 +3158,20 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         leaves = [leaf for tr in self.graph.transitions.values() for p in sc.tolist(tr.p) + [tr.p_die, tr.p_stay] if p is not None for leaf in p.leaves if timed(leaf)] # With the chances of ss.dead and ss.stay, kept apart from p
         return list({id(leaf):leaf for leaf in leaves}.values())
 
-    def time_series(self, pars=None):
-        """ Each value that varies in time (or each of `pars`) at every step of the run, as steps by groups (one group, if it is the same for all), worked out once for as long as it is the same (see `tables()`) """
+    def time_series(self, pars=None, at=0.5):
+        """ Each value that varies in time (or each of `pars`) at every step of the run (at its middle, or with `at`, its start (0) or end (1): see `table_years()`), as steps by groups (one group, if it is the same for all), worked out once for as long as it is the same (see `tables()`) """
         series = dict()
         for par in (self.time_pars if pars is None else pars):
             raw = par.raw
             if not self.checking: # Traced (see xp): not kept
-                vals = raw.series(self.table_years(raw), self.sim, self.convert)
+                vals = raw.series(self.table_years(raw, at), self.sim, self.convert)
                 series[id(par)] = self.xp.asarray(vals, dtype=float).reshape(len(vals), -1)
                 continue
-            kept = self.series.get(id(par))
+            kept = self.series.get((id(par), at))
             inner = tuple(p.raw for p in (raw.pars if isinstance(raw, ss.internals.parameters.TimeValue) else [])) # The values of any parameters inside it, which can change between runs
             if kept is None or kept[0] is not raw or kept[2] != inner:
-                vals = raw.series(self.table_years(raw), self.sim, self.convert) # Every year at once (its values converted, then interpolated as numbers, as held_value() takes them; for an ss.by, years by groups)
-                kept = self.series[id(par)] = (raw, np.array(vals, dtype=float).reshape(len(vals), -1), inner)
+                vals = raw.series(self.table_years(raw, at), self.sim, self.convert) # Every year at once (its values converted, then interpolated as numbers, as held_value() takes them; for an ss.by, years by groups)
+                kept = self.series[(id(par), at)] = (raw, np.array(vals, dtype=float).reshape(len(vals), -1), inner)
             series[id(par)] = kept[1]
         return series
 
@@ -3184,7 +3255,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
 
     @property
     def smooth(self):
-        """ Whether any parameter varies smoothly in time (not as a step function), so is taken at the middle of each step """
+        """ Whether any parameter varies smoothly in time (not as a step function), so is taken at the middle of each step (and by the ODE, within it: see `staged`) """
         if self._smooth is None:
             raws = [p.raw for p in self.graph.all_pars()]
             raws += [leaf.raw for raw in raws if isinstance(raw, ss.internals.expressions.Expr) for leaf in raw.leaves if isinstance(leaf, ss.par)] # In a parameter given as an expression
@@ -3195,12 +3266,17 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
     def euler(self):
         return isinstance(self.sim.solver, ss.solvers.ode) and self.sim.solver.integrator in ('euler', 'discrete') # Values at the start of the step
 
-    def at_middle(self):
-        """ Take values that vary smoothly in time at the middle of the step, which runs from time point `ti` to the next, as `tables()` does, so that a stepped run takes the same values as a whole one """
+    @property
+    def staged(self):
+        """ Whether values vary smoothly in time under the ODE by RK4, which takes them at the time of each stage, from their values at the start, middle, and end of each step (see `parabola()`) """
+        return self.smooth and isinstance(self.sim.solver, ss.solvers.ode) and not self.euler
+
+    def at_middle(self, at=0.5):
+        """ Take values that vary smoothly in time at the middle of the step, which runs from time point `ti` to the next (or with `at`, at its start or end), as `tables()` does, so that a stepped run takes the same values as a whole one """
         if self.smooth and not self.euler:
             years, ti = self.mod.t.yearvec, self.mod.t.ti
             end = years[ti+1] if ti + 1 < len(years) else years[-1] + (years[-1] - years[-2] if len(years) > 1 else 0) # As table_years() has it, to the last bit
-            self.year = (years[ti] + end)/2
+            self.year = {0:years[ti], 0.5:(years[ti] + end)/2, 1:end}[at]
             self.cache.clear()
         return
 
@@ -3244,9 +3320,17 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                 self.cache.clear()
                 self.step_rows = tuple(tables) if any(len(table) > 1 for table in tables) else no_tables
             return (no_tables, -1) if self.step_rows is no_tables else (self.step_rows, self.mod.t.ti)
+        ends = []
+        for at in ([0, 1] if self.staged else []): # The values at the start and end of the step too, for the ODE to take at each stage, as in a whole run (see tables())
+            self.at_middle(at)
+            self.refresh_program()
+            ends.append([np.array(getattr(self.program, name))[None] for name in ss.internals.gradients.table_fields])
         self.at_middle()
         self.refresh_program()
         self.year = None
+        if ends:
+            mids = [np.array(getattr(self.program, name))[None] for name in ss.internals.gradients.table_fields]
+            return tuple(np.concatenate([mid, *parabola(mid, *edge)], axis=1) for mid,*edge in zip(mids, *ends)), 0
         return no_tables, 0 if self.smooth else -1 # Not the same as in the last step
 
     def changes(self, y, flows, rates):
@@ -3738,6 +3822,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             self.cache.update(self.kept_tables[2])
             return list(self.kept_tables[1])
         series = self.time_series()
+        ends = [self.time_series(at=at) for at in (0, 1)] if self.staged else [] # At the start and end of each step too, for the ODE to take at each stage (see parabola())
         grouped = [] # Whether any value of each table differs by group (otherwise ss.internals.gradients.capture() keeps it once for all of them)
 
         def table(vals):
@@ -3747,15 +3832,40 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             vals = [val[start:stop] if np.ndim(val) == 2 and len(val) > 1 else val for val in vals] # The steps asked for
             shape = (stop - start if steps else 1, self.n_groups)
             xp = self.xp
+            if xp is np: # Filled in place, as the kernels read it (steps by values by groups)
+                out = np.empty((shape[0], len(vals), shape[1]))
+                for i,val in enumerate(vals):
+                    out[:, i, :] = val
+                return out
             return xp.array([xp.broadcast_to(val, shape) for val in vals], dtype=float).reshape(len(vals), *shape).swapaxes(0, 1)
 
-        def all_tables():
-            """ Every table, with the values that vary in time as series over the steps, and the modifiers as they are on the current step """
+        def values_at(series):
+            """ The values of each table, with the values that vary in time as series over the steps """
             self.cache.clear()
             if series:
                 self.cache.update(series)
                 self.cache['series'] = True # So the tape, which is for one step, is not used (see tape_values())
-            return [table(vals) for vals in self.step_values()]
+            return self.step_values()
+
+        def all_tables():
+            """
+            Every table, with the values that vary in time as series over the steps, and the modifiers as they are on the current step; with `ends`,
+            each table with a row for each step has the parabolas of its values within each step after them (whatever they are, so that it has
+            the same shape when traced: see parabola())
+            """
+            n = len(next(iter(series.values()))) if ends and series else 0
+            if n > 1: # Worked out once for the middle, start, and end of every step together, as one series three times as long, then split
+                xp = self.xp
+                stacked = values_at({key:xp.concatenate([series[key], ends[0][key], ends[1][key]]) for key in series})
+                third = lambda val, i: val[i*n:(i+1)*n] if getattr(val, 'ndim', 0) == 2 and len(val) == 3*n else val
+                tables, *edges = [[[third(val, i) for val in vals] for vals in stacked] for i in range(3)]
+            else:
+                tables, edges = values_at(series), [values_at(e) for e in ends]
+            for k,(mid, *edge) in enumerate(zip(tables, *edges)):
+                if ends and any(np.ndim(val) == 2 and len(val) > 1 for val in mid):
+                    a, b = zip(*[parabola(*vals, xp=self.xp) for vals in zip(mid, *edge)])
+                    tables[k] = [*mid, *a, *b]
+            return [table(vals) for vals in tables]
 
         changing = self.changing_steps(start, stop) if mods else None
         if not mods:
@@ -3771,15 +3881,17 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         else: # Modifiers that could change at any step: work out every part of the program at each step (and stage), with them applied
             if ss.options.require_compiled:
                 raise ss.CapabilityError(f'ss.options.require_compiled is True, but the modifiers of "{mod.name}" are worked out in Python at each step before the run, since they change on steps that cannot be told in advance')
-            rows = []
+            rows = {at:[] for at in ([0.5, 0, 1] if ends else [0.5])} # At the middle of each step, and its start and end for the ODE to take at each stage (see parabola())
             for ti in range(start, stop):
                 sim.t.ti = mod.t.ti = min(ti, npts - 1) # The step from ti, which is step ti (see ss.internals.loop.Loop)
-                self.at_middle()
-                self.cache.clear()
-                rows.append(self.step_values())
+                for at,vals in rows.items():
+                    self.at_middle(at)
+                    self.cache.clear()
+                    vals.append(self.step_values())
             shape = (self.n_groups,)
             xp = self.xp
-            tables = [xp.array([[xp.broadcast_to(val, shape) for val in row[k]] for row in rows], dtype=float).reshape(len(rows), len(rows[0][k]), self.n_groups) for k in range(4)]
+            tables = [[xp.array([[xp.broadcast_to(val, shape) for val in row[k]] for row in rs], dtype=float).reshape(len(rs), len(rs[0][k]), self.n_groups) for k in range(4)] for rs in rows.values()]
+            tables = [xp.concatenate([mid, *parabola(mid, *edge, xp=xp)], axis=1) for mid,*edge in zip(*tables)] if ends else tables[0]
             grouped = [True]*4
         sim.t.ti = mod.t.ti = 0
         self.year = None
@@ -3791,7 +3903,13 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         if self.branch_vals is not None and self.branch_vals.shape[1]: # Branch fractions that vary in time, as rows of consts (see init_branches())
             xp = self.xp
             consts = tables[2] if len(tables[2]) > 1 else xp.repeat(tables[2], stop - start, axis=0)
-            tables[2] = xp.concatenate([consts, self.branch_vals[start:stop]], axis=1)
+            vals = self.branch_vals[start:stop]
+            if len(self.prog_pars) and consts.shape[1] == 3*len(self.prog_pars): # Staged (see parabola()), the branch fractions held over each step
+                consts = xp.split(consts, 3, axis=1)
+                vals = [vals, xp.zeros_like(vals), xp.zeros_like(vals)]
+                tables[2] = xp.concatenate([part for pair in zip(consts, vals) for part in pair], axis=1)
+            else:
+                tables[2] = xp.concatenate([consts, vals], axis=1)
         if self.checking:
             tables = [np.ascontiguousarray(table) for table in tables]
         if values is not None:
@@ -3867,12 +3985,12 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         sim.t.ti = 0
         return steps
 
-    def table_years(self, raw):
-        """ The year of each row of the tables, one a step, for a value that varies in time: the middle of the step, or its start for a step function, which is held from there, and for Euler's method, which reads everything there """
+    def table_years(self, raw, at=0.5):
+        """ The year of each row of the tables, one a step, for a value that varies in time: the middle of the step (or with `at`, its start (0) or end (1)), or its start for a step function, which is held from there, and for Euler's method, which reads everything there """
         t = self.mod.t
         years = np.array(t.yearvec, dtype=float)
         ends = np.append(years[1:], years[-1] + (years[-1] - years[-2] if len(years) > 1 else 0))
-        return years if is_step_function(raw) or self.euler else (years + ends)/2
+        return years if is_step_function(raw) or self.euler else {0:years, 0.5:(years + ends)/2, 1:ends}[at]
 
     def run_args(self, tables=True):
         """ What the kernels need for a whole run, apart from the seed (and the tables, unless `tables=False`) """
@@ -3938,7 +4056,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             sel[k, self.cohort.comps] = cov[k, self.cohort.comps] = 1.0
             to[k], rest[k], miss[k] = self.cohort.to, np.arange(ng), self.cohort.to
         for k,(due_k, sel_k, cov_k, to_k, rest_k, take_k, miss_k, land_k, cap_k, credit_k) in [*enumerate(skips), *enumerate(rows, S + A)]:
-            due[k], to[k], rest[k], take[k], miss[k], land[k], cap[k], credit[k] = due_k, to_k, rest_k, take_k, miss_k, land_k, cap_k, credit_k
+            due[k], to[k], rest[k], miss[k], land[k], cap[k], credit[k] = due_k, to_k, rest_k, miss_k, land_k, cap_k, credit_k
+            take = self.put(take, k, take_k) # A JAX value while the model is traced, for an all-or-nothing product's efficacy as a parameter
             for s,name in enumerate(self.selector.states):
                 for comp in self.state_comps[name]:
                     sel[k, comp] = sel_k[s]
@@ -4235,7 +4354,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         run_many_parts(self, rngs, ys, args, ng, (stocks, flows, stocks_g, flows_g, tally, tally_g), state_of, rows, grp_state, grp_flow, start=ti)
         flows, flows_g = self.count_deaths(flows), self.count_deaths(flows_g, kept_f) # As a single run counts them
         if start is not None:
-            stocks[:, :ti, :, 0], flows[:, :ti, :, 0] = start['stocks'][self.mod.name], start['flows'][self.mod.name]
+            stocks[:, :ti, :, 0], flows[:, :ti, :, 0] = kept_history(start, self)
         out = self.collect(stocks, flows, grouped=None if rows is None else (stocks_g, flows_g, kept_s, kept_f, group_ti), seeds=seeds)
         out.deliveries = sc.obj({mod.name:mod.in_compartments.many_shifts(tally[:, :, self.shift_of[k]], None if rows is None else tally_g[:, :, self.shift_of[k]], group_ti) for k,mod in enumerate(self.deliveries)})
         return out

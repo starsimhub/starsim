@@ -1752,7 +1752,7 @@ class Delivery(Event):
         reached = self._uids(chosen)
         if product.take is not None: # All or nothing: a fraction of those reached are protected, and the rest are not (they have still received it)
             chosen = chosen.copy()
-            chosen[reached[self.rng_eff.rvs(reached) >= product.take]] = False
+            chosen[reached[self.rng_eff.rvs(reached) >= product.p_take]] = False
         if product.holds:
             product.ti_delivered[self._uids(chosen)] = self.sim.ti
             chosen = self._hold(chosen)

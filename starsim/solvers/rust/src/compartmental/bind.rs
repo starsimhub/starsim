@@ -302,7 +302,7 @@ fn py_one_step<'py>(py: Python<'py>, rng: &Bound<'py, PyAny>, y: &Bound<'py, PyA
         super::set_movers(&prog);
         super::set_targets(&prog);
     }
-    step(g, yv, a2(latch, &mut k, true)?, &prog, &w, dt, n_sub, solver, view2(&flows), row >= 0);
+    step(g, yv, a2(latch, &mut k, true)?, &prog, &w, dt, n_sub, solver, view2(&flows), row >= 0, &t, row);
     Ok((yo.into_any(), flows.into_any()))
 }
 
@@ -332,7 +332,7 @@ fn py_deriv<'py>(py: Python<'py>, rng: &Bound<'py, PyAny>, ys: &Bound<'py, PyAny
     for i in 0..nk {
         y.copy_from(yv.plane(i));
         l.copy_from(lv);
-        step(g, y, l, &prog, &w, 0.0, 1, EULER, view2(&flows), row >= 0);
+        step(g, y, l, &prog, &w, 0.0, 1, EULER, view2(&flows), row >= 0, &t, row);
         ov.plane(i).copy_from(w.dy.plane(0));
     }
     Ok(out.into_any())

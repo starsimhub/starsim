@@ -526,8 +526,13 @@ class Run(sc.prettyobj):
             """ A table's value at step ti """
             return table[0] if table.shape[0] == 1 else table[ti]
 
-        def vals(ti):
-            return [rows[name] if name in rows else at(X[name], ti) for name in table_fields] + [X]
+        sizes = [len(getattr(self.p, name)) for name in table_fields]
+        staged = rk4 and any(n and X[name].shape[1] == 3*n for name,n in zip(table_fields, sizes)) # Values that vary smoothly within a step, taken at the time of each stage (see ss.solvers.numba.compartmental.staged())
+
+        def vals(ti, s=-1.0):
+            """ The values of the step, at s within it, from -1 at its start to 1 at its end (for those that vary within it: see ss.solvers.numba.compartmental.at_stage()) """
+            out = [rows[name] if name in rows else at(X[name], ti) for name in table_fields]
+            return [v[:n] + s*(v[n:2*n] + s*v[2*n:]) if n and v.shape[0] == 3*n else v for v,n in zip(out, sizes)] + [X]
 
         def step(y, ti, step_rows=None, held=None):
             nonlocal rows, latch
@@ -547,6 +552,10 @@ class Run(sc.prettyobj):
                 Xs = dict(now, inflow=X['inflow'].at[self.cv_flow].set(due/dt*frac))
             else:
                 Xs = now
+            def numbers(at):
+                """ The numbers of the run at time `at` within the step, with the rates of the movers then """
+                return dict(Xs, mov_rate=self.moving(X, vals(ti, 2*at/dt - 1)[2])['mov_rate']) if staged else Xs
+
             if count is not None:
                 n = count
             elif self.n_sub:
@@ -575,16 +584,17 @@ class Run(sc.prettyobj):
                     n = jnp.minimum(n, n_max)
             h = dt/n
 
-            def derivs(ys, h=h):
-                return self.derivs(ys, self.rates(ys, vals(ti), latch), Xs, h)
+            def derivs(ys, h=h, at=0.0):
+                """ The rates of change at ys, at time `at` within the step """
+                return self.derivs(ys, self.rates(ys, vals(ti, 2*at/dt - 1), latch), numbers(at), h)
 
-            def substep(y, flows):
-                """ One substep: the compartments and flows after it, and the rates of change at its first and last stages """
-                dy1, df1 = derivs(y)
+            def substep(y, flows, k=0):
+                """ Substep k: the compartments and flows after it, and the rates of change at its first and last stages """
+                dy1, df1 = derivs(y, at=k*h)
                 if rk4:
-                    dy2, df2 = derivs(y + h/2*dy1)
-                    dy3, df3 = derivs(y + h/2*dy2)
-                    dy4, df4 = derivs(y + h*dy3)
+                    dy2, df2 = derivs(y + h/2*dy1, at=(k + 0.5)*h)
+                    dy3, df3 = derivs(y + h/2*dy2, at=(k + 0.5)*h)
+                    dy4, df4 = derivs(y + h*dy3, at=(k + 1)*h)
                     new_y = y + h/6*(dy1 + 2*dy2 + 2*dy3 + dy4)
                     new_f = flows + h/6*(df1 + 2*df2 + 2*df3 + df4)
                 else:
@@ -595,7 +605,7 @@ class Run(sc.prettyobj):
 
             def sub(s, carry):
                 y, flows = carry
-                new_y, new_f, _, _ = substep(y, flows)
+                new_y, new_f, _, _ = substep(y, flows, s)
                 active = s < n
                 return jnp.where(active, new_y, y), jnp.where(active, new_f, flows)
 
@@ -604,7 +614,7 @@ class Run(sc.prettyobj):
                 if count is not None:
                     def even(s, carry):
                         y, flows, last, error = carry
-                        y, flows, dy1, dy4 = substep(y, flows)
+                        y, flows, dy1, dy4 = substep(y, flows, s)
                         return y, flows, dy4, jnp.where(s > 0, jnp.maximum(error, jnp.abs(h/6*(last - dy1))), error) # The change at the end of a substep is that at the start of the next, so how far the last stage was from it is its error (by the third-order method that uses it instead)
                     y_end, flows, _, error = lax.fori_loop(0, count, even, (y, flows, jnp.zeros_like(y), jnp.zeros_like(y)))
                     return y_end, flows, jnp.maximum(error, -y_end) # And a compartment below zero, as one that is unstable ends up
@@ -638,7 +648,7 @@ class Run(sc.prettyobj):
                     dys, dfs = [dy0], [df0]
                     for stage in range(1, 7):
                         ys = y + h*sum(A[stage, j]*dys[j] for j in range(stage))
-                        dy, df = derivs(ys, h)
+                        dy, df = derivs(ys, h, t + K.DP_C[stage]*h)
                         dys.append(dy)
                         dfs.append(df)
                     err = jnp.abs(h*sum(E[j]*dys[j] for j in range(7)))/(least + K.TOL*jnp.maximum(jnp.abs(y), jnp.abs(ys)))

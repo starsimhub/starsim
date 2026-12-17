@@ -28,6 +28,8 @@ def clone(x):
         return copy.deepcopy(x)
     if isinstance(x, nb.typed.List):
         return nb.typed.List([clone(v) for v in x])
+    if isinstance(x, list): # E.g. the generators of the runs, as a plain list (see ss.solvers.compartmental.kernel_list())
+        return [clone(v) for v in x]
     if isinstance(x, tuple):
         items = [clone(v) for v in x]
         return type(x)(*items) if hasattr(x, '_fields') else tuple(items)
