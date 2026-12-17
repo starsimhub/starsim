@@ -32,7 +32,11 @@ class Branching:
         ng = groups.n_groups
         if len(sim.declared) > 1 or len(sim.networks) or self.strain is not None:
             what = 'several declared modules' if len(sim.declared) > 1 else 'a network' if len(sim.networks) else 'strains'
-            raise ss.CapabilityError(f'"{self.mod.name}" runs as a branching process of agents, which cannot yet have {what}; run with a compartmental solver (e.g. solver="gillespie"), or without it')
+            how = 'run without branching=True, in a population much larger than the outbreak' if what == 'a network' else 'run with a compartmental solver, e.g. solver="gillespie"'
+            raise ss.CapabilityError(f'"{self.mod.name}" runs as a branching process of agents, which cannot yet have {what}; {how}')
+        for tr in self.graph.transmissions:
+            if getattr(tr, 'min_stay', None) is not None:
+                raise ss.CapabilityError(f'"{self.mod.name}.{tr.name}" has a minimum stay (min_stay=), which the uninfected of a branching process of agents, who are counts by group, cannot have; run without branching=True')
         self.uninfected = set(self.graph.uninfected)
         self.branch_rng = self.make_rng(stream=3) # For the draws that are not per agent: the new cases of each group, and their infectors
         self.infector = np.zeros(0, dtype=ss.dtypes.int) # Who infected each agent, by UID (-1 for a seed, or for an infection from no one), and the generation of each
@@ -160,7 +164,17 @@ class Branching:
         groups = sim.groups
         ng = groups.n_groups
         if not self.same_in_group(tr):
-            raise ss.CapabilityError(f'"{mod.name}.{tr.name}" has a rate that differs between the people of a group, which a branching process of agents cannot give the uninfected, who are counts by group; stratify by what it depends on, or run with a compartmental solver')
+            products = [m.name for m in self.sim.modifiers.get((mod.name, 'rel_sus', None)) or [] if isinstance(m, ss.products.Effect)]
+            if products and np.ndim(self.mult_raw('rel_sus')): # The uninfected are not agents, so a product delivered to agents cannot reach them
+                why = f'the product {sc.strjoin(f"\"{p}\"" for p in products)} changes rel_sus'
+                fix = 'for a vaccine, declare a state for the vaccinated, e.g. vaccination = S >> V @ rate, and breakthrough = V >> I @ 0.1*beta*I'
+            elif np.ndim(self.mult_raw('transition', tr.name)) or np.ndim(self.mult_raw('rel_sus')):
+                why = 'a modifier of it, or of rel_sus, differs between people'
+                fix = 'put the difference in the rate by level instead (e.g. stratify by age, and multiply the rate by ss.by(age=[1, 2]))'
+            else:
+                why = 'it reads something of each person, such as ss.person.age, or a function of the agents'
+                fix = 'give it by level instead (e.g. stratify by age, and use ss.by(age=[1, 2]) rather than ss.person.age)'
+            raise ss.CapabilityError(f'"{mod.name}.{tr.name}" has a rate that differs between the people of a group ({why}), but the uninfected of a branching process are counts by group; {fix}')
         mixing = sim.contact_rates
         n = self.held_n()
         if mixing.space is None:
@@ -216,7 +230,7 @@ class Branching:
             for tr in self.held_trs:
                 mult = self.mult_raw('transition', tr.name)*(1.0 if self.adjust[tr.name] is None else self.adjust[tr.name])
                 if np.ndim(mult) and np.shape(mult)[-1] != ng:
-                    raise ss.CapabilityError(f'a modifier of "{self.mod.name}.{tr.name}" has a condition on people, which the uninfected of a branching process, who are counts by group, cannot take; give it no who=, or run with a compartmental solver')
+                    raise ss.CapabilityError(f'a modifier of "{self.mod.name}.{tr.name}" differs between people (who=, or an amount by level), but the uninfected of a branching process are counts by group; put it in the rate instead, e.g. stratify by age, and multiply the rate by ss.by(age=[1, 0])')
                 if tr._inflow:
                     inflow = np.broadcast_to(np.asarray(self.eval(tr.rate), dtype=float)*mult*self.inflow_split(tr), ng)*dt
                     if getattr(tr, 'per_capita', False):

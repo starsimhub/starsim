@@ -151,6 +151,29 @@ best = sim.optimize(ss.fitting.maximize('all_vs', at=2030), start=2020)
 least = sim.optimize(ss.fitting.maximize('all_vs', at=2030), start=2020, target=1.1*best.value) # The least money that reaches 10% more
 ```
 
+## Limits and your own code
+
+`sim.optimize()` divides money between programs, with SciPy's SLSQP. Other questions are a function that runs the model at a choice and returns the result, with whatever search suits them: a loop over a few choices, SciPy's optimizers, or Optuna. Here, when to start a measure that halves transmission for 60 days:
+
+```{python}
+S, I, R = ss.states('S I R')
+flu = ss.Disease(S >> I @ ss.perday(0.2)*I, I >> R @ ss.days(10), init_prev=0.001, name='flu')
+base = ss.Sim(flu, total_pop=10_000, start='2025-01-01', stop='2026-01-01', verbose=0)
+
+def infected(day):
+    """ Everyone ever infected, with transmission halved for 60 days from this day of the year """
+    start = ss.date('2025-01-01') + ss.days(day)
+    measure = ss.modify(flu.pars.beta, multiply=0.5, when=ss.schedule(start=start, stop=start + ss.days(60)))
+    return base.new(connectors=measure).run().results.flu.R[-1]
+
+best = min(range(0, 180, 10), key=infected) # A search over the day it starts
+print('Best day to start:', best, '- infected:', round(infected(best)), 'rather than', round(base.new().run().results.flu.R[-1]))
+```
+
+- **Several goals** (cases and costs, say) are one goal function that weighs them, or a curve of one against the other from runs at several totals.
+- **A choice between programs,** rather than a division of money, is a loop over the choices.
+- **A global search** over spending is the same: a function of the amounts that sets them with `sim.restart(pars=...)` (or `sim.new(pars=...)`), runs, and returns the goal.
+
 ## Further reading
 
 - [Optima HIV](https://optimamodel.com/hiv/): allocative efficiency studies of HIV programs, the approach `sim.optimize()` takes

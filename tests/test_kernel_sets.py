@@ -270,6 +270,8 @@ def test_agents():
     S, I, R = ss.states('S I R') # Agents by events (the pass is also called directly in test_twins())
     sirs = lambda: ss.Disease(infection=S >> I @ 0.05*I, recovery=I >> R @ 1, waning=R >> S @ (1/14), init_prev=0.01, name='sirs')
     same(lambda s: ss.Sim(sirs(), networks=[ss.RandomNet(n_contacts=10), ss.MixingPool(n_contacts=2)], n_agents=2000, solver=ss.solvers.abm(stepping='events'), unit='day', stop=30, rand_seed=s, **kw), compiled)
+    saturating = lambda sim: 0.3/(1 + 10*sim.diseases.sir.I.frac) # A rate that is a function of the sim reading a state, which is read before the people have values too (Rust's kernels panicked)
+    same(lambda s: ss.Sim(ss.Disease(infection=S >> I @ saturating*I, recovery=I >> R @ 0.1, init_prev=0.01, name='sir'), n_agents=2000, unit='day', stop=30, rand_seed=s, **kw), compiled)
     return
 
 

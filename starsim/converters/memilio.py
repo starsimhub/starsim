@@ -131,7 +131,7 @@ def load_memilio(source, verbose=None, **kwargs):
         if not drawn:
             src.add_par(name, val, doc=doc)
         elif len(dists) == 1 or all(dist == dists[0] for dist in dists): # One distribution: the prior
-            src.add_par(name, val, doc=doc, prior=prior(dists[0]))
+            src.add_par(name, val, doc=doc, prior=prior(dists[0], src, name))
         else: # A distribution for each group: the parameter is a draw of the standard distribution, shifted and scaled by group
             standard(src, name, val.values if isinstance(val, ss.by) else [val]*n, dists, doc)
         return name
@@ -202,21 +202,21 @@ def load_memilio(source, verbose=None, **kwargs):
     return sim
 
 
-def prior(dist):
-    """ A MEmilio parameter distribution as a prior """
+def prior(dist, src, name):
+    """ A MEmilio parameter distribution as a prior (None, with a skip, for one that is neither uniform nor normal) """
     if dist['type'] == 'uniform':
         return ss.uniform(dist['lower'], dist['upper'])
     elif dist['type'] == 'normal': # MEmilio's normal is cut at bounds that its Python bindings do not show
         return ss.normal(dist['mean'], dist['std'])
-    errormsg = f'The MEmilio distribution {dist["type"]} has no prior in Starsim'
-    raise NotImplementedError(errormsg)
+    src.skip(f'the prior of {name}', f'MEmilio\'s {dist["type"]} distribution is not translated; the value given is used, with no prior. Give it one by hand, e.g. ss.par(value, prior=ss.lognormal(mean, std))')
+    return None
 
 
 def standard(src, name, vals, dists, doc):
     """ A parameter drawn from a different distribution in each age group, as a draw of the standard uniform (or normal) for each group, shifted and scaled by group """
     types = {dist['type'] for dist in dists if dist}
     if len(types) > 1 or not types <= {'uniform', 'normal'}:
-        src.skip(f'the distributions of {name}', f'they are of different kinds in different age groups ({sc.strjoin(types)}), which is not translated; it is not drawn in the study')
+        src.skip(f'the distributions of {name}', f'they differ by age group ({sc.strjoin(types)}), so it is not drawn; to draw it, give each age group its own prior, e.g. ss.by(age=[ss.par(0.1, prior=ss.uniform(0.05, 0.2), name="{name}_0"), ss.par(0.2, prior=ss.normal(0.2, 0.02), name="{name}_1"), ...])')
         src.add_par(name, ss.by(vals, dims=['age']), doc=doc)
         return
     uniform = types == {'uniform'}
@@ -325,7 +325,7 @@ def sampled(src, c, n, t0):
     for i,dm in enumerate(damps):
         name = f'damping_{i}' if len(damps) > 1 else 'damping'
         dist = dm['value'].get('distribution')
-        src.add_par(name, dm['value']['value'], doc=f'MEmilio\'s damping of contacts from day {dm["time"]:g}' + (' (drawn in the study)' if dist else ''), prior=prior(dist) if dist else None)
+        src.add_par(name, dm['value']['value'], doc=f'MEmilio\'s damping of contacts from day {dm["time"]:g}' + (' (drawn in the study)' if dist else ''), prior=prior(dist, src, name) if dist else None)
         on = {dm['time'] - 1 - t0: 0.0, dm['time'] - t0: 1.0}
         if i + 1 < len(damps): # Until the next damping replaces it
             nxt = damps[i+1]['time'] - t0

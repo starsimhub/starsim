@@ -896,7 +896,7 @@ class Result(ss.internals.arrays.BaseArr):
         if summarize_by == 'auto':
             summarize_by = cls.kinds.get(kind)
         if summarize_by is not None and summarize_by not in cls.summarizers:
-            errormsg = f'Unrecognized summarize_by="{summarize_by}" for the result "{name}"; use {sc.strjoin([repr(k) for k in cls.summarizers], sep=", ")}, or None'
+            errormsg = f'Unrecognized summarize_by="{summarize_by}" for the result "{name}"; use {sc.strjoin([repr(k) for k in cls.summarizers], sep=", ")}, or None; for another, add it first, e.g. ss.Result.summarizers["max"] = lambda arr, starts, ends: np.maximum.reduceat(arr, starts, axis=0)'
             raise ValueError(errormsg)
         return summarize_by
 
@@ -2299,12 +2299,15 @@ def check_columns(sim, df, matched, die=False):
                 if level not in [str(label) for label in strat.labels] and not (level.isdigit() and int(level) < strat.n):
                     raise sc.KeyNotFoundError(f'the data for {name} has {dim}={level}, which is not a level of "{dim}"; its levels are {sc.strjoin(strat.labels)}.')
             if base.strata is None:
-                raise sc.KeyNotFoundError(f'the data for {name} is by {sc.strjoin(dims.keys())}, but the result {name} is not kept by group, so it cannot be split by them.')
+                raise sc.KeyNotFoundError(f'the data for {name} is by {sc.strjoin(dims.keys())}, but the result {name} is not kept by group, so it cannot be split by them; keep it by group, e.g. ss.Sim(..., group_results=["{base.module + "." if base.module else ""}{base.name}"])')
             elif base.group_ti is not None:
                 raise sc.KeyNotFoundError(f'the data for {name} is by {sc.strjoin(dims.keys())}, but the result {name} is kept by group only every few steps, to save memory. '
                                            f'Give the data to the sim when it is made (ss.Sim(..., data=...)), or name fewer results to keep by group with group_results=[...].')
         if matched[col] is None:
             msg = unmatched_msg(sim, col, name)
+            values = [c for c in df.columns if c != col and c not in ss.SimData.time_cols and pd.api.types.is_numeric_dtype(df[c])]
+            if not pd.api.types.is_numeric_dtype(df[col]) and len(values) == 1: # Data with a row per series and time (long form), e.g. columns time, series, value
+                msg += f' Data with a row per series is made one column per series first: df.pivot(index="time", columns="{col}", values="{values[0]}").reset_index()'
             if die:
                 raise sc.KeyNotFoundError(msg)
             ss.note(f'{msg[0].upper()}{msg[1:]} It is not compared with the results.', sim=sim)
@@ -2323,8 +2326,8 @@ def unmatched_msg(sim, col, name):
     found = f'The closest results are {sc.strjoin(matches)}' if matches else f'No result is close; the results are {sc.strjoin(names)}'
     key = matches[0] if matches else 'result'
     alias = f"dict({key}='{col}')" if key.isidentifier() else f"{{'{key}': '{col}'}}" # A result named by module and name (sir.infection) is not a keyword
-    return (f'the data column "{col}" matches no result. {found}.\n'
-            f"     Rename it with ss.SimData(..., aliases={alias}), or drop it with ss.SimData(..., ignore_extra=True).")
+    route = f'rename it with ss.SimData(..., aliases={alias})' if matches else f"make it a result named {col} (in an analyzer, ss.StockResult('{col}')), or drop it with ss.SimData(..., ignore_extra=True)"
+    return f'the data column "{col}" matches no result. {found}; {route}.'
 
 
 def check_times(sim, df, matched, die=False):
@@ -2524,6 +2527,7 @@ def compare(sim, data=None):
         sim (Sim): the sim
         data (dataframe): the data (default: the sim's)
     """
+    sim._check_results_ready('The sim has no results to compare with the data: run it first (after sim.restart(), call sim.run() again, since restart() only resets it)')
     df = given_data(sim, data)
     kept = sim.__dict__.get('_lined') # The data cannot change between the runs of a sim, so they are lined up with its time points once
     if kept is None or kept.df is not df or kept.t is not sim.t:

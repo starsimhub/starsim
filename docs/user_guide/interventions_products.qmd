@@ -250,6 +250,23 @@ The product keeps each person's protection as a state of its own, and its `effic
 
 The API reference for this page: [Products](../api/products.qmd).
 
+## Limits and your own code
+
+Some combinations are not built in yet: doses that wane (`doses=` with `waning=`), and doses of an all-or-nothing vaccine (`leaky=False`).
+
+- **Doses that wane**: give a vaccine for each dose, each with its own `waning=`, and the second dose to those holding the first. Their protections multiply, and each wanes on its own clock. This runs under every solver:
+
+```{python}
+dose1 = ss.Vaccine(efficacy=0.5, waning=ss.years(3), name='dose1')
+dose2 = ss.Vaccine(efficacy=0.8, waning=ss.years(3), name='dose2') # With the first, 1 − 0.5 × 0.2 = 90% protection
+rounds = [ss.vaccinate(dose1, when='2005', coverage=0.8), ss.vaccinate(dose2, when='2006', who=dose1.held)]
+msim = ss.parallel({'No vaccine': ss.Sim(sis, **kw), 'Two doses, waning': ss.Sim(sis, interventions=rounds, **kw)})
+msim.plot('sis.I')
+```
+
+- **Any other effect**: a product [written as code](#writing-a-product-as-code), which keeps what it needs for each person as a state of its own (the number of doses held, the age at each), and whose `efficacy=` reads it. It runs as agents.
+- **Protection by any waning shape under every solver**: states of the disease, with people moved into them by an event ([Interventions](interventions_interventions.qmd#events-moves-without-a-product)).
+
 ## Further reading
 
 - [Covasim: Interventions](https://docs.covasim.org/tutorials/tut_interventions.html): vaccines, testing, tracing, and treatment in an agent-based model of COVID-19

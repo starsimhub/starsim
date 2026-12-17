@@ -84,7 +84,7 @@ class Strat:
                 raise ValueError(errormsg)
             levels, fractions = list(levels.keys()), list(levels.values())
         if isinstance(mobility, (list, tuple)) and any(isinstance(m, (Mobility, gravity, radiation)) for m in mobility):
-            errormsg = f'mobility= takes one movement for "{name}", not {len(mobility)}; movements of one kind can be combined by adding their matrices (ss.geo.Mobility(M1 + M2)), but several kinds at once (e.g. a register and commuting) are not supported'
+            errormsg = (f'mobility= takes one movement for "{name}", not {len(mobility)}; add those of one kind (ss.geo.Mobility(M1 + M2)), and give migration as a transfer, e.g. sir.stratify({name}=ss.levels(towns, mobility=ss.geo.Mobility(C)), a_to_b=ss.transfer(dict({name}=("A", "B")), rate=ss.peryear(0.01)))')
             raise TypeError(errormsg)
         if mobility is not None and not isinstance(mobility, Mobility): # A movement model, or a matrix on its own, which is commuting
             given = getattr(mobility, 'kind', None)
@@ -638,6 +638,11 @@ def parse_stratify(kwargs, graphs, sim=False):
         raise ValueError(errormsg)
     dims = {k:v for k,v in kwargs.items() if not isinstance(v, Transfer)}
     transfers = {k:v for k,v in kwargs.items() if isinstance(v, Transfer)}
+    for key,val in dims.items():
+        vals = getattr(val, 'levels', val)
+        if any(isinstance(v, Transfer) for v in (vals.values() if isinstance(vals, dict) else vals if isinstance(vals, (list, tuple)) else [])):
+            errormsg = f'stratify() takes each ss.transfer as a keyword of its own, named for the transfer, e.g. stratify(patch=["A", "B"], a_to_b=ss.transfer(...), b_to_a=ss.transfer(...)), not a list of them under "{key}"'
+            raise ValueError(errormsg)
     if not dims and not transfers:
         errormsg = 'stratify() needs a dimension and its levels, e.g. stratify(age=[0, 15, 65])'
         raise ValueError(errormsg)

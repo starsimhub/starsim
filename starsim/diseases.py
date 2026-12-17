@@ -37,6 +37,19 @@ def check_stratify(stratify, where):
     return stratify
 
 
+def class_body_example(dis):
+    """ For messages: how to add a transition to a disease declared in a class body (built by its own `__init__()`), in the class body of a subclass; or '' """
+    cls = type(dis)
+    base = next((c for c in cls.__mro__ if any(isinstance(v, (ss.State, ss.Transition)) for v in vars(c).values())), None) # The class that declares the states
+    if base is None or dis.graph is None:
+        return ''
+    path = f'ss.{base.__name__}' if getattr(ss, base.__name__, None) is base else f'ssl.{base.__name__}' if base.__module__.startswith('starsim.library') else base.__name__
+    states = [s.name for s in dis.graph.people_states]
+    src, dst = (states[-1], states[0]) if len(states) > 1 else ('R', 'S')
+    name = cls.__name__ if cls is not base else f'My{base.__name__}'
+    return f'; for a variant of {path}, declare the new ones in the class body of a subclass, e.g. class {name}({path}): waning = {path}.{src} >> {path}.{dst} @ ss.years(1)'
+
+
 def spectral_radius(matrix):
     """ The largest absolute eigenvalue of a matrix: the reproduction number of a next-generation matrix (see `ss.Disease.R0()`), from its rows that are not zero (those where infection puts people), which have its eigenvalues that are not """
     rows = np.flatnonzero(np.any(matrix != 0, axis=1))
@@ -193,8 +206,8 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
     def __setattr__(self, attr, value):
         """ A state or transition assigned once the disease is built would never be part of it, so it raises (see `declare()`) """
         if isinstance(value, (ss.State, ss.Transition)) and self.__dict__.get('graph') is not None and value is not getattr(self, attr, None):
-            errormsg = (f'"{self.name}" was built when it was made, so the {type(value).__name__.lower()} "{attr}" would not be part of it. Declare its states and transitions '
-                        f'in its __init__() or class body: for a variant of a disease, subclass it and call self.define_transitions() in __init__() after super().__init__()')
+            errormsg = (f'"{self.name}" was built when it was made, so the {type(value).__name__.lower()} "{attr}" would not be part of it' + (class_body_example(self) or '. Declare its states and transitions '
+                        'in its __init__() or class body: for a variant of a disease, subclass it and call self.define_transitions() in __init__() after super().__init__()'))
             raise ss.CapabilityError(errormsg)
         return super().__setattr__(attr, value)
 
@@ -224,8 +237,8 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             overwrite (bool): whether a member can replace one of the same name
         """
         if self.graph is not None:
-            errormsg = (f'"{self.name}" was built when it was made, so nothing more can be declared in it now: its states, transitions, and results must be declared before that, '
-                        f'in its __init__() or class body (or given to ss.Disease() with the rest). A plain ss.Result can still be added, as to any module')
+            errormsg = f'"{self.name}" was built when it was made, so nothing more can be declared in it now' + (class_body_example(self) or (': its states, transitions, and results must be declared before that, '
+                        'in its __init__() or class body (or given to ss.Disease() with the rest). A plain ss.Result can still be added, as to any module'))
             raise ss.CapabilityError(errormsg)
         d = self.__dict__.get('_declared')
         if d is None: # The first declaration of a disease that called super().__init__() with none
@@ -641,9 +654,10 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         a `transmit()` of the disease's own is left out (with a note); an error for a disease that infects nobody, or whose rate of infection is a function
         """
         is_func = lambda leaf: isinstance(leaf, ss.par) and callable(leaf.raw) and not isinstance(leaf.raw, (ss.Dist, ss.internals.parameters.TimeValue, ss.TimePar))
-        funcs = [flow.tr.name for flow in engine.flows if getattr(flow.tr, 'acquisition', False) and flow.expr is not None and any(is_func(leaf) for leaf in flow.expr.leaves)]
+        funcs = [(flow.tr.name, leaf) for flow in engine.flows if getattr(flow.tr, 'acquisition', False) and flow.expr is not None for leaf in flow.expr.leaves if is_func(leaf)]
         if funcs:
-            errormsg = f'{what} of "{self.name}" cannot be worked out, since its rate of {funcs[0]} is a function, whose dependence on the people infected is not known; write it as an expression of the states, e.g. beta*I'
+            trname, leaf = funcs[0]
+            errormsg = f'{what} of "{self.name}" cannot be worked out, since its rate of {trname} reads "{leaf.name or leaf}", a function; write the rate as an expression of the states, e.g. beta*I'
             raise ss.CapabilityError(errormsg)
         if self.custom_transmit and note and not self._transmit_noted: # Once for the module
             ss.note(f'{what} of "{self.name}" is from its declared rates of infection; its own transmit() is left out', sim=self.sim)
@@ -727,7 +741,8 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             return ss.Sim(sc.dcp(self), solver='ode', total_pop=total_pop, verbose=0).init().diseases[0]
         except ss.CapabilityError as e: # Whatever the sim's own solver, these need the model as an ODE
             reason = str(e).splitlines()[0].removeprefix('cannot run with solver="ode": ').rstrip('.')
-            raise ss.CapabilityError(f'{what} of "{self.name}" is worked out from the model laid out as an ODE, which this model cannot be ({reason}), whatever solver the sim runs with') from e
+            hint = '; estimate it from a run as agents with analyzers=ss.infection_log() (the mean number infected by each of the first cases)' if what.startswith(('R0', 'Rt')) else ''
+            raise ss.CapabilityError(f'{what} of "{self.name}" is worked out from the model laid out as an ODE, which this model cannot be ({reason}), whatever solver the sim runs with{hint}') from e
 
     def _in_sim(self, what, total_pop):
         """ Whether the disease is in an initialized sim, which has its own number of people, so that `total_pop=` (for a disease alone) is refused """
@@ -1369,6 +1384,9 @@ class AgentDisease(Disease):
 
     def update_pars(self, pars=None, **kwargs):
         """ As `ss.Module.update_pars()`, and `rel_sus=` and `rel_trans=` as distributions, so a subclass that passes its keywords on here takes them too (e.g. `ssl.AgentSIR(rel_trans=...)`) """
+        if 'strains' in kwargs or (isinstance(pars, dict) and 'strains' in pars): # Strains are added to declared states (see ss.strains.attach())
+            errormsg = f'"{self.name}" is written as code, so it cannot take strains=; {ss.strains.one_per_strain}'
+            raise ss.CapabilityError(errormsg)
         for key in ['rel_sus', 'rel_trans']: # Each person's own, drawn from a distribution when they are made, e.g. ssl.AgentSIR(rel_trans=ss.gamma(shape=0.2, scale=5))
             val = kwargs.pop(key, None)
             if isinstance(pars, dict) and isinstance(pars.get(key), ss.Dist):

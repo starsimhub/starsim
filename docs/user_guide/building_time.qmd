@@ -394,6 +394,20 @@ A NumPy function of an expression is itself an expression. A rate can use the us
 
 **A function of the sim**, as in the "Explicit" tab, is worked out at each step and can use anything the sim knows: the date, the number of people in a state, or a result. It returns a typed value (`ss.perday(...)`), so that its unit is known. A time series or a seasonal cycle is better where it will do: the run can then be taken in one call to compiled code rather than a step at a time, `describe()` can print it, and it is kept when the model is saved.
 
+## Limits and your own code
+
+- **Units shorter than a day**: there are none by name, but a fraction of a day is a duration like any other, and so is a step: `hour = ss.days(1/24)`, then `dt=hour`. Put a product after `@` in brackets, `@ (36*hour)`, since Python reads `@ 36*hour` as `(... @ 36)*hour`.
+- **Calendars of your own** (a 360-day year, epidemiological weeks): Starsim's year is 365 days, so convert your dates to calendar dates when you read the data.
+- **A value over time that no form above gives**: a function of the sim, worked out at each step under every solver. A function decorated with `@ss.jit` in a rate runs only in an ODE in JAX; under any other solver, give the rate as a function of the sim instead.
+
+```{python}
+hour = ss.days(1/24)
+S, I, R = ss.states('S I R')
+outbreak = ss.Disease(S >> I @ ss.perday(2)*I, I >> R @ (36*hour), init_prev=0.01) # Infectious for 36 hours
+sim = ss.Sim(outbreak, total_pop=10_000, start='2025-01-01', dur=ss.days(10), dt=hour, verbose=0).run()
+print(sim.t.datevec[:3])
+```
+
 ## Further reading
 
 - [Rates and probabilities in economic modelling](https://doi.org/10.2165/00019053-200725010-00002): converting between rates and probabilities, and why multiplying probabilities by time goes wrong

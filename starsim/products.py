@@ -454,7 +454,7 @@ class Held(Product):
         self.waning = waning
         self.doses = None if doses is None else list(doses)
         if self.doses and waning is not None:
-            errormsg = 'A product given in doses (doses=) cannot wane yet'
+            errormsg = 'A product given in doses (doses=) cannot wane yet; give a vaccine for each dose instead, each with its own waning=, e.g. ss.vaccinate(dose2, who=dose1.held)'
             raise NotImplementedError(errormsg)
         self.during = None if during is None else ss.internals.conditions.as_cond(during)
         self.cost = cost

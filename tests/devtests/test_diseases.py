@@ -90,6 +90,35 @@ def test_coded_modifiers():
     return sim
 
 
+@sc.timer()
+def test_fetal_infection_declared():
+    """ ssl.mnch.fetal_infection and treat_pregnant with a declared disease of any name (disease=): infections in pregnancy restrict growth, as with ssl.AgentSIR, and treatment moves the treated to R """
+    lbw = []
+    for beta in [0, 0.1]:
+        sim = ss.Sim(diseases=ss.SEIR(beta=ss.perday(beta), name='flu'), demographics=[ss.Pregnancy(fertility_rate=ss.peryear(0.1), burnin=True), ss.death(rate=ss.peryear(0.01))],
+                     connectors=ssl.mnch.fetal_infection(disease='flu'), custom=ssl.mnch.FetalHealth(), networks=[ss.PrenatalNet(), ss.RandomNet()],
+                     interventions=ssl.mnch.treat_pregnant(disease='flu', coverage=0.5), start='2000', stop='2002', n_agents=2000, dt=ss.weeks(1), rand_seed=1, verbose=0).run()
+        lbw.append(sim.results.fetal_health.lbw.sum())
+    assert lbw[1] > lbw[0], lbw
+    tx = sim.interventions.treat_pregnant
+    treated = np.isfinite(tx.ti_treated.raw).nonzero()[0]
+    treated = treated[sim.people.alive.raw[treated]]
+    assert len(treated) and sim.diseases.flu.R.raw[treated].all() # (an SEIR has no reinfection)
+    return sim
+
+
+
+def test_transmit_strains_imports():
+    """ A transmit() of one's own, with strains, as compartments: cases where no one infects yet (brought in) are split by the strains' fractions """
+    class Import(ss.SIR):
+        def transmit(self, transition):
+            return 5.0
+    sim = ss.Sim(Import(beta=ss.peryear(0), dur_inf=ss.years(6), init_prev=0, strains=ss.Strains(['a', 'b'], fractions=[0.3, 0.7]), name='sir'),
+                 solver='ode', total_pop=1000, start=2000, stop=2001, unit='year', dt=ss.days(7), verbose=0).run()
+    d = sim.diseases.sir
+    infected = d.engine.count([d.graph.states['I']], total=False)
+    assert sim.results.sir.infection.sum() > 200 and np.isclose(infected[0]/infected.sum(), 0.3), infected
+    return sim
 
 if __name__ == '__main__':
     for name,test in list(globals().items()):

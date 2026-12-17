@@ -28,6 +28,10 @@ import starsim as ss
 
 __all__ = ['jax', 'Run', 'JointRun', 'run', 'run_sets', 'gradient', 'of_results', 'Density', 'LogDensity', 'Compiled', 'JitResult', 'Unsupported'] # Used as ss.internals.gradients (not imported into ss); these are the names documented
 
+# For messages: the routes without JAX
+fit_without = 'sim.fit() fits it without JAX, e.g. method="nelder-mead"'
+runs_without = 'to run it for many values, use ss.parallel(sim, pars=dict(beta=[0.2, 0.3, 0.4]))'
+
 # The parts of the program that are numbers, and so can be differentiated (the rest says how the flows are put together)
 diff_fields = ['inflow', 'contacts', 'mat', 'sh_val', 'tgt_w', 'crd_w', 'maps', 'mov_rate']
 table_fields = ['fixed', 'mult', 'consts', 'rel_trans'] # As tables over the steps: see ss.solvers.Compartmental.tables()
@@ -1243,6 +1247,8 @@ def entries(sim, names=None):
     if names is not None: # Only the values named, of a parameter with several ("beta[a]")
         named = lambda key: any(m in [key, base_name(key)] or key.endswith(f'.{m}') or base_name(key).endswith(f'.{m}') for n in names for m in [n, n.split('.', 1)[-1]]) # 'sir.beta' is 'beta' when one module has it (find_pars() has chosen the module)
         found = sc.obj({key:p for key,p in found.items() if named(key)})
+    if not found: # E.g. a value for each combination of levels, which expand() leaves out
+        raise ss.CapabilityError(f'found no parameter to take the gradient of{" among " + sc.strjoin(names) if names else ""}; for a value for each combination of levels, take a difference by hand, e.g. sim.restart(pars={{"beta[0-14,lo]": v}})')
     raws = [ss.fitting.entry(name, p, levels, elements) for name,p in found.items()]
     x0, types = ss.fitting.start_values(raws)
     bounds = np.array([[elements[name].low, elements[name].high] if name in elements else [ss.fitting.bound_value(b, raw) for b in p.bounds] if p.bounds is not None else [x, x] for name,p,raw,x in zip(found.keys(), found.values(), raws, x0)], dtype=float).T
@@ -1259,7 +1265,7 @@ def of_results(sim, results=None, pars=None):
     """ The derivative of results, or of a function of the run sim, with respect to parameters: see `ss.Sim.gradient()` """
     why = ss.solvers.why_not(sim, 'jax')
     if why:
-        errormsg = f'Gradients need a sim that runs in JAX, and this one cannot, since {why}'
+        errormsg = (f'Gradients need a sim that runs in JAX, and this one cannot, since {why}; take central differences of runs with solver="ode" instead, e.g. f = lambda b: sim.restart(pars=dict(beta=b)).run().results.sir.infection.sum(), and (f(b + h) - f(b - h))/(2*h)')
         raise ss.CapabilityError(errormsg)
     found, set_pars, x0, bounds = entries(sim, None if pars is None else sc.tolist(pars))
 
@@ -1828,7 +1834,7 @@ class LogDensity(sc.prettyobj):
     def __init__(self, sim, pars=None, likelihood=None):
         why = ss.solvers.why_not(sim, 'jax')
         if why:
-            errormsg = f'The log-density in JAX needs a sim that runs in JAX, and this one cannot, since {why}'
+            errormsg = f'The log-density in JAX needs a sim that runs in JAX, and this one cannot, since {why}; {fit_without}'
             raise ss.CapabilityError(errormsg)
         if sim.data is None:
             raise ValueError('The log-density is of the data given the parameters, but the sim has no data; attach it with ss.Sim(..., data=df)')
@@ -1837,7 +1843,7 @@ class LogDensity(sc.prettyobj):
         try:
             self.density = Density(sim, fitted, self.x0, set_pars, likelihood=likelihood, bounds=bounds).reverse()
         except Unsupported as E:
-            errormsg = f'The log-density in JAX does not cover {E} yet'
+            errormsg = f'The log-density in JAX does not cover {E} yet; {fit_without}'
             raise ss.CapabilityError(errormsg) from E
         jx = jax()
         if not jx.config.jax_enable_x64: # Its numbers are 64-bit, so JAX's own functions of it (jax.grad, jax.vmap, a sampler's) need 64-bit numbers by default too
@@ -1898,7 +1904,7 @@ class Compiled(sc.prettyobj):
         sim.data = None # The results are asked for by name, rather than by what there is data for
         why = ss.solvers.why_not(sim, 'jax')
         if why:
-            raise ss.CapabilityError(f'ss.jit() of a sim needs one that runs in JAX, and this one cannot, since {why}')
+            raise ss.CapabilityError(f'ss.jit() of a sim needs one that runs in JAX, and this one cannot, since {why}; {runs_without}')
         number = lambda mod, name, p: sc.isnumber(p.raw.value if isinstance(p.raw, ss.TimePar) else p.raw)
         names = sc.tolist(pars) if pars is not None else list(declared_pars(sim, number))
         if not names:
@@ -1916,7 +1922,7 @@ class Compiled(sc.prettyobj):
             self.func = results if callable(results) else None
             self.find_results(None if self.func else results)
         except Unsupported as E:
-            raise ss.CapabilityError(f'ss.jit() of a sim does not cover {E} yet') from E
+            raise ss.CapabilityError(f'ss.jit() of a sim does not cover {E} yet; {runs_without}') from E
         for run in self.density.runs:
             getattr(run, 'run', run).write_flows(most_written) # Those of joint states have a run of their own
         self.compiled = {}

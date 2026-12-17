@@ -5,6 +5,7 @@ Test interventions on declared models: modifiers, products, and their delivery (
 # %% Imports and settings
 import numpy as np
 import sciris as sc
+import pytest
 import starsim as ss
 from corpus import make_sir, make_sis, check_close, check_agents
 import corpus
@@ -256,6 +257,29 @@ def test_whole_run():
     assert np.allclose(jax.results.offer.delivered.values, whole.results.offer.delivered.values, rtol=1e-10)
     return whole
 
+
+
+def test_held_rel_trans():
+    sc.heading('Testing a modifier of rel_trans held after an event as agents (who=sir.infection, until=), which had no effect')
+    S, I, R = ss.states('S I R')
+    sir = ss.Disease(infection=S >> I @ ss.perday(0.3)*I, recovery=I >> R @ ss.days(10), init_prev=0.01, name='sir')
+    run = lambda mod: ss.Sim(sir, connectors=mod, n_agents=2000, stop=ss.days(100), verbose=0, rand_seed=1).run().results.sir.infection.sum()
+    free = run(None)
+    held = run(ss.modify(sir.rel_trans, multiply=0.0, who=sir.infection, until=ss.days(50))) # Only those infected at the start transmit
+    assert held < 0.2*free, f'{held} infections with the infected not transmitting, against {free} without'
+
+    # In a compartmental run, those held are the people entered over the hold (a fraction of the group, not all of it): not infectious for their first 3 days
+    # gives a peak of 0.153 of everyone (a chain of 60 stages for the 3 days, by solve_ivp)
+    sim = ss.Sim(sir, connectors=ss.modify(sir.rel_trans, multiply=0.0, who=sir.infection, until=ss.days(3)), solver='ode', total_pop=1, stop=ss.days(150), dt=ss.days(0.25), verbose=0).run()
+    assert np.isclose(sim.results.sir.I.max(), 0.153, rtol=0.03), sim.results.sir.I.max()
+    ss.Sim(sir, connectors=ss.modify(sir.rel_trans, multiply=0.5, who=lambda sim: sim.diseases.sir.I.n > 50, until=ss.days(10)), solver='ode', total_pop=1000, stop=ss.days(30), verbose=0).run() # A condition on counts holds the whole group
+    with pytest.raises(ValueError, match='until='): # With no until=, it would change no one
+        ss.Sim(sir, connectors=ss.modify(sir.rel_trans, multiply=0.5, who=sir.infection), n_agents=100, verbose=0).init()
+    # A rate changed for the people of an event of the step: in compartments, they and the others are mixed by their chances of leaving, for half a step, as agents
+    fast = lambda solver, **kw: ss.Sim(sir, connectors=ss.modify(sir.recovery, multiply=3, who=sir.infection), solver=solver, stop=ss.days(150), dt=ss.days(0.5), verbose=0, rand_seed=1, **kw).run().results.sir
+    final = [r.R[-1]/(r.S[-1] + r.I[-1] + r.R[-1]) for r in [fast('ode', total_pop=1), fast('abm', n_agents=20_000)]]
+    assert np.isclose(*final, atol=0.02), final
+    return held
 
 if __name__ == '__main__':
     sc.options(interactive=False)

@@ -193,6 +193,8 @@ In the stochastic runs, measles dies out after the first epidemic. Where fade-ou
 
 The ODE takes as many small steps inside each time step as it needs, Gillespie and tau-leaping work in continuous time, and the chain binomial by default splits each step into enough substeps that at most about a tenth of a compartment leaves in one. So for these, the step adds little error to the disease's own dynamics, except through counts that are not people (`ss.State(people=False)`), which are advanced once a step, with the people as they were at its start. It still matters, though: it is when results are recorded, when modules written as code (interventions, analyzers, networks) act and see each other's changes, and when values that change over time (`ss.timeseries()`, `ss.seasonal()`) are looked up, once a step, at its middle (the ODE takes those that change smoothly at each of its small steps, from their values at the start, middle, and end of the step). Agents, and the chain binomial with `ss.solvers.binomial(substeps=1)`, take infection a step at a time: the chance of being infected is worked out once a step (as agents, after the step's other transitions: see [within a step](architecture_run.qmd#how-the-state-is-updated-within-a-step)), so someone infected during a step can't infect anyone until the next one. When rates are fast compared with the step, this slows the epidemic down.
 
+The chain binomial's default substeps have the same length whatever the step (a power of 2 of the sim's unit), so halving `dt` can give exactly the same results. To check its convergence, use `sim.check_dt()`, which doubles the substeps instead, or compare `ss.solvers.binomial(substeps=n)` with `substeps=2*n`. `sim.describe()` gives the substeps of each disease.
+
 Measles in a town with no immunity is such a case: with β = 1.9 per day, the number infected can double in less than half a day. Here it is as an ODE, and as agents with steps of one day and of a quarter of a day:
 
 ```{python}
@@ -256,6 +258,35 @@ With tens of millions of events, use tau-leaping rather than Gillespie. Agents t
 Whichever solver is chosen, the numbers are worked out by the backend (Rust or Numba, or JAX when asked), which Starsim chooses itself; the choice never changes the results. How to choose one, compile it ahead of time, and use JAX is in [Speed and scale](running_performance.qmd#backends).
 
 The ODE has no tolerance to set: by default, a step too fast for RK4 to be accurate is taken by Dormand–Prince instead, which sets its own substeps. Giving `ss.solvers.ode(substeps=)` takes every step by RK4 with that many.
+
+## Limits and your own code
+
+- **Unsupported, in the tables below,** means the solver refuses it, and the `CapabilityError` says what runs it instead: usually agents (`solver='abm'`), or for noise on a rate under Gillespie, `'tau'` or `'binomial'`.
+- **One model can't run under two solvers.** A module written as code that keeps nothing per person runs beside the compartments, so a part that needs whole people at random can be its `step()`. Here rare imported cases, drawn each day, seed an epidemic run as an ODE:
+
+```{python}
+S, I, R = ss.states('S I R')
+sis = ss.Disease(S >> I @ ss.perday(0.15)*I, I >> R @ ss.days(10), R >> S @ ss.days(60), init_prev=0, name='sis')
+
+class Importations(ss.Module):
+    """ Imported cases, as whole people on random days, into a model run as an ODE """
+    rate = ss.par(0.02) # Imported cases a day, on average
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.n_cases = ss.poisson(lambda self, sim, uids: self.pars.rate) # A Starsim distribution, so that its draws are seeded and paired between scenarios
+
+    def step(self):
+        n = self.n_cases.rvs(1)[0]
+        if n:
+            ss.move(ss.outside, self.sim.diseases.sis.I, n=n)
+
+for seed in [1, 2, 3]:
+    sim = ss.Sim(sis, Importations(), total_pop=100_000, unit='day', stop=365, rand_seed=seed, verbose=0).run()
+    print(f'Seed {seed}, {sim.solver}: first case on day {(sim.results.sis.I > 0).argmax()}')
+```
+
+- **A solver of your own** has no place to plug in; a model that none of the five runs as you need is a module written as code that keeps its own state, such as an ODE in NumPy ([Using a model you already have](building_modules.qmd#using-a-model-you-already-have)).
 
 ## Further reading
 

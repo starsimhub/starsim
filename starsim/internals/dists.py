@@ -479,7 +479,6 @@ class Dist:
     def __neg__(self):             return self._expr('*', -1, reverse=True)
     def __abs__(self):             return ss.internals.expressions.Func('absolute', self) # E.g. abs(ss.normal(1, 0.2)) or np.abs() of it, in ss.attr()
 
-    valid_pars = None # Parameters a distribution takes beyond those of its signature (e.g. 'group' for ss.histogram.by_group()), for check_kwargs()
     native = False # Whether it is drawn natively over all the agents at once, never one draw per slot through the inverse CDF (e.g. ss.choice(replace=False))
     scaling = None # See "scaling" above
     unit_pars = None # Parameters that must share the same time units, e.g. ('mean', 'std') for ss.lognormal(); None means no check
@@ -542,7 +541,7 @@ class Dist:
                 if 'predraw' in self.scaling:
                     errormsg += f'{self} can only be scaled pre-draw, meaning you must convert the input parameters to TimePars.'
                 else:
-                    errormsg += f'Distributions of type {type(self)} cannot be scaled.'
+                    errormsg += f'Distributions of type {type(self)} cannot be scaled: give the unit on its parameters instead, e.g. ss.Dist(dist=scipy.stats.fisk, c=4, scale=ss.days(5))'
                 raise ValueError(errormsg)
 
         if mock:
@@ -600,6 +599,9 @@ class Dist:
                 raise ValueError(errormsg)
             kwargs = dict(zip(parkeys, args)) # Convert from args to kwargs
 
+        if 'mean' in kwargs and 'mean' not in self.pars and self.given is not None and self.given[0] == 'erlang': # ss.erlang(k=, mean=) is a gamma, whose mean is set by its scale
+            mean, loc = kwargs.pop('mean'), self.pars.get('loc')
+            kwargs['scale'] = (mean - loc if loc else mean)/self.pars['shape']
         if kwargs:
             if dist is None: # Only validate when not also changing the distribution type (which changes the valid parameters)
                 invalid = [k for k in kwargs if k not in self.pars]
@@ -944,7 +946,7 @@ class Dist:
         if '_par_names' not in cls.__dict__:
             kinds = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
             names = [k for k,v in inspect.signature(cls.__init__).parameters.items() if k != 'self' and v.kind in kinds]
-            cls._par_names = names + [k for k in (cls.valid_pars or []) if k not in names]
+            cls._par_names = names
         return cls._par_names
 
     def check_kwargs(self, kwargs):
@@ -1565,3 +1567,31 @@ class Dist:
             ax.set_ylabel(f'Count ({n:,} total)')
             sc.commaticks(ax)
         return rvs
+
+
+class by_family(Dist):
+    """
+    A distribution of its own family for each group: each person draws from their group's, with their own random number
+
+    What `ss.by()` of distributions of several families is, e.g. `ss.by(sex=dict(female=ss.lognormal(ss.days(8), ss.days(2)), male=ss.gamma(shape=4, scale=ss.days(2))))`
+    (see `ss.internals.transitions.by_dist()`); as compartments, each group's dwell time has the Erlang stages of its own mean and standard deviation.
+
+    Args:
+        parts (list): the distributions, one for each group
+        group: each person's group, as an index into `parts` (e.g. `ss.by(sex=dict(female=0, male=1))`)
+    """
+    def __init__(self, parts=None, group=0, **kwargs):
+        super().__init__(distname='by_family', parts=list(parts or []), group=group, **kwargs)
+        return
+
+    def _ppf(self, rands):
+        """ Each draw by the inverse CDF of its group's distribution """
+        group = np.broadcast_to(np.asarray(self._pars['group']), np.shape(rands))
+        out = np.empty(np.shape(rands))
+        for i,part in enumerate(self._pars['parts']):
+            these = group == i
+            if np.any(these):
+                if not part.initialized: # Its parameters are plain numbers (see ss.internals.transitions.numeric_dist())
+                    part.init(force=True)
+                out[these] = part.ppf(rands[these])
+        return out

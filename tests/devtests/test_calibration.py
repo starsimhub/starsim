@@ -197,9 +197,60 @@ def test_fit_fresh_seeds():
     return fit
 
 
+@sc.timer()
+def test_fit_bounds_and_combinations():
+    sc.heading('Testing bounds given with the names to fit, a value for each combination of two stratifications, and Optuna with a sampler of its own')
+    import optuna
+    def model(beta, strata=None):
+        S, I, R = ss.states('S I R')
+        infection = S >> I @ beta*I
+        d = ss.Disease(infection, I >> R @ ss.days(8), ss.outcome(0.5*infection, name='cases'), init=dict(I=0.01), name='sir')
+        return d.stratify(**strata) if strata else d
+    base = dict(total_pop=10_000, unit='day', stop=60, verbose=0)
+    data = ss.Sim(model(0.5), **base).run().to_synthetic_data('cases', resample='week', noise=None)
+    fit = ss.Sim(model(ss.par(0.3, bounds=[0.1, 1])), data=data, **base).fit(pars=dict(beta=[0.6, 0.9]), method='nelder-mead', verbose=0) # The bounds given replace the parameter's own
+    assert np.isclose(fit.pars.beta, 0.6)
+    fit = ss.Sim(model(ss.par(0.3, bounds=[0.1, 1])), data=data, **base).fit(method='optuna', sampler=optuna.samplers.QMCSampler(seed=1), n_trials=20, verbose=0)
+    assert type(fit.study.sampler).__name__ == 'QMCSampler'
+
+    strata = dict(age=[0, 15], risk=['lo', 'hi'])
+    truth = np.array([[0.4, 0.9], [0.3, 0.5]])
+    res = ss.Sim(model(ss.by(truth, dims=['age', 'risk']), strata), group_results=['sir.cases'], **base).run().results.sir.cases
+    weeks = np.arange(0, 56, 7)
+    data = pd.DataFrame({f'cases[age={a}, risk={r}]':np.add.reduceat(res.select(age=a, risk=r).values[:56], weeks) for a in ['0-14', '15+'] for r in ['lo', 'hi']}) # Weekly totals
+    data['time'] = weeks
+    beta = ss.par(ss.by(np.full((2, 2), 0.5), dims=['age', 'risk']), bounds=[0.1, 1.5])
+    fit = ss.Sim(model(beta, strata), data=data, **base).fit(method='nelder-mead', verbose=0)
+    assert list(fit.table.par) == ['beta[0-14,lo]', 'beta[0-14,hi]', 'beta[15+,lo]', 'beta[15+,hi]']
+    assert np.allclose(fit.pars.beta.array, truth, atol=0.01)
+    sim = ss.Sim(model(beta, strata), **base).restart(pars={'beta[15+,lo]': 1.2}) # One combination set by name, as the fit labels it
+    assert sim.diseases.sir.pars.beta.raw.array[1, 0] == 1.2
+    assert ss.fitting.with_level(ss.by(patch=dict(b=0.2, a=0.9)), 1, 0.5).given['patch'] == dict(b=0.2, a=0.5) # Values by label are set by label
+    return fit
+
+
+def test_pars_by_level():
+    sc.heading('Testing values by level set by name: ss.par in a table given to ss.by(), and one value per level with the sim (not the disease) stratified')
+    kw = dict(total_pop=10_000, unit='day', stop=60, verbose=0)
+    S, I, R = ss.states('S I R')
+    ps = [ss.par(0.3, bounds=[0.05, 1], name=f'b{i}') for i in range(4)]
+    table = ss.by(dict(age=['0-14', '0-14', '15+', '15+'], patch=['a', 'b', 'a', 'b'], value=ps))
+    sir = ss.Disease(S >> I @ table*I, I >> R @ ss.days(8), init=dict(I=0.01), name='sir').stratify(age=[0, 15], patch=['a', 'b'])
+    sim = ss.Sim(sir, **kw)
+    cases = lambda **pars: sim.restart(pars=pars).run().results.sir.infection.sum()
+    assert cases(b0=0.9, b1=0.9, b2=0.9, b3=0.9) > 1.1*cases(b0=0.3, b1=0.3, b2=0.3, b3=0.3) # A copy of the module (the sim's) still reads its parameters in the table
+    S, I, R = ss.states('S I R')
+    beta = ss.par(ss.by(age=[0.3, 0.3]), bounds=[0.05, 1])
+    sim = ss.Sim(ss.Disease(S >> I @ beta*I, I >> R @ ss.days(8), init=dict(I=0.01), name='sir'), stratify=dict(age=[0, 15]), **kw)
+    assert cases(**{'beta[0-14]': 0.6}) > cases(**{'beta[0-14]': 0.3}) + 100 # The levels of the sim's stratification, by label
+    return sim
+
+
 if __name__ == '__main__':
     test_particle_filter()
     test_fitted_mobility()
     test_fit_what_is_not_a_parameter()
     test_fit_arrays()
     test_fit_fresh_seeds()
+    test_fit_bounds_and_combinations()
+    test_pars_by_level()

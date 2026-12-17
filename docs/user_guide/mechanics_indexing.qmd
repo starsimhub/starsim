@@ -215,6 +215,12 @@ The rules above, in short:
 - **Read and write by UID, not through `raw`**: statistics of the array leave out the dead, and a write by UID to a declared disease's state is tracked, so its counts see it.
 - **Work on many agents at once**, with arrays of UIDs and NumPy, rather than a Python loop over agents.
 
+## Limits and your own code
+
+- **Agents exist only as agents**: in a compartmental run, arrays have a row for each group, and asking for UIDs is an error; read counts (`sir.I.n`, `people.n`) instead, or run as agents.
+- **A loop over agents that NumPy can't vectorize** (a queue, a matching): compile it with `@ss.jit`, passing it plain arrays (`arr.raw` to read; write back by UID).
+- **Values of your own for each agent**: a state of your own (`ss.FloatArr`, `ss.IntArr`, `ss.BoolArr`, with `columns=` for several), in a module or with `ss.People(extra_states=...)`; it grows with the population, and a default that is a distribution keeps common random numbers.
+
 ## Further reading
 
 - [NumPy: indexing on arrays](https://numpy.org/doc/stable/user/basics.indexing.html): the indexing that Starsim's arrays build on

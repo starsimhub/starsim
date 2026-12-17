@@ -12,7 +12,7 @@ This document provides the foundational guidance for how Starsim should be built
 
 1. **Simplicity:** It should be easy and intuitive to write and modify disease models in the supported forms (compartmental, stochastic compartmental, metapopulation, ABM). "Simple" means for users who are epidemiologists, not engineers. Code ported into Starsim should become simpler than they were originally, regardless of source.
 2. **Performance:** The models should be as fast as possible; as close as is feasible to the speed of custom compiled code.
-3. **Flexibility:** All major disease modeling features should be expressible in Starsim (which is not to say every feature has to be *implemented*, just that it has to be possible and intuitive to implement; it's **much** better to be extensible than comprehensive, since the latter turns into a black box with a thousand knobs).
+3. **Flexibility:** All disease modeling features should be expressible in Starsim (which is not to say every feature has to be *implemented*, just that it has to be possible and intuitive to implement; it's **much** better to be extensible than comprehensive, since the latter turns into a black box with a thousand knobs). There should be no "hard edges": where Starsim's capability ends, there is a simple recipe for a user to continue.
 4. **Correctness:** The machinery should be correct and validated. However, (over-)correctness should not come at a cost to simplicity or performance, e.g. Euler steps, float32, and other approximations are (usually) fine. Tests should be concise and test things that are at actual risk of not working, not empty asserts or mechanical permutations of inputs.
 
 ## Secondary principles

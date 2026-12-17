@@ -135,6 +135,30 @@ The `Solver` line under "Results and running" in `sim.describe()` says why a run
 
 A compartmental model that is all declared runs in compiled code, the whole run in one call; a function, a module written as code, or a condition that needs a memory of past steps takes it a step at a time, with the same results but slower, for a small model many times so (how much depends on the model). For one run this doesn't matter, but for a fit of thousands of runs it does, so where a declared form can say the same thing, it is worth using. As agents, the model is taken a step at a time anyway, and code of your own costs what its own work costs: written with NumPy on whole arrays, or as a loop compiled with `@ss.jit`, it adds little; as a loop in Python, a lot. [Speed and scale](running_performance.qmd) gives figures for both.
 
+## Limits and your own code
+
+The vocabulary covers the common ideas, not every model. What it can't say goes in as code, and the rest of the model stays declared:
+
+- **One value**: a function stands in for a rate, the amount of a modifier, or a condition ([above](#mixing-declared-and-coded-parts)). One of `sim` alone runs under every solver; one that also takes `uids` gives each person their own value, as agents.
+- **A quantity each person carries**, or a rule with a memory: a module written as code ([Custom modules](building_modules.qmd)) beside the declared disease, with `ss.modify()` applying what it works out.
+- **A whole disease**: a subclass of `ss.AgentDisease` ([Diseases written as code](building_diseases.qmd#diseases-written-as-code)), run as agents.
+
+What code costs is what Starsim can't read: `R0()` can't be worked out through a function in a rate of infection (estimate it from a run instead, as in [Writing models](building_writing.qmd#limits-and-your-own-code)), a module written as code is left out when a model is exported, and a compartmental run with code in it is taken a step at a time. Here is the table's "`when=` the highest weekly incidence so far": the measure applies while the last week's infections are above half the highest week so far, as a condition that reads the results:
+
+```{python}
+def above_half_peak(sim):
+    """ True while the last week's infections are above half the highest week so far """
+    if sim.ti < 7:
+        return False
+    new = sim.results.flu.infection.values[:sim.ti] # The flows of the steps so far
+    weekly = np.convolve(new, np.ones(7), mode='valid') # Infections over each 7 days
+    return weekly[-1] > 0.5*weekly.max()
+
+measure = ss.modify(flu.pars.beta, multiply=0.7, who=above_half_peak)
+sim = ss.Sim(flu, interventions=measure, **pars).run()
+print('Infections:', round(sim.results.flu.infection.sum()), 'with', sim.solver)
+```
+
 ## Further reading
 
 - [Will my model run as an ODE?](running_solvers.qmd#appendix-what-needs-agents): questions modelers ask, and which solvers each answer runs under

@@ -205,6 +205,22 @@ A count that is added up during the run would mix steps with different numbers o
 - **Treating a depleting run as a branching process.** Chains and offspring counted once a sizable fraction of people have been infected are biased down; count them only while the outbreak is small.
 - **Networks in a branching process of agents.** It mixes in groups and places; a contact network raises a `CapabilityError`.
 
+## Limits and your own code
+
+A branching process of agents keeps the uninfected as counts by group, so anything that needs them as people is refused with a `CapabilityError` that says what to do instead: a contact network, a vaccine given to people (declare it as a state, `vaccination = S >> V @ rate`, instead), a rate that differs between people of a group, a modifier with a condition on people, and some stratifications; so is `ss.solvers.abm(stepping='events')`. For a contact network, run without `branching=True`, in a population much larger than the outbreak, and stop the run while the outbreak is small, so that depletion hardly matters. Here the first chains on a network, with who infected whom from the infection log:
+
+```{python}
+S, I, R = ss.states('S I R')
+sir = ss.Disease(S >> I @ ss.perday(0.05)*I, I >> R @ ss.days(10), init_n=dict(I=5))
+sim = ss.Sim(sir, networks=ss.RandomNet(n_contacts=4), analyzers='infection_log', n_agents=50_000, stop=ss.days(100), verbose=0)
+sim.run(until=sir.I.n + sir.R.n >= 200) # Stopped while the outbreak is small, so depletion hardly matters
+chains = sim.analyzers.infection_log.to_df()
+print(f'{len(chains)} infections, {len(chains)/50_000:.1%} of the population')
+chains.head()
+```
+
+It costs the whole population, not just the infected, so keep it to the size the question needs. Dynamic rescaling needs a disease written as code to define `not_naive()` and `make_naive()` ([above](#diseases-written-as-code)).
+
 ## Further reading
 
 - [Epiverse: superspreading](https://epiverse-trace.github.io/superspreading/): offspring distributions, overdispersion, and the probability that an outbreak takes off

@@ -276,6 +276,13 @@ The scenarios and seeds are then a loop over its arguments, run together with `s
 - **Changing a sim parameter after the sim is built.** Once a sim is initialized its sim parameters belong to that run, and setting one (`sim.pars.stop = 30`) raises an error; give it to `sim.new(stop=30)` instead.
 - **A sim that isn't what you meant.** Read the first lines a run prints, and `sim.describe()`: its R0, unit of time, and solver catch most mistakes (see [Profiling and debugging](running_debugging.qmd)).
 
+## Limits and your own code
+
+- **The order of a step is fixed** by the kind of each module ([above](#the-order-of-a-step)). A module that must act at another point, or a function of your own, is put there with `sim.loop.insert()` ([Profiling and debugging](running_debugging.qmd#looking-inside-a-run)).
+- **What can change partway** is what leaves the model's layout as it is: a parameter (`sim.diseases.measles.pars.beta = ...`), or a module such as `ss.modify` added with `sim.add_module()`. A product, a state, or a stratification is part of the layout, so it is given when the sim is made, with the date it starts (`when=`); the error says so.
+- **A sim parameter can't change after `sim.init()`;** `sim.new()` makes a sim with it changed.
+- **Anything a module can't express** is a module of your own, called at its kind's place in every step ([Custom modules](building_modules.qmd)).
+
 ## Further reading
 
 - [Covasim: Getting started](https://docs.covasim.org/tutorials/tut_intro.html): creating, running, and plotting a sim in Starsim's predecessor

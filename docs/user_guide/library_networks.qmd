@@ -171,6 +171,31 @@ for label, net in networks.items():
 
 For comparing scenarios that add or remove people (births, deaths, migration), the safe network keeps the comparison sharp; for everything else, `ss.RandomNet` is faster. The appendix says which of the library's networks keep their random numbers in this way.
 
+## Limits and your own code
+
+- **A network made elsewhere** (simulated from an ERGM in R, or read from a study) comes in as a table of edges, through a NetworkX graph with one node for each agent:
+
+```{python}
+import numpy as np
+import pandas as pd
+import networkx as nx
+
+n = 2000
+rng = np.random.default_rng(1)
+edges = pd.DataFrame(dict(p1=rng.integers(n, size=6000), p2=rng.integers(n, size=6000))) # E.g. a network simulated in another tool, saved as a table of edges
+graph = nx.empty_graph(n) # One node for each agent, so that people with no edges are in it too
+graph.add_edges_from(edges.values)
+
+S, I, R = ss.states('S I R')
+sir = ss.Disease(S >> I @ ss.perday(0.05)*I, I >> R @ ss.days(10), init_prev=0.01)
+sim = ss.Sim(sir, networks=ssl.StaticNet(graph=graph), n_agents=n, stop=ss.days(100), verbose=0).run()
+print('Edges:', len(sim.networks.staticnet), '- ever infected:', round(sim.results.sir.R[-1]))
+```
+
+  Such a network is fixed: people born later have no contacts in it. See also [Working with edges](populations_mixing.qmd#working-with-edges).
+- **A network none of these is** is a subclass of `ss.DynamicNetwork` (or of any network here) that overrides how edges are made; see [Writing a network](populations_mixing.qmd#writing-a-network).
+- **As compartments**, a network has no exact form: it is approximated by mixing at its mean number of contacts, or by mixing pools and contact matrices between groups ([Mixing](populations_mixing.qmd)).
+
 ## Further reading
 
 - [NetworkX: graph generators](https://networkx.org/documentation/stable/reference/generators.html): the graphs that `ssl.StaticNet` can use

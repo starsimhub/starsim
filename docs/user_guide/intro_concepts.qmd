@@ -127,6 +127,33 @@ The **solver** is the method that turns the model into numbers over time. There 
 
 By default (`solver='auto'`), a model runs as an ODE if every part of it can be written as compartments, and as agents if anything needs individuals (a contact network, `n_agents=`, or a module written as code that keeps a value for each person). The sim says which it chose and why, and `solver=` overrides it. In a large, well-mixed population the solvers give the same answer; they differ where chance or individuals matter, and when the step is long for the model's rates. [Solvers and backends](running_solvers.qmd) explains how Starsim chooses, the options of each solver, and where they disagree.
 
+## Limits and your own code
+
+Starsim's built-in pieces cover common models, not every model. When one isn't enough, it is replaced by code of your own, in the same sim, at the smallest scale that works:
+
+- **A value** can be a function of the sim where a number would go (a rate, a coverage, a condition); see [Parameters](building_parameters.qmd).
+- **A function of the sim** given as an intervention, connector, or analyzer is called every step, and can read and change anything.
+- **A module of your own** (`ss.Module`, or a subclass of one of Starsim's, such as `ss.Disease` or `ss.Network`) has states, parameters, results, and a `step()`; see [Custom modules](building_modules.qmd).
+- **A disease can be both:** declared states and transitions, with code in its `step()` for what they can't say.
+
+Code that keeps one value per person runs as agents; code that keeps nothing per person runs beside compartments too. Here a function of the sim halves transmission while more than 5% of people are infectious, and the model still runs as an ODE:
+
+```{python}
+S, I, R = ss.states('S I R')
+sir = ss.Disease(S >> I @ 0.3*I, I >> R @ ss.days(10), init_prev=0.01)
+
+def distancing(sim):
+    """ Code of your own, called each step: halve transmission while more than 5% of people are infectious """
+    sir = sim.diseases.sir
+    sir.pars.beta = 0.15 if sir.I.n > 0.05*sim.people.n else 0.3
+
+base = ss.Sim(sir, unit='day', stop=200, verbose=0).run()
+sim = ss.Sim(sir, interventions=distancing, unit='day', stop=200, verbose=0).run()
+print('Solver:', sim.solver, '- peak infectious:', round(base.results.sir.I.max()), 'without,', round(sim.results.sir.I.max()), 'with')
+```
+
+What code gives up is what Starsim can read from a declaration: code is not shown by `describe()` or `diagram()`, and makes a compartmental run go a step at a time. When Starsim refuses something, its message says what to do instead; most pages of this guide end with what they don't cover and how to write it yourself.
+
 ## Further reading
 
 - [Compartmental models in epidemiology](https://en.wikipedia.org/wiki/Compartmental_models_in_epidemiology): the SIR family of models, and their equations

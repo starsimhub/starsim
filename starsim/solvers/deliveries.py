@@ -139,7 +139,8 @@ def remembered(selector, cond):
             last = mod[f'ti_{name}'].raw
             count = ~np.isnan(last)
         else:
-            raise ss.CapabilityError(f'{cond} cannot be read: "{mod.name}" does not keep the {"number" if kind == "n_times" else "time"} of {event.args[1]} for each person')
+            fix = f'read an array it keeps for each person instead, e.g. who={mod.name}.parity >= 2' if isinstance(getattr(mod, 'parity', None), ss.Arr) else 'count the event yourself, in a state of a module of your own'
+            raise ss.CapabilityError(f'{cond} cannot be read: "{mod.name}" does not keep the {"number" if kind == "n_times" else "time"} of {event.args[1]} for each person; {fix}')
     else: # An event of a delivery or product
         owner = selector.module(ss.internals.conditions.modname(event.args[0]))
         outcome = event.args[1]

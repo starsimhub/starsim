@@ -213,6 +213,8 @@ class Writer:
         for key,what in [('outcomes', 'outcome'), ('modifiers', 'modifier'), ('funcs', 'function'), ('attrs', 'attribute'), ('transfers', 'transfer')]:
             for name in getattr(g, key):
                 self.lost.append(f'not exported: {what} "{mod.name}.{name}"')
+        if ss.converters.export.own_code(mod):
+            self.lost.append(ss.converters.export.own_code(mod))
         if g.derived:
             self.lost.append(f'not exported: the stratification of "{mod.name}" by {sc.strjoin(s.name for s in g.derived)}, a derived attribute')
         if getattr(mod, 'strains', None) is not None:

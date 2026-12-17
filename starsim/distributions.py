@@ -987,7 +987,6 @@ class histogram(Dist):
         h2.plot_hist(bins=100)
         ```
     """
-    valid_pars = ['group'] # For by_group(), beyond those of the signature
     scaling = 'postdraw' # Its draws are within its bins, so bins with a unit (unit=) are the numbers times the unit
 
     def __init__(self, values=None, bins=None, density=False, data=None, **kwargs):
@@ -1015,44 +1014,17 @@ class histogram(Dist):
         super().__init__(distname='histogram', **kwargs)
         self.cdf_bins = (np.hstack([0.0, np.cumsum(pdf*widths)]), bins.astype(float)) # For ppf()
         self.hist = (values, bins, density) # As given (not in pars): for copies, see ss.internals.transitions.numeric_dist()
-        self.parts = None # One histogram for each group, see by_group()
         return # Draws by UID are one uniform per slot through the inverse CDF (ppf()), so the same in every scenario
 
-    @classmethod
-    def by_group(cls, parts, group, **kwargs):
-        """
-        One histogram for each group: each person is drawn from the histogram of their group
-
-        Args:
-            parts (list): the histograms (`ss.histogram`), one for each group
-            group: each person's group, as an index into `parts` (e.g. `ss.by(urban={False: 0, True: 1})`, or a function of the agents)
-            kwargs (dict): passed to `ss.histogram`
-        """
-        values, bins, density = parts[0].hist
-        dist = cls(values=values, bins=bins, density=density, group=group, **kwargs)
-        dist.parts = [part.hist for part in parts]
-        dist.cdf_parts = [part.cdf_bins for part in parts]
-        return dist
-
     def _scipy(self):
-        """ SciPy's histogram distribution, as the draws are; none for one histogram for each group (see `by_group()`) """
-        if self.parts is not None:
-            return None
+        """ SciPy's histogram distribution, as the draws are """
         values, bins, density = self.hist
         return sps.rv_histogram((values, bins), density=density)
 
     def _ppf(self, rands):
         """ The inverse of the CDF, which is piecewise linear """
-        def one(rands, cdf, bins):
-            return np.where(rands == 0, bins[0], np.interp(rands, cdf, bins)) # SciPy gives the lowest bin edge for 0, even if the first bins are empty
-        if self.parts is None:
-            return one(rands, *self.cdf_bins)
-        group = np.broadcast_to(np.asarray(self._pars['group']), np.shape(rands)) # Each person's histogram
-        out = np.empty(np.shape(rands))
-        for i,(cdf,bins) in enumerate(self.cdf_parts):
-            these = group == i
-            out[these] = one(rands[these], cdf, bins)
-        return out
+        cdf, bins = self.cdf_bins
+        return np.where(rands == 0, bins[0], np.interp(rands, cdf, bins)) # SciPy gives the lowest bin edge for 0, even if the first bins are empty
 
 
 class multi_random(sc.prettyobj):

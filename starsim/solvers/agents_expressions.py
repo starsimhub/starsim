@@ -77,7 +77,7 @@ class Expressions:
         E = ss.internals.expressions
         compile = compile or self.compile
         if isinstance(expr, E.Func) and expr.fn is not None:
-            raise ss.CapabilityError(f'{expr.name}() is a function of your own (@ss.jit), which only an ODE run in JAX takes: use solver="ode"')
+            raise ss.CapabilityError(f'{expr.name}() is a function of your own (@ss.jit), which only an ODE run in JAX takes; as agents, give the rate as a function of the sim instead (S >> I @ my_rate*I, where my_rate(sim) returns e.g. ss.perday(0.3/(1 + sim.diseases.sir.I.frac)))')
         if isinstance(expr, E.Func) and expr.name in E.Func.lowered: # E.g. expit(x), as 1/(1 + exp(-x)), as every backend works it out
             return compile(expr.lower())
         if isinstance(expr, E.Func):

@@ -107,7 +107,7 @@ def load_epidemics(source, run=0, verbose=None, **kwargs):
     r = runs[run]
     model = r['model']
     if model not in translated:
-        errormsg = f'The script runs epidemics::{model}(), which is not translated; only {sc.strjoin(translated)}() is'
+        errormsg = f'The script runs epidemics::{model}(), which is not translated; only {sc.strjoin(translated)}() is; write it by hand (see "starsim ai show convert-model")'
         raise NotImplementedError(errormsg)
     file = source if isinstance(source, str) else d.get('file')
     src = Source(name='seirv', format='epidemics', file=file)

@@ -361,6 +361,8 @@ class Sim(ss.internals.modules.Base):
         To run a finished sim again from the start, `sim.run()` is enough (and `sim.restart(pars=...).run()` with other
         values, which for a sim that is nothing but compartments is much faster than a new sim); `sim.new()` is for other
         sim parameters, e.g. `sim.new(solver='abm').run()`. To copy a sim as it is, including its results, use `sim.copy()`.
+        Modules given here replace the sim's of that kind rather than adding to them: `sim.new(interventions=campaign)` drops
+        the sim's own interventions, so to add one give them all, as first made (`interventions=[program, campaign]`).
 
         Args:
             pars (dict): values of module parameters by name, e.g. `dict(beta=0.1)`, and of sim parameters only if they were given as `ss.par` (e.g. `ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000]))`, so they can be fitted)
@@ -446,7 +448,7 @@ class Sim(ss.internals.modules.Base):
         For a likelihood and a prior worked out in your own code, call `ss.fitting.smc()` directly, with the sim as the simulator.
 
         Args:
-            pars (list): the names of the parameters to fit (default: all that have bounds)
+            pars (list or dict): the names of the parameters to fit (default: all that have bounds), or their bounds by name, e.g. `dict(beta=[0.1, 1])`, which replace those the parameters have in this fit
             data (df): the data to fit to (default: the sim's data)
             weights (dict): the relative weight of each data series (default: equal)
             likelihood (`ss.Dist`/dict/bool): the likelihood of every data series (e.g. `ss.poisson()`), or of each by its name (e.g. `dict(prevalence=ss.normal(std=0.02))`), in place of any declared on its outcome; or False, for none (the declared ones are not used, and the fit minimizes the loss). The fit then maximizes their sum (plus the log of the priors of the parameters that have one, for the methods that find a best fit: the most probable values)
@@ -493,7 +495,9 @@ class Sim(ss.internals.modules.Base):
         name = problem.choose(method.name if method is not None else None)
         problem.start()
         out = fit.methods[name](problem, **(method.options if method is not None else {}))
-        return problem.result(name, out)
+        result = problem.result(name, out)
+        result.args = sc.objdict(sim=problem.base, method=method if method is not None else fit.method(name), **common) # So that the checks of a fit can fit again the same way (see fit.cross_validate())
+        return result
 
     def optimize(self, goal=None, total=None, start=None, spend=None, bounds=None, target=None, maxiter=50, verbose=None, **kwargs):
         """
@@ -816,6 +820,10 @@ class Sim(ss.internals.modules.Base):
         """
         # Handle inputs
         people = self.pars.pop('people')
+        if people is not None and not isinstance(people, ss.People):
+            errormsg = (f'people= takes one ss.People, not {type(people).__name__}: a sim has one population of people; for another, such as vectors, '
+                        'give it states of its own as counts, e.g. ss.states("Sv Iv", people=False)')
+            raise TypeError(errormsg)
         agents = self.solver.agents
         if (self.named_people is not None or self.given_pyramid is not None) and not agents: # A compartmental run takes the size and age split of a population, not its agents
             people = None
@@ -1566,9 +1574,10 @@ class Sim(ss.internals.modules.Base):
 
     def drop_unused_flows(self):
         """ Remove the sim's flows of people (`birth`, `death`, `emigration`) that nothing in it can make: a sim with no deaths at all has no `death` result, while one with `ss.death(rate=0)` has one of zeros (see `ss.solvers.people_flows()`) """
-        used = ss.solvers.people_flows(self) | getattr(self.people, '_flows', set())
-        for key in ['birth', 'death', 'emigration']:
-            if key in self.results and key not in used:
+        present = [key for key in ['birth', 'death', 'emigration'] if key in self.results] # None, once a rerun has dropped them
+        used = ss.solvers.people_flows(self) | getattr(self.people, '_flows', set()) if present else set()
+        for key in present:
+            if key not in used:
                 self.results.pop(key)
         return
 
@@ -1757,7 +1766,7 @@ class Sim(ss.internals.modules.Base):
         if noise == 'poisson':
             noise = ss.poisson()
         elif not (noise is None or isinstance(noise, ss.Dist)):
-            errormsg = f'noise={noise!r} is not a kind of noise; the choices are "poisson", a likelihood such as ss.nbinom(n=10), and None'
+            errormsg = f'noise={noise!r} is not a kind of noise; the choices are "poisson", a likelihood such as ss.nbinom(n=10), and None (for other noise, give None and add your own to the values, e.g. data["cases"] = np.random.default_rng(1).gamma(10, data["cases"]/10))'
             raise ValueError(errormsg)
         rng = np.random.default_rng(sc.ifelse(rand_seed, self.pars.rand_seed))
         columns = {}

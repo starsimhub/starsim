@@ -77,7 +77,8 @@ class State(Nameable, Endpoint, Expr):
 
     def __init__(self, label=None, init=None, init_n=None, people=None, rel_sus=1.0, rel_trans=1.0, infected=False, keep_time=False, name=None, **kwargs):
         if kwargs:
-            raise TypeError(f'ss.State() got unexpected arguments: {sc.strjoin(kwargs)}')
+            key = list(kwargs)[0]
+            raise TypeError(f'ss.State() got unexpected arguments: {sc.strjoin(kwargs)}; for a flag on some states, name the group of them in the disease instead, e.g. {key} = Sa | Ia, given to ss.Disease(..., {key}={key})')
         self.name = name
         self.init = init
         self.init_n = init_n
@@ -580,6 +581,10 @@ class Transition(Nameable):
             errormsg = f'who= of a transition is who it applies to, a condition on people (e.g. who=ss.person.age >= 5); {who} reaches people as they reach an age, which is an event: use ss.Event(S >> I, who={who})'
             raise TypeError(errormsg)
         self.who = None if who is None else check_who(who, 'a transition') # As given (a path as ss.ref())
+        if isinstance(rate, on): # rate=ss.on(x), as S >> I @ ss.on(x): what moves people, which is when=
+            if when is not None:
+                raise ValueError(f'rate={rate} is a trigger, which is what when= gives; give one of them')
+            when, rate = rate, None
         trigger, delay, where = self._parse_when(when, rate, dur)
         self._check_driver(rate, dur, noise, stages, trigger)
         self._trigger = None if trigger is None else ss.on(trigger)
@@ -841,7 +846,7 @@ class Transition(Nameable):
             if isinstance(d, Outside):
                 check_outside(d, 'dest')
                 if d.kind == 'outside' and len(dsts) > 1:
-                    raise ss.CapabilityError(f'ss.outside as one destination of a split ({dsts}) is not supported yet; leaving is a transition of its own, e.g. emigration = I >> ss.outside @ rate')
+                    raise ss.CapabilityError(f'ss.outside as one destination of a split ({dsts}) is not supported yet; give each branch its share and the same duration instead, e.g. ss.Transition(I, R, dur=ss.days(10), p=0.9) and ss.Transition(I, ss.outside, dur=ss.days(10), p=0.1)')
         self.migration = self.migration or any(isinstance(d, Outside) and d.kind == 'outside' for d in dsts) # Leaving, without dying (as ss.emigration())
         if len(dsts) > 1: # ss.stay and ss.dead are kept out of the destinations, so they are all states
             self._ends_at = {key:i for i,d in enumerate(dsts) for key,end in [('stay', stay), ('die', dead)] if d is end}
@@ -1809,6 +1814,8 @@ def dwell_stats(dist, convert):
     name = type(dist).__name__
     if any(callable(val) for val in pars.values()): # A function of the agents: known only per agent, when it is drawn
         return np.nan, np.nan
+    elif name == 'by_family': # For one group (see ss.internals.dists.by_family), whose parts are plain numbers by now
+        return dwell_stats(pars['parts'][int(pars['group'])], lambda val: val)
     elif name == 'expon':
         mean = std = pars['mean']
     elif name == 'gamma' and 'mean' in pars: # Given by its mean and standard deviation as parameters (see ss.gamma)
@@ -1869,6 +1876,8 @@ def numeric_pars(dist, convert, per_agent=None):
             pars[key] = np.asarray(convert(dist.unit(np.asarray(val, dtype=float))), dtype=float)
         elif key in shape_pars and not isinstance(val, ss.TimePar):
             pars[key] = val
+        elif key == 'parts' and isinstance(dist, ss.internals.dists.by_family): # A distribution for each group, each with plain numbers
+            pars[key] = [numeric_dist(part, convert) for part in val]
         elif callable(val) and not isinstance(val, (ss.TimePar, ss.Dist)): # A function of the agents (as agents only), e.g. lambda self, sim, uids: sim.people.age[uids]/10, whose values are converted as they are drawn
             pars[key] = converted_func(val, dist.unit, convert)
         elif isinstance(val, ss.internals.conditions.Cond) or (isinstance(val, Expr) and not isinstance(val, par)): # A property of people, or an expression of them, e.g. mean=2*ss.person.age: read for each agent as it is drawn (as agents only)
@@ -1902,18 +1911,9 @@ def person_func(expr):
 def numeric_dist(dist, convert, per_agent=None):
     """ A copy of a distribution with its parameters as plain numbers in the sim's unit, so it samples durations in that unit """
     if isinstance(dist, ss.histogram): # Its values and bins are not parameters
-        def rebuild(values, bins, density):
-            bins = bins if dist.unit is None else np.asarray(convert(dist.unit(np.asarray(bins, dtype=float))), dtype=float)
-            return ss.histogram(values=values, bins=bins, density=density)
-        if dist.parts is None:
-            return rebuild(*dist.hist)
-        group = dist.pars['group']
-        if isinstance(group, by): # Each person's group, read for the agents drawn for
-            if per_agent is None:
-                errormsg = f'{dist} has a histogram for each group ({group}), so has no single value here'
-                raise ValueError(errormsg)
-            group = per_agent(group)
-        return ss.histogram.by_group([rebuild(*part) for part in dist.parts], group)
+        values, bins, density = dist.hist
+        bins = bins if dist.unit is None else np.asarray(convert(dist.unit(np.asarray(bins, dtype=float))), dtype=float)
+        return ss.histogram(values=values, bins=bins, density=density)
     pars = numeric_pars(dist, convert, per_agent)
     if type(dist) is ss.Dist: # A SciPy distribution given as ss.Dist(dist=...), which its parameters alone don't rebuild
         return ss.Dist(dist=dist.dist, distname=dist.distname, **pars)
@@ -1931,16 +1931,13 @@ def by_dist(raw):
     if not (isinstance(raw, by) and raw.items and all(isinstance(v, ss.Dist) for v in raw.items)):
         return raw
     dists = raw.items
-    if raw.dim is None or len({type(d) for d in dists}) > 1:
-        raise ss.CapabilityError(f'{raw} has distributions of {"several families" if raw.dim is not None else "several dimensions"}, which is not supported yet; give one family over one dimension, or its parameters as ss.by() values.')
+    if raw.dim is None:
+        raise ss.CapabilityError(f'{raw} has distributions by several dimensions, which is not supported yet; give one family with its parameters by level instead, e.g. ss.lognormal(mean=ss.by(age=[...], sex=[...]), std=...)')
     unit = lambda d,v: d.unit(v) if (d.unit is not None and sc.isnumber(v)) else v
     given = raw.given.get(raw.dim)
-    if isinstance(dists[0], ss.histogram): # Whose values and bins are not parameters: a histogram for each group, chosen by each person's group
-        if len({d.unit for d in dists}) > 1:
-            raise ss.CapabilityError(f'{raw} has histograms in different units; give them all in one unit.')
-        parts = list(given.values()) if isinstance(given, dict) else dists
-        index = {k:i for i,k in enumerate(given)} if isinstance(given, dict) else list(range(len(dists)))
-        return ss.histogram.by_group(parts, by(**{raw.dim:index}), unit=dists[0].unit)
+    index = {k:i for i,k in enumerate(given)} if isinstance(given, dict) else list(range(len(dists))) # Each group's distribution, by its place in the list
+    if len({type(d) for d in dists}) > 1 or type(dists[0]) in [ss.Dist, ss.histogram]: # Of several families, SciPy's, or histograms (whose values and bins are not parameters): each drawn as it is, see ss.internals.dists.by_family
+        return ss.internals.dists.by_family(list(given.values()) if isinstance(given, dict) else dists, by(**{raw.dim:index}))
     if isinstance(given, dict): # By name, e.g. ss.by(sex=dict(female=..., male=...)), which is read from each person
         pars = {key:by(**{raw.dim:{k:unit(d, d.pars[key]) for k,d in given.items()}}) for key in dists[0].pars.keys()}
     else:

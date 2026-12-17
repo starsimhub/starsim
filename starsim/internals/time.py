@@ -58,7 +58,8 @@ def normalize_unit(base):
         if base[-1] != 's':
             base = base+'s'
         if base not in valid_bases:
-            errormsg = f'Invalid base {base}; valid bases are {sc.strjoin(valid_bases)}. Note that not all time units (e.g. seconds) are valid as bases.'
+            short = ' For a step shorter than a day, give it in days, e.g. dt=ss.days(1/24) for an hour.' if base in ['hours', 'minutes', 'seconds'] else ''
+            errormsg = f'Invalid base "{base}"; the units are {sc.strjoin(valid_bases)}.{short}'
             raise ValueError(errormsg)
     elif isinstance(base, TimePar):
         base = base.base
@@ -1227,6 +1228,22 @@ class peract:
             errormsg = f'A probability per act must be between 0 and 1, not {val}{where}'
             raise ValueError(errormsg)
         return
+
+    def __mul__(self, other):
+        """ Scaled by a number, as a modifier scales it: its per-act hazard −ln(1 − p) times the number, e.g. 0.5*ss.peract(0.1) is ss.peract(0.0513) """
+        if not sc.isnumber(other):
+            return NotImplemented
+        if not all(sc.isnumber(val) for val in self.values):
+            errormsg = f'{self} has values that are not numbers, so it cannot be scaled by {other}; scale the value inside, e.g. ss.peract({other}*p)'
+            raise TypeError(errormsg)
+        scale = lambda p: float(1 - (1 - p)**other)
+        return peract(scale(self.value)) if self.value is not None else peract(**{key:scale(val) for key,val in self.directions.items()})
+
+    def __rmul__(self, other):
+        return self.__mul__(other)
+
+    def __truediv__(self, other):
+        return self.__mul__(1/other) if sc.isnumber(other) else NotImplemented
 
     def resolve(self, net):
         """

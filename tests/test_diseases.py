@@ -572,9 +572,19 @@ def test_declared_transmit():
     binom = ss.Sim(Same(beta=ss.peryear(2), dur_inf=ss.years(6), name='sir'), solver='binomial', **kw).run()
     assert any('results depend on the step' in note for note in binom.notes) # Said under every compartmental solver, not only the ODE
     assert np.isclose(binom.diseases.sir.R0(), ss.SIR(beta=ss.peryear(2), dur_inf=ss.years(6)).R0()) # From the declared rate, with a note, rather than 0
+
+    # With strains, or several destinations, the count is split between the flows of each, as compartments too
+    class Own(ss.Disease):
+        def transmit(self, transition):
+            return super().transmit(transition)
+    S, I, A, R = ss.states('S I A R')
+    split = lambda cls: cls(infection=ss.Transition(S, {I: 0.6, A: None}, rate=ss.peryear(2)*(I + A)), rec=I >> R @ ss.years(6), reca=A >> R @ ss.years(6), init=dict(I=0.01), name='sir')
+    strains = lambda cls: cls(beta=ss.peryear(2), dur_inf=ss.years(6), strains=ss.Strains(['a', 'b'], fractions=[0.3, 0.7]), name='sir')
+    for make,classes in [(split, [ss.Disease, Own]), (strains, [ss.SIR, Same])]:
+        assert np.isclose(*[ss.Sim(make(cls), solver='ode', dt=ss.days(7), **kw).run().results.sir.infection.sum() for cls in classes], rtol=0.05)
     S, I, R = ss.states(3)
     func = ss.Disease(S >> I @ (lambda self, sim: 0.3*self.I.n/(self.S.n + self.I.n + self.R.n)), I >> R @ ss.days(7), name='func')
-    with pytest.raises(ss.CapabilityError, match='is a function'): # Rather than a singular matrix
+    with pytest.raises(ss.CapabilityError, match=', a function'): # Rather than a singular matrix
         func.R0()
 
     return res

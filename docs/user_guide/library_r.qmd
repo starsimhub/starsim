@@ -124,6 +124,25 @@ Over a network, each infection has a source. Over a mixing pool or a contact mat
 
 `incidence()` works with any solver. In a compartmental run its counts are numbers of people, not whole.
 
-## What is not covered
+## Limits and your own code
 
-finalsize, which gives the final size of an epidemic analytically, has no counterpart: Starsim runs the epidemic instead. Run the model as an ODE until it ends, and compare with finalsize for a check. epiparameter entries given as a median and range, and lognormals shifted by an offset, are not converted.
+- **finalsize** has no counterpart: Starsim runs the epidemic instead. Run the model as an ODE until it ends, and compare with finalsize for a check.
+- **An epiparameter entry given as a median and range** is not converted; work out the distribution's parameters by hand and give them to `ss.lognormal()` (or another distribution).
+- **A distribution that Starsim doesn't have** is any of SciPy's, through `ss.Dist`, with the units on its parameters. Here a log-logistic incubation period:
+
+```{python}
+import scipy.stats as sps
+
+S, E, I, R = ss.states('S E I R')
+disease = ss.Disease(
+    S >> E @ ss.perday(0.5)*I,
+    ss.Transition(E, I, dur=ss.Dist(dist=sps.fisk, c=3, scale=ss.days(5))), # SciPy's log-logistic, with a median of 5 days
+    I >> R @ ss.days(7),
+    init_prev = 0.01,
+    name = 'disease',
+)
+sim = ss.Sim(disease, n_agents=2000, stop=ss.days(60), verbose=0).run()
+print('Ever infectious:', round(sim.results.disease.R[-1] + sim.results.disease.I[-1]))
+```
+
+- **A line list or chains** are of people, so they need a run as agents; `incidence()` works with any solver.

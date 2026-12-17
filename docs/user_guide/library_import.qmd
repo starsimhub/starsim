@@ -267,6 +267,26 @@ hub.head()
 
 A target named "cum ..." is the total since the start, and "peak size ..." the largest value of a period; `by=` gives a location for each level of a stratification (such as each place), and `output_type='sample'` gives the runs instead of quantiles. See [Scenarios](running_scenarios.qmd) for running scenarios to submit.
 
+## Limits and your own code
+
+- **What an importer can't translate** is listed, with the Starsim form of each kind of thing left out, and the code it writes is yours to finish ([above](#finishing-an-incomplete-import)).
+- **A framework with no importer** (a model from a paper, or code in another language) is read by filling in an `ss.converters.Source` by hand, as the importers do, and building it: the flows are written as they are in the source, and Starsim reads each rate as an importer would:
+
+```{python}
+src = ss.converters.Source('paper_sir', format='paper') # A model from a paper, which no importer reads
+src.add_state('S', init=990)
+src.add_state('I', init=10)
+src.add_state('R', init=0)
+src.add_par('beta', 0.3, doc='Transmission rate per day')
+src.add_par('gamma', 0.1, doc='Recovery rate per day')
+src.add_flow('S', 'I', rate='beta * S * I / (S + I + R)', per='total')
+src.add_flow('I', 'R', rate='gamma * I', per='total')
+sim = ss.converters.build(src, unit='day', stop=100)
+print(sim.imported.code)
+```
+
+- **What an export leaves out** (a network, code, a function) is listed in the `LossyExport` warning. `ss.export_to(sim, 'python', die=False)` writes the rest as a plain script, to which the missing parts can be added by hand.
+
 ## Further reading
 
 - [odin: documentation](https://mrc-ide.github.io/odin/): the language of the model imported on this page

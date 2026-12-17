@@ -840,7 +840,9 @@ class seasonal(TimeValue):
         Args:
             year (float/array): the year or years, as decimals
         """
-        return np.maximum(0.0, 1 + const_value(self.amplitude)*np.cos(2*np.pi*(year - self.peak_frac)/self.period_years))
+        amplitude = const_value(self.amplitude)
+        xp = ss.internals.gradients.jax().numpy if ss.internals.gradients.is_jax(amplitude) else np # A fitted amplitude, traced by JAX (e.g. by NUTS)
+        return xp.maximum(0.0, 1 + amplitude*xp.cos(2*np.pi*(year - self.peak_frac)/self.period_years))
 
     def at(self, year, sim=None):
         """
@@ -850,7 +852,8 @@ class seasonal(TimeValue):
             year (float): the year, as a decimal
             sim (`ss.Sim`): not used; present to match `ss.timeseries`
         """
-        return const_value(self.mean)*float(self.factor(year))
+        factor = self.factor(year)
+        return const_value(self.mean)*(factor if ss.internals.gradients.is_jax(factor) else float(factor))
 
     def series(self, years, sim, convert):
         """ As `TimeValue.series()`, converting the mean once rather than at each time """

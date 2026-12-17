@@ -200,6 +200,12 @@ Modifiers run under every solver, unless what they read needs agents (below). A 
 
 The API reference for this page: [Connectors](../api/connectors.qmd).
 
+## Limits and your own code
+
+- **How effects combine**: modifiers on one quantity are set, then multiplied, then added ([How changes combine](interventions_interventions.qmd#how-changes-combine)). Another rule (the strongest of several protections, a capped sum) is `ss.immunity()` for strains, and otherwise a connector written as code that works out the value, with a modifier applying it, as `Inflammation` above.
+- **Conditions that need agents** (another disease's quantity for each person, the time since an event, a fraction of each partnership with `frac=`): these run as agents; as compartments, use the fraction or count in a state (`sti.I.frac`) instead.
+- **Anything else between modules**: a connector written as code can read and change anything in the sim, in `step()`; keep it to working out values, and leave applying them to `ss.modify()`.
+
 ## Further reading
 
 - [Covasim: Vaccines and variants](https://docs.covasim.org/tutorials/tut_immunity.html): immunity across variants of one virus, the other common kind of interaction between infections

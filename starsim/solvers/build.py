@@ -318,6 +318,10 @@ def unknown_par(sim, coded, key, mods):
         listed += (f' A recovery rate gamma is given as its duration, 1/gamma, e.g. {durs[0].rpartition(".")[2] if durs else "dur_I"}=ss.days(1/gamma).' if key == 'gamma' else
                    f' R0 is not a parameter: it follows from the model (sim.diseases[0].R0()); set the rate of transmission, beta, for the R0 wanted.')
     what = 'is no sim parameter or module parameter' if not mods else 'is a parameter of more than one module'
+    if not mods and isinstance((sim._par_values or {}).get(key), ss.internals.transitions.outcome): # An outcome given to the sim, e.g. ss.Sim(..., ili=ss.outcome(...))
+        names = [mod.name for mod in sim.declared][:2]
+        listed = (f'"{key}" is an outcome, which belongs to one disease; ' + (f'for one across diseases, add their results after the run, e.g. 0.3*({" + ".join(f"sim.results.{n}.infection" for n in names)})' if len(names) > 1 else
+                  f'give it there, ss.Disease(..., ss.outcome(..., name="{key}"))'))
     return sc.KeyNotFoundError(f'"{key}" (given by keyword, or in pars=) {what}. {listed}')
 
 
@@ -327,9 +331,19 @@ def by_levels(sim, key, given, whole=None):
     mods = [mod for mod in sim.declared if name in mod.graph.pars and modname in ['', mod.name]]
     raw = whole if whole is not None else (mods[0].pars.get(name) if mods else None)
     raw = raw.raw if isinstance(raw, ss.par) else raw # E.g. given as pars=dict(beta=ss.par(ss.by(patch=[...]), bounds=...))
-    if not isinstance(raw, ss.by) or raw.dim is None:
-        raise sc.KeyNotFoundError(f'pars= has values for levels of "{key}" ({sc.strjoin(given.keys())}), which is not a parameter with a value for each level of one stratification, e.g. ss.par(ss.by(patch=[0.2, 0.3]))')
+    if not isinstance(raw, ss.by) or (raw.dim is None and raw.array is None and raw.table is None):
+        raise sc.KeyNotFoundError(f'pars= has values for levels of "{key}" ({sc.strjoin(given.keys())}), which is not a parameter with a value for each level of one stratification, e.g. ss.par(ss.by(patch=[0.2, 0.3])), or for each combination of several, e.g. ss.par(ss.by(np.full((2, 2), 0.3), dims=["age", "risk"]))')
     strats = [strat for mod in sim.declared for strat in mod.graph.strats] + list(sim.groups.sim_strats)
+    if not sim.groups.sim_strats and sim.pars.stratify: # The sim's own, before the groups are made from them (see ss.internals.dimensions.Groups.collect_strats())
+        strats += ss.internals.dimensions.parse_stratify(ss.diseases.check_stratify(sim.pars.stratify, 'ss.Sim'), graphs=[mod.graph for mod in sim.declared], sim=True)[0]
+    if raw.dim is None: # A value for each combination of levels, as a fit labels them, e.g. 'beta[0-14,lo]'
+        labels = ss.fitting.vector_labels(sim, raw, key, strats=strats)
+        out = raw
+        for label,val in given.items():
+            if label not in labels:
+                raise sc.KeyNotFoundError(f'pars= has a value for "{key}[{label}]", which is no combination of its levels; they are {sc.strjoin(labels)}')
+            out = ss.fitting.with_level(raw, labels.index(label), val, prev=out)
+        return out
     strat = next((strat for strat in strats if strat.name == raw.dim), None)
     labels = [str(label) for label in strat.labels] if strat is not None else [str(i) for i in range(len(raw.values))]
     vals = list(sc.tolist(raw.values))

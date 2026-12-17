@@ -12,6 +12,8 @@ import starsim as ss
 
 __all__ = ['immunity', 'Strains']
 
+one_per_strain = 'make one disease for each strain, with cross-immunity as a modifier, e.g. connectors=ss.modify(b.rel_sus, multiply=0.3, who=a.R)' # For messages: strains by hand
+
 rules = ['max', 'sum', 'multiply'] # The named rules for combining protection from several sources
 transmit_rules = ['one', 'each'] # Which strain a carrier of several passes on: see ss.Strains
 
@@ -471,7 +473,7 @@ def attach(dis, strains):
         raise TypeError(errormsg)
     graph = dis.graph
     if graph is None:
-        raise ss.CapabilityError(f'"{dis.name}" is written as code, so its strains cannot be added to its states; declare its states and transitions')
+        raise ss.CapabilityError(f'"{dis.name}" is written as code, so its strains cannot be added to its states; {one_per_strain}')
     chances = {tr.per_given['p'] for tr in graph.transitions.values() if isinstance(tr.per_given.get('p'), str)} # Values named by p= of a transition with an outcome for each strain
     unknown = [key for key in strains.values if key != 'rel_trans' and key not in graph.transitions and key not in chances]
     if unknown:
@@ -498,6 +500,11 @@ def attach(dis, strains):
                 raise ValueError(f'an ss.immunity of the strains of "{dis.name}" is due to "{name}", in which people carry no strain (they have never been infected), so it protects against none')
             if name in strat.carried and name not in super_states:
                 super_states.append(name)
+    partial = [name for imm in strains.immunity if np.any(imm.protection < 1) for name in imm.names] # Those who can be infected again
+    for tr in graph.transmissions: # People carry the strains of their last infection only, so a transmission out of a state that protects by them forgets those had before
+        left = [s.name for s in tr.source if s.name in partial and s.name not in [d.name for d in sc.tolist(tr.dest) if hasattr(d, 'name')]]
+        if left:
+            ss.warn(f'"{tr.name}" of "{dis.name}" reinfects people in {sc.strjoin(left)}, who carry only the strains of their last infection, so protection from earlier ones is lost; to keep it, {one_per_strain}')
     for tr in graph.transitions.values(): # With an outcome for each strain carried (see prepare())
         if tr.level_mult is not None:
             strat.adjust[tr.name] = tr.level_mult

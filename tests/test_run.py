@@ -98,6 +98,16 @@ def test_restarted():
     assert np.allclose(cov.vx.coverage.mean().summarize(), 0.5) and (1 - cov.vx.coverage).kind == 'ratio' # The mean over runs keeps the parts, and arithmetic the kind
     with pytest.raises(ValueError, match='resample first'): # A median has no parts to aggregate by, so is not averaged instead
         cov.vx.coverage.median().resample('week')
+
+    kept_min, ss.run.min_steps = ss.run.min_steps, 1 # The sets shared between workers, however few: the same runs, seeds, and notes as in this process
+    try:
+        sweeps = [ss.parallel(ss.Sim(sir, solver='binomial', total_pop=10_000, stop=50, verbose=0), pars=dict(beta=[0.2, 0.3, 0.4]), n_runs=2, workers=w) for w in [1, 2]]
+        with pytest.warns(RuntimeWarning, match='ss.parallel'): # A set that needs the sim built again: as in this process
+            ss.parallel(sim, pars=dict(p=[0.1, ss.timeseries([0, 10], [0.1, 0.5])]), workers=2)
+    finally:
+        ss.run.min_steps = kept_min
+    assert all(np.array_equal(a.values, b.values) for (_,_,a),(_,_,b) in zip(*[s.results.walk() for s in sweeps]))
+    assert sweeps[0].runs.equals(sweeps[1].runs) and sweeps[0].sims.runners[0].notes == sweeps[1].sims.runners[0].notes
     return
 
 

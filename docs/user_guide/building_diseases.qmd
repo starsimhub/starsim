@@ -630,6 +630,31 @@ When each strain moves through the states on its own (someone can have CIN from 
 - **`E | I >> R` without brackets** is read by Python as `E | (I >> R)`, which raises an error; write `(E | I) >> R`.
 - **Infecting people by calling `set_prognoses()`.** In an `ss.AgentDisease`, it only sets what happens to them: they are not counted in the result `infection`, nor logged. Call `self.infect(uids)`.
 
+## Limits and your own code
+
+States and transitions say most natural histories. For the rest:
+
+- **A rate that reads the past**, such as last week's incidence, can't be written as an expression yet (it is refused, under every solver); a rate that is a function of the sim can read the results instead, as below.
+- **Behavior that isn't a transition**: override `step()` in a class, and call `super().step()` to run the declared transitions ([Diseases as classes](#diseases-as-classes)).
+- **A quantity each person carries** (a CD4 count, a viral load): a disease [written as code](#diseases-written-as-code), or a module beside a declared one ([Custom modules](building_modules.qmd)).
+- **Strains of a disease written as code**: make each strain a disease of its own, and connect them with a [connector](interventions_connectors.qmd), as [above](#strains).
+- **A small count that can die out** (a few mosquitoes): make them people, not [states that are not people](#states-that-are-not-people), under a stochastic solver or as agents.
+
+Here people take shelter (move from S to R) at a rate set by the last week's infections:
+
+```{python}
+def shelter_rate(sim):
+    """ People take shelter at a rate set by the infections of the last 7 days, as a fraction of everyone """
+    new = sim.results.sir.infection.values[max(sim.ti - 7, 0):sim.ti]
+    return ss.perday(5*new.sum()/sim.people.n)
+
+S, I, R = ss.states('S I R')
+sir = ss.Disease(S >> I @ 0.3*I, I >> R @ ss.days(10), ss.Transition(S, R, rate=shelter_rate, name='shelter'), init_prev=0.001)
+for kw in [dict(), dict(n_agents=10_000)]: # As an ODE, and as agents
+    sim = ss.Sim(sir, total_pop=100_000, stop=ss.days(150), verbose=0, **kw).run()
+    print(sim.solver, '- infected:', round(sim.results.sir.infection.sum()), '- sheltered:', round(sim.results.sir.shelter.sum()))
+```
+
 ## Further reading
 
 - [Appropriate models for the management of infectious diseases](https://doi.org/10.1371/journal.pmed.0020174): how exponential and less variable (Erlang) durations change the course and control of an epidemic

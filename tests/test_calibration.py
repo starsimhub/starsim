@@ -61,7 +61,7 @@ def test_best_trial():
 
 @sc.timer()
 def test_fit_keywords():
-    sc.heading('Testing a method with its settings as keywords, likelihoods for every series or none, fit.loglik() and fit.mismatch(), and sim.optimize()')
+    sc.heading('Testing a method with its settings as keywords, likelihoods for every series or none, fit.loglik() and fit.mismatch() (and loglik() of a sim restarted but not run), the checks of a fit, a traced seasonal amplitude, and sim.optimize()')
     beta = ss.par(0.3, bounds=[0.1, 1])
     S, I, R = ss.states(3)
     infection = S >> I @ beta*I
@@ -73,8 +73,30 @@ def test_fit_keywords():
     assert fit.measure == 'negative log-likelihood' and np.isclose(fit.pars.beta, 0.5, rtol=0.05) and fit.objective < fit.objective_before
     assert np.isclose(fit.loglik(), -fit.objective) and fit.loglik() == ss.fitting.loglik(fit.sim, likelihood=ss.poisson()) # By the fit's own likelihood
     assert fit.mismatch() == ss.fitting.mismatch(fit.sim) and set(fit.loglik(by_series=True).keys()) == {'cases', 'I'}
+    assert fit.diagnostics.runs == len(fit.trials) # Every evaluation, as SciPy's search scored it
+
+    # The checks of a fit: the posterior predictive at each data point, a rolling origin, and the best values recovered from data drawn at them
+    pred = fit.check_predictive(n_runs=50, verbose=False)
+    assert len(pred) == 2*len(data) and pred.inside.mean() >= 0.8 and (pred.lower < pred.upper).all() # The likelihood's noise, not the model's band
+    cv = fit.cross_validate(folds=2, n_runs=20, verbose=False)
+    first = cv.predictions[cv.predictions.fold == 0]
+    assert all(f.method == 'nelder-mead' for f in cv.fits) and len(cv.table) == 4 and cv.table.converged.all()
+    assert cv.fits[0].sim.data.dropna(how='all').index.max() < first.time.min() == cv.table.origin[0] + 7 # Fitted to the data before what it predicts
+    assert np.isfinite(cv.table.skill).any() and cv.table.skill.max() > 0 # Better than persistence somewhere, near the peak
+    rec = fit.check_recovery(reps=1, verbose=False)
+    assert rec.data[0].notna().equals(fit.sim.data.notna()) and rec.fits[0].method == 'nelder-mead' # Drawn at the data's points, and fitted the same way
+    assert np.isclose(rec.table.estimate[0], fit.pars.beta, rtol=0.05) and 'inside' not in rec.table # A best fit has no interval
     disp = sim.fit(likelihood=ss.nbinom(n=ss.par(10, bounds=[1, 500], name='dispersion')), method='nelder-mead', scan=0) # A likelihood's own parameter is not the sim's, so a projection leaves it out
     assert 'dispersion' not in disp.pars and 'dispersion' in disp.scoring.lik_pars and 'dispersion' in list(disp.table['par']) and disp.project(stop=50).results.sir.cases.values.shape[-1] == 51
+    with pytest.raises(RuntimeError, match='run it first'): # Restarted but not run: no results to score, rather than the last run's
+        ss.fitting.loglik(ss.Sim(sir, data=data, **pars).run().restart(pars=dict(beta=0.6)), likelihood=ss.poisson())
+    # A fitted seasonal amplitude, traced by JAX (as NUTS traces it): the log-density's gradient matches finite differences
+    amp = ss.par(0.1, bounds=[0, 0.5], name='amp')
+    seas = ss.Disease(S >> I @ ss.seasonal(mean=ss.peryear(30), amplitude=amp, peak=0)*I, I >> R @ ss.days(10), R >> S @ ss.years(2), init_prev=0.01, name='sir')
+    yearly = pd.DataFrame(dict(year=np.arange(2001, 2006), **{'sir.infection': np.full(5, 3000)}))
+    ld = ss.Sim(seas, total_pop=1e5, start=2000, stop=2006, dt=ss.days(7), data=yearly, verbose=0).log_density(likelihood=ss.poisson())
+    eps = 1e-6
+    assert np.isclose(ld.grad(ld.x0)[0], (ld(ld.x0 + eps) - ld(ld.x0 - eps))/(2*eps), rtol=1e-4)
     # Spending allocated to reach a goal
     S, I, R = ss.states(3)
     a, b = ss.par(50.0, name='spend_a'), ss.par(50.0, name='spend_b') # Program a cuts transmission twice as much as b
@@ -196,6 +218,7 @@ def test_pmcmc():
     t = fit.table
     assert abs(t.lower[0] - lo) < 0.003 and abs(t.upper[0] - hi) < 0.003, (t.lower[0], t.upper[0], lo, hi)
     assert fit.trajectories is None # An ODE's run at each draw is its trajectory
+    assert fit.diagnostics.runs == len(fit.trials) + 3*(300 + 300 + 1) # The scan's, and each chain's: its start, warm-up, and draws
 
     # With draws='auto' (the default), the chains are taken further in batches until they agree, with enough effective draws, and no further
     auto = sim.fit(method=ss.fitting.method('pmcmc', warmup=300, chains=3, parallel=False, batch=100), verbose=False)
@@ -233,6 +256,7 @@ def test_pmcmc():
     fit2 = ss.Sim(sis, total_pop=1000, unit='day', stop=60, solver='binomial', verbose=0, data=pd.DataFrame(dict(I=truth.I.values[::5]), index=truth.timevec[::5]))
     fit2 = fit2.fit(method=ss.fitting.method('if2', particles=50, iterations=3, chains=1), likelihood=ss.poisson(), rand_seed=1, verbose=False)
     assert 0.05 <= fit2.table.best[0] <= 0.3
+    assert fit2.diagnostics.runs == 11 + 3 + 5 # The passes of the filter: scoring 11 starts, the chain's 3, and 5 scoring its estimate
 
     proj = fit.project(n_runs=5, rand_seed=1, stop=100, restart=True) # Each draw from the start instead
     assert proj.results.sir.I.values.shape == (5, 101) and proj.sims[0].results_ready
@@ -263,7 +287,7 @@ def test_smc():
     log_evidence = spsp.logsumexp(loglik) + np.log(grid[1] - grid[0]) - np.log(0.9)
     fit = sim.fit(method='smc', samples=200, max_moves=4, workers=1) # Few steps, to be quick: the interval and the evidence are rougher
     t = fit.table
-    assert fit.converged and fit.diagnostics.beta == 1
+    assert fit.converged and fit.diagnostics.beta == 1 and t.rhat.isna().all() and t.ess.isna().all() and 0 < t.distinct[0] <= 200 # One population: no R-hat, and its distinct draws are not an effective sample size
     assert abs(t.lower[0] - lo) < 0.003 and abs(t.upper[0] - hi) < 0.003, (t.lower[0], t.upper[0], lo, hi)
     assert abs(fit.diagnostics.log_evidence - log_evidence) < 0.5, (fit.diagnostics.log_evidence, log_evidence)
     assert fit.trajectories is None # An ODE's run at each draw is its trajectory
@@ -297,6 +321,14 @@ def test_smc():
     assert abs(t.lower[0] - lo) < 0.003 and abs(t.upper[0] - hi) < 0.003, (t.lower[0], t.upper[0], lo, hi)
     assert abs(fit.diagnostics.log_evidence - log_evidence) < 0.5, (fit.diagnostics.log_evidence, log_evidence)
 
+    # Several chains, pooled: an R-hat and an effective sample size, the evidence of each, and the posterior predictive over their draws
+    chains = sim.fit(method='smc', samples=50, max_moves=3, workers=1, chains=2)
+    t, diag = chains.table, chains.diagnostics
+    assert len(chains.samples) == 100 and set(chains.samples.chain) == {0, 1} and np.isfinite(t.rhat[0]) and t.ess[0] > 0
+    assert len(diag.log_evidence_chains) == 2 and np.isclose(diag.log_evidence, spsp.logsumexp(diag.log_evidence_chains) - np.log(2)) and diag.runs > 2*50
+    pred = chains.check_predictive(n_runs=20, verbose=False)
+    assert len(pred) == len(data) and pred.inside.mean() >= 0.8
+
     # It needs a likelihood
     with pytest.raises(ValueError):
         sim.fit(method='smc', likelihood=False, samples=50, workers=1)
@@ -328,7 +360,7 @@ def test_stochastic_scoring():
     # Optuna scores each point by the filter's estimate of the log-likelihood, with 100 trials for one parameter
     fit = make(data=data).fit(likelihood=lik)
     assert fit.method == 'optuna' and fit.measure == 'negative log-likelihood (estimated by a particle filter of 200 particles)'
-    assert len(fit.scores) == 1 and fit.objective == fit.scores[0] and len(fit.study.trials) == 100
+    assert len(fit.scores) == 1 and fit.objective == fit.scores[0] and len(fit.study.trials) == 100 == fit.diagnostics.runs
     filt = lambda sim: ss.fitting.ParticleFilter(sim, likelihood=lik)(n_particles=50, rand_seed=1)
     assert filt(make(data=data).init()) == filt(make(data=data).run()) # A sim already run is filtered from its start, not from where it ended
 

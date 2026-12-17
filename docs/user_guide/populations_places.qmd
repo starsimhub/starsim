@@ -297,6 +297,13 @@ The agents' points are the network's states `x` and `y` (longitude and latitude,
 - **A movement model needs a geography.** `ss.geo.gravity()` and `ss.geo.radiation()` work out the movement from the places' populations and distances, so on a stratification with no geography they raise an error; give a geography, or the movement itself as a matrix.
 - **Check the links.** Before trusting a spatial model, seed one place and check that the others stay free of infection with no movement.
 
+## Limits and your own code
+
+- **Movement that changes over time** (a lockdown, the school holidays): give `away=` as an `ss.timeseries()`, or change it with `ss.modify()`, e.g. `ss.modify('measles.pars.away', multiply=0, start='2025-04-01')`.
+- **Movement of another kind**: the four kinds above, a matrix of your own (`ss.geo.Mobility(matrix=...)`), and a register of moves on dates cover most data; a force of infection shared by a rule of your own is a contact matrix over the places (as for LASER, above).
+- **A random network within places** keeps common random numbers less well than one over everyone: `method='safe'` of `ss.RandomNet()` is not available within places yet, so use one of the other methods.
+- **Data for a place Starsim doesn't have**: give a geography of your own (`ss.geo.geography()`), and a population, births, and deaths in the same forms as Starsim's ([Data by place](#data-by-place)).
+
 ## Further reading
 
 - The API reference: [ss.internals.data](../api/internals.data.qmd), [ss.geo](../api/geo.qmd)

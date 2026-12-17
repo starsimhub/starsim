@@ -74,7 +74,7 @@ for label, sim in scenarios.items():
 
 `FetalHealth` doesn't depend on any particular disease: it tracks a baseline fetal weight percentile for each pregnancy, and has two levers that other modules can pull: bringing delivery forward (the risk of a preterm birth) and adding growth restriction (the risk of a low birth weight). At delivery, it works out the birth weight from the gestational age, the percentile, and the growth restriction, and classifies newborns as of low birth weight (under 2,500 g), very low birth weight (under 1,500 g), small for gestational age, or small vulnerable newborns (any of these, or preterm). Its results are the numbers of each on each step, and the means and rates over each step's births (e.g. `mean_birth_weight`, `lbw_rate`), which are NaN on a step with no births and are left out of a mean over time (`res.mean_birth_weight.resample('year')`).
 
-The `fetal_infection` connector pulls those levers when a pregnant woman is infected: each infection brings delivery forward by about 3 weeks (`timing_shift`) and restricts growth by 15% (`growth_penalty`). The `treat_pregnant` delivery treats infected pregnant women (90% of them, `coverage`), as `ss.treat()` would, and reverses 70% of the damage (`growth_reversal`, `timing_reversal`). Both are written as code for an SIR written as code, so the disease here is `ssl.AgentSIR`, named `'sir'`. `FetalHealth` is given in `modules`, since it is not a disease, network, demographic module, or intervention. Here are the baseline, infection, and infection with treatment from 2001:
+The `fetal_infection` connector pulls those levers when a pregnant woman is infected: each infection brings delivery forward by about 3 weeks (`timing_shift`) and restricts growth by 15% (`growth_penalty`). The `treat_pregnant` delivery treats infected pregnant women (90% of them, `coverage`), as `ss.treat()` would, and reverses 70% of the damage (`growth_reversal`, `timing_reversal`). Both work with any disease, declared or written as code, named by `disease=` (by default `'sir'`); this page uses `ssl.AgentSIR`. `FetalHealth` is given in `modules`, since it is not a disease, network, demographic module, or intervention. Here are the baseline, infection, and infection with treatment from 2001:
 
 ```{python}
 def fetal(beta, treat=False):
@@ -104,7 +104,15 @@ for label, sim in zip(scenarios, msim.sims):
     print('  Small vulnerable newborns (%):', round(100*res.svn.sum()/births))
 ```
 
-To adapt this to another disease, build on `fetal_infection` and replace `_apply_damage()` with the disease's own effects: for example, a larger growth penalty for severe infections than for mild ones.
+## Limits and your own code
+
+These modules are worked examples, with one rule each, and placeholder numbers. For other rules, subclass them and replace the method that holds the rule:
+
+- **Damage that depends on the stage of infection or the trimester** (a larger growth penalty for severe infections, or for infections early in pregnancy) goes in `_apply_damage(uids)` of a subclass of `fetal_infection`, which is given the pregnant women just infected; it calls `self.fh.apply_timing_shift()` and `self.fh.apply_growth_restriction()`, and `ss.Pregnancy`'s `ti_P` gives when each pregnancy began.
+- **Who counts as newly infected**, for a disease written as code without `infected` and `ti_infected`, is `_newly_infected()` and `_on_conception()`.
+- **Another way to reverse the damage** is a subclass of `ssl.mnch.PregnancyTreatment` (what `treat_pregnant` delivers) that overrides `administer()`.
+- **Congenital outcomes that depend on the mother's state** go in `_assign_congenital_outcomes()` of a subclass of `ssl.mnch.CongenitalDisease`.
+- **Birth weight by another formula** is `compute_birth_weight()` of a subclass of `ssl.mnch.FetalHealth` (or `interp_fn=` for another interpolation).
 
 ## Further reading
 

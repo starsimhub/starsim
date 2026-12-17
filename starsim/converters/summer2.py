@@ -209,7 +209,7 @@ def load_summer2(source, pars=None, verbose=None):
             conds = [it for it in items if it['source_strata'] or it['dest_strata']]
             if not into:
                 if conds:
-                    src.skip(f'adjustment of {fname} by {sname}', f'it differs by {sc.strjoin(sorted({k for it in conds for k in [*it["source_strata"], *it["dest_strata"]]}))}, but a multiplier on a transition is by one dimension at a time')
+                    src.skip(f'adjustment of {fname} by {sname}', f'it also differs by {sc.strjoin(sorted({k for it in conds for k in [*it["source_strata"], *it["dest_strata"]]}))}; add it by hand as a multiplier by all of them, e.g. ss.modify(<disease>.{fname}, multiply=ss.by(pd.DataFrame(dict(age=[...], risk=[...], value=[...]))))')
                     continue
                 mults = [multiplier(items[-1]['adjustments'][s], base[fname]) for s in strata]
                 if None in mults:
@@ -252,7 +252,7 @@ def load_summer2(source, pars=None, verbose=None):
             if len(uniq) == 1 and None not in next(iter(uniq)):
                 adjust['rel_trans'] = list(next(iter(uniq)))
             else:
-                src.skip(f'infectiousness by {sname}', f'differs between the infectious compartments ({vals}), but rel_trans is one multiplier for each level')
+                src.skip(f'infectiousness by {sname}', f'differs between the infectious compartments ({vals}); write it in the rate of infection by hand, e.g. beta*(I1 + 0.2*I2)')
 
         # Mixing
         mm = strat['mixing_matrix']
@@ -377,8 +377,14 @@ def outputs(sim):
             raise NotImplementedError(errormsg)
         out[name] = np.array(val, dtype=float)
         return out[name]
+    skipped = []
     for name in reqs:
-        get(name)
+        try:
+            get(name)
+        except NotImplementedError as E: # One output that is not translated, or one worked out from it: the others are still worked out
+            skipped.append(f'{name}: {E}')
+    if skipped:
+        ss.warn(f'{len(skipped)} of summer2\'s {len(reqs)} derived outputs were not worked out; work them out by hand from the others (returned) and sim.results:\n' + '\n'.join(f'  {line}' for line in skipped))
     return out
 
 

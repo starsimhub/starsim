@@ -392,6 +392,40 @@ print(log.network.value_counts()) # The seeds at the start have no route
 - **A probability per act needs acts.** `ss.peract()` on a route without acts (a random network, a mixing pool, a mother-to-child network) raises an error; give a rate per contact instead.
 - **A contact matrix needs groups.** A matrix with its own age groups, on a model with no age groups, stratifies it by the matrix's groups, with the fraction in each from the world's population, a guess that `describe()` marks; give the fractions (or a named population) if they matter.
 
+## Limits and your own code
+
+The routes above run as agents as written, and as compartments as the [table above](#which-solver-runs-it) says. A mixing pool between some people (`source=` or `target=`) needs agents; as compartments, give the contacts between groups as a contact matrix instead ([Contact matrices](#contact-matrices)). A rule of your own for who meets whom is a network written as code ([above](#writing-a-network)): here children are put in new classes every term, in contact with everyone in their class:
+
+```{python}
+import numpy as np
+
+class Classes(ss.Network):
+    """ Children aged 5-14 in classes of about 25, in contact with everyone in their class, with new classes each term """
+    class_size = ss.par(25)
+    term       = ss.par(ss.days(90))
+    shuffle    = ss.random() # A draw for each child each term, to assign classes (keeping common random numbers)
+
+    def step(self):
+        if self.ti % int(self.pars.term.to_dt()) == 0: # At the start of each term
+            self.remove_edges(np.ones(len(self), dtype=bool)) # End last term's classes
+            age = self.sim.people.age
+            kids = ((age >= 5) & (age < 15)).uids
+            order = kids[np.argsort(self.shuffle.rvs(kids))] # The children in a random order
+            n_classes = max(len(kids)//self.pars.class_size, 1)
+            for c in range(n_classes):
+                members = order[c::n_classes]
+                p1, p2 = np.triu_indices(len(members), k=1) # Every pair in the class
+                self.append(p1=members[p1], p2=members[p2])
+        return
+
+S, I, R = ss.states('S I R')
+flu = ss.Disease(S >> I @ 0.03*I, I >> R @ ss.days(5), init_prev=0.005)
+sim = ss.Sim(flu, networks=[Classes(), ss.RandomNet(n_contacts=2)], n_agents=5000, stop=ss.days(200), verbose=0).run()
+sim.results.flu.I.plot()
+```
+
+A network written as code runs as agents. To run it as compartments too, give it a method that says its mean number of contacts per person per unit of time, which a compartmental run uses as homogeneous mixing, and where the number comes from: e.g. `def mean_contacts(self, sim): return 4.0, 'about 24 a day for the sixth of people at school'`. A fixed network from data is `ss.Network().from_df()` with the edges, and one from a NetworkX graph is `ssl.StaticNet(graph=...)`.
+
 ## Further reading
 
 - The API reference: [Networks](../api/networks.qmd)

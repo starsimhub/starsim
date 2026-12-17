@@ -402,6 +402,28 @@ for code, cause in enumerate(ppl.causes):
 
 In a compartmental run there are no agents: `sim.people` has one row for each group the model is split into. Results, `describe()`, `sim.people.n`, and conditions such as `who=ss.person.age < 5` (in a model stratified by age) work the same either way; a property of each person, such as `sim.people.age`, raises an error saying to stratify by it or run as agents.
 
+## Limits and your own code
+
+- **Some demography needs agents**: pregnancy with links between mother and child, births at another module's transitions (`ss.birth(when=)`), and death rates by year, age, and sex from a table. As compartments, give a [life table](#life-tables) with the model stratified by age, or rates by age group (`ss.death(rate=ss.peryear(1)*ss.by(age=[0.005, 0.001, 0.02]))` in the disease).
+- **People added or removed by a rule of your own**: `ss.move()` from `ss.outside` adds people, and to `ss.dead` (or `ss.outside`) removes them, under every solver. Here 500 susceptible pupils arrive each September:
+
+```{python}
+S, I, R = ss.states('S I R')
+measles = ss.Disease(S >> I @ 1.9*I, I >> R @ ss.days(8), init_prev=0.001)
+
+def school_intake(sim):
+    """ 500 susceptible pupils arrive on 1 September each year """
+    if sim.now.month == 9 and sim.now.day == 1:
+        ss.move(ss.outside, sim.diseases.measles.S, n=500)
+
+for kw in [dict(total_pop=20_000), dict(n_agents=20_000)]:
+    sim = ss.Sim(measles, custom=school_intake, start='2025-01-01', stop='2026-12-31', verbose=0, **kw).run()
+    print(sim.solver, '- people at the end:', round(sim.results.alive[-1]))
+```
+
+- **Births or deaths written as code**: subclass `ss.Births` or `ss.Deaths` ([API reference](../api/demographics.qmd)).
+- **A property of your own** goes to `ss.People(extra_states=...)` as agents, and is a stratification as compartments ([above](#properties-of-people)).
+
 ## Further reading
 
 - The API reference: [People](../api/people.qmd), [Arrays](../api/internals.arrays.qmd), [ss.birth() and ss.death()](../api/internals.transitions.qmd), and [ss.Pregnancy](../api/demographics.qmd)

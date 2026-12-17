@@ -326,7 +326,10 @@ class Graph:
                 errormsg = f'"{obj.name}" ({type(obj).__name__}) is a module of its own, not part of a disease: give it to the sim beside the disease, e.g. ss.Sim(disease, {kind}={obj.name})'
                 raise TypeError(errormsg)
             elif callable(obj) and not isinstance(obj, (ss.Dist, type, TimeValue)): # A value that varies in time is a value, e.g. beta=ss.seasonal(...)
-                self.add(self.funcs, name or obj.__name__, obj)
+                if name is not None: # The value of a parameter of that name, if there is one (e.g. ss.SIR(beta=lambda sim: ...)), else a function called each step: see set_keywords()
+                    self._keywords[name] = obj
+                else:
+                    self.add(self.funcs, obj.__name__, obj)
             elif name is not None: # A number, typed quantity, or distribution sets the value of a parameter, once they are known
                 self._keywords[name] = obj
             else:
@@ -744,6 +747,9 @@ class Graph:
     def set_keywords(self):
         """ A value given as a keyword sets the parameter of that name; there is nothing else for it to be """
         for name,value in self._keywords.items():
+            if callable(value) and not isinstance(value, (par, ss.Dist, type, TimeValue)) and name not in self.pars: # A function that is not a parameter's value is called each step
+                self.add(self.funcs, name, value)
+                continue
             if isinstance(value, par): # With its bounds, say; or a parameter of its own, which only code reads
                 if name in self.pars:
                     self.pars[name].merge(value)
@@ -999,18 +1005,17 @@ class Graph:
                                         f'give the destinations of a triggered split together, e.g. "{tr._arrow} | B" with p=[...].')
             for inc in [c for c in ss.internals.expressions.nodes([tr.rate, tr.dur] + sc.tolist(tr.p)) if isinstance(c, ss.internals.conditions.Cond) and c.op == 'incidence']: # A flow over a window, in a rate, would be a delay equation
                 flow = inc.args[0]
-                mod = ss.internals.conditions.modname(getattr(flow, 'module', None)) or getattr(self.module, 'name', None)
-                path = f'{mod}.{flow.name}' if mod else flow.name
+                label = flow.name or getattr(flow, '_arrow', None) or 'a transition'
                 dst = (flow.dest or [None])[0]
-                raise ss.CapabilityError(f'"{name}" reads the incidence of "{flow.name}" in its rate, which is not supported yet: a flow over a window, in a rate, needs the history of the flow in every solver.\n'
-                                         f'     Use a count of a state instead, e.g. {getattr(dst, "name", "X")}.n, which is about the flow into it times the time people spend there. '
-                                         f'The incidence can be used in when= of ss.modify(), e.g. ss.modify(..., multiply=0.6, when={path}.incidence(over=ss.days(7)) > 0.001)')
+                raise ss.CapabilityError(f'"{name}" reads the incidence of "{label}" in its rate, which is not supported yet; use a count of a state instead, e.g. {getattr(dst, "name", "X")}.n, which is about the flow into it times the time people spend there')
             for clock in ss.internals.expressions.clocks_in([tr.rate, tr.dur] + sc.tolist(tr.p)): # A clock has a value only inside its states, and progress needs a scheduled dwell
                 if clock.module not in [None, self.module] or not all(n in self.states for n in clock.names):
                     continue # Another module's clock: checked when it runs
                 outside = [src.name for src in tr.source or [] if src.name not in clock.names]
                 if outside:
-                    raise ValueError(f'"{name}" reads {clock}, which has a value only for people in {sc.strjoin(clock.names)}, but moves people from {sc.strjoin(outside)}.')
+                    st = clock.names[0]
+                    hint = f' For infectiousness by time since infection, split {st} into states, each weighted in the rate, e.g. S >> {st}1 @ beta*({st}1 + 0.2*{st}2), {st}1 >> {st}2 @ ss.weeks(1)' if tr.contact and clock.kind == 'time_in' else ''
+                    raise ValueError(f'"{name}" reads {clock}, which has a value only for people in {sc.strjoin(clock.names)}, but moves people from {sc.strjoin(outside)}.{hint}')
                 if clock.kind == 'progress':
                     ex = self.exits[clock.names[0]]
                     if not (ex.branches or ex.remainder or ex.timed):
@@ -1130,7 +1135,7 @@ class Graph:
             return self.module
         for strat in strats:
             if strat.name in old:
-                hint = ' To split its age groups by a population\'s ages, give the sim the people instead, e.g. ss.Sim(..., people=ss.population("Kenya")) or people=ss.People(1000, age_data=...), under every solver (total_pop= still sets the size).' if strat.kind == 'age' and old[strat.name].kind == 'age' else ''
+                hint = ' To split its age groups by a population\'s ages, give the sim the people instead, e.g. ss.Sim(..., people=ss.population("Kenya")) or people=ss.People(1000, age_data=...), under every solver (total_pop= still sets the size).' if old[strat.name].kind == 'age' else ''
                 raise ValueError(f'"{self.module.name}" is already stratified by "{strat.name}", in another way. stratify() works in place, so the stratification can be given once; to change it, build the model again.{hint}')
             self.strats.append(strat)
             moves = strat.mobility

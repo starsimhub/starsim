@@ -52,7 +52,7 @@ A module written as code is always taken a step at a time, since its `step()` is
 
 ### Many runs
 
-Running the same model many times is fastest with `ss.parallel()`: with `n_runs=`, `pars=`, or `priors=`, a sim that runs in one call is built once, and the runs with the same values (`n_runs=`) are taken together, in compiled code; each set of values is a restart of it. A loop that builds each sim again, such as `[sim.new(rand_seed=i).run() for i in range(100)]`, rebuilds the model each time, which takes about 10 milliseconds, many times the run itself.
+Running the same model many times is fastest with `ss.parallel()`: with `n_runs=`, `pars=`, or `priors=`, a sim that runs in one call is built once, and the runs with the same values (`n_runs=`) are taken together, in compiled code; each set of values is a restart of it, and when there are enough of them to repay starting workers (e.g. 500 sets of a 200-day model), the sets are shared between workers (`workers=`), with the same results. A loop that builds each sim again, such as `[sim.new(rand_seed=i).run() for i in range(100)]`, rebuilds the model each time, which takes about 10 milliseconds, many times the run itself.
 
 ```{python}
 msim = ss.parallel(ss.Sim(sir, **pars), pars=dict(beta=[0.2, 0.3, 0.4]), n_runs=10) # 30 runs: the 10 of each value taken together
@@ -393,6 +393,13 @@ plt.close(fig) # Streamlit reruns the script on every change, so close each figu
 ```
 
 Saved as `app.py`, it runs (after `pip install streamlit`) with `streamlit run app.py`, which opens the dashboard in a browser.
+
+## Limits and your own code
+
+- **One sim runs on one computer.** Many sims spread across a cluster ([above](#on-a-cluster)), but a single sim isn't split between computers. For a population too large for one, let each agent stand for several people ([Branching and rescaling](running_branching.qmd#population-rescaling)), or run the parts that need no individuals as compartments.
+- **Agents run on the CPU.** JAX (and with it a GPU) runs ODEs only. The passes over agents use threads ([Agents and code of your own](#agents-and-code-of-your-own)), and a step of your own can be one compiled pass ([above](#a-step-as-one-compiled-pass)).
+- **`ss.jit(sim)` takes ODEs only.** For many runs of a stochastic compartmental model, `ss.parallel(sim, n_runs=...)` takes them together in compiled code ([Many runs](#many-runs)); for a sweep, `ss.parallel(sim, pars=dict(beta=[...]))`, or `sim.restart(pars=...).run()` in a loop.
+- **Code of your own runs in Python** unless it is compiled with `@ss.jit` (Numba, or JAX when given JAX arrays) or written as whole-array NumPy.
 
 ## Further reading
 

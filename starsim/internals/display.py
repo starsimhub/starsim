@@ -1124,6 +1124,9 @@ def describe_steps(sim, desc):
     for mod in sim.declared:
         dt = mod.t.dt.to(sim.unit_base).value
         desc.section(f'Per step of {mod.name}', f"{dt:n} {unit}{'s' if dt != 1 else ''}")
+        if isinstance(sim.solver, ss.solvers.binomial) and mod.engine.compartmental and (n_sub := mod.engine.substeps()):
+            auto = ' (chosen by the solver, the same length whatever the step: to check convergence, use sim.check_dt())' if sim.solver.substeps is None else ''
+            desc.add('Substeps', f'{n_sub} a step, each {dt/n_sub:n} {unit}{"s" if dt/n_sub != 1 else ""}{auto}')
         for name,tr in mod.graph.transitions.items():
             if tr.contact: # The rate of each person depends on the others, so only its parameters can be converted
                 for leaf in tr.rate.leaves:
@@ -1347,7 +1350,7 @@ def partnership_lines(mod, tr, sim, name):
 def seasonal_str(raw, mean):
     """ An `ss.seasonal` as the textbooks write it, e.g. "1.3 per day × (1 + 0.1 cos(2π(t − 0.25)))", given its mean as text """
     period = '' if raw.period_years == 1 else f'/{raw.period_years:.4g}'
-    return f'{mean} × (1 + {raw.amplitude:n} cos(2π(t − {raw.peak_frac:.4g}){period}))'
+    return f'{mean} × (1 + {ss.internals.parameters.const_value(raw.amplitude):n} cos(2π(t − {raw.peak_frac:.4g}){period}))'
 
 
 def timeseries_str(raw, most=4):

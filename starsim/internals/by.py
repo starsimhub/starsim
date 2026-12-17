@@ -6,6 +6,7 @@ Also importable from `ss.internals.parameters` (`ss.internals.parameters.by`, `s
 
 Used with: agents and compartments; declared and coded modules
 """
+import copy
 import numpy as np
 import pandas as pd
 import sciris as sc
@@ -115,6 +116,7 @@ class by:
                 return by_func(dim, val)
         return super().__new__(cls)
 
+
     def __init__(self, table=None, dims=None, **kwargs):
         if (table is None) == (not kwargs):
             errormsg = 'ss.by() takes a table, or one value per level for each dimension, e.g. ss.by(age=[0.1, 0.2, 0.3])'
@@ -158,6 +160,14 @@ class by:
             errormsg = f'the values of ss.by() are numbers, typed values, parameters, or values that vary in time (ss.timeseries, ss.seasonal), not expressions such as {worked[0]}; put the factor outside, e.g. ss.perday(0.1) * ss.by(age=[school, 1, 1])'
             raise TypeError(errormsg)
         return
+
+    def __deepcopy__(self, memo):
+        """ A deep copy, with the values of its table copied too: pandas does not deep-copy the objects in a table (e.g. the ss.par of each row), which a copy of the module must have as its own """
+        out = object.__new__(type(self))
+        memo[id(self)] = out
+        for key,val in self.__dict__.items():
+            out.__dict__[key] = val.copy().assign(value=[copy.deepcopy(v, memo) for v in val['value']]) if key == 'table' and val is not None else copy.deepcopy(val, memo)
+        return out
 
     def __setattr__(self, name, value):
         if name in ['table', 'array', 'given', 'dims', 'rest']: # The values changed, so what was worked out from them is worked out again

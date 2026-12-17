@@ -403,6 +403,15 @@ What a wrapped model doesn't get is what Starsim reads from a declared one: `des
 - **Several causes of death in one step.** If several modules request the death of the same person in a step (`sim.people.request_death(uids, cause=self)`), one cause is chosen at random; give each claim its hazard (`hazard=`) to choose in proportion to them.
 - **Writing to `.raw`.** Write to states by UID (`self.level[uids] = 1`); see [Array indexing](mechanics_indexing.qmd).
 
+## Limits and your own code
+
+A module written as code can do anything Python can, at the cost of what Starsim can't read from it:
+
+- **Solvers**: a module that keeps a value for each person runs as agents; one that keeps none (an ODE of its own, an analyzer of counts) runs beside a compartmental model, which is then taken a step at a time. Say which in the class, `compartmental = False` or `True`, if Starsim can't tell.
+- **What Starsim shows and does with it**: it isn't in `describe()`, `equations()`, or `R0()`, it is left out when a model is exported, and it is fitted by the methods that compare results with data (not the particle filter or gradients). Keep the parts that can be declared declared, and the code small.
+- **Speed**: work on whole arrays with NumPy, or compile a loop with `@ss.jit` ([Speed and scale](running_performance.qmd)).
+- **Anything else in the loop**: every step of a module can be overridden (`init_post()`, `start_step()`, `step()`, `finish_step()`, `finalize()`, ...), calling the base class's method with `super()`.
+
 ## Further reading
 
 - [Mesa](https://mesa.readthedocs.io/): agents and their step methods in a general-purpose agent-based modeling framework in Python

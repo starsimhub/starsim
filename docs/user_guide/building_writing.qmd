@@ -249,6 +249,26 @@ A model that runs is not necessarily the model you meant, and a plausible plot i
 - **Check the units of β.** Adding a contact matrix or a network changes β from a rate per person to a rate per contact; see [Mixing](populations_mixing.qmd).
 - **Don't change the original after the sim is made.** The sim runs its own copy ([above](#where-the-parts-of-a-sim-go)), so give a new value by name (`ss.Sim(measles, pars=dict(beta=1.5))`, or `sim.new(pars=...)`) instead.
 
+## Limits and your own code
+
+`describe()`, `equations()`, `diagram()`, and `R0()` read the declared model. Code in it is shown by name, and `R0()` can't be worked out through a rate of infection that is a function, or for a disease written as code. Then estimate it from a run: here, from the infection log, as the mean number of people each early case infected:
+
+```{python}
+def beta_fn(sim):
+    return ss.perday(0.03) # Per contact; any rule of your own could go here
+
+S, I, R = ss.states('S I R')
+flu = ss.Disease(S >> I @ beta_fn*I, I >> R @ ss.days(10), init_prev=0.001)
+sim = ss.Sim(flu, networks=ss.RandomNet(n_contacts=10), n_agents=20_000, stop=ss.days(120), analyzers='infection_log', verbose=0).run()
+
+log = sim.analyzers.infection_log.log.to_df()
+early = log[log.t <= 20].target # The people infected in the first 20 days
+secondary = log[log.source.isin(early)].groupby('source').size().reindex(early, fill_value=0)
+print('Mean number infected by each early case:', round(secondary.mean(), 2))
+```
+
+This is lower than R0 (here 0.03 × 10 × 10 = 3) by the people already infected or immune, and by chance; [Analyzers](interventions_analyzers.qmd#the-infection-log) has more on the log.
+
 ## Further reading
 
 - [EpiModel](https://www.epimodel.org/): building and checking compartmental and network models in R

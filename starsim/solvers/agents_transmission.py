@@ -391,7 +391,7 @@ class Transmitting:
         for strain in strains:
             with self.evaluating(strain=strain):
                 protect = self.protection(src, sus, strain) if protects else 1.0 # The strains they carry, or remember, protect them in part
-                hazards.append(self.strain_rate(tr, self.eval_for(tr.rate, sus), strain)*mod.rel_sus[sus]*src.rel_sus*adjust*self.mult('rel_sus', None, sus)*protect)
+                hazards.append(self.strain_rate(tr, self.eval_for(tr.rate, sus), strain)*mod.rel_sus[sus]*src.rel_sus*adjust*self.mult('rel_sus', None, sus)*protect*self.stayed(tr, src, sus))
         return self.draw_infections(tr, sus, hazards, self.dt, carried, superinfects)
 
     def assign_strains(self, tr, src, pairs, new_cases, strain_raw, carried, superinfects, protects):
@@ -523,7 +523,7 @@ class Transmitting:
             per_agent = any(m._who_now is not None or isinstance(m.amount, ss.by) or (callable(m.amount) and not isinstance(m.amount, ss.internals.parameters.TimeValue)) for m in mods) # As does a modifier of a parameter for some people
             props = any(isinstance(leaf, (ss.internals.expressions.Prop, ss.internals.expressions.attr)) or (isinstance(leaf, ss.par) and isinstance(leaf.raw, ss.by) and leaf.raw.on_people(self.sim)) for leaf in tr.rate.leaves) # As does a property or attribute of people
             self.by_groups[tr.name] = not spread and not per_agent and not props and not any(ss.utils.takes_uids(func) for func in funcs) and not ss.internals.expressions.clocks_in(tr.rate) # A function of the agents, or a clock, can give each a rate of their own
-        return self.by_groups[tr.name] and np.ndim(self.mult_raw('transition', tr.name)) == 0 and np.ndim(self.mult_raw('rel_sus')) == 0
+        return self.by_groups[tr.name] and not self.after_of(tr) and np.ndim(self.mult_raw('transition', tr.name)) == 0 and np.ndim(self.mult_raw('rel_sus')) == 0
 
     def transmit_groups(self, tr, src, rate=None):
         """
@@ -653,7 +653,7 @@ class Transmitting:
         for state,c in coefs.items():
             ratio = np.broadcast_to(np.asarray(c, dtype=float), shape)[on]/target[on]
             if len(ratio) and not ((ratio == ratio[0]) | (np.abs(ratio - ratio[0]) <= 1e-8 + 1e-5*np.abs(ratio[0]))).all(): # As np.allclose(), in fewer passes
-                raise ss.CapabilityError(f'"{self.mod.name}" has source states whose values on "{route.name}" differ between people other than in proportion, which agents cannot run yet; write the rate as one value by person times the source states (e.g. ss.by(...)*(A + 0.5*B)), or run with solver="ode"')
+                raise ss.CapabilityError(f'"{self.mod.name}" has source states whose values on "{route.name}" differ between people other than in proportion, which agents cannot run yet; split it into one transmission for each source state, e.g. from_A = S >> E @ f*A, and from_B = S >> E @ g*B')
             weights[state] = float(ratio[0])*top if len(ratio) else 0.0
         return weights, (target/top if top > 0 else target)
 

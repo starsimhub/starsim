@@ -336,7 +336,7 @@ def rume_dict(rume, seed=0):
     """
     from epymorph.compartment_model import BIRTH, DEATH
     if len(rume.strata) > 1:
-        errormsg = f'A RUME with several strata is not translated: each stratum divides by its own people, and exposure to those of a stratum does not move between places here, so the {len(rume.strata)} strata would not spread as they do in epymorph'
+        errormsg = f'A RUME with several strata ({len(rume.strata)}) is not translated, since exposure between strata does not move between places here; write it by hand (see "starsim ai show convert-model")'
         raise TypeError(errormsg)
     rng = np.random.default_rng(seed)
     data = rume.evaluate_params(rng)
