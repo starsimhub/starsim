@@ -332,6 +332,9 @@ def measles(): # R0 is beta times the infectious period; deaths are by age; and 
     hosp = ssl.Measles(H, admission=ss.Transition(ssl.Measles.I, H, rate=ss.perday(0.01)), cases=ss.outcome(0.5*ssl.Measles.onset))
     res = ss.Sim(diseases=hosp, total_pop=10_000, start='2025-01-01', stop='2025-04-01', verbose=0).run().results.hosp
     assert res.admission.sum() > 0 and np.isclose(res.cases.sum(), 0.5*res.onset.sum()) and 'H' not in ssl.Measles().graph.states
+    k = ss.par(0.5, bounds=[0.1, 1]) # A parameter given for the class's that an outcome given with it reads is one parameter, the class's (here deaths, as a fraction of the critical cases that end)
+    covid = ss.Sim(diseases=ssl.COVID(p_death=k, deaths=ss.outcome(k*ssl.COVID.outcome)), pars=dict(p_death=0.4), total_pop=10_000, start='2025-01-01', stop='2025-04-01', solver='ode', verbose=0).run()
+    assert 'k' not in covid.diseases.covid.pars and np.allclose(covid.results.covid.deaths.values, covid.results.covid['outcome.dead'].values)
 
 
 @sc.timer()

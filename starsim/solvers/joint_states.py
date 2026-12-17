@@ -774,7 +774,7 @@ class JointStates:
     def run_many(self, seeds, start=None):
         """ Many runs that differ only in their seed, as `ss.solvers.Compartmental.run_many()` takes them for one engine (`start` with the program's compartments, and what came before by each engine's name): returns, for each engine, its name and its results """
         engines = self.engines
-        for engine in engines:
+        for engine in engines: # Even just after sim.restart(): without it, the runs of a sweep (ss.parallel(sim, pars=...)) come out empty
             engine.restart()
         self.init()
         args, _ = self.run_args(tables=False)

@@ -78,10 +78,11 @@ With a likelihood, a fit says how far the data can stray from the model by chanc
 ```{python}
 checked = ss.Sim(make_seir(), data=data, **pars).fit(likelihood=ss.poisson(), method='nelder-mead', verbose=False)
 predicted = checked.check_predictive()
-predicted.head()
+print(predicted)
+predicted.table.head()
 ```
 
-Each row is a data point, with the median of the model's values there, the interval, and whether the point is inside it; `predicted.groupby('series').inside.mean()` gives the fraction of each series inside, as printed. The runs are not conditioned on the data, so for a stochastic model, whose runs drift apart, the intervals widen as the epidemic goes on.
+Each row of `predicted.table` is a data point, with the median of the model's values there, the interval, and whether the point is inside it; `predicted.table.groupby('series').inside.mean()` gives the fraction of each series inside, as printed. The interval's ends are values that were drawn, so for counts they are whole numbers. The runs are not conditioned on the data, so for a stochastic model, whose runs drift apart, the intervals widen as the epidemic goes on.
 
 ## Did the search converge?
 
@@ -121,7 +122,7 @@ A model run as agents, or as a chain binomial with `ss.solvers.binomial(substeps
 
 ### A posterior
 
-For a posterior by NUTS or particle MCMC, or by SMC with several chains (`chains=`), `fit.summarize()` gives two checks for each parameter (ABC-SMC, and SMC with its default of one chain, give one population, so they have no R-hat; for SMC, `distinct` is the number of distinct values of each parameter among the draws, which is at least its effective sample size, and `ess` is given only with several chains):
+For a posterior by NUTS, particle MCMC, or SMC (with its default of 4 chains), `fit.summarize()` gives two checks for each parameter (ABC-SMC, and SMC with `chains=1`, give one population, so they have no R-hat; for SMC, `distinct` is the number of distinct values of each parameter among the draws, which is at least its effective sample size, and `ess` is given only with several chains):
 
 - **R-hat** (`rhat`) compares the spread within each chain with that between chains. Above 1.01, the chains disagree, and the posterior is not yet reliable.
 - **Effective sample size** (`ess`) is how many independent draws the correlated draws are worth. A few hundred is usually enough for a median and a rough 95% interval; the ends of an interval, or a more precise one, need more.
@@ -177,6 +178,14 @@ table['true'] = [1.9, 8, 0.5]
 table
 ```
 
+This check needs a run of the model with known values, which real data don't come with. `fit.check_recovery()` makes one for any fit: it draws data from the fitted model at its best values, by the fit's likelihood, at the same points as the real data, and fits each set of data the same way (the same method and settings). The fit with the SEIR model of two parameters from [above](#the-data-inside-the-models-noise), twice:
+
+```{python}
+recovered = checked.check_recovery(reps=2)
+```
+
+If the estimates are far from the true values, the fit can't be trusted to recover them from the real data either. For a posterior, the table also has each 95% interval and whether the true value is inside it; over many reps, about 95% of them should be. Each rep is a whole fit, so this takes `reps` times as long as the fit (`recovered.fits` has each one, and `recovered.data` its data).
+
 ### Which combinations the data determine
 
 A best fit is a single point; it doesn't show how far the values could move and still fit nearly as well. Optuna spreads its trials widely before it narrows down, and each is kept, with its score, in `fit.to_df()`, so plotting `beta` against `dur_inf` for each trial shows the shape of the fit:
@@ -203,16 +212,6 @@ ax.legend();
 ```
 
 The good fits lie along a ridge of constant R0 (β × the infectious period): the data determine R0 well, but β and the infectious period separately only weakly.
-
-### Recovering a fit's own values
-
-The check above needs a model run with known values. `fit.check_recovery()` makes one for any fit: it draws data from the fitted model at its best values, by the fit's likelihood, at the same points as the real data, and fits each set of data the same way (the same method and settings). The fit with the SEIR model of two parameters from [above](#the-data-inside-the-models-noise), twice:
-
-```{python}
-recovered = checked.check_recovery(reps=2)
-```
-
-If the estimates are far from the true values, the fit can't be trusted to recover them from the real data either. For a posterior, the table also has each 95% interval and whether the true value is inside it; over many reps, about 95% of them should be. Each rep is a whole fit, so this takes `reps` times as long as the fit (`recovered.fits` has each one, and `recovered.data` its data).
 
 ### Less data, and fixing what is known
 
@@ -266,13 +265,13 @@ for cut in ['2025-06-01', '2025-07-01']:
 
 A stochastic model is scored over many runs at its best values (`n_runs=`, 100 by default), which is harsher than on an ODE. `folds=` repeats the comparison over several cut points, and `comparison.plot()` shows each model's fit and prediction.
 
-For one fit, `fit.cross_validate()` checks how well it predicts, by a rolling origin: it fits the same way to the data up to each of several cut points (`folds=`, 3, over the last 25% of each series), and predicts the next block of data, with an interval as `fit.check_predictive()` gives it. Each prediction is compared with persistence, the last value fitted to carried forward: a skill above 0 is better than persistence, and 1 is perfect:
+For one fit, `fit.cross_validate()` checks how well it predicts, by a rolling origin: it fits the same way to the data up to each of several cut points (`folds=`, 3 by default, over the last 25% of each series), and predicts the next block of data, with an interval as `fit.check_predictive()` gives it. It splits the data and runs the fits as `compare_models(folds=)` does, but rather than ranking models by one number, it compares one model's predictions with persistence, the last value fitted to carried forward: a skill above 0 is better than persistence, and 1 is perfect. Here with two folds:
 
 ```{python}
-cv = checked.cross_validate()
+cv = checked.cross_validate(folds=2)
 ```
 
-`cv.predictions` has each point predicted, and `cv.fits` each fold's fit, whose convergence is in the table. Each fold is a whole fit, so with a posterior method this takes a while; `holdout=` sets how much of each series the folds cover.
+`cv.table` has the table shown, `cv.predictions` each point predicted, and `cv.fits` each fold's fit, whose convergence is in the table. Each fold is a whole fit, so with a posterior method this takes a while; `holdout=` sets how much of each series the folds cover.
 
 ## A checklist
 
@@ -293,16 +292,14 @@ When reporting a fit, say what each data series is and how it was matched to the
 
 ## Limits and your own code
 
-The checks on this page are the built-in ones. Any other is a few lines on what a fit holds: `fit.sim` (the calibrated sim), `fit.to_df()` (every evaluation), `fit.samples` (a posterior's draws, by chain, for ArviZ or plots of your own), and `ss.parallel()` for runs of it. Here, how many weeks of the data fall inside 95% of stochastic runs at the best values, with no noise from a likelihood (`fit.check_predictive()` adds it, and runs the model as it was fitted):
+The checks on this page are the built-in ones. Any other is a few lines on what a fit holds: `fit.sim` (the calibrated sim), `fit.to_df()` (every evaluation), `fit.samples` (a posterior's draws, by chain, for ArviZ or plots of your own), and `ss.parallel()` for runs of it. Here, whether stochastic runs at the best values peak in the same week as the data, which none of the built-in checks asks:
 
 ```{python}
 import numpy as np
 
 msim = ss.parallel(seir_fit.sim.new(solver='binomial'), n_runs=40) # The best values, with chance in transmission
-weekly = np.array([sim.results.measles.cases.resample('week').values[:len(data)] for sim in msim.sims])
-low, high = np.percentile(weekly, [2.5, 97.5], axis=0)
-inside = (data.cases.values >= low) & (data.cases.values <= high)
-print(f'{inside.mean():.0%} of the weeks of data are inside 95% of the runs')
+peaks = [sim.results.measles.cases.resample('week').values[:len(data)].argmax() for sim in msim.sims]
+print(f'The data peak in week {data.cases.values.argmax()}; the runs, in weeks {min(peaks)} to {max(peaks)}')
 ```
 
 The same loop over seeds or data sets gives simulation-based checks of a method, as in [Noise in the data](#noise-in-the-data).

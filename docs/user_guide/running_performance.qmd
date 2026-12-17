@@ -52,7 +52,7 @@ A module written as code is always taken a step at a time, since its `step()` is
 
 ### Many runs
 
-Running the same model many times is fastest with `ss.parallel()`: with `n_runs=`, `pars=`, or `priors=`, a sim that runs in one call is built once, and the runs with the same values (`n_runs=`) are taken together, in compiled code; each set of values is a restart of it, and when there are enough of them to repay starting workers (e.g. 500 sets of a 200-day model), the sets are shared between workers (`workers=`), with the same results. A loop that builds each sim again, such as `[sim.new(rand_seed=i).run() for i in range(100)]`, rebuilds the model each time, which takes about 10 milliseconds, many times the run itself.
+Running the same model many times is fastest with `ss.parallel()`: with `n_runs=`, `pars=`, or `priors=`, a sim that runs in one call is built once, and the runs with the same values (`n_runs=`) are taken together, in compiled code; each set of values is a restart of it, and when there are enough of them to repay starting workers (e.g. 500 sets of a 200-day model), the sets are shared between workers (`workers=`, one per CPU by default), with the same results; inside a worker of your own (e.g. `sc.parallelize()` over scenarios), they are run in that worker. A loop that builds each sim again, such as `[sim.new(rand_seed=i).run() for i in range(100)]`, rebuilds the model each time, which takes about 10 milliseconds, many times the run itself.
 
 ```{python}
 msim = ss.parallel(ss.Sim(sir, **pars), pars=dict(beta=[0.2, 0.3, 0.4]), n_runs=10) # 30 runs: the 10 of each value taken together

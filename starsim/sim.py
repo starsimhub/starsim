@@ -489,14 +489,17 @@ class Sim(ss.internals.modules.Base):
                 raise TypeError(errormsg)
         common = dict(pars=pars, data=data, weights=weights, likelihood=likelihood, loss=loss, penalty=penalty, rand_seed=rand_seed, verbose=verbose)
         if isinstance(method, (list, tuple)): # Staged fitting: each method starts from the best fit of the one before
-            return fit.fit_stages(self, method, **common)
-        method = fit.as_method(method)
-        problem = fit.Problem(self, **common, **(method.scoring if method is not None else {}))
-        name = problem.choose(method.name if method is not None else None)
-        problem.start()
-        out = fit.methods[name](problem, **(method.options if method is not None else {}))
-        result = problem.result(name, out)
-        result.args = sc.objdict(sim=problem.base, method=method if method is not None else fit.method(name), **common) # So that the checks of a fit can fit again the same way (see fit.cross_validate())
+            result = fit.fit_stages(self, method, **common)
+            method = [fit.as_method(m) for m in method]
+        else:
+            method = fit.as_method(method)
+            problem = fit.Problem(self, **common, **(method.scoring if method is not None else {}))
+            name = problem.choose(method.name if method is not None else None)
+            problem.start()
+            out = fit.methods[name](problem, **(method.options if method is not None else {}))
+            result = problem.result(name, out)
+            method = method if method is not None else fit.method(name)
+        result._args = sc.objdict(sim=self.new(verbose=0), method=method, **common) # How it was made, so that fit.refit() can fit again the same way
         return result
 
     def optimize(self, goal=None, total=None, start=None, spend=None, bounds=None, target=None, maxiter=50, verbose=None, **kwargs):

@@ -921,11 +921,6 @@ def single_run(sim, ind=0, shrink=True, run_args=None, verbose=None, copy_sim=Fa
     return sim
 
 
-def set_options():
-    """ The options of Starsim set in this process, which a worker started afresh would not have (e.g. `ss.options.crn = False`), for the workers of `run_each()` and `run_sets()` """
-    return {key:val for key,val in ss.options.items() if not ss.utils.same_value(val, ss.options.orig_options.get(key))}
-
-
 def run_each(sims, workers=None, par_args=None, shrink=None, verbose=None, run_args=None, progress=None, die=True):
     """
     Run each of a list of sims: in parallel, with a worker process per CPU (or `workers` of them), or with `workers=1`, one after another in this process
@@ -947,7 +942,7 @@ def run_each(sims, workers=None, par_args=None, shrink=None, verbose=None, run_a
     """
     kwargs = dict(verbose=verbose, shrink=shrink, run_args=run_args, track=progress is not None)
     if workers != 1:
-        kwargs['options'] = set_options()
+        kwargs['options'] = ss.solvers.backends.workers.changed_options()
         par_args = sc.mergedicts({'ncpus': workers, 'start_method': ss.solvers.backends.workers.start_method(), 'parallelizer': 'multiprocess-async', 'globaldict': {}, 'die': die}, par_args)
         with ss.solvers.backends.workers.starting_workers(par_args['start_method']):
             P = sc.Parallel(ss.solvers.backends.workers.worker(single_run), iterkwargs=dict(sim=sims, ind=np.arange(len(sims))), kwargs=kwargs, **par_args) # The runs share the cores, so each takes one thread
@@ -1329,31 +1324,32 @@ def base_values(sim, keys):
     return {key:sc.dcp(p.raw) for key,p in found.items()}
 
 
-min_steps = 50_000 # The steps that a worker of run_sets() takes at least (runs times time points), so that its runs repay starting it (about 0.1 s): 250 runs of a 200-day model, 14 of a 10-year one by day
+min_steps = 50_000 # The steps that a worker of run_restarts() takes at least (runs times time points), so that its runs repay starting it (about 0.1 s): 250 runs of a 200-day model, 14 of a 10-year one by day
 
 
-def run_sets(sim, sets, seeds, n_runs, starts=None, allow_rebuild=None, workers=1):
+def run_restarts(sim, sets, seeds, n_runs, starts=None, allow_rebuild=None, workers=1):
     """
     The runs of a sim with each set of values, `n_runs` runs of each, as `restart_runs()` takes them: a restart for each set, and all its runs (with these seeds) in one call to the kernels for each module
 
-    With `workers` other than 1 (None for one per CPU), and enough runs to repay starting them (see `min_steps`), the sets are shared
-    between worker processes, each with a copy of the sim, in the same order and with the same results. Returns the output of each module's
-    `run_many()` for each set, in order, or None if a set of values needs the sim built again (see `ss.Sim.restart()`)
+    With `workers` other than 1 (None for one per CPU, or a fraction of them), and enough runs to repay starting them (see `min_steps`), the sets are shared
+    between worker processes, each with a copy of the sim, in the same order and with the same results; not from inside a worker process, which cannot
+    start any (e.g. one of the user's own `sc.parallelize()`), where they are run here. Returns the output of each module's `run_many()` for each set,
+    in order, or None if a set of values needs the sim built again (see `ss.Sim.restart()`)
     """
     n_sets = len(sets)
     npts = sim.t.npts
     workers = sc.ifelse(workers, sc.cpu_count())
     workers = max(1, int(workers*sc.cpu_count())) if 0 < workers < 1 else workers # A fraction of the CPUs, as sc.parallelize() takes it
     n_workers = min(workers, n_sets*n_runs*npts//min_steps) # Each taking at least min_steps
-    if n_workers > 1 and n_sets > 1:
+    if n_workers > 1 and n_sets > 1 and not ss.solvers.backends.workers.in_worker():
         chunks = np.array_split(np.arange(n_sets), min(n_workers, n_sets)) # Consecutive sets, so the outputs are in order
         method = ss.solvers.backends.workers.start_method()
         iterkwargs = dict(sets=[[sets[j] for j in c] for c in chunks], seeds=[seeds[c[0]*n_runs:(c[-1] + 1)*n_runs] for c in chunks], starts=[None if starts is None else [starts[j] for j in c] for c in chunks])
-        with ss.solvers.backends.workers.starting_workers(method), tempfile.TemporaryDirectory() as folder: # The sim goes to the workers, and their outputs come back, as files: a pool would pickle the sim with dill for each worker, which takes a second for a sim of a few thousand time points, and sends large outputs back slowly
-            simfile = sc.save(os.path.join(folder, 'sim.obj'), sim)
+        with ss.solvers.backends.workers.starting_workers(method), tempfile.TemporaryDirectory() as folder: # The sim goes to the workers, and their outputs come back, as files: a pool would pickle the sim for each worker, which takes a second for a sim of a few thousand time points, and sends large outputs back slowly
+            simfile = ss.solvers.backends.workers.save_for_workers(os.path.join(folder, 'sim.obj'), sim, method)
             paths = [os.path.join(folder, f'{i}.pkl') for i in range(len(chunks))]
             try:
-                notes = sc.parallelize(ss.solvers.backends.workers.worker(run_sets_apart), iterkwargs=iterkwargs | dict(path=paths), kwargs=dict(simfile=simfile, n_runs=n_runs, options=set_options()), ncpus=len(chunks), start_method=method, parallelizer='multiprocess-async')
+                notes = sc.parallelize(ss.solvers.backends.workers.worker(ss.solvers.backends.workers.run_saved), iterkwargs=iterkwargs | dict(path=paths), kwargs=dict(simfile=simfile, n_runs=n_runs, options=ss.solvers.backends.workers.changed_options()), ncpus=len(chunks), start_method=method, parallelizer='multiprocess-async')
             except BaseException as E:
                 ss.solvers.backends.workers.workers_failed(E, method) # A clear error if they ran the main script again
                 raise
@@ -1362,8 +1358,8 @@ def run_sets(sim, sets, seeds, n_runs, starts=None, allow_rebuild=None, workers=
                 for path,part in zip(paths, notes):
                     with open(path, 'rb') as f:
                         outs += pickle.load(f)
-                    for msg in part: # The notes the runs made, kept by the sim as if it had made them here
-                        ss.note(msg, sim=sim, verbose=0)
+                    for msg in part: # The notes the runs made, kept and said by the sim as if it had made them here
+                        ss.note(msg, sim=sim)
                 return outs
     outs = []
     for j,p in enumerate(sets): # All the runs of each module with each set of values are one call to the kernels
@@ -1371,6 +1367,7 @@ def run_sets(sim, sets, seeds, n_runs, starts=None, allow_rebuild=None, workers=
             sim.restart(pars=p, allow_rebuild=allow_rebuild) # Which says if it must be built again
             if not sim.initialized: # Built again (see Sim.restart()), e.g. for a value that varies in time where the one before did not
                 return None
+        restart = p is None # Else sim.restart() has just restarted the engines
         run_seeds = np.array(seeds[j*n_runs:(j+1)*n_runs])
         for mod in sim.declared:
             joint = mod.engine.joint
@@ -1379,26 +1376,10 @@ def run_sets(sim, sets, seeds, n_runs, starts=None, allow_rebuild=None, workers=
                 start = sc.mergedicts(start, dict(y=np.repeat(np.asarray(start['y'])[None], n_runs, axis=0),
                     stocks={key:np.repeat(np.asarray(v)[None], n_runs, axis=0) for key,v in start['stocks'].items()}, flows={key:np.repeat(np.asarray(v)[None], n_runs, axis=0) for key,v in start['flows'].items()}))
             if joint is None:
-                outs.append((mod.name, mod.engine.run_many(run_seeds, start=start)))
+                outs.append((mod.name, mod.engine.run_many(run_seeds, start=start, restart=restart)))
             elif mod.name == joint.names[0]: # Diseases tracked jointly are run together
                 outs += joint.run_many(run_seeds, start=start)
     return outs
-
-
-def run_sets_apart(simfile, sets, seeds, n_runs, path, starts=None, options=None):
-    """
-    `run_sets()` in a worker, on its own copy of the sim (loaded from `simfile`), with the main process's `ss.options`: the outputs are saved
-    to `path`, and the notes the runs made, which the sim in the main process keeps, are returned; or None if a set needs the sim built again
-    """
-    sim = sc.load(simfile)
-    n_notes = len(sim.notes)
-    with ss.options.context(**(options or {})):
-        outs = run_sets(sim, sets, seeds, n_runs, starts=starts, allow_rebuild=True)
-    if outs is None:
-        return None
-    with open(path, 'wb') as f:
-        pickle.dump(outs, f)
-    return sim.notes[n_notes:]
 
 
 def restart_runs(sims, n_runs, pars=None, draws=False, starts=None, allow_rebuild=None, workers=1):
@@ -1422,7 +1403,7 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None, allow_rebuil
     where the sim did not, or the reverse) says nothing (True), warns (None), or raises an error (False). With `ss.options.backend='jax'` that JAX
     can't take, it warns, and the compiled backend runs them.
 
-    With `workers` (see `ss.parallel()`; default 1, one after another here), the sets of values of each sim are shared between workers when there are enough runs to repay starting them (see `run_sets()`).
+    With `workers` (see `ss.parallel()`; default 1, one after another here), the sets of values of each sim are shared between workers when there are enough runs to repay starting them (see `run_restarts()`).
     """
     has_graph = lambda sim: any(getattr(mod, 'graph', None) is not None for mod in ss.internals.simpars.given_modules(sim.pars)) # Only a sim with a declared module can be run whole
     if not all(has_graph(sim) for sim in sims):
@@ -1462,7 +1443,7 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None, allow_rebuil
         if jax and no_jax is None: # Every run in one call to JAX (an ODE run does not depend on the seed)
             outs = list(ss.internals.gradients.run_sets(sim, [p for p in sets[r] for i in range(n_runs)]).items())
         else:
-            outs = run_sets(sim, sets[r], seeds[first:first + len(sets[r])*n_runs], n_runs, starts=starts, allow_rebuild=allow_rebuild, workers=workers)
+            outs = run_restarts(sim, sets[r], seeds[first:first + len(sets[r])*n_runs], n_runs, starts=starts, allow_rebuild=allow_rebuild, workers=workers)
             if outs is None: # Built again for a set of values: each run is a sim of its own
                 return None
         for modname,out in list(outs):

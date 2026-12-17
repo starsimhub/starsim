@@ -3,8 +3,10 @@ Not for the user: the workers of `ss.parallel()` and of a calibration: how they 
 
 Used with: agents and compartments; declared and coded modules
 """
+import io
 import os
 import sys
+import pickle
 import ast
 import importlib
 import contextlib
@@ -13,7 +15,7 @@ import multiprocessing as mp
 import numba as nb
 import starsim as ss
 
-__all__ = ['worker', 'starting_workers', 'start_method', 'workers_failed']
+__all__ = ['worker', 'starting_workers', 'start_method', 'workers_failed', 'in_worker', 'changed_options', 'save_for_workers', 'run_saved']
 
 
 def one_thread(func, *args, main_modules=None, backend=None, **kwargs):
@@ -144,3 +146,47 @@ def workers_failed(E, method):
     errormsg = (f'The workers could not start: they were started by {method} rather than by fork{why}, and a worker started this way runs the main script again, '
                 f'including the call that starts them. Put the script\'s code under if __name__ == "__main__": (or run it in a notebook).')
     raise RuntimeError(errormsg) from E
+
+
+def in_worker():
+    """ Whether this is a worker process, which cannot start workers of its own: of Python's multiprocessing, or of multiprocess (which Sciris uses, e.g. a user's own `sc.parallelize()`) """
+    import multiprocess
+    return mp.current_process().daemon or multiprocess.current_process().daemon
+
+
+def changed_options():
+    """ The options of Starsim changed in this process, which a worker started afresh would not have (e.g. `ss.options.crn = False`), for the workers of `ss.run.run_each()` and `ss.run.run_restarts()` """
+    return {key:val for key,val in ss.options.items() if not ss.utils.same_value(val, ss.options.orig_options.get(key))}
+
+
+def save_for_workers(path, obj, method):
+    """
+    Save an object for workers started by `method` to load (see `run_saved()`): pickled; or, if it refers to something defined in `__main__` (e.g. a class
+    defined in a notebook), which pickle saves by name and a worker started afresh would not have, by dill, which saves it whole but takes about 25 times as long
+    (0.85 s against 0.03 s for a 10-year compartmental sim by day). Returns the path
+    """
+    data = pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
+    if b'__main__' in data and not forked(method): # A forked worker is a copy of this process, so it has them
+        import dill
+        data = dill.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
+    with open(path, 'wb') as f:
+        f.write(data)
+    return path
+
+
+def run_saved(simfile, sets, seeds, n_runs, path, starts=None, options=None):
+    """
+    `ss.run.run_restarts()` in a worker, on its own copy of the sim (saved to `simfile`), with the main process's `ss.options` (see `changed_options()`): the outputs
+    are saved to `path`, and the notes the runs made are returned, for the sim in the main process to keep and say; or None if a set needs the sim built again
+    """
+    import dill
+    with open(simfile, 'rb') as f:
+        sim = dill.load(f) # Which loads a pickle too
+    n_notes = len(sim.notes)
+    with ss.options.context(**(options or {})), contextlib.redirect_stdout(io.StringIO()): # Its notes are said by the sim in the main process
+        outs = ss.run.run_restarts(sim, sets, seeds, n_runs, starts=starts, allow_rebuild=True)
+    if outs is None:
+        return None
+    with open(path, 'wb') as f:
+        pickle.dump(outs, f)
+    return sim.notes[n_notes:]

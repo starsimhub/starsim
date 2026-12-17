@@ -4357,7 +4357,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             mod.in_compartments.store_shifts(tally[:, self.shift_of[k]])
         return
 
-    def run_many(self, seeds, start=None):
+    def run_many(self, seeds, start=None, restart=True):
         """
         Take many runs that differ only in their seed, in calls to the kernels that take all of them, a part of the run at a time
 
@@ -4368,6 +4368,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         Args:
             seeds (list): the seed of each run, as would be given to the sim as `rand_seed`
             start (dict): `ti`, the time point to take the runs from; `y`, the compartments of each run there (runs by compartments by groups); and `stocks` and `flows`, by the module's name, how many were in each state and the flow along each transition and mover in each run at each time point before it (runs by time points by states, or by flows)
+            restart (bool): whether to restart the engine first; False when `sim.restart()` has just restarted it, as for each set of values of `ss.parallel(sim, pars=...)`
 
         Returns each result that is a single series, as runs by steps, and (as `out.groups`) the
         values by group of the results that keep them, as runs by rows by groups: a row for each
@@ -4376,7 +4377,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         """
         graph = self.graph
         res = self.mod.results
-        if self.sim._restarted is None: # Unless sim.restart() has just restarted it, as for each set of values of ss.parallel(sim, pars=...)
+        if restart:
             self.restart()
         args, _ = self.run_args(tables=False)
         y0, npts = args[0], args[3]

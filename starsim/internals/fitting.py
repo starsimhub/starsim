@@ -1112,8 +1112,8 @@ def pmmh(logpost, z0, draws='auto', warmup=1000, chains=4, particles=None, rand_
         max_time (float): with `draws='auto'`, the most seconds to take, checked between batches (default: no limit)
 
     Returns:
-        The draws (chains × draws × values), the estimate of the log-density at each (chains × draws), the fraction of proposals accepted after the warm-up in each chain, the number of particles that each chain used, and the number of times each chain evaluated `logpost` (its cost, with the warm-up's);
-        and if `logpost` gives something to keep, what it gave at each draw (a list for each chain, in which a draw that stayed where the chain was holds the same object as the draw before)
+        An objdict: the draws (`draws`, chains × draws × values), the estimate of the log-density at each (`logdens`, chains × draws), the fraction of proposals accepted after the warm-up in each chain (`acceptance`), the number of particles that each chain used (`particles`), the number of times each chain evaluated `logpost` (`evals`: its cost, with the warm-up's),
+        and if `logpost` gives something to keep, what it gave at each draw (`extras`: a list for each chain, in which a draw that stayed where the chain was holds the same object as the draw before; else None)
     """
     starts = np.broadcast_to(np.asarray(z0, dtype=float), (chains, np.shape(z0)[-1])) # Each chain's start
     d = starts.shape[1]
@@ -1206,10 +1206,7 @@ def pmmh(logpost, z0, draws='auto', warmup=1000, chains=4, particles=None, rand_
         print(f'{"Particle MCMC" if particles != 0 else "MCMC (random-walk Metropolis)"}: {chains} chain{"s" if chains != 1 else ""}{" in parallel" if parallel else ""}, each of {warmup} warm-up draws and {how}, '
               f'in {T.tt(output=True):.1f} s; {what}; proposals accepted: {sc.strjoin([f"{a:.0%}" for a in accepted])}')
     sampling_note(draws, max_draws, n_kept, verbose, 'Particle MCMC', max_time=timed_out)
-    evals = np.array([c.evals for c in chain_list])
-    if gives:
-        return out, logdens, accepted, n, evals, [c.extras for c in chain_list]
-    return out, logdens, accepted, n, evals
+    return sc.objdict(draws=out, logdens=logdens, acceptance=accepted, particles=n, evals=np.array([c.evals for c in chain_list]), extras=[c.extras for c in chain_list] if gives else None)
 
 
 def nuts(logdensity, z0, draws='auto', warmup=300, chains=4, traced=False, forward=True, rand_seed=None, verbose=True, ess=ESS_TARGET, rhat=RHAT_TARGET, max_draws=5000, batch=100, max_time=None):
@@ -1245,7 +1242,7 @@ def nuts(logdensity, z0, draws='auto', warmup=300, chains=4, traced=False, forwa
         max_time (float): with `draws='auto'`, the most seconds to take, checked between batches (default: no limit)
 
     Returns:
-        The draws (chains × draws × values), the log-density at each (chains × draws), whether each followed a divergent trajectory (chains × draws), and the number of times each chain evaluated the log-density and its gradient (its integration steps, in its warm-up and its draws)
+        An objdict: the draws (`draws`, chains × draws × values), the log-density at each (`logdens`, chains × draws), whether each followed a divergent trajectory (`divergent`, chains × draws), and the number of times each chain evaluated the log-density and its gradient (`evals`: its integration steps, in its warm-up and its draws)
     """
     jax = ss.internals.gradients.jax()
     import blackjax
@@ -1263,7 +1260,7 @@ def nuts(logdensity, z0, draws='auto', warmup=300, chains=4, traced=False, forwa
         else:
             out = nuts_callback(jax, blackjax, logdensity, starts, key, warmup, verbose, stop)
         sampling_note(draws, max_draws, out[0].shape[1], verbose, 'NUTS', max_time=stop.timed_out)
-        return out
+        return sc.objdict(zip(['draws', 'logdens', 'divergent', 'evals'], out))
     finally:
         jax.config.update('jax_enable_x64', x64)
 
@@ -1492,9 +1489,6 @@ def converged_label(converged):
     return 'Converged' if converged else 'Not converged' if converged is False else 'Convergence not assessed'
 
 
-no_args = 'This fit does not say how it was made (fit.args), which the checks of a fit need; make it with sim.fit()'
-
-
 class Fit(sc.prettyobj):
     """
     The result of fitting a sim to its data; see `sim.fit()`
@@ -1515,9 +1509,8 @@ class Fit(sc.prettyobj):
         trajectories (list): for a stochastic compartmental sim with `method='pmcmc'`, `'smc'`, or `'abc-smc'`, the run of the sim that goes with each draw of `samples` (one per row), so that each pair is a draw from the posterior of the values and the epidemic together: with `'pmcmc'` (and `'smc'` where the particle filter runs the sim), a run drawn from the particle filter, up to the last data point (see `ss.fitting.ParticleFilter`); with `'smc'` otherwise, one of its runs, drawn by its likelihood; with `'abc-smc'`, the run that was accepted. Each is, by the module that runs the compartments, the time point it ends at (`ti`), the compartments there (`y`), and by disease how many were in each state (`stocks`) and the flow along each transition (`flows`) at each time point before it; a draw that the chain stayed at shares its run with the draw before. `fit.project()` continues them. (For a deterministic sim, the run at each draw is its trajectory, so none are kept)
         scoring (dict): how the fit scored a run, for `fit.loglik()` and `fit.mismatch()`: the `likelihood`, `weights`, and `loss` given to `sim.fit()`, and the best values of a likelihood's own parameters that were fitted (`lik_pars`, by name: the parameter and its value)
         stages (list): with a list of methods, the `Fit` of each stage that was run, in order (including this one), e.g. `fit.stages[0].samples` for the draws of a posterior method that came first; else None
-        args (dict): how the fit was made: the sim fitted (`sim`, as it was, not run), the method with its settings (`method`, or the list of them), and the other arguments of `sim.fit()`; the checks that fit again (`fit.cross_validate()`, `fit.check_recovery()`) fit the same way
         study (`optuna.Study`): with `method='optuna'`, Optuna's study, e.g. for its plots (`optuna.visualization.plot_param_importances(fit.study)`)
-        diagnostics (dict): what else the method reports: `divergences` (with `method='nuts'`, the number of draws that followed a divergent trajectory, which suggests the sampler missed part of the posterior), `acceptance` (with `method='pmcmc'`, the fraction of proposals that each chain accepted after its warm-up; with `'abc-smc'`, that of its last generation), `tolerance` and `generations` (with `'abc-smc'`, the tolerance of its last generation, which sets how close its posterior is, and the number of generations run), `log_evidence`, `beta`, and `loglik_sd` (with `'smc'`, the log of the evidence, the marginal likelihood of the data, whose difference between two models fitted to the same data with the same likelihoods is the log of their Bayes factor; the final β, 1 unless `max_runs=` or `max_time=` stopped it; and for a stochastic sim, how much the estimate of the log-likelihood varies between runs at the best draw, which above 2 leaves the population stuck), `log_evidence_chains` (with `'smc'`, the log of the evidence from each chain; `log_evidence` is the log of their mean, and their spread shows how precise it is), `runs` (the evaluations the method made, each a run of the sim, or for a stochastic one `n_runs` runs or a particle filter, as it scores a point: its cost, apart from workers and the machine. For the SciPy methods and Optuna, the points in `trials` (with Optuna, including any trials kept in `storage=` from before); for `'nuts'`, the evaluations of the log-density and its gradient: the sampler's integration steps, in its warm-up and its draws, and the points in `trials` before it (the scan, and the searches for the optima its chains start near); for `'pmcmc'`, the points each chain evaluated, with the warm-up's and those in `trials` (the scan); for `'if2'`, the passes of the particle filter (of the chains, and those scoring the starts and the estimates); for `'smc'` and `'abc-smc'`, the points evaluated, over all chains), and `band` (with a posterior, for each data series, the 2.5th and 97.5th percentiles of the model's value over draws from it, at each step, or for a flow with data at a longer period than the step, of its totals over the data's periods; with `'pmcmc'`, each from a run with a seed of its own, so the band includes chance)
+        diagnostics (dict): what else the method reports: `divergences` (with `method='nuts'`, the number of draws that followed a divergent trajectory, which suggests the sampler missed part of the posterior), `acceptance` (with `method='pmcmc'`, the fraction of proposals that each chain accepted after its warm-up; with `'abc-smc'`, that of its last generation), `tolerance` and `generations` (with `'abc-smc'`, the tolerance of its last generation, which sets how close its posterior is, and the number of generations run), `log_evidence`, `beta`, and `loglik_sd` (with `'smc'`, the log of the evidence, the marginal likelihood of the data, whose difference between two models fitted to the same data with the same likelihoods is the log of their Bayes factor; the final β, 1 unless `max_runs=` or `max_time=` stopped it; and for a stochastic sim, how much the estimate of the log-likelihood varies between runs at the best draw, which above 2 leaves the population stuck), `log_evidence_chains` (with `'smc'`, the log of the evidence from each chain; `log_evidence` is the log of their mean, and their spread shows how precise it is), `evaluations` (the points the method evaluated, each a run of the sim, or for a stochastic one `n_runs` runs or a particle filter, as it scores a point: its cost, apart from workers and the machine, in units that differ by method. For the SciPy methods and Optuna, the points in `trials` (with Optuna, including any trials kept in `storage=` from before); for `'nuts'`, the evaluations of the log-density and its gradient: the sampler's integration steps, in its warm-up and its draws, and the points in `trials` before it (the scan, and the searches for the optima its chains start near); for `'pmcmc'`, the points each chain evaluated, with the warm-up's and those in `trials` (the scan); for `'if2'`, the passes of the particle filter (of the chains, and those scoring the starts and the estimates); for `'smc'` and `'abc-smc'`, the points evaluated, over all chains), and `band` (with a posterior, for each data series, the 2.5th and 97.5th percentiles of the model's value over draws from it, at each step, or for a flow with data at a longer period than the step, of its totals over the data's periods; with `'pmcmc'`, each from a run with a seed of its own, so the band includes chance)
     """
     def __init__(self, sim, before, pars, table, trials, method, objective, objective_before, measure, samples, diagnostics, converged, why, scores, scoring=None, study=None, trajectories=None):
         self.sim = sim
@@ -1538,7 +1531,7 @@ class Fit(sc.prettyobj):
         self.study = study
         self.trajectories = trajectories
         self.stages = None # Set by fit_stages()
-        self.args = None # Set by sim.fit()
+        self._args = None # How it was made, for refit(): set by sim.fit()
         return
 
     def set_lik_pars(self):
@@ -1660,14 +1653,25 @@ class Fit(sc.prettyobj):
 
     def _problem(self):
         """ The fit's problem made again (its parameters, data, and scoring), to run the sim at its values, as the checks of a fit do """
-        if self.args is None:
-            raise ValueError(no_args)
-        a = self.args
+        if self._args is None:
+            raise ValueError('This fit does not say how it was made, which fitting again needs; make it with sim.fit()')
+        a = self._args
         return Problem(a.sim, pars=a.pars, data=a.data, weights=a.weights, likelihood=a.likelihood, loss=a.loss, penalty=a.penalty, rand_seed=a.rand_seed, verbose=False)
+
+    def _points(self, p, n_runs, rng):
+        """ The points that the checks run the fit's problem `p` at: draws from the posterior, or the best values (once, for a deterministic sim), each with a seed (see `check_seeds()`) """
+        if self.samples is not None:
+            xs = self.samples[p.names].values[rng.choice(len(self.samples), size=n_runs, replace=len(self.samples) < n_runs)]
+        else:
+            xs = np.tile([number(val) for val in self.table.best], (n_runs if p.stochastic else 1, 1))
+        return xs, check_seeds(p, len(xs), rng)
 
     def refit(self, data):
         """
         The same fit (of the same sim, by the same method, settings, and scoring) to other data, as the checks of a fit make it (see `cross_validate()` and `check_recovery()`)
+
+        A likelihood's own fitted parameters (e.g. a dispersion) start from their initial values, as in the fit, and a method's `storage=` is
+        left out, so that the fit starts afresh rather than resuming the one kept there.
 
         Args:
             data (df): the data to fit to
@@ -1678,12 +1682,18 @@ class Fit(sc.prettyobj):
             early = fit.refit(sim.data.iloc[:20]) # The same fit to the first 20 rows of the data
             ```
         """
-        if self.args is None:
-            raise ValueError(no_args)
-        kwargs = {key:val for key,val in self.args.items() if key not in ['sim', 'data', 'verbose']}
-        return self.args.sim.fit(data=data, verbose=False, **kwargs)
+        self._problem() # Check that the fit says how it was made
+        a = self._args
+        first = (self.stages or [self])[0] # The first stage's initial values are the fit's
+        initial = dict(zip(first.table.par, first.table.initial))
+        for name,(p,val) in self.scoring.lik_pars.items():
+            p.value = number(initial[name])
+        unstored = lambda m: method(m.name, **{key:val for key,val in m.settings.items() if key != 'storage'})
+        how = [unstored(m) for m in a.method] if isinstance(a.method, list) else unstored(a.method)
+        kwargs = {key:val for key,val in a.items() if key not in ['sim', 'data', 'method', 'verbose']}
+        return a.sim.fit(data=data, method=how, verbose=False, **kwargs)
 
-    def check_predictive(self, data=None, n_runs=100, level=0.95, rand_seed=None, verbose=True):
+    def check_predictive(self, data=None, n_runs=100, level=0.95, rand_seed=None):
         """
         Check the fit against its data by the posterior predictive: whether about `level` of the data points fall inside the range of data that the fitted model would give
 
@@ -1693,65 +1703,65 @@ class Fit(sc.prettyobj):
         in the values (and, for a stochastic sim, the chance in its runs); `fit.diagnostics.band` has the model's values alone, so the data
         are not expected to be inside it. Far fewer than `level` of the points inside means that the model, or its noise, is too narrow;
         nearly all of them, that the noise is too wide (e.g. a dispersion too small). A best fit of a deterministic sim (an ODE) is run once.
+        The interval's bounds are values that were drawn, so for counts they are whole numbers.
 
         Args:
             data (df): the data points to check (default: those fitted to), e.g. data held out of the fit
             n_runs (int): the number of runs, each at a draw (and the number of draws of the noise at each point)
             level (float): the probability of the predictive interval
-            rand_seed (int): the seed of the draws and the noise (default: the fit's)
-            verbose (bool): whether to print, for each data series, how many of its points are inside the interval
+            rand_seed (int): the seed of the draws, the runs, and the noise (default: the fit's)
 
         Returns:
-            A dataframe with a row for each data point: its `series`, `time`, and value (`data`), the median of the model's values there (`model`), the predictive interval (`lower` and `upper`), and whether the data point is inside it (`inside`); `df.groupby('series').inside.mean()` gives the fraction of each series inside
+            For each data series, how many of its points are inside the interval, as text that shows itself (`ss.internals.display.Text`; `print()` it in a script),
+            with the table behind it as `.table`: a row for each data point, with its `series`, `time`, and value (`data`), the median of the model's values there (`model`),
+            the predictive interval (`lower` and `upper`), and whether the data point is inside it (`inside`); `check.table.groupby('series').inside.mean()` gives the fraction of each series inside
 
         Examples:
             ```python
             fit = sim.fit(method='smc', likelihood=ss.poisson())
-            df = fit.check_predictive() # Prints, e.g., "cases: 50 of 52 points (96%) inside the 95% predictive interval"
-            cases = df[df.series == 'cases']
+            check = fit.check_predictive() # Shows, e.g., "cases: 50 of 52 points (96%) inside the 95% predictive interval"
+            cases = check.table[check.table.series == 'cases']
             plt.fill_between(cases.time, cases.lower, cases.upper, alpha=0.3)
             plt.scatter(cases.time, cases.data, c=cases.inside.map({True: 'k', False: 'r'}))
             ```
         """
-        p = self._problem()
         data = sc.ifelse(data, self.sim.data)
+        p = self._problem()
         rng = np.random.default_rng(sc.ifelse(rand_seed, p.rand_seed))
-        if self.samples is not None:
-            xs = self.samples[p.names].values[rng.choice(len(self.samples), size=n_runs, replace=len(self.samples) < n_runs)]
-        else:
-            xs = np.tile([number(val) for val in self.table.best], (n_runs, 1))
-        once = self.samples is None and not p.stochastic # Every run would be the same, so one, with the noise drawn n_runs times
+        xs, seeds = self._points(p, n_runs, rng)
+        n_noise = n_runs if len(xs) == 1 else 1 # A single run has the noise drawn n_runs times
         models, draws = sc.ddict(list), sc.ddict(list)
-        for k,x in enumerate(xs[:1] if once else xs):
-            sim = p.run(x, seed=p.seeds[0] + 1 + k if p.stochastic else None) # Each draw's likelihood has its own parameters (e.g. a dispersion), set by the run
-            liks = series_likelihoods(self, sim)
-            for col,(expected,model) in compare(sim, data).items():
-                for i in range(n_runs if once else 1):
+        try:
+            for x,seed in zip(xs, seeds):
+                sim = p.run(x, seed=seed) # Each draw's likelihood has its own parameters (e.g. a dispersion), set by the run
+                liks = series_likelihoods(self, sim)
+                lined = lineup(sim, data) # The same rows for every run
+                for col,(expected,model) in compare(sim, data).items():
                     models[col].append(model)
-                    draws[col].append(draw(liks[col], model, rng))
-        lined = lineup(sim, data)
-        quantiles = [(1 - level)/2, (1 + level)/2]
+                    draws[col] += [draw(liks[col], model, rng) for i in range(n_noise)]
+        finally:
+            self.set_lik_pars() # Which the runs changed
+        lo, hi = (1 - level)/2, (1 + level)/2
         parts = []
         for col in models:
             expected, rows = lined[col][1], lined[col][2]
-            lower, upper = np.quantile(np.array(draws[col]), quantiles, axis=0)
+            values = np.array(draws[col])
+            lower, upper = np.quantile(values, lo, axis=0, method='lower'), np.quantile(values, hi, axis=0, method='higher') # Values that were drawn
             parts.append(pd.DataFrame(dict(series=col, time=data.index[rows], data=expected, model=np.median(models[col], axis=0), lower=lower, upper=upper, inside=(expected >= lower) & (expected <= upper))))
-        self.set_lik_pars() # Which the runs changed
         df = pd.concat(parts, ignore_index=True)
-        if verbose:
-            for col,part in df.groupby('series', sort=False):
-                print(f'{col}: {part.inside.sum()} of {len(part)} points ({part.inside.mean():.0%}) inside the {level:.0%} predictive interval')
-        return df
+        lines = [f'{col}: {part.inside.sum()} of {len(part)} points ({part.inside.mean():.0%}) inside the {level:.0%} predictive interval' for col,part in df.groupby('series', sort=False)]
+        return ss.internals.display.Text('\n'.join(lines), table=df)
 
-    def cross_validate(self, folds=3, holdout=0.25, n_runs=100, level=0.95, rand_seed=None, verbose=True):
+    def cross_validate(self, folds=3, holdout=0.25, n_runs=100, level=0.95, rand_seed=None):
         """
         Check how well the model predicts data it was not fitted to: by a rolling origin, fitting the same way (the same method and settings) to the data up to each origin, and predicting the next block of data
 
         The data are split by `ss.fitting.split_data()`: the last `holdout` of each series is cut into `folds` blocks, and fold j is fitted to
-        everything before block j, and predicts block j, by the posterior predictive (see `check_predictive()`). Each prediction is compared with
+        everything before block j (with `refit()`), and predicts block j, by the posterior predictive (see `check_predictive()`). Each prediction is compared with
         persistence, the last value fitted to carried forward, by the skill score: 1 minus the ratio of their mean absolute errors (1 is perfect,
         0 no better than persistence, below 0 worse). Each fold is a whole fit, so this takes `folds` times as long as the fit did.
-        To compare models by how well they predict, see `ss.fitting.compare_models()`.
+        `ss.fitting.compare_models()` splits the data and runs the fits the same way, but ranks several models by one number each (the log
+        predictive density, or a loss), rather than checking one model's predictions against a baseline and its interval.
 
         Args:
             folds (int): the number of folds, each a fit
@@ -1759,10 +1769,12 @@ class Fit(sc.prettyobj):
             n_runs (int): the number of runs of each fold's prediction (see `check_predictive()`)
             level (float): the probability of the predictive interval
             rand_seed (int): the seed of the predictions' draws (default: the fit's)
-            verbose (bool): whether to print the table
 
         Returns:
-            An objdict, with `table` (a row for each fold and series: the time of the last data point fitted to, `origin`; whether the fold's fit converged; the mean absolute error of its prediction, `error`, and of persistence; the skill score; and the fraction of the points predicted inside the predictive interval, `coverage`), `predictions` (a row for each point predicted, as `check_predictive()` gives it, with its `fold` and the `persistence` value), and `fits` (each fold's `ss.fitting.Fit`)
+            The table, as text that shows itself (`ss.internals.display.Text`; `print()` it in a script), with `.table` (a row for each fold and series: the time of the last data point
+            fitted to, `origin`; whether the fold's fit converged; the mean absolute error of its prediction, `error`, and of persistence; the skill score; and the fraction of the points
+            predicted inside the predictive interval, `coverage`), `.predictions` (a row for each point predicted, as `check_predictive()` gives it, with its `fold` and the
+            `persistence` value), and `.fits` (each fold's `ss.fitting.Fit`)
 
         Examples:
             ```python
@@ -1771,45 +1783,45 @@ class Fit(sc.prettyobj):
             cv.table.skill.mean() # Above 0: better than persistence
             ```
         """
-        data = self.sim.data
         rows, preds, fits = [], [], []
-        for j,(train,test) in enumerate(split_data(data, holdout=holdout, folds=folds)):
-            fit = self.refit(train)
-            pred = fit.check_predictive(data=test, n_runs=n_runs, level=level, rand_seed=rand_seed, verbose=False)
-            last = {col:train[col].dropna() for col in train.columns} # The data fitted to
-            pred.insert(0, 'fold', j)
-            pred['persistence'] = pred.series.map({col:vals.iloc[-1] for col,vals in last.items()})
-            for col,part in pred.groupby('series', sort=False):
-                error = np.mean(np.abs(part.data - part.model))
-                base = np.mean(np.abs(part.data - part.persistence))
-                skill = 1 - error/base if base > 0 else np.nan # Persistence that is exact leaves nothing to compare with
-                rows.append(dict(fold=j, series=col, origin=last[col].index[-1], converged=fit.converged, error=error, persistence_error=base, skill=skill, coverage=part.inside.mean()))
-            preds.append(pred)
-            fits.append(fit)
-        self.set_lik_pars() # Which the fits of the folds changed
-        out = sc.objdict(table=pd.DataFrame(rows), predictions=pd.concat(preds, ignore_index=True), fits=fits)
-        if verbose:
-            print(out.table.to_string(index=False))
-            print(f'error: the mean absolute error of the prediction (the median of the model\'s values); skill: 1 minus its ratio to that of persistence (the last value fitted to); coverage: the fraction inside the {level:.0%} predictive interval')
-        return out
+        try:
+            for j,(train,test) in enumerate(split_data(self.sim.data, holdout=holdout, folds=folds)):
+                fit = self.refit(train)
+                pred = fit.check_predictive(data=test, n_runs=n_runs, level=level, rand_seed=rand_seed).table
+                last = {col:train[col].dropna() for col in train.columns} # The data fitted to
+                pred.insert(0, 'fold', j)
+                pred['persistence'] = pred.series.map({col:vals.iloc[-1] for col,vals in last.items()})
+                for col,part in pred.groupby('series', sort=False):
+                    error = np.mean(np.abs(part.data - part.model))
+                    base = np.mean(np.abs(part.data - part.persistence))
+                    skill = 1 - error/base if base > 0 else np.nan # Persistence that is exact leaves nothing to compare with
+                    rows.append(dict(fold=j, series=col, origin=last[col].index[-1], converged=fit.converged, error=error, persistence_error=base, skill=skill, coverage=part.inside.mean()))
+                preds.append(pred)
+                fits.append(fit)
+        finally:
+            self.set_lik_pars() # Which the fits of the folds changed
+        table = pd.DataFrame(rows)
+        text = table.to_string(index=False) + f"\nerror: the mean absolute error of the prediction (the median of the model's values); skill: 1 minus its ratio to that of persistence (the last value fitted to); coverage: the fraction inside the {level:.0%} predictive interval"
+        return ss.internals.display.Text(text, table=table, predictions=pd.concat(preds, ignore_index=True), fits=fits)
 
-    def check_recovery(self, reps=2, rand_seed=None, verbose=True):
+    def check_recovery(self, reps=2, rand_seed=None):
         """
         Check that the fit can recover known values: data drawn from the fitted model, at the best values, refitted the same way (the same method and settings)
 
         Each set of data is drawn at the same points as the real data (not at every step, as `sim.to_synthetic_data()` draws it), from a run at the best
-        values (with a seed of its own for a stochastic sim), by the fit's likelihoods; then fitted as the real data were. If the fit does not recover
-        the values it found, it is unlikely to have found the truth from the real data; if it does, that is evidence that the data determine them,
-        near these values. For a posterior, about 95% of the true values should be inside their 95% intervals, over many reps. Each rep is a whole
-        fit, so this takes `reps` times as long as the fit did.
+        values (with a seed of its own for a stochastic sim, which is none of those the fit scores points by), by the fit's likelihoods; then fitted as the
+        real data were (with `refit()`). If the fit does not recover the values it found, it is unlikely to have found the truth from the real data; if it does,
+        that is evidence that the data determine them, near these values. For a posterior, about 95% of the true values should be inside their 95% intervals,
+        over many reps. Each rep is a whole fit, so this takes `reps` times as long as the fit did.
 
         Args:
             reps (int): the number of sets of data, each fitted
             rand_seed (int): the seed of the runs and the noise (default: the fit's)
-            verbose (bool): whether to print the table
 
         Returns:
-            An objdict, with `table` (a row for each parameter and rep: the `true` value, the best fit found, `estimate` (the median of the posterior, for a posterior), and for a posterior the 95% interval, `lower` and `upper`, and whether the true value is `inside` it), `data` (each rep's data), and `fits` (each rep's `ss.fitting.Fit`)
+            The table, as text that shows itself (`ss.internals.display.Text`; `print()` it in a script), with `.table` (a row for each parameter and rep: the `true` value,
+            the best fit found, `estimate` (the median of the posterior, for a posterior), and for a posterior the 95% interval, `lower` and `upper`, and whether the true value
+            is `inside` it), `.data` (each rep's data), and `.fits` (each rep's `ss.fitting.Fit`)
 
         Examples:
             ```python
@@ -1819,37 +1831,37 @@ class Fit(sc.prettyobj):
             ```
         """
         p = self._problem()
-        true = np.array([number(val) for val in self.table.best])
         rng = np.random.default_rng(sc.ifelse(rand_seed, p.rand_seed))
+        true = np.array([number(val) for val in self.table.best])
         rows, datas, fits = [], [], []
-        for r in range(reps):
-            sim = p.run(true, seed=p.seeds[0] + 1 + r if p.stochastic else None)
-            liks = series_likelihoods(self, sim)
-            data = sim.data.copy().astype(float)
-            data[:] = np.nan # Only the points that are compared, which are drawn
-            compared = compare(sim)
-            for col,(W,expected,where) in lineup(sim).items():
-                data.iloc[where, data.columns.get_loc(col)] = draw(liks[col], compared[col][1], rng)
-            fit = self.refit(data)
-            table = fit.table
-            posterior = fit.samples is not None
-            for i,(par,val) in enumerate(zip(table.par, true)):
-                row = dict(par=par, rep=r, true=self.table.best[i], estimate=table['median' if posterior else 'best'][i])
-                if posterior:
-                    row.update(lower=table.lower[i], upper=table.upper[i], inside=bool(number(table.lower[i]) <= val <= number(table.upper[i])))
-                rows.append(row)
-            datas.append(data)
-            fits.append(fit)
-        self.set_lik_pars() # Which the fits of the reps changed
-        out = sc.objdict(table=pd.DataFrame(rows), data=datas, fits=fits)
-        if verbose:
-            print(out.table.to_string(index=False))
-        return out
+        try:
+            for r,seed in enumerate(check_seeds(p, reps, rng)):
+                sim = p.run(true, seed=seed)
+                liks = series_likelihoods(self, sim)
+                data = sim.data.copy().astype(float)
+                data[:] = np.nan # Only the points that are compared, which are drawn
+                compared = compare(sim)
+                for col,(W,expected,where) in lineup(sim).items():
+                    data.iloc[where, data.columns.get_loc(col)] = draw(liks[col], compared[col][1], rng)
+                fit = self.refit(data)
+                table = fit.table
+                posterior = fit.samples is not None
+                for i,(par,val) in enumerate(zip(table.par, true)):
+                    row = dict(par=par, rep=r, true=self.table.best[i], estimate=table['median' if posterior else 'best'][i])
+                    if posterior:
+                        row.update(lower=table.lower[i], upper=table.upper[i], inside=bool(number(table.lower[i]) <= val <= number(table.upper[i])))
+                    rows.append(row)
+                datas.append(data)
+                fits.append(fit)
+        finally:
+            self.set_lik_pars() # Which the fits of the reps changed
+        table = pd.DataFrame(rows)
+        return ss.internals.display.Text(table.to_string(index=False), table=table, data=datas, fits=fits)
 
     def summarize(self):
         """ Print the goodness of fit before and after, and return the estimates (a dataframe), which are printed too in a script (see `ss.utils.return_table()`) """
-        runs = self.diagnostics.get('runs')
-        print(f'Fitted {len(self.pars) + len(self.scoring.lik_pars)} parameter(s) by {self.method}' + (f', with {runs:,} evaluations' if runs is not None else ''))
+        evaluations = self.diagnostics.get('evaluations')
+        print(f'Fitted {len(self.pars) + len(self.scoring.lik_pars)} parameter(s) by {self.method}' + (f', with {evaluations:,} evaluations' if evaluations is not None else ''))
         ss.utils.return_table(self.table, index=False) # Printed in a script; in a notebook, shown once, as what is returned
         print(f'{self.measure.capitalize()}: {self.objective_before:.4g} before, {self.objective:.4g} after') # The measure says how many runs, if several
         print(f'{converged_label(self.converged)}: {self.why}')
@@ -1929,6 +1941,11 @@ class Fit(sc.prettyobj):
 def number(val):
     """ A value of `fit.table` as a number: a date as a year """
     return ss.date(val).years if isinstance(val, ss.date) else float(val)
+
+
+def check_seeds(p, n, rng):
+    """ Seeds for the runs of the checks of a fit of problem `p`: drawn from `rng`, after those that the fit scored points by, so that no run is one of the fit's own; None for a deterministic sim """
+    return [max(p.seeds) + 1 + int(seed) for seed in rng.integers(2**30, size=n)] if p.stochastic else [None]*n
 
 
 def series_likelihoods(fit, sim):
@@ -2739,7 +2756,6 @@ def fit_stages(sim, stages, verbose=None, **kwargs):
             good, good_i = fit, i + 1
         current = fit.sim.new() # With the best-fit values
     fit.stages = fits
-    fit.args = sc.objdict(sim=sim.new(verbose=0), method=stages, verbose=verbose, **kwargs) # The whole list, so that the checks of the fit fit again the same way
     return fit
 
 
@@ -3292,12 +3308,14 @@ class Problem(sc.prettyobj):
             out.table = table.drop(columns='rhat')
             out.table['ess'] = out.ess
         elif method == 'smc': # Populations, which the method says whether have converged
-            table['distinct'] = [samples[name].nunique() for name in names] # At least the effective sample size
+            table['distinct'] = distinct = [samples[name].nunique() for name in names] # At least the effective sample size
             if n_chains == 1: # Neither an R-hat nor an effective sample size from one population
-                table['rhat'] = table['ess'] = np.nan
-            elif out.converged:
+                out.table = table = table.drop(columns=['rhat', 'ess'])
+            else:
+                table['ess'] = np.minimum(n_eff, distinct) # Populations are not ordered chains, so the estimate can exceed the draws that are distinct
+            if n_chains > 1 and out.converged:
                 unsettled = [name for name,r in zip(names, rhat) if not r <= RHAT_TARGET]
-                out.why += f'; the {n_chains} chains have an R-hat of at most {np.max(rhat):.3f} and an effective sample size of at least {np.min(n_eff):.0f}'
+                out.why += f'; the {n_chains} chains have an R-hat of at most {np.max(rhat):.3f} and an effective sample size of at least {np.min(table.ess):.0f}'
                 if unsettled:
                     out.converged = False
                     ss.warn(f'the {n_chains} SMC chains disagree about {sc.strjoin(unsettled)} (R-hat above {RHAT_TARGET}); try a larger population (samples=) or more steps at each temperature (max_moves=)', ss.errors.NotConverged)
@@ -3381,7 +3399,7 @@ class Problem(sc.prettyobj):
             print(f'The {self.label} is {final:.4g} at the best values and {self.objective_before:.4g} at the initial values')
         best_pars = sc.obj(to_pars(names, self.fitted, best, self.types, self.elements, external=self.external, levels=self.levels)) # The sim's, with levels gathered as the parameter was given; a likelihood's own are in scoring
         diagnostics = sc.obj(divergences=out.get('divergences'), acceptance=out.get('acceptance'), tolerance=out.get('tolerance'), generations=out.get('generations'), band=out.get('band'), rhat_target=out.get('rhat_target', RHAT_TARGET),
-                             log_evidence=out.get('log_evidence'), log_evidence_chains=out.get('log_evidence_chains'), beta=out.get('beta'), loglik_sd=out.get('loglik_sd'), runs=out.runs)
+                             log_evidence=out.get('log_evidence'), log_evidence_chains=out.get('log_evidence_chains'), beta=out.get('beta'), loglik_sd=out.get('loglik_sd'), evaluations=out.runs)
         lik_pars = {name:(p, float(val)) for name,p,val,ext in zip(names, self.fitted.values(), best, self.external) if ext} # Set on the parameter itself, see to_pars()
         scoring = sc.obj(likelihood=self.likelihood, weights=self.weights, loss=self.loss, lik_pars=lik_pars)
         trajectories = None
@@ -3601,9 +3619,10 @@ def fit_if2(problem, particles=1000, iterations=50, cooling=0.5, sd=0.05, chains
             p.trials.append(dict(zip(p.names, swarm.estimate()), objective=-ll, chain=c, iteration=m + 1)) # The log-likelihood of the pass, with the values perturbed
         ests.append(swarm.estimate())
     lls = [] # Each chain's estimate, by the filter without perturbations
+    n_scores = 5 # The passes that score each estimate
     for x in ests:
         p.restart(x)
-        lls.append(np.mean([filt(particles, rand_seed=int(rng.integers(2**31))) for r in range(5)]))
+        lls.append(np.mean([filt(particles, rand_seed=int(rng.integers(2**31))) for r in range(n_scores)]))
     gap = max(lls) - min(lls)
     converged = bool(chains > 1 and gap < 2)
     if chains == 1:
@@ -3614,7 +3633,7 @@ def fit_if2(problem, particles=1000, iterations=50, cooling=0.5, sd=0.05, chains
         why = f'the {chains} chains end {gap:.2f} apart in log-likelihood (best {max(lls):.2f}); try more passes (iterations=) or particles (particles=)'
     if p.verbose:
         print(f'IF2: {chains} chain{"s" if chains != 1 else ""} of {iterations} passes with {particles} particles in {T.tt(output=True):.1f} s; log-likelihood at each estimate: {sc.strjoin([f"{ll:.2f}" for ll in lls])}')
-    runs = len(points) + len(starts)*iterations + 5*len(ests) # The passes of the filter: scoring the starts, of the chains, and scoring their estimates
+    runs = len(points) + len(starts)*iterations + n_scores*len(ests) # The passes of the filter: scoring the starts, of the chains, and scoring their estimates
     return sc.obj(best=ests[int(np.argmax(lls))], converged=converged, why=why, spread=(np.min(ests, axis=0), np.max(ests, axis=0)), runs=runs)
 
 
@@ -3656,7 +3675,7 @@ def fit_pmcmc(problem, scan=None, particles=None, draws='auto', warmup=1000, cha
     starts = p.scan(scan, top=chains) # The best points of a scan that are apart, a chain from each (several from one if there are fewer than chains), so that chains caught in different modes disagree
     z0 = np.array([p.to_z(starts[c % len(starts)]) for c in range(chains)])
     out = pmmh(logpost, z0, draws=draws, warmup=warmup, chains=chains, particles=particles, rand_seed=p.rand_seed, parallel=parallel, verbose=p.verbose, ess=ess, rhat=rhat, max_draws=max_draws, batch=batch, max_time=max_time)
-    return sc.obj(zs=out[0], logdens=out[1], acceptance=out[2], paths=out[5] if len(out) > 5 else None, rhat_target=rhat, runs=len(p.trials) + int(out[4].sum())) # With the scan's
+    return sc.obj(zs=out.draws, logdens=out.logdens, acceptance=out.acceptance, paths=out.extras, rhat_target=rhat, runs=len(p.trials) + int(out.evals.sum())) # With the scan's
 
 
 def fit_abc_smc(problem, samples=200, generations=8, quantile=0.5, tolerance=None, max_time=None):
@@ -3719,7 +3738,7 @@ def smc_points(tasks):
     return [smc_point(z, seed) for z,seed in tasks]
 
 
-def fit_smc(problem, samples=1000, chains=1, particles=None, workers=None, max_moves=20, max_runs=None, max_time=None, storage=None):
+def fit_smc(problem, samples=1000, chains=4, particles=None, workers=None, max_moves=20, max_runs=None, max_time=None, storage=None):
     """
     A posterior by likelihood-tempered sequential Monte Carlo (see `smc()`): a population drawn from the prior, moved to the posterior as the likelihood is brought in
 
@@ -3732,11 +3751,13 @@ def fit_smc(problem, samples=1000, chains=1, particles=None, workers=None, max_m
     It also gives the log of the evidence, the marginal likelihood of the data (`fit.diagnostics.log_evidence`), for comparing models fitted to the same
     data with the same likelihoods: the log of their Bayes factor is the difference.
 
-    With `chains=` more than 1, SMC is run that many times, each a population of its own from a seed of its own (as PyMC's SMC does), and the populations
-    are pooled as the posterior; the chains then give an R-hat and an effective sample size (see `diagnose()`, with each population in its order),
+    SMC is run `chains` times (4 by default), each a population of its own (a share of `samples`) from a seed of its own (as PyMC's SMC runs several), and the
+    populations are pooled as the posterior; the chains give an R-hat and an effective sample size (see `diagnose()`, with each population in its order),
     the fit has converged only if the chains agree (an R-hat of at most 1.01), and the log of the evidence is that of the mean of the chains' evidence
-    (each chain's is in `fit.diagnostics.log_evidence_chains`). With one chain, there is neither, and `fit.table` gives the number of distinct
-    values of each parameter among the draws (`distinct`), which is at least its effective sample size.
+    (each chain's is in `fit.diagnostics.log_evidence_chains`). One population can report that it has converged when it has not: on a posterior that is a
+    narrow ridge, populations from different seeds can each settle in a different part of it, which only several chains show. Splitting the population
+    between chains costs nothing more, since the runs are the same in all. With `chains=1`, there is no R-hat or effective sample size, and `fit.table`
+    gives the number of distinct values of each parameter among the draws (`distinct`), which is at least its effective sample size.
 
     It suits a sim without gradients (with gradients, NUTS is usually faster), and posteriors with ridges or several modes. It is used in place of
     incremental mixture importance sampling (IMIS), which targets the same posterior from the same kind of batches of runs but misses curved ridges
@@ -3744,8 +3765,8 @@ def fit_smc(problem, samples=1000, chains=1, particles=None, workers=None, max_m
 
     Args:
         problem (Problem): the fit, as `sim.fit()` sets it up
-        samples (int): the size of the population (of each chain), which are the draws of the posterior
-        chains (int): the number of populations, each moved to the posterior on its own and pooled, for an R-hat and an effective sample size; each takes as many runs as one
+        samples (int): the size of the population, over all the chains (split equally between them), which are the draws of the posterior
+        chains (int): the number of populations, each moved to the posterior on its own and pooled, for an R-hat and an effective sample size
         particles (int): the particles of the filter that estimates the likelihood of a stochastic compartmental sim (default 200); not for a deterministic sim, or one the filter cannot run
         workers (int): the processes that evaluate points at once (default: one per CPU; 1 runs them in this process)
         max_moves (int): the most steps of the population at each temperature
@@ -3829,13 +3850,14 @@ def fit_smc(problem, samples=1000, chains=1, particles=None, workers=None, max_m
 
     try:
         outs = []
-        for c in range(chains): # Each from a seed of its own, the first from the fit's
+        seeds = [p.rand_seed, *np.random.default_rng(p.rand_seed).integers(2**31, size=chains-1)] # Each from a seed of its own, the first from the fit's, the others drawn from it (as particle MCMC's chains)
+        sizes = [samples//chains + (c < samples % chains) for c in range(chains)] # The population split between the chains
+        for c,(seed,size) in enumerate(zip(seeds, sizes)):
             if p.verbose and chains > 1:
                 print(f'SMC: chain {c+1} of {chains}')
-            seed = p.rand_seed + c if p.rand_seed is not None else None
             root, ext = os.path.splitext(storage) if storage is not None else (None, None)
             kept = f'{root}_{c+1}{ext}' if storage is not None and chains > 1 else storage
-            outs.append(smc(evaluate, logprior_z, draw_prior, samples=samples, max_moves=max_moves, max_runs=max_runs/chains if max_runs is not None else None,
+            outs.append(smc(evaluate, logprior_z, draw_prior, samples=size, max_moves=max_moves, max_runs=max_runs/chains if max_runs is not None else None,
                             max_time=max_time/chains if max_time is not None else None, storage=kept, rand_seed=seed, verbose=p.verbose))
         z = np.concatenate([out.z for out in outs])
         noise = None
@@ -3968,9 +3990,9 @@ def fit_nuts(problem, draws='auto', warmup=300, chains=4, scan=None, ess=ESS_TAR
         def logpost_jax(z):
             x, frac = p.to_x(z, xp=jnp)
             return density(x) + p.logjac(x, frac, xp=jnp)
-        zs, logdens, divergent, evals = nuts(logpost_jax, z0, traced=True, forward=forward, rand_seed=p.rand_seed, verbose=p.verbose, **sampling)
-        runs += int(evals.sum())
-        flat_z, flat_lp = zs.reshape(-1, len(p.names)), logdens.reshape(-1)
+        out = nuts(logpost_jax, z0, traced=True, forward=forward, rand_seed=p.rand_seed, verbose=p.verbose, **sampling)
+        runs += int(out.evals.sum())
+        flat_z, flat_lp = out.draws.reshape(-1, len(p.names)), out.logdens.reshape(-1)
         for i in np.linspace(0, len(flat_lp) - 1, 3).astype(int): # The JAX log-density is the one the sim gives, at a few of the draws
             expected = p.logpost(flat_z[i])
             if not np.isclose(flat_lp[i], expected, rtol=1e-6, atol=1e-6):
@@ -3978,9 +4000,9 @@ def fit_nuts(problem, draws='auto', warmup=300, chains=4, scan=None, ess=ESS_TAR
                 density = None
                 break
     if density is None:
-        zs, logdens, divergent, evals = nuts(logpost, z0, rand_seed=p.rand_seed, verbose=p.verbose, **sampling)
-        runs += int(evals.sum())
-    return sc.obj(zs=zs, logdens=logdens, divergent=divergent, rhat_target=rhat, runs=runs)
+        out = nuts(logpost, z0, rand_seed=p.rand_seed, verbose=p.verbose, **sampling)
+        runs += int(out.evals.sum())
+    return sc.obj(zs=out.draws, logdens=out.logdens, divergent=out.divergent, rhat_target=rhat, runs=runs)
 
 
 reverse_min = 5000 # The values times the compartments at which a gradient of one number is taken in reverse mode (one pass) rather than forward mode (one direction per value): forward is faster for 40 values of an SIR (3.1 ms against 14 ms), and for 20 places (5 against 20 ms); reverse for 100 places (26 against 117 ms)
@@ -4028,7 +4050,7 @@ class method(sc.prettyobj):
             - `'nuts'`: `draws='auto'` (until the chains agree, with an R-hat of at most 1.01, and every value has 400 effective draws; or a number), `warmup=300`, `chains=4`, `scan` (each chain starts from one of the best points of a scan that are apart), and for `draws='auto'`: `ess=400`, `rhat=1.01`, `max_draws=5000`, `batch=100`, `max_time` (the most seconds to take, checked between batches: no limit)
             - `'pmcmc'`: `draws='auto'` (as for NUTS), `warmup=1000`, `chains=4`, `max_draws=20000`, `batch=250`, `max_time` (as for NUTS), `particles` (of the particle filter: by default chosen by each chain in its warm-up; see `ss.fitting.pmmh()`; none for a deterministic sim, whose likelihood is exact), `scan` (each chain starts from one of the best points of a scan that are apart), `parallel=True` (to run the chains in parallel processes)
             - `'if2'`: `particles=1000` (of the particle filter), `iterations=50` (passes of the filter in each chain), `cooling=0.5` (the fraction of the first size of the random walk's steps that is left after 50 passes, as pomp's `cooling.fraction.50`), `sd=0.05` (that first size, on the scale searched on), `chains=4`
-            - `'smc'`: `samples=1000` (the population, which are the draws of the posterior), `chains=1` (populations, each moved on its own and pooled, for an R-hat and an effective sample size, at the cost of a fit each), `particles` (of the particle filter that estimates the likelihood of a stochastic compartmental sim: 200; none for a deterministic sim, or one the filter cannot run, whose likelihood is the mean over `n_runs` runs), `workers` (processes that evaluate points at once: one per CPU; 1 runs them in this process), `max_moves=20` (steps of the population at each temperature), `max_runs` (the most points to evaluate: no limit), `max_time` (the most seconds to take, checked before each step of the population: no limit); if either stops SMC before β = 1, it warns; `storage` (a file where the population is kept after each step, so that calling the fit again resumes it, as for Optuna)
+            - `'smc'`: `samples=1000` (the population, over all the chains, which are the draws of the posterior), `chains=4` (populations, each a share of `samples` moved on its own, pooled, for an R-hat and an effective sample size; 1 for none), `particles` (of the particle filter that estimates the likelihood of a stochastic compartmental sim: 200; none for a deterministic sim, or one the filter cannot run, whose likelihood is the mean over `n_runs` runs), `workers` (processes that evaluate points at once: one per CPU; 1 runs them in this process), `max_moves=20` (steps of the population at each temperature), `max_runs` (the most points to evaluate: no limit), `max_time` (the most seconds to take, checked before each step of the population: no limit); if either stops SMC before β = 1, it warns; `storage` (a file where the population is kept after each step, so that calling the fit again resumes it, as for Optuna)
             - `'abc-smc'`: `samples=200` (the parameter values kept in each generation, which are the draws of the posterior), `generations=8`, `quantile=0.5` (of the distances, which sets the next tolerance), `tolerance` (the distance to stop at), `max_time` (the most seconds to take, checked before each generation: no limit)
             - for a stochastic sim, how each point is scored (SciPy methods and Optuna; `n_runs` also for particle MCMC's start, and for SMC where the particle filter cannot run the sim): `n_runs` (runs per point: 4 for a stochastic compartmental sim, 1 for agents and for a deterministic one; every point is scored by the mean over the same seeds of each run's score; for Optuna, giving it scores by runs in place of the particle filter), and `reseed` (whether each point takes fresh seeds: by default only for Optuna, whose search then averages over chance)
             - a time limit: `max_time` (seconds) for 'smc', 'abc-smc', 'nuts' and 'pmcmc' (with `draws='auto'`), and 'optuna' (as Optuna's `timeout`); each stops at its next check and returns what it has, with a warning if that is not converged. The SciPy methods take `maxiter`, and 'if2' `iterations`, in its place
@@ -4210,19 +4232,20 @@ def compare_models(sims, data=None, holdout=0.25, folds=None, n_runs=None, **kwa
     parameters usually fits better; the prediction error needs no separate penalty
     for them.
 
-    A stochastic model is run `n_runs` times at its best-fit values, and scored by the log of the mean over the runs
+    A stochastic model is run `n_runs` times at its best-fit values (or a model fitted with a posterior method, at `n_runs` draws
+    from its posterior), with seeds of their own, as `fit.check_predictive()` runs it, and scored by the log of the mean over the runs
     of the likelihood (or by the mean loss), since its predictive probability is the average over the epidemics it could give,
     and a single run scores worse than that average. The runs start at the beginning and are not conditioned on the data
     fitted to (as a particle filter would condition them), so a run that drifts early is still scored on the held-out part,
-    which is harsher on a stochastic model than on a deterministic one; and they are at the best-fit values, not averaged
-    over a posterior.
+    which is harsher on a stochastic model than on a deterministic one. To check one model's predictions against a baseline
+    (persistence) and its predictive interval, fold by fold, see `fit.cross_validate()`, which splits the data the same way.
 
     Args:
         sims (list/dict): the sims to compare; labeled by their `label`, else by position (or by the keys of a dict)
         data (df/str): the data, attached to every sim (default: each sim's own data, which must be the same for all)
         holdout (float/date): the fraction of each series to hold out (default: the last 25%), or the date (or time) from which to hold it out
         folds (int): if given, repeat the comparison with this many cut points over the held-out part (fit to the first part, predict the next block), and report the mean and spread of the prediction error
-        n_runs (int): the number of runs of a stochastic model at its best-fit values that it is scored by (default: 100, as for `fit.project()`; a deterministic one is run once)
+        n_runs (int): the number of runs of a stochastic model that it is scored by (default: 100, as for `fit.project()`; a deterministic one is run once at its best-fit values)
         kwargs (dict): passed to `sim.fit()`, e.g. `weights=`
 
     Returns:
@@ -4288,15 +4311,16 @@ def compare_models(sims, data=None, holdout=0.25, folds=None, n_runs=None, **kwa
         for train,test in splits:
             fit = sim.fit(data=train, **sc.mergedicts(dict(verbose=False), kwargs)) # A point estimate, for each fold, by the method sim.fit() chooses (e.g. Nelder-Mead for one or two parameters)
             fold_fits.append(fit)
-            n = 1 if isinstance(fit.sim.solver, ss.solvers.ode) else sc.ifelse(n_runs, 100)
-            seed = sc.ifelse(fit.sim.pars.rand_seed, 1)
-            runs = [fit.sim] + [fit.sim.new(rand_seed=seed + i).run() for i in range(1, n)] # The calibrated sim, and more runs at its values with seeds of their own
-            for df_part,out in [(train, fit_errors), (test, errors)]: # Each scored the same way
-                if use_lik: # Minus the log of the mean likelihood over the runs
-                    lls = [loglik(run, data=df_part, likelihood=kwargs.get('likelihood'), weights=kwargs.get('weights')) for run in runs]
-                    out.append(-(spsp.logsumexp(lls) - np.log(n)))
-                else:
-                    out.append(np.mean([mismatch(run, data=df_part, weights=kwargs.get('weights'), loss=kwargs['loss']) for run in runs]))
+            p = fit._problem()
+            xs, seeds = fit._points(p, sc.ifelse(n_runs, 100), np.random.default_rng(p.rand_seed)) # As the checks of a fit run it
+            scores = [], []
+            for x,seed in zip(xs, seeds):
+                run = p.run(x, seed=seed)
+                for df_part,out in zip([train, test], scores): # Each scored the same way
+                    out.append(loglik(run, data=df_part, likelihood=kwargs.get('likelihood'), weights=kwargs.get('weights')) if use_lik else mismatch(run, data=df_part, weights=kwargs.get('weights'), loss=kwargs['loss']))
+            fit.set_lik_pars() # Which the runs changed
+            for vals,out in zip(scores, [fit_errors, errors]): # Minus the log of the mean likelihood over the runs, or the mean loss
+                out.append(-(spsp.logsumexp(vals) - np.log(len(vals))) if use_lik else np.mean(vals))
         fits[label] = fold_fits if folds else fold_fits[0]
         row = dict(model=label, fitted_pars=len(fold_fits[0].pars), fit_error=np.mean(fit_errors), prediction_error=np.mean(errors))
         if folds:
@@ -4313,6 +4337,6 @@ def compare_models(sims, data=None, holdout=0.25, folds=None, n_runs=None, **kwa
         clear = diff > table['spread'].iloc[:2].max()
     measure = 'the negative log predictive density' if use_lik else 'the normalized absolute error' if kwargs['loss'] == 'nae' else f'the loss ({kwargs["loss"]})'
     if not all(isinstance(probe.solver, ss.solvers.ode) for probe in probes):
-        measure += f' ({"of the mean likelihood" if use_lik else "the mean"} over {sc.ifelse(n_runs, 100)} runs at the best-fit values, for a stochastic model)'
+        measure += f' ({"of the mean likelihood" if use_lik else "the mean"} over {sc.ifelse(n_runs, 100)} runs at the best-fit values or draws from the posterior, for a stochastic model)'
     comp = ModelComparison(fits=fits, table=table, holdout=desc, measure=measure, splits=splits, clear=clear)
     return comp

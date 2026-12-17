@@ -1126,7 +1126,9 @@ def describe_steps(sim, desc):
         desc.section(f'Per step of {mod.name}', f"{dt:n} {unit}{'s' if dt != 1 else ''}")
         if isinstance(sim.solver, ss.solvers.binomial) and mod.engine.compartmental and (n_sub := mod.engine.substeps()):
             auto = ' (chosen by the solver, the same length whatever the step: to check convergence, use sim.check_dt())' if sim.solver.substeps is None else ''
-            desc.add('Substeps', f'{n_sub} a step, each {dt/n_sub:n} {unit}{"s" if dt/n_sub != 1 else ""}{auto}')
+            each = dt/n_sub
+            plural = 's' if each != 1 else ''
+            desc.add('Substeps', f'{n_sub} a step, each {each:n} {unit}{plural}{auto}')
         for name,tr in mod.graph.transitions.items():
             if tr.contact: # The rate of each person depends on the others, so only its parameters can be converted
                 for leaf in tr.rate.leaves:
