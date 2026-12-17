@@ -26,8 +26,8 @@ import starsim as ss
 from .expressions import as_expr, BinOp, dists_in, did_you_mean, dimension, Expr, Flow, format_expr, is_one, linear, Nameable, par, Shared, total, value_str
 from .parameters import by, TimeValue
 
-__all__ = ['pars', 'State', 'states', 'unborn', 'dead', 'outside',
-           'Transition', 'move', 'birth', 'death', 'lifetable', 'immigration', 'emigration', 'migration', 'outcome']
+__all__ = ['pars', 'State', 'states', 'unborn', 'dead', 'outside', 'stay',
+           'Transition', 'on', 'move', 'birth', 'death', 'lifetable', 'immigration', 'emigration', 'migration', 'outcome']
 
 
 #%% States
@@ -293,9 +293,12 @@ class Outside(Endpoint, Shared):
         return f'ss.{self.kind}'
 
 
-unborn  = Outside('unborn') # Where births come from: ss.unborn >> S
-dead    = Outside('dead') # Where deaths go: I >> ss.dead
-outside = Outside('outside') # Where people arrive from and leave to (migration), or an amount comes from or goes to: ss.outside >> S, S >> ss.outside
+unborn = Outside('unborn')
+""" Where births come from: `ss.unborn >> S` """
+dead = Outside('dead')
+""" Where deaths go: `I >> ss.dead` """
+outside = Outside('outside')
+""" Where people arrive from and leave to (migration), or an amount comes from or goes to: `ss.outside >> S`, `S >> ss.outside` """
 
 
 def split_at(dests, driver):
@@ -320,6 +323,7 @@ class Stay(Shared):
         return 'ss.stay'
 
 stay = Stay()
+""" A destination that cancels the move, in a split: see `Stay` """
 
 
 #%% Transitions

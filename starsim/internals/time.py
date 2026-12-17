@@ -1339,9 +1339,13 @@ class days(Duration):
 
 # Duration shortcuts
 year = years(1)
+""" One year, `ss.years(1)` """
 month = months(1)
+""" One month, `ss.months(1)` """
 week = weeks(1)
+""" One week, `ss.weeks(1)` """
 day = days(1)
+""" One day, `ss.days(1)` """
 
 # per
 class perday(per):

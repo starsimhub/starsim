@@ -910,4 +910,5 @@ class Now(TimeValue):
         return 'now'
 
 
-now = Now() # The time now, in a rate: see Now
+now = Now()
+""" The time now, in a rate (e.g. `beta0*frac**((ss.now - 1950)/69)`): see `Now` """

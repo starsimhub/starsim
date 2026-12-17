@@ -54,6 +54,7 @@ dtypes = sc.dictobj(
     result_float = np.float64,
     int_nan = -999999, # Arbitrary placeholder value
 )
+""" The data types Starsim uses for its arrays, e.g. `ss.dtypes.float` for people's values and `ss.dtypes.result_float` for results """
 
 # Define simple plotting options -- similar to Matplotlib default
 rc_starsim = {
@@ -419,6 +420,7 @@ class OptionsContext:
 
 # Create the options on module load
 options = Options()
+""" The options for Starsim: see `Options`, e.g. `ss.options(verbose=0)` """
 options.set_blas_threads()
 
 # Load the fonts, rebuilding Matplotlib's font cache the first time (marked by a file in internals/assets/; if it can't be written, the cache isn't rebuilt)

@@ -9,6 +9,8 @@ import numpy as np
 import sciris as sc
 import starsim as ss
 
+__all__ = ['SimPars'] # The public names, shown in the API reference; the rest are helpers
+
 
 def module_kind(mod, default='custom'):
     """ The kind of a module, e.g. 'diseases' (see `ss.internals.modules.module_map()`), or `default` for one of no standard kind """

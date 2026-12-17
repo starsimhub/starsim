@@ -3,45 +3,27 @@
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
 
-## Version 4.0.4 (unreleased)
-- A routine delivery (no `when=`) with a capacity, or an event that moves everyone eligible (e.g. imported infections, `ss.Event(S >> I, n=ss.peryear(20))`), no longer keeps a record of who was offered it, so a compartmental run with one runs whole, as fast as on a schedule (30–50 times faster than before) (closes issue [1684](https://github.com/starsimhub/starsim/issues/1684)).
-- `init=` of a disease can be a function of the sim, giving the share of each group's people in each compartment (laid out as `dis.y`), e.g. an equilibrium solved for another way; and the start can be set once the disease is made, `dis.init = ...` (a dict, `'equilibrium'`, or a function), including on a sim's copy, which takes it at the next restart. As before, the default `init_prev` (1%) applies only if nothing else is given (issue [1685](https://github.com/starsimhub/starsim/issues/1685)).
-- `init=` can be keyed by states as well as their names (`init={S: 0.9, I: 0.1}`), and a share above 1 (e.g. `init=dict(S=990)`, a number of people) is refused when the disease is made, not only when the sim is initialized.
-- The docs of `sim.restart()` and `init='equilibrium'`, the performance page, and the bundled AI skill now say how to run a model many times quickly, including when `ss.jit(sim)` gains little (issue [1685](https://github.com/starsimhub/starsim/issues/1685)).
+## Version 4.0.4 (2026-12-17)
+- A routine delivery with a capacity, or an `ss.Event` that moves everyone eligible (e.g. imported infections), no longer records who was offered it, so a compartmental run with one is 30–50 times faster (closes issue [1684](https://github.com/starsimhub/starsim/issues/1684)).
+- A disease's `init=` can be a function of the sim (e.g. an equilibrium solved another way), keyed by states (`init={S: 0.9, I: 0.1}`), or set after the disease is made (`dis.init = ...`); the docs say how to run a model many times quickly (issue [1685](https://github.com/starsimhub/starsim/issues/1685)).
 
-### Fitting and running many times
-- Three checks of a fit: `fit.check_predictive()` (the share of the data inside the posterior predictive interval, with the likelihood's noise), `fit.cross_validate()` (fitted again the same way to the data up to each origin, predicting the next block, with a skill score against persistence), and `fit.check_recovery()` (data drawn at the best fit, at the data's own points, fitted again: whether each value is recovered). `fit.refit(data)` fits the same way to other data.
-- `sim.fit(method='smc', chains=4)` runs independent populations and pools them, giving R-hat and an effective sample size; with one chain, `fit.table` gives the number of distinct draws as `distinct`, no longer as `ess`.
-- `fit.diagnostics.runs` gives the cost of a fit in evaluations for every method, and `fit.summarize()` prints it.
-- NUTS (and gradients) work when the amplitude of `ss.seasonal()` is a fitted parameter.
-- `ss.parallel(sim, pars=...)` shares the sets of values between workers when there are enough runs to repay starting them (e.g. 1,000 sets of a 10-year SEIRS in 4.3 s with 2 workers rather than 6.8 s).
-- `ss.fitting.loglik()` (and `mismatch()`) of a sim restarted but not run raises an error, rather than scoring the previous run.
-- `sim.describe()` gives the chain binomial's substeps; `ss.solvers.why_not()` and `ss.fitting.ParticleFilter` initialize a sim that isn't.
+### Fitting
+- Checks of a fit: `fit.check_predictive()`, `fit.cross_validate()`, and `fit.check_recovery()`; `fit.refit()` fits the same way to other data.
+- `sim.fit()` with `method='smc'` pools independent `chains=` and gives R-hat; `fit.summarize()` gives a fit's cost in runs.
+- A value for each combination of two stratifications (`ss.by()` with `dims=`, or a table) can be fitted and set by name, except in JAX; values given by label are fitted by label.
+- `sim.fit()` with `method='optuna'` takes a `sampler=`, and a prior can be a SciPy distribution.
+- `ss.parallel()` shares the sets of values between workers when there are enough runs (e.g. 4.3 s rather than 6.8 s for 1,000 runs).
+- Fixed: values given as `ss.par` in a table to `ss.by()` are fitted, `sim.fit()` keeps the bounds given as a list, NUTS works with a fitted `ss.seasonal()` amplitude, and `ss.fitting.loglik()` of a sim not yet run raises an error.
+- *Migration*: a fit's `penalty=` gets each parameter whole (an `ss.by`), not each of its values by name.
 
 ### What Starsim refuses, and how to do it instead
-- Most errors that refuse something now say how to do it another way: as compartments (Erlang stages for a fixed delay, splitting a state on entry, a function of the sim in place of `@ss.jit` or `uids`, one transition per destination), not only "run with `solver="abm"`"; and with your own code (your own optimizer or sampler on `ss.fitting.loglik()` and `sim.restart()`, `loss=`, an analyzer's result, one disease per strain, an inflow to add people on a date). Most user guide pages end with a section, "Limits and your own code".
-- Now supported:
-  - A disease's own `transmit()` runs as compartments when it has strains, or several destinations.
-  - Dwell times of different families by group (`ss.by(sex=dict(female=ss.lognormal(...), male=ss.gamma(...)))`) run under every solver; so do histograms by group in different units (`ss.histogram.by_group()` is removed: `ss.by()` of histograms does it).
-  - Movement between places whose shape changes during the run (e.g. a modifier of gravity's `distance_power`, given as `ss.par`: `ss.geo.gravity(distance_power=ss.par(2))`, or a function of the sim) runs as agents.
-  - `min_stay=` on a transmission runs as agents.
-  - A value for each combination of two stratifications (`ss.par(ss.by(array, dims=['age', 'risk']), bounds=...)`, or a table) can be fitted, and set by name (`'beta[0-14,lo]'`), except in JAX (use `method='nelder-mead'`). Values given by label (`ss.by(patch=dict(b=0.2, a=0.9))`) are fitted by label, starting from the values given.
-  - *Migration*: a fit's `penalty=` gets a parameter with a value for each level whole (`pars['beta']`, an `ss.by`), not each value by name (`pars['beta[0-14]']`).
-  - `sim.fit(method='optuna', sampler=...)` takes an Optuna sampler; a prior can be a SciPy distribution (`prior=scipy.stats.norm(0.4, 0.1)`).
-  - `ssl.mnch.fetal_infection` and `ssl.mnch.treat_pregnant` take any disease, declared or written as code (`disease=`, closes issue [1429](https://github.com/starsimhub/starsim/issues/1429)).
-  - `ss.SIR(beta=<function of the sim>)`, `ss.modify(multiply=lambda sim, uids: ...)` as agents, `0.275*ss.peract(0.01)` (scaling the per-act hazard, as `ss.prob` is), and `ss.erlang(...).set(mean=...)`.
-  - A modifier of a mixing pool's contacts by group (`ss.modify(mix, multiply=ss.by(age=...))`) runs as compartments.
-- Fixed:
-  - *Regression*: as agents, a transfer after a drawn time (`ss.transfer(..., dur=...)`) now moves people at the start of the step it is due, before the step's exits are drawn (as a dwell time does), rather than after them, which held people at the old level for a step more (a half-day hold at a half-day step gave a final size of 0.645 against the ODE's 0.719; now 0.716).
-  - *Regression*: a modifier of a rate for the people of an event (`ss.modify(sir.recovery, multiply=3, who=sir.infection)`) in a compartmental run now mixes those selected and the others by their chance of leaving in the step, for half a step (as agents do), rather than averaging their rates over the whole group; a large change was applied to more people than were selected (a final size of 0.02 against 0.71 as agents for `multiply=20` at a day step; 0.875 against 0.885 at a quarter day).
-  - Values given as `ss.par` in a table to `ss.by()` were never set by name or fitted (a fit returned their starting values).
-  - `sim.fit(pars=dict(beta=[0.6, 0.9]))` ignored the bounds.
-  - A value for each level (`ss.par(ss.by(age=[...]))`) could not be fitted or set by name when the sim, not the disease, was stratified.
-  - *Regression*: a modifier of `rel_trans` or `rel_sus` held after an event (`who=sir.infection, until=ss.days(14)`) had no effect as agents.
-  - *Regression*: in a compartmental run, a modifier whose `who=` selects part of a group (e.g. those just infected) applied to the whole group; it now applies to that part, and one held after an event holds the people who had it over that time (e.g. not infectious for 3 days: a peak of 0.151, against 0.153 exactly; before, 0.01).
-  - A rate that is a function of the sim and reads a state no longer fails as agents with the Rust kernels; a synchronized flow given as `rate=ss.on(...)` is a trigger, as `@ ss.on(...)` is.
-  - `ss.Sim(people=[...])`, `init_prev` as an expression, and a movement register into a state that splits on entry now raise a clear error naming what to do, not a raw one; `describe()` with an `ss.par` in `ss.seasonal` no longer fails.
-- *Migration*: these are now refused with the route, rather than doing nothing or something else: `ss.modify(rel_trans, who=<event>)` with no `until=` (it changed no one as agents); `stratify(transfers=[...])` (which made a dimension called "transfers"); exporting a declared disease with code of its own (`step()`) to Python (a warning for other formats). A new warning says when strains' protection would be forgotten on reinfection (an `ss.immunity` of a state that a transmission moves people out of).
+- Most errors that refuse something now say how to do it another way, as compartments or with your own code, and most user guide pages end with "Limits and your own code".
+- Now supported under more solvers: a disease's own `transmit()` with strains, dwell times of different families by group (`ss.histogram.by_group()` is removed: use `ss.by()`), a changing `ss.geo.gravity()` shape, `min_stay=` on a transmission, and `ssl.mnch.fetal_infection` with any disease (closes issue [1429](https://github.com/starsimhub/starsim/issues/1429)).
+- *Regression*: as agents, a timed `ss.transfer()` moves people before the step's exits, not after, so it no longer holds them a step too long.
+- *Regression*: as compartments, an `ss.modify()` with `who=` applies only to those selected, not their whole group, and one with `until=` holds them for that time.
+- *Regression*: an `ss.modify()` of `rel_trans` or `rel_sus` with `until=` now has an effect as agents.
+- Fixed: a rate that is a function of the sim no longer fails as agents with the Rust kernels, and strains' protection that would be forgotten on reinfection gives a warning.
+- *Migration*: refused with a route, rather than doing nothing: `ss.modify()` of `rel_trans` with an event as `who=` and no `until=`; `stratify(transfers=...)`; exporting a declared disease with its own `step()` to Python.
 
 
 ## Version 4.0.3 (2026-12-15)

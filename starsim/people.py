@@ -54,6 +54,7 @@ class LazyPeople:
         return 'ss.person'
 
 person = LazyPeople()
+""" Each person's properties, before there are people, e.g. `ss.person.age`: see `LazyPeople` """
 
 
 class AgentScale(ss.FloatArr):
