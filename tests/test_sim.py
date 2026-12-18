@@ -84,6 +84,7 @@ def test_creation_syntax():
     assert isinstance(sim2.custom[1], SecondClass) and isinstance(sim2.demographics[0], ss.Demographics) and isinstance(sim2.networks[0], ss.Network) and isinstance(sim2.diseases[0], ss.Disease)
     with pytest.raises(TypeError):
         ss.Sim(diseases=ss.RandomNet()).init() # A module of another type
+    assert list(ss.Sim(ssl.Dengue(), verbose=0).init().diseases.keys()) == ['den1', 'den2', 'den3', 'den4'] # A dict of modules given as an argument is those modules, not sim parameters
 
     S, I, R = ss.states(3)
     infection = S >> I @ 0.3*I

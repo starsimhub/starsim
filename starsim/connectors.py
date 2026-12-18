@@ -68,6 +68,8 @@ def parse_target(target):
         if kind is None and len(parts) == 3: # One destination of a transition with several, e.g. 'hpv.progression.C'
             return parts[0], 'transition', '.'.join(parts[1:])
         return parts[0], kind, None if kind in ['rel_sus', 'rel_trans'] else parts[-1]
+    if isinstance(target, (list, tuple)):
+        raise TypeError(f'ss.modify() takes one target, not a {type(target).__name__}; make one modifier each, e.g. connectors=[ss.modify(tr, multiply=0.5) for tr in (sir.infection, sir.recovery)]')
     what = 'a value' if isinstance(target, (ss.TimePar, ss.Dist)) else 'a plain number' if sc.isnumber(target) else 'an object'
     raise sc.KeyNotFoundError(f'the target of ss.modify() must be a named quantity, such as sir.pars.beta, sir.rel_sus, sir.recovery, or "sir.pars.beta", not {target} ({type(target).__name__}), which is {what} with no name to refer to.\n'
                                 f'     (A parameter of a network is named by its path, e.g. ss.modify("randomnet.pars.n_contacts", multiply=0.5), or its contacts by the network itself. A parameter of a module written as code is a plain value, so it is named by its path too, e.g. ss.modify("hiv.pars.beta", multiply=0.5); the rel_sus and rel_trans of a disease by themselves, e.g. ss.modify(hiv.rel_trans, multiply=0.5).)')
@@ -296,7 +298,7 @@ def parse_when(when, start=None, stop=None):
     if isinstance(when, ss.schedule): # With a condition on the population joined to it (ss.schedule(...) & (sir.I.n > 1000)): on the schedule, while it holds
         either = when.either
         if either is not None and (isinstance(either, ss.on) or not ss.internals.conditions.on_population(either)):
-            errormsg = f'when= of ss.modify() joins a schedule with | to a condition on the population, for either (e.g. ss.schedule(every=ss.years(1)) | (sir.I.n > 1000)); {either!r} is an event, which a modifier does not take'
+            errormsg = f'when= of ss.modify() joins a schedule with | to a condition on the population, not to an event ({either!r}); an event goes in who=, e.g. who=sir.infection, until=ss.days(14)'
             raise TypeError(errormsg)
         steps = None if (when.every is None and when.at is None and when.when is None) else copy.copy(when)
         if steps is not None:
@@ -349,6 +351,20 @@ class Due:
 
     def __call__(self, t):
         return bool(self.mask[min(t.ti, len(self.mask) - 1)])
+
+
+def only_events(cond):
+    """ Whether everyone a condition selects has an event (a transition) on the step: an event, one with & another condition, or several with | (not ~event, or event | state) """
+    C = ss.internals.conditions
+    if not isinstance(cond, C.Cond):
+        return False
+    if cond.op in C.leaves:
+        return C.is_event(cond) and cond.kind in ['tr', 'to']
+    if cond.op == '&':
+        return any(only_events(arg) for arg in cond.args)
+    if cond.op == '|':
+        return all(only_events(arg) for arg in cond.args)
+    return False
 
 
 class modify(Connector):
@@ -452,6 +468,8 @@ class modify(Connector):
         if name is None: # Until it is named from its variable: what it does, so several unnamed modifiers do not clash
             self.name = self.label = f'{getattr(self.target_name, "name", self.target_name) or self.target_kind}_{self.op}'
         self.amount = dict(multiply=multiply, add=add, set=set)[self.op]
+        if isinstance(self.amount, ss.Dist) and self.op != 'set': # A value drawn for each person is a trait of theirs, which the modifier then reads
+            raise TypeError(f'{self.op}= of ss.modify() is a distribution; for a value drawn once per person, use a trait, e.g. ss.Disease(..., frailty=ss.attr({self.amount})) and ss.modify(sir.rel_trans, {self.op}=sir.frailty)')
         if efficacy is not None: # Checked here, since a negative or NaN multiplier would otherwise run as 0
             ss.interventions.check_range(efficacy, 'efficacy= of ss.modify()', 'a fraction', high=1)
         else:
@@ -557,6 +575,9 @@ class modify(Connector):
             what = 'each person\'s own value' if kind in ['rel_sus', 'rel_trans'] else 'the rate (or probability) worked out for each person and group'
             errormsg = f'{self.op}= on {self.target} would replace {what}; use multiply= (set= and add= are for parameters, e.g. {modname}.pars.beta; add= is also for an inflow from ss.outside or ss.unborn)'
             raise ValueError(errormsg)
+        events = [leaf for leaf in ss.internals.conditions.event_leaves(self._who_now, memory=False) if leaf.kind in ['tr', 'to']]
+        if kind in ['rel_sus', 'rel_trans'] and not self.holding and events and only_events(self._who_now): # Transmission reads them before the step's events happen
+            raise ValueError(f'"{self.name}" changes {kind} only on the step of the event, after transmission has read it, so it changes no one; say how long it lasts, e.g. ss.modify({self.target}, multiply=0.5, who={self._who_now}, until=ss.days(5))')
         self.target_module, self.target_kind = modname, kind
         for key in [name] if self.networks is None else [f'{tr}@{route}' for tr in names for route in self.networks]: # On a route, under the transmission's name and the route's (see ss.connectors.route_mult())
             sim.modifiers[(modname, kind, key)].append(self)
@@ -602,7 +623,9 @@ class modify(Connector):
                 found = kind in ['rel_sus', 'rel_trans'] or (kind == 'par' and name in mods[modname].pars) or (kind == 'attr' and name in graph.attrs)
         if not found:
             options = modifiable(sim)
-            raise sc.KeyNotFoundError(f'the target of the modifier "{self.name}", {self.target}, was not found. Quantities that can be modified: {sc.strjoin(options)}{ss.internals.expressions.did_you_mean(self.target, options)}')
+            shape = next((key for key in ['source_power', 'dest_power', 'distance_power'] if str(self.target).endswith(key)), None)
+            hint = f'; to change the movement\'s {shape} in the run (as agents), give it as a parameter, e.g. ss.geo.gravity({shape}=ss.par(1.0))' if shape else ss.internals.expressions.did_you_mean(self.target, options)
+            raise sc.KeyNotFoundError(f'the target of the modifier "{self.name}", {self.target}, was not found. Quantities that can be modified: {sc.strjoin(options)}{hint}')
         return modname, kind, name
 
     def init_post(self):
@@ -689,6 +712,26 @@ class modify(Connector):
                 new_until[:n], new_value[:n] = until[:n], value[:n]
             until, value = new_until, new_value
         on = mask > 0
+        if self.until is None and not engine.selector.abm and ss.internals.conditions.event_leaves(self._who_now, memory=False): # In a compartmental run, the people of an event are a fraction of each state in each group: those held are the people selected over the last hold_steps steps, as a fraction of those there now
+            graph = engine.mod.graph
+            sizes = np.array([engine.count([graph.states[name]], total=False) for name in engine.selector.states]).reshape(mask.shape)
+            left = np.zeros(mask.shape) # Those who left each state in the step, by group: a transition from several states split between them by their size (exact if they leave at the same rate)
+            index = {name:i for i,name in enumerate(engine.selector.states)}
+            for tr in graph.transitions.values():
+                srcs = [index[src.name] for src in tr.source if src.name in index]
+                if srcs:
+                    total = sizes[srcs].sum(axis=0)
+                    for i in srcs:
+                        left[i] += engine.last_flows.get(tr.name, 0.0)*np.divide(sizes[i], total, out=np.zeros_like(total, dtype=float), where=total > 0)
+            stay = 1 - np.divide(left, sizes + left, out=np.zeros(mask.shape), where=sizes + left > 0) # The share of those held who are still there, as of everyone there (who leave at the same rate)
+            if not self.held.get('noted'):
+                self.held['noted'] = True
+                ss.note(f'the modifier "{self.name}" holds people after an event, which compartments count as a share of each state (approximate); for an exact hold, declare it as a stratification the event moves people into (see the user guide\'s Interventions, "Limits and your own code")', sim=self.sim)
+            last, recent = self.held.get(('recent', id(engine)), (None, []))
+            if last != ti: # Once a step, however often it is asked for
+                recent = [n*stay for n in (recent[-(self.hold_steps - 1):] if self.hold_steps > 1 else [])] + [mask*sizes]
+                self.held[('recent', id(engine))] = (ti, recent)
+            return np.minimum(np.divide(np.sum(recent, axis=0), sizes, out=np.zeros(mask.shape), where=sizes > 0), 1).astype(mask.dtype)
         if self.until is None:
             until = np.where(on, ti + self.hold_steps, until)
         else: # Held with no end, until the condition holds
@@ -736,10 +779,19 @@ class modify(Connector):
             mask = self.held_mask(mask, engine)
         if mask is None:
             return amount + value*0 if self.op == 'set' else value*amount if self.op == 'multiply' else value + amount
-        mask = mask > 0
-        if   self.op == 'set':      return np.where(mask, amount, value)
-        elif self.op == 'multiply': return value*np.where(mask, amount, 1.0)
-        else:                       return value + np.where(mask, amount, 0.0)
+        on = mask > 0 # As agents, a selection is true or false for each; in a compartmental run, the fraction of each group selected, which it applies to in part
+        rate_dt = getattr(engine, 'rate_dt', None) # For the multiplier on a rate in a compartmental run: the rate times the step, by group
+        if rate_dt is not None: # Those selected and the others, mixed by their chances of leaving in the step rather than by their rates, so no more of the selected leave than there are
+            chosen = np.maximum(amount + value*0 if self.op == 'set' else value*amount if self.op == 'multiply' else value + amount, 0)
+            x = np.broadcast_to(rate_dt, np.broadcast_shapes(np.shape(rate_dt), np.shape(mask)))
+            part = 0.5 if not self.holding and only_events(self._who_now) else 1.0 # The people of an event of the step are in it for half the step, on average (as agents, see ss.solvers.Agents.leave())
+            with np.errstate(divide='ignore', invalid='ignore'):
+                mixed = -np.log(mask*np.exp(-(part*chosen + (1 - part)*value)*x) + (1 - mask)*np.exp(-value*x))/x
+            linear = value + mask*part*(chosen - value) # The limit for a small rate
+            return np.where(on, np.where(x > 1e-9, mixed, linear), value)
+        if   self.op == 'set':      return np.where(on, value + mask*(amount - value), value)
+        elif self.op == 'multiply': return value*np.where(on, 1 - mask*(1 - amount), 1.0)
+        else:                       return value + np.where(on, mask*amount, 0.0)
 
     def nan_sources(self):
         """ What in the amount can have no value for some people, and how to give it one """

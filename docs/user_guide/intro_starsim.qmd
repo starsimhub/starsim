@@ -241,6 +241,10 @@ Start from the smallest model that represents the mechanism your question depend
 
 A runnable example is a starting point, not a calibrated model of a particular population.
 
+## Limits and your own code
+
+Where the list [above](#should-i-use-starsim) names another tool, Starsim can often still take part. A network estimated in EpiModel (or anything else) comes in as a table of edges ([Networks](library_networks.qmd#limits-and-your-own-code)); a slow agent model can have each agent stand for several people ([Branching and rescaling](running_branching.qmd#population-rescaling)), or a step written as one compiled pass ([Speed and scale](running_performance.qmd#a-step-as-one-compiled-pass)); and runs for a hub are written with `ss.converters.to_hub()` ([Import/export](library_import.qmd#forecast-hubs)). More generally, any part of a model that Starsim doesn't have is written as code in the same sim ([Conceptual overview](intro_concepts.qmd#limits-and-your-own-code)).
+
 ## Further reading
 
 - [Covasim: An agent-based model of COVID-19 dynamics and interventions](https://doi.org/10.1371/journal.pcbi.1009149): the paper on Starsim's predecessor, with a discussion of when agent-based models are worth their cost

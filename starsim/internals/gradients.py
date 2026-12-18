@@ -28,6 +28,10 @@ import starsim as ss
 
 __all__ = ['jax', 'Run', 'JointRun', 'run', 'run_sets', 'gradient', 'of_results', 'Density', 'LogDensity', 'Compiled', 'JitResult', 'Unsupported'] # Used as ss.internals.gradients (not imported into ss); these are the names documented
 
+# For messages: the routes without JAX
+fit_without = 'sim.fit() fits it without JAX, e.g. method="nelder-mead"'
+runs_without = 'to run it for many values, use ss.parallel(sim, pars=dict(beta=[0.2, 0.3, 0.4]))'
+
 # The parts of the program that are numbers, and so can be differentiated (the rest says how the flows are put together)
 diff_fields = ['inflow', 'contacts', 'mat', 'sh_val', 'tgt_w', 'crd_w', 'maps', 'mov_rate']
 table_fields = ['fixed', 'mult', 'consts', 'rel_trans'] # As tables over the steps: see ss.solvers.Compartmental.tables()
@@ -526,8 +530,13 @@ class Run(sc.prettyobj):
             """ A table's value at step ti """
             return table[0] if table.shape[0] == 1 else table[ti]
 
-        def vals(ti):
-            return [rows[name] if name in rows else at(X[name], ti) for name in table_fields] + [X]
+        sizes = [len(getattr(self.p, name)) for name in table_fields]
+        staged = rk4 and any(n and X[name].shape[1] == 3*n for name,n in zip(table_fields, sizes)) # Values that vary smoothly within a step, taken at the time of each stage (see ss.solvers.numba.compartmental.staged())
+
+        def vals(ti, s=-1.0):
+            """ The values of the step, at s within it, from -1 at its start to 1 at its end (for those that vary within it: see ss.solvers.numba.compartmental.at_stage()) """
+            out = [rows[name] if name in rows else at(X[name], ti) for name in table_fields]
+            return [v[:n] + s*(v[n:2*n] + s*v[2*n:]) if n and v.shape[0] == 3*n else v for v,n in zip(out, sizes)] + [X]
 
         def step(y, ti, step_rows=None, held=None):
             nonlocal rows, latch
@@ -547,6 +556,10 @@ class Run(sc.prettyobj):
                 Xs = dict(now, inflow=X['inflow'].at[self.cv_flow].set(due/dt*frac))
             else:
                 Xs = now
+            def numbers(at):
+                """ The numbers of the run at time `at` within the step, with the rates of the movers then """
+                return dict(Xs, mov_rate=self.moving(X, vals(ti, 2*at/dt - 1)[2])['mov_rate']) if staged else Xs
+
             if count is not None:
                 n = count
             elif self.n_sub:
@@ -575,16 +588,17 @@ class Run(sc.prettyobj):
                     n = jnp.minimum(n, n_max)
             h = dt/n
 
-            def derivs(ys, h=h):
-                return self.derivs(ys, self.rates(ys, vals(ti), latch), Xs, h)
+            def derivs(ys, h=h, at=0.0):
+                """ The rates of change at ys, at time `at` within the step """
+                return self.derivs(ys, self.rates(ys, vals(ti, 2*at/dt - 1), latch), numbers(at), h)
 
-            def substep(y, flows):
-                """ One substep: the compartments and flows after it, and the rates of change at its first and last stages """
-                dy1, df1 = derivs(y)
+            def substep(y, flows, k=0):
+                """ Substep k: the compartments and flows after it, and the rates of change at its first and last stages """
+                dy1, df1 = derivs(y, at=k*h)
                 if rk4:
-                    dy2, df2 = derivs(y + h/2*dy1)
-                    dy3, df3 = derivs(y + h/2*dy2)
-                    dy4, df4 = derivs(y + h*dy3)
+                    dy2, df2 = derivs(y + h/2*dy1, at=(k + 0.5)*h)
+                    dy3, df3 = derivs(y + h/2*dy2, at=(k + 0.5)*h)
+                    dy4, df4 = derivs(y + h*dy3, at=(k + 1)*h)
                     new_y = y + h/6*(dy1 + 2*dy2 + 2*dy3 + dy4)
                     new_f = flows + h/6*(df1 + 2*df2 + 2*df3 + df4)
                 else:
@@ -595,7 +609,7 @@ class Run(sc.prettyobj):
 
             def sub(s, carry):
                 y, flows = carry
-                new_y, new_f, _, _ = substep(y, flows)
+                new_y, new_f, _, _ = substep(y, flows, s)
                 active = s < n
                 return jnp.where(active, new_y, y), jnp.where(active, new_f, flows)
 
@@ -604,7 +618,7 @@ class Run(sc.prettyobj):
                 if count is not None:
                     def even(s, carry):
                         y, flows, last, error = carry
-                        y, flows, dy1, dy4 = substep(y, flows)
+                        y, flows, dy1, dy4 = substep(y, flows, s)
                         return y, flows, dy4, jnp.where(s > 0, jnp.maximum(error, jnp.abs(h/6*(last - dy1))), error) # The change at the end of a substep is that at the start of the next, so how far the last stage was from it is its error (by the third-order method that uses it instead)
                     y_end, flows, _, error = lax.fori_loop(0, count, even, (y, flows, jnp.zeros_like(y), jnp.zeros_like(y)))
                     return y_end, flows, jnp.maximum(error, -y_end) # And a compartment below zero, as one that is unstable ends up
@@ -638,7 +652,7 @@ class Run(sc.prettyobj):
                     dys, dfs = [dy0], [df0]
                     for stage in range(1, 7):
                         ys = y + h*sum(A[stage, j]*dys[j] for j in range(stage))
-                        dy, df = derivs(ys, h)
+                        dy, df = derivs(ys, h, t + K.DP_C[stage]*h)
                         dys.append(dy)
                         dfs.append(df)
                     err = jnp.abs(h*sum(E[j]*dys[j] for j in range(7)))/(least + K.TOL*jnp.maximum(jnp.abs(y), jnp.abs(ys)))
@@ -1233,6 +1247,8 @@ def entries(sim, names=None):
     if names is not None: # Only the values named, of a parameter with several ("beta[a]")
         named = lambda key: any(m in [key, base_name(key)] or key.endswith(f'.{m}') or base_name(key).endswith(f'.{m}') for n in names for m in [n, n.split('.', 1)[-1]]) # 'sir.beta' is 'beta' when one module has it (find_pars() has chosen the module)
         found = sc.obj({key:p for key,p in found.items() if named(key)})
+    if not found: # E.g. a value for each combination of levels, which expand() leaves out
+        raise ss.CapabilityError(f'found no parameter to take the gradient of{" among " + sc.strjoin(names) if names else ""}; for a value for each combination of levels, take a difference by hand, e.g. sim.restart(pars={{"beta[0-14,lo]": v}})')
     raws = [ss.fitting.entry(name, p, levels, elements) for name,p in found.items()]
     x0, types = ss.fitting.start_values(raws)
     bounds = np.array([[elements[name].low, elements[name].high] if name in elements else [ss.fitting.bound_value(b, raw) for b in p.bounds] if p.bounds is not None else [x, x] for name,p,raw,x in zip(found.keys(), found.values(), raws, x0)], dtype=float).T
@@ -1249,7 +1265,7 @@ def of_results(sim, results=None, pars=None):
     """ The derivative of results, or of a function of the run sim, with respect to parameters: see `ss.Sim.gradient()` """
     why = ss.solvers.why_not(sim, 'jax')
     if why:
-        errormsg = f'Gradients need a sim that runs in JAX, and this one cannot, since {why}'
+        errormsg = (f'Gradients need a sim that runs in JAX, and this one cannot, since {why}; take central differences of runs with solver="ode" instead, e.g. f = lambda b: sim.restart(pars=dict(beta=b)).run().results.sir.infection.sum(), and (f(b + h) - f(b - h))/(2*h)')
         raise ss.CapabilityError(errormsg)
     found, set_pars, x0, bounds = entries(sim, None if pars is None else sc.tolist(pars))
 
@@ -1818,7 +1834,7 @@ class LogDensity(sc.prettyobj):
     def __init__(self, sim, pars=None, likelihood=None):
         why = ss.solvers.why_not(sim, 'jax')
         if why:
-            errormsg = f'The log-density in JAX needs a sim that runs in JAX, and this one cannot, since {why}'
+            errormsg = f'The log-density in JAX needs a sim that runs in JAX, and this one cannot, since {why}; {fit_without}'
             raise ss.CapabilityError(errormsg)
         if sim.data is None:
             raise ValueError('The log-density is of the data given the parameters, but the sim has no data; attach it with ss.Sim(..., data=df)')
@@ -1827,7 +1843,7 @@ class LogDensity(sc.prettyobj):
         try:
             self.density = Density(sim, fitted, self.x0, set_pars, likelihood=likelihood, bounds=bounds).reverse()
         except Unsupported as E:
-            errormsg = f'The log-density in JAX does not cover {E} yet'
+            errormsg = f'The log-density in JAX does not cover {E} yet; {fit_without}'
             raise ss.CapabilityError(errormsg) from E
         jx = jax()
         if not jx.config.jax_enable_x64: # Its numbers are 64-bit, so JAX's own functions of it (jax.grad, jax.vmap, a sampler's) need 64-bit numbers by default too
@@ -1888,7 +1904,7 @@ class Compiled(sc.prettyobj):
         sim.data = None # The results are asked for by name, rather than by what there is data for
         why = ss.solvers.why_not(sim, 'jax')
         if why:
-            raise ss.CapabilityError(f'ss.jit() of a sim needs one that runs in JAX, and this one cannot, since {why}')
+            raise ss.CapabilityError(f'ss.jit() of a sim needs one that runs in JAX, and this one cannot, since {why}; {runs_without}')
         number = lambda mod, name, p: sc.isnumber(p.raw.value if isinstance(p.raw, ss.TimePar) else p.raw)
         names = sc.tolist(pars) if pars is not None else list(declared_pars(sim, number))
         if not names:
@@ -1906,7 +1922,7 @@ class Compiled(sc.prettyobj):
             self.func = results if callable(results) else None
             self.find_results(None if self.func else results)
         except Unsupported as E:
-            raise ss.CapabilityError(f'ss.jit() of a sim does not cover {E} yet') from E
+            raise ss.CapabilityError(f'ss.jit() of a sim does not cover {E} yet; {runs_without}') from E
         for run in self.density.runs:
             getattr(run, 'run', run).write_flows(most_written) # Those of joint states have a run of their own
         self.compiled = {}

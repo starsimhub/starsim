@@ -329,6 +329,40 @@ def test_counters():
     return abm
 
 
+@sc.timer()
+def test_mobility_shape():
+    sc.heading('Testing movement between places whose shape changes during the run (gravity\'s distance_power from a date): worked out again at each step as agents, refused with the route as compartments')
+    def make(solver):
+        towns = ss.geo.geography(names=['A', 'B', 'C'], populations=[12_000, 8_000, 8_000], x=[0, 5, 50], y=[0, 0, 0])
+        S, I, R = ss.states('S I R')
+        m = ss.Disease(S >> I @ 0.4*I, I >> R @ ss.days(8), init_n=dict(I=ss.by(patch=[20, 0, 0])), name='m').stratify(patch=towns, mobility=ss.geo.gravity(away=0.05, distance_power=ss.par(1.0)))
+        mods = ss.modify('m.pars.distance_power', multiply=4, when=ss.schedule(start=ss.days(10)))
+        return ss.Sim(m, interventions=mods, stop=ss.days(20), solver=solver, n_agents=(2000 if solver == 'abm' else None), unit='day', verbose=0)
+    sim = make('abm').run()
+    assert sim.contact_rates.frac.toarray()[0, 2] < 1e-3 < sim.contact_rates.time_frac_at(None).toarray()[0, 2] # Long trips cut by the change; the movement as given is unchanged
+    with pytest.raises(ss.CapabilityError, match='solver="abm"'):
+        make('ode').run()
+    towns = ss.geo.geography(names=['A', 'B', 'C'], populations=[12_000, 8_000, 8_000], x=[0, 5, 50], y=[0, 0, 0])
+    m = ss.SIR(name='m').stratify(patch=towns, mobility=ss.geo.gravity(away=0.05, distance_power=ss.par(lambda sim: 1.0 if sim.ti < 10 else 4.0))) # A function as the shape
+    fn = ss.Sim(m, stop=ss.days(20), n_agents=2000, unit='day', verbose=0).run()
+    assert fn.contact_rates.frac.toarray()[0, 2] < 1e-3
+    return sim
+
+
+def test_transfer_after_move():
+    sc.heading('Testing a timed transfer out of a level that a transition moved people into: as agents, it moves them before the exits of the step it is due, as the ODE does')
+    def final(solver):
+        S, E, I, R = ss.states('S E I R')
+        d = ss.Disease(infection=ss.Transition(S, E, rate=ss.perday(0.6)*I, move=dict(held=('no', 'yes'))), onset=E >> I @ ss.perday(1/3)*ss.by(held=dict(no=1.0, yes=0.2)),
+                       clear_e=E >> R @ ss.perday(0.2), clear_i=I >> R @ ss.perday(0.2), init=dict(I=0.01), name='d')
+        d.stratify(held={'no': 1.0, 'yes': 0.0}, release=ss.transfer(dict(held=('yes', 'no')), dur=ss.constant(ss.days(0.5)))) # Held for one step
+        kw = dict(n_agents=40_000) if solver == 'abm' else dict(total_pop=1)
+        r = ss.Sim(d, solver=solver, stop=ss.days(150), dt=ss.days(0.5), unit='day', verbose=0, rand_seed=1, **kw).run().results.d
+        return r.R[-1]/(r.S[-1] + r.E[-1] + r.I[-1] + r.R[-1])
+    out = [final('ode'), final('abm')]
+    assert np.isclose(*out, atol=0.02), out # 0.645 as agents when the transfer came after the exits, against 0.719
+    return out
+
 if __name__ == '__main__':
     for name,test in list(globals().items()):
         if name.startswith('test_'):

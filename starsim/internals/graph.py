@@ -122,6 +122,24 @@ def split_hint(name, exits, total):
     return out
 
 
+def share_error(name, mod, val):
+    """ The error for a share of people above 1 given with init=, which is probably a number of people """
+    val = np.format_float_positional(np.max(val), trim="-")
+    return f'init= of "{name}" in "{mod}" is {val}, but init= is a fraction of people (1.0 is everyone); for a number of people, use init_n=dict({name}={val})'
+
+
+def parse_init(init, name):
+    """ What `init=` of a module says: whether it starts at the equilibrium, the function that gives its start (if any), and the starting value of each state """
+    if isinstance(init, str) and init == 'equilibrium':
+        return True, None, None
+    if callable(init) and not isinstance(init, dict):
+        return False, init, None
+    if init is not None and not isinstance(init, dict):
+        errormsg = f'init= of "{name}" is a dict of the starting value of each state, e.g. init=dict(I=0.01), "equilibrium", or a function of the sim that gives the share of each group in each compartment (laid out as {name}.y), not {init!r}; a fraction of people seeded through the transmission is init_prev={init!r}'
+        raise TypeError(errormsg)
+    return False, None, init
+
+
 class Graph:
     """
     The states and transitions of one module
@@ -156,11 +174,7 @@ class Graph:
         if isinstance(init_prev, par): # So it can be fitted
             init_prev.name = init_prev.name or ('init_n' if seed_n else 'init_prev')
         name = getattr(module, 'name', None) or type(module).__name__
-        self.equilibrium = isinstance(init, str) and init == 'equilibrium' # Start at the equilibrium (see ss.solvers.Compartmental.equilibrium())
-        init = None if self.equilibrium else init
-        if init is not None and not isinstance(init, dict):
-            errormsg = f'init= of "{name}" is a dict of the starting value of each state, e.g. init=dict(I=0.01), or "equilibrium", not {init!r}; a fraction of people seeded through the transmission is init_prev={init!r}'
-            raise TypeError(errormsg)
+        self.equilibrium, self.init_fn, init = parse_init(init, name) # Start at the equilibrium (see ss.solvers.Compartmental.equilibrium()), or from a function of the sim
         if init_n is not None and not isinstance(init_n, dict): # A number is a seeding, turned into init_prev before here (see ss.Disease.init_graph())
             errormsg = f'init_n= of "{name}" is a number of people seeded through the transmission, or a dict of the number in each state, e.g. init_n=dict(I=10), not {init_n!r}'
             raise TypeError(errormsg)
@@ -312,7 +326,10 @@ class Graph:
                 errormsg = f'"{obj.name}" ({type(obj).__name__}) is a module of its own, not part of a disease: give it to the sim beside the disease, e.g. ss.Sim(disease, {kind}={obj.name})'
                 raise TypeError(errormsg)
             elif callable(obj) and not isinstance(obj, (ss.Dist, type, TimeValue)): # A value that varies in time is a value, e.g. beta=ss.seasonal(...)
-                self.add(self.funcs, name or obj.__name__, obj)
+                if name is not None: # The value of a parameter of that name, if there is one (e.g. ss.SIR(beta=lambda sim: ...)), else a function called each step: see set_keywords()
+                    self._keywords[name] = obj
+                else:
+                    self.add(self.funcs, obj.__name__, obj)
             elif name is not None: # A number, typed quantity, or distribution sets the value of a parameter, once they are known
                 self._keywords[name] = obj
             else:
@@ -408,18 +425,57 @@ class Graph:
             state.module = self.module
             self.add(self.states, state.name, state)
 
-        # Initial conditions given on the module
+        self.apply_init()
+        self.people_states = [s for s in statelist if s.people] # Every state, unless it is declared a count (ss.State(people=False), e.g. mosquitoes or bacteria in the water)
+        self.count_states = [s for s in statelist if not s.people]
+        return
+
+    def apply_init(self):
+        """ Put the starting values given on the module (`init=`, `init_n=`, by state or by name) on its states, and check them """
         for key,given in [('init', self.init), ('init_n', self.init_n)]:
+            named = {}
             for name,val in given.items():
+                name = getattr(name, 'name', name) # A state, e.g. init={I: 0.01}, or its name
                 if name not in self.states:
                     raise sc.KeyNotFoundError(f'{key}= names a state "{name}" that "{self.module.name}" does not have. States are {sc.strjoin(self.states.keys())}.')
                 setattr(self.states[name], key, val)
                 self.states[name].init_from_module = True
-        for state in statelist:
+                named[name] = val
+            setattr(self, key, named)
+        for state in self.states.values():
             if state.init is not None and state.init_n is not None:
                 raise ValueError(f'"{state.name}" of "{self.module.name}" is given both init= (a fraction of people) and init_n= (a number of people); give one or the other')
-        self.people_states = [s for s in statelist if s.people] # Every state, unless it is declared a count (ss.State(people=False), e.g. mosquitoes or bacteria in the water)
-        self.count_states = [s for s in statelist if not s.people]
+            if state.people and sc.isnumber(state.init) and state.init > 1 + 1e-12: # A share of people given as a plain number is checked now; any other value, once it is worked out (see Engine.check_frac()); a count (people=False) is an amount
+                raise ValueError(share_error(state.name, self.module.name, state.init))
+        if self.init_fn is not None and self.init_n:
+            raise ValueError(f'init= of "{self.module.name}" is a function, which gives the start of every state, so it can\'t also be given init_n= for {sc.strjoin(self.init_n)}')
+        return
+
+    def set_init(self, init):
+        """
+        Set the starting values after the module was made (`dis.init = ...`; see `ss.Disease.init`): they replace every state's `init=`
+        (`init_n=` is kept), and `init_prev` follows the same rule as when the module was made, the default 1% only if nothing else is given
+        """
+        states = self.states.values()
+        before = (self.equilibrium, self.init_fn, self.init, [(state.init, state.init_from_module) for state in states])
+        try:
+            self.equilibrium, self.init_fn, init = parse_init(init, self.module.name)
+            for state in states:
+                state.init = None
+            self.init = dict(init or {})
+            self.apply_init()
+            if self.init_fn is not None or any(state.given_init for state in states):
+                self.unset_default_init_prev()
+            self.resolve_rest()
+        except Exception: # As it was, so a value refused changes nothing
+            self.equilibrium, self.init_fn, self.init, inits = before
+            for state,(init, from_module) in zip(states, inits):
+                state.init, state.init_from_module = init, from_module
+            raise
+        if self.init_prev is None: # Nothing given now: the default
+            self.resolve_init_prev()
+            if self.init_prev is not None:
+                self.module.define_pars(init_prev=self.init_prev)
         return
 
     def resolve_transitions(self):
@@ -499,7 +555,7 @@ class Graph:
 
     def resolve_init_prev(self):
         """ By default, 1% of people start infected, seeded through the transmission (frequency- or density-dependent), unless a state is given a starting value """
-        given = any(state.given_init for state in self.states.values())
+        given = self.init_fn is not None or any(state.given_init for state in self.states.values())
         transmitted = any(tr.contact or self.counted(tr) for tr in self.transitions.values())
         if self.init_prev is None and not given and transmitted:
             self.init_prev = par(0.01)
@@ -625,6 +681,8 @@ class Graph:
         with no initial value, with a note in `guessed`; with none or several, there is no such state, and the initial values
         must sum to 1 (see `Engine.init_fractions()`)
         """
+        if self.init_fn is not None and self.init_prev is not None:
+            raise ValueError(f'"{self.module.name}" is given both init_prev= and init= as a function, which gives the start of every state; give one or the other')
         seeded = {id(st) for tr in self.transitions.values() if tr.contact for st in tr.dest or []} if self.init_prev is not None else set() # Where init_prev puts people
         both = [s for s in self.people_states if id(s) in seeded and s.given_init]
         if both:
@@ -689,6 +747,9 @@ class Graph:
     def set_keywords(self):
         """ A value given as a keyword sets the parameter of that name; there is nothing else for it to be """
         for name,value in self._keywords.items():
+            if callable(value) and not isinstance(value, (par, ss.Dist, type, TimeValue)) and name not in self.pars: # A function that is not a parameter's value is called each step
+                self.add(self.funcs, name, value)
+                continue
             if isinstance(value, par): # With its bounds, say; or a parameter of its own, which only code reads
                 if name in self.pars:
                     self.pars[name].merge(value)
@@ -832,6 +893,7 @@ class Graph:
             used += [(oc.name, val) for val in list(oc.likelihood_pars.values()) + [oc.delay] + list(delay_pars(oc).values()) if isinstance(val, par)]
         for state in self.states.values(): # An initial value, so it can be fitted
             used += [(f'init of {state.name}', init) for init in [state.init, state.init_n] if isinstance(init, Expr)]
+            used += [(f'init of {state.name}', q) for init in [state.init, state.init_n] if isinstance(init, ss.by) for q in inner_pars(init)] # Inside a value by level, e.g. init=dict(I=ss.by(patch=[I0, 0, 0]))
         for name,tf in self.transfers.items(): # The rate of a transfer
             used += [(name, expr) for expr in [tf.rate, tf.dur] + sc.tolist(tf.p)]
         for name,a in self.attrs.items(): # The value of an attribute, in each case or after each event
@@ -943,18 +1005,17 @@ class Graph:
                                         f'give the destinations of a triggered split together, e.g. "{tr._arrow} | B" with p=[...].')
             for inc in [c for c in ss.internals.expressions.nodes([tr.rate, tr.dur] + sc.tolist(tr.p)) if isinstance(c, ss.internals.conditions.Cond) and c.op == 'incidence']: # A flow over a window, in a rate, would be a delay equation
                 flow = inc.args[0]
-                mod = ss.internals.conditions.modname(getattr(flow, 'module', None)) or getattr(self.module, 'name', None)
-                path = f'{mod}.{flow.name}' if mod else flow.name
+                label = flow.name or getattr(flow, '_arrow', None) or 'a transition'
                 dst = (flow.dest or [None])[0]
-                raise ss.CapabilityError(f'"{name}" reads the incidence of "{flow.name}" in its rate, which is not supported yet: a flow over a window, in a rate, needs the history of the flow in every solver.\n'
-                                         f'     Use a count of a state instead, e.g. {getattr(dst, "name", "X")}.n, which is about the flow into it times the time people spend there. '
-                                         f'The incidence can be used in when= of ss.modify(), e.g. ss.modify(..., multiply=0.6, when={path}.incidence(over=ss.days(7)) > 0.001)')
+                raise ss.CapabilityError(f'"{name}" reads the incidence of "{label}" in its rate, which is not supported yet; use a count of a state instead, e.g. {getattr(dst, "name", "X")}.n, which is about the flow into it times the time people spend there')
             for clock in ss.internals.expressions.clocks_in([tr.rate, tr.dur] + sc.tolist(tr.p)): # A clock has a value only inside its states, and progress needs a scheduled dwell
                 if clock.module not in [None, self.module] or not all(n in self.states for n in clock.names):
                     continue # Another module's clock: checked when it runs
                 outside = [src.name for src in tr.source or [] if src.name not in clock.names]
                 if outside:
-                    raise ValueError(f'"{name}" reads {clock}, which has a value only for people in {sc.strjoin(clock.names)}, but moves people from {sc.strjoin(outside)}.')
+                    st = clock.names[0]
+                    hint = f' For infectiousness by time since infection, split {st} into states, each weighted in the rate, e.g. S >> {st}1 @ beta*({st}1 + 0.2*{st}2), {st}1 >> {st}2 @ ss.weeks(1)' if tr.contact and clock.kind == 'time_in' else ''
+                    raise ValueError(f'"{name}" reads {clock}, which has a value only for people in {sc.strjoin(clock.names)}, but moves people from {sc.strjoin(outside)}.{hint}')
                 if clock.kind == 'progress':
                     ex = self.exits[clock.names[0]]
                     if not (ex.branches or ex.remainder or ex.timed):
@@ -1074,7 +1135,7 @@ class Graph:
             return self.module
         for strat in strats:
             if strat.name in old:
-                hint = ' To split its age groups by a population\'s ages, give the sim the people instead, e.g. ss.Sim(..., people=ss.population("Kenya")) or people=ss.People(1000, age_data=...), under every solver (total_pop= still sets the size).' if strat.kind == 'age' and old[strat.name].kind == 'age' else ''
+                hint = ' To split its age groups by a population\'s ages, give the sim the people instead, e.g. ss.Sim(..., people=ss.population("Kenya")) or people=ss.People(1000, age_data=...), under every solver (total_pop= still sets the size).' if old[strat.name].kind == 'age' else ''
                 raise ValueError(f'"{self.module.name}" is already stratified by "{strat.name}", in another way. stratify() works in place, so the stratification can be given once; to change it, build the model again.{hint}')
             self.strats.append(strat)
             moves = strat.mobility

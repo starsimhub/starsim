@@ -50,6 +50,11 @@ def rebind_member(obj, memo):
         return type(obj)(rebind_member(x, memo) for x in obj)
     if isinstance(obj, dict) and not isinstance(obj, ss.Pars): # E.g. outcomes=dict(...)
         return {k:rebind_member(v, memo) for k,v in obj.items()}
+    if isinstance(obj, ss.outcome) and isinstance(obj.source, ss.internals.transitions.FlowSum): # Its weights, e.g. the class's parameter k in ss.outcome(k*ssl.COVID.outcome), which the expressions' walk does not reach
+        items = [(base, ss.internals.expressions.rebind(weight, memo)) for base,weight in obj.source.items]
+        if any(new is not old for (_,new),(_,old) in zip(items, obj.source.items)):
+            obj = sc.cp(obj)
+            obj.source = ss.internals.transitions.FlowSum(items)
     if not isinstance(obj, ss.Transition) or isinstance(obj, ss.State):
         reads = any(id(x) in memo for x in ss.internals.expressions.nodes(obj)) or isinstance(obj, ss.outcome)
         return ss.internals.expressions.rebind(obj, memo) if reads else obj # Unchanged otherwise, so a positional member keeps the name of its variable
@@ -72,8 +77,11 @@ def rebind_member(obj, memo):
 def rebind_conditions(tr, memo):
     """ In place: who a transition applies to (`_who_now`), and its `when=` as resolved (`_trigger`), reading the copies in `memo` (see `rebind_member()`) """
     tr._who_now = ss.internals.conditions.rebind(tr._who_now, memo)
-    if tr._trigger is not None and (x := ss.internals.conditions.rebind(tr._trigger.x, memo)) is not tr._trigger.x:
-        tr._trigger = ss.on(x, delay=tr._trigger.delay)
+    if tr._trigger is not None:
+        x = ss.internals.conditions.rebind(tr._trigger.x, memo)
+        delay = ss.internals.expressions.rebind(tr._trigger.delay, memo) # The instance's copy of a delay that is the class's parameter, e.g. when=ss.on(symptoms, delay=dur_symp2care)
+        if x is not tr._trigger.x or delay is not tr._trigger.delay:
+            tr._trigger = ss.on(x, delay=delay)
     return
 
 
@@ -193,8 +201,8 @@ def build(dis, args, members, pars, kwargs, names=None, strains=None):
             kwargs[key] = ss.attr(kwargs[key], name=key)
     instance = any(key in kwargs for key in ['init_prev', 'init', 'init_n']) # Starting values given to the instance replace the class's, as they do the default 1%
     for key in ['init_prev', 'init', 'init_n']: # Or in the class body, e.g. init = dict(I=0.01), as for default_state below
-        given = getattr(type(dis), key, None)
-        if not instance and (isinstance(given, dict) or sc.isnumber(given) or given == 'equilibrium'):
+        given = getattr(type(dis), '_class_init' if key == 'init' else key, None) # (A class-body init is kept aside: see ss.Disease.__init_subclass__())
+        if not instance and (isinstance(given, dict) or sc.isnumber(given) or given == 'equilibrium' or (key == 'init' and callable(given))):
             kwargs[key] = dict(given) if isinstance(given, dict) else given
     init_prev = kwargs.pop('init_prev', None)
     init = kwargs.pop('init', None)
@@ -238,8 +246,15 @@ def build(dis, args, members, pars, kwargs, names=None, strains=None):
     if isinstance(strains, ss.Strains): # An outcome for each strain carried, set on the copies, so that the class's own transitions are left as they were for the next instance
         ss.strains.prepare(strains, [(x.name, x) for x in args + sc.tolist(kwargs.get('transitions'))] + list(kwargs.items()) + list(members.items()))
     init, init_n = [{k:ss.internals.expressions.rebind(v, memo) for k,v in d.items()} if isinstance(d, dict) else d for d in [init, init_n]] # Likewise a starting value, e.g. init=dict(S=1 - (A - age)/(k*age + A)) with the class's parameters
+    merged = {}
     for key in [key for key,val in kwargs.items() if isinstance(val, ss.par) and isinstance(members.get(key), ss.par)]: # e.g. ss.SIS(beta=ss.par(0.1, bounds=[0.05, 1])): the class's parameter, which its transitions use, takes the value and bounds
-        members[key].merge(kwargs.pop(key))
+        given = kwargs.pop(key)
+        members[key].merge(given)
+        merged[id(given)] = members[key]
+    if merged: # What else was given that reads a parameter given so reads the class's, which took its place, e.g. ssl.COVID(p_death=k, deaths=ss.outcome(k*ssl.COVID.outcome)), so that it is one parameter
+        kwargs = {k:rebind_member(v, merged) for k,v in kwargs.items()}
+        args = [rebind_member(v, merged) for v in args]
+        init, init_n = [{k:ss.internals.expressions.rebind(v, merged) for k,v in d.items()} if isinstance(d, dict) else d for d in [init, init_n]]
     check_par_members(dis, args, members, kwargs)
     for key,val in kwargs.items(): # By keyword, an expression is a result, so one with a value for each person cannot be: it would be dropped (in the class body, it can be a helper that other members use)
         if isinstance(val, ss.internals.expressions.Expr) and not isinstance(val, (ss.par, ss.State, ss.internals.expressions.attr, ss.Transition, ss.outcome)) and ss.internals.expressions.per_person_in(val):

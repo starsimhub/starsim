@@ -234,7 +234,7 @@ fit = sim.fit(method='optuna', rand_seed=5)
 fit.summarize()
 ```
 
-The search can settle anywhere in a region of similar scores (`spread_lower` to `spread_upper`, the range of the best tenth of the trials). The settings that matter most are `n_trials=` and `n_runs=` (the runs that score each trial), given as `sim.fit(method='optuna', n_trials=500)`; all are listed in [Fitting methods](calibration_methods.qmd#appendix-settings-of-each-method). `rand_seed=` of `sim.fit()` makes the fit reproducible. Agents are fitted the same way, usually with more trials.
+The search can settle anywhere in a region of similar scores (`spread_lower` to `spread_upper`, the range of the best tenth of the trials). The settings that matter most are `n_trials=` and `n_runs=` (the runs that score each trial), given as `sim.fit(method='optuna', n_trials=500)`; all are listed in [Fitting methods](calibration_methods.qmd#appendix-settings-of-each-method). `rand_seed=` of `sim.fit()` makes the fit reproducible. `sampler=` gives Optuna a sampler of its own, e.g. `sim.fit(method='optuna', sampler=optuna.samplers.QMCSampler(seed=1))`. Agents are fitted the same way, usually with more trials.
 
 `ss.Transition(..., noise=sigma)` adds gamma white noise to a transition's rate, for models whose rates vary at random from day to day; the particle filter, IF2, and particle MCMC all see it (see [Measles in London](../gallery/measles_london.qmd#declared-with-noise)).
 
@@ -294,6 +294,31 @@ Strictly speaking, this is not the right thing to do: these runs all use the bes
 
 [Fit diagnostics](calibration_diagnostics.qmd) covers what to check before using a fit: a best value at a bound, parameters the data can't tell apart, a lucky trial, and too few runs to judge.
 
+## Limits and your own code
+
+`sim.fit()` puts the values into the model, runs it, and scores it, so most fits need nothing more. For what it doesn't do:
+
+- **Another optimizer or sampler.** The fit's methods are listed in [Fitting methods](calibration_methods.qmd). Any other is given a function of the values: `sim.restart(pars=...).run()` sets them and runs the same sim again without building it (`restart()` alone only resets it), and `ss.fitting.mismatch(sim)` (or `ss.fitting.loglik(sim, likelihood=...)`) scores it against the sim's data. Here, SciPy's differential evolution, a global search:
+
+```{python}
+import scipy.optimize as spo
+
+runner = ss.Sim(measles, data=data, verbose=0, **pars).init()
+
+def mismatch(x):
+    """ The normalized absolute error, at these values of beta, report, and I0 """
+    runner.restart(pars=dict(beta=x[0], report=x[1], I0=x[2])).run()
+    return ss.fitting.mismatch(runner)
+
+bounds = [(0.3, 3), (0.05, 1), (1e-5, 1e-3)]
+best = spo.differential_evolution(mismatch, bounds, maxiter=10, popsize=5, polish=False, seed=1) # SciPy's global search, which sim.fit() doesn't have
+print('Best values:', best.x.round(4), 'after', best.nfev, 'runs')
+```
+
+- **Several data sets or sims in one fit.** The same kind of function can run each sim and add their log-likelihoods (or losses); for ODEs, the log-densities of [Gradients](calibration_gradients.qmd#the-log-density) add.
+- **Anything else measured from a run** is a `loss=` that is a function of the sim, or a likelihood that is a function of the data and the model ([above](#measuring-the-fit)).
+- **A value that the model doesn't hold as a parameter** is set by a function given as a module ([above](#a-value-that-isnt-a-parameter)).
+
 ## Further reading
 
 - [Covasim: Calibration](https://docs.covasim.org/tutorials/tut_calibration.html): fitting with Optuna in Starsim's predecessor
@@ -312,6 +337,7 @@ Every kind of value that a fit can take as a parameter, and how it is named in `
 | A rate, fraction, or duration of a declared model | `beta = ss.par(1.5, bounds=[0.5, 4])`, used in a transition or outcome | By its variable, `beta`, or its `name=`; with the module's name, `measles.beta`, if several modules have one of that name |
 | An initial condition | `init=dict(I=ss.par(...))` (a fraction), or `init_n=dict(I=ss.par(10, bounds=[1, 100], name='I0'))` (a number); without a variable or `name=`, an error | By its variable or `name=`, as `I0` on this page |
 | A value for each level of a stratification | `ss.par(ss.by(age=[...]), bounds=...)` | One for each level, by its label, e.g. `beta[0-14]` and `beta[15+]`; whole in `fit.pars` |
+| A value for each combination of two stratifications | `ss.par(ss.by(np.array([[...], [...]]), dims=['age', 'risk']), bounds=...)`, or an `ss.by()` of a table with a column for each and a `value` column | One for each combination, e.g. `beta[0-14,lo]`; whole in `fit.pars` |
 | An array | `ss.par(np.array([...]), bounds=[lows, highs])` | `curve[0]`, `curve[1]`, ... (not those whose low and high bounds are equal); whole in `fit.pars` |
 | A time series | `ss.par(ss.timeseries(days, values), bounds=...)` | By its times, `beta[0]`, `beta[14]`, ...; whole in `fit.pars` |
 | A parameter of a module written as code | `ssl.HIV(beta=ss.par(0.01, bounds=[0.001, 0.1]))` | `beta`, or `hiv.beta` if the name is taken |
@@ -321,6 +347,8 @@ Every kind of value that a fit can take as a parameter, and how it is named in `
 | A keyword argument of a function given as a module | `def set_trans(sim, rel_trans=ss.par(...))` | `rel_trans` |
 | A likelihood's own parameter | `ss.nbinom(n=ss.par(5, bounds=[1, 100], name='dispersion'))` | `dispersion` (fitted only by a fit that uses the likelihood) |
 | A sim parameter | `ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000]))`, fitted with a new sim for each value | `n_agents` |
+
+A parameter in any other place in a declared model or one of Starsim's deliveries, products, or modifiers, such as a screen's sensitivity (`ss.Diagnostic(sensitivity=ss.par(0.9, bounds=[0.5, 1]))`) or a vaccine's waning, is read only when the sim is built. It is named by its place (`sensitivity`, or `sensitivity_screen` if that name is taken; an item of a list or expression by its position, e.g. `doses_0`), unless it has a `name=`, and listed in `sim.built_pars`. It is set by name and fitted like any other, but each new value builds the sim again, as for a sim parameter, so a fit of it is slower.
 
 ### Likelihoods and priors
 
@@ -342,6 +370,7 @@ The priors that `ss.par(..., prior=)` takes. Without one, the prior is uniform o
 |---|---|
 | `ss.normal()`, `ss.lognormal()`, `ss.gamma()`, `ss.beta_dist()`, `ss.expon()`, `ss.uniform()` | Yes |
 | Any other distribution that has a density (e.g. `ss.weibull()`) | No: it works with the methods that run with Python in the loop |
+| A SciPy distribution, e.g. `scipy.stats.norm(2, 0.3)` | No, as above |
 
 ### What a fit holds
 
@@ -352,7 +381,7 @@ The attributes of the `ss.fitting.Fit` that `sim.fit()` returns (see [ss.fitting
 | `fit.pars` | The best values, which can be passed to `ss.Sim(pars=...)` |
 | `fit.sim` | The calibrated sim: a copy of the original with the best values, already run |
 | `fit.before` | The sim with the starting values, already run |
-| `fit.table` | Each parameter's starting value, best value, and bounds; with a posterior, also its median, 95% interval (`lower`, `upper`), `rhat`, and `ess`; with Optuna and IF2, `spread_lower` and `spread_upper` (an indication of the uncertainty, not an interval) |
+| `fit.table` | Each parameter's starting value, best value, and bounds; with a posterior, also its median, 95% interval (`lower`, `upper`), `rhat`, and `ess` (with `'smc'`, also `distinct`, the number of distinct values among the draws, and `rhat` and `ess` only with several chains); with Optuna and IF2, `spread_lower` and `spread_upper` (an indication of the uncertainty, not an interval) |
 | `fit.method` | The method used |
 | `fit.objective`, `fit.objective_before` | The loss (or the negative log-likelihood, or log-posterior) at the best and starting values; for a stochastic model, an estimate; `fit.measure` says which |
 | `fit.scores` | The score of the best values in each run; their spread is the run-to-run noise of a stochastic fit |
@@ -361,7 +390,9 @@ The attributes of the `ss.fitting.Fit` that `sim.fit()` returns (see [ss.fitting
 | `fit.samples` | With a posterior, the draws: one row each, with its chain and number, the value of each parameter, and (but for `'abc-smc'`) its log-likelihood (`loglik`) and the log of its posterior density (`logpost`, not normalized) |
 | `fit.stages` | With a list of methods, the fit of each stage, in order |
 | `fit.trajectories` | With `'pmcmc'`, `'smc'`, or `'abc-smc'` on a stochastic compartmental model, the run that goes with each draw, which `fit.project()` continues; None otherwise |
-| `fit.diagnostics` | `divergences` (NUTS), `acceptance` (particle MCMC, SMC, and ABC-SMC), `tolerance` and `generations` (ABC-SMC), `log_evidence`, `beta`, and `loglik_sd` (SMC: the log of the marginal likelihood of the data, for comparing models; the final temperature; and how much the estimate of the log-likelihood varies between runs), and `band` (95% of the model's values over draws from a posterior, which `fit.plot()` draws) |
+| `fit.diagnostics` | `divergences` (NUTS), `acceptance` (particle MCMC, SMC, and ABC-SMC), `tolerance` and `generations` (ABC-SMC), `log_evidence`, `log_evidence_chains`, `beta`, and `loglik_sd` (SMC: the log of the marginal likelihood of the data, for comparing models, and that of each chain; the final temperature; and how much the estimate of the log-likelihood varies between runs), `runs` (every method: the evaluations it made, each a run of the model, or for a stochastic model the runs or particle filter that score a point; for NUTS, the evaluations of the log-density and its gradient), and `band` (95% of the model's values over draws from a posterior, which `fit.plot()` draws) |
 | `fit.study` | With Optuna, Optuna's study, for its plots |
+| `fit.refit(data)` | The same fit (the model, the method and its settings, and the scoring) to other data, as the checks that fit again make it; a method's `storage=` is left out, so it starts afresh |
 | `fit.summarize()`, `fit.plot(residuals=)`, `fit.project(scenarios, n_runs=, restart=, **kwargs)` | The table with the fit before and after; the model against the data (and the residuals); runs of scenarios from the fit |
 | `fit.loglik(data=, by_series=)`, `fit.mismatch(data=, loss=)` | The log-likelihood of the calibrated sim, by the fit's likelihood, and its loss (by default the normalized absolute error) |
+| `fit.check_predictive(n_runs=)`, `fit.cross_validate(folds=)`, `fit.check_recovery(reps=)` | The checks of a fit: the data against the posterior predictive; predictions of the data from fits to the data before it; and the values recovered from data drawn at the best fit (see [Fit diagnostics](calibration_diagnostics.qmd)). Each gives a summary that shows itself, as `sim.check_dt()` does, with the table behind it as `.table` |

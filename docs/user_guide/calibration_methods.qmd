@@ -88,7 +88,7 @@ fit.pars
 
 ### Optuna: `'optuna'`
 
-[Optuna](https://optuna.org) learns where to look from the scores so far, which suits noisy scores: each trial takes fresh random seeds, so the search averages over chance. With a likelihood for every series on a stochastic compartmental model, each trial is scored by a particle filter's estimate of the log-likelihood, so the best fit is near the maximum likelihood; otherwise (or with `n_runs=` given) by the mean of several runs' scores. `fit.measure` says which. Its key setting is `n_trials=`; `workers=` runs trials in parallel, `storage=` keeps them so a fit can be resumed, `max_time=600` stops it after 600 seconds (as Optuna's `timeout`), and other keywords go to Optuna's `study.optimize()`.
+[Optuna](https://optuna.org) learns where to look from the scores so far, which suits noisy scores: each trial takes fresh random seeds, so the search averages over chance. With a likelihood for every series on a stochastic compartmental model, each trial is scored by a particle filter's estimate of the log-likelihood, so the best fit is near the maximum likelihood; otherwise (or with `n_runs=` given) by the mean of several runs' scores. `fit.measure` says which. Its key setting is `n_trials=`; `workers=` runs trials in parallel, `storage=` keeps them so a fit can be resumed, `max_time=600` stops it after 600 seconds (as Optuna's `timeout`), `sampler=` gives it a sampler of Optuna's other than the default (e.g. `optuna.samplers.QMCSampler(seed=1)`), and other keywords go to Optuna's `study.optimize()`.
 
 ```{python}
 fit = fit_by('optuna', stochastic, n_trials=100)
@@ -147,12 +147,14 @@ With so few draws, the chains have not converged (`fit.converged` is `False`, wi
 
 ### SMC: `'smc'`
 
-Sequential Monte Carlo moves a population of `samples=` values (1,000) from the prior to the posterior, by bringing the likelihood in a step at a time: at each temperature β from 0 to 1, the population is reweighted by the likelihood raised to the next β, resampled, and moved by random-walk steps until most values have moved. Every step runs the whole population at once, in `workers=` processes (one per CPU by default), so it suits a slow model and a machine with many cores. Its population can follow a curved ridge or split between modes. The likelihood of each value is exact for an ODE, the particle filter's estimate (`particles=`, 200) for a stochastic compartmental model, and otherwise (for agents) the mean likelihood of `n_runs=` runs; since each proposal has fresh runs, a lucky estimate is left behind as the population moves, as long as the estimate varies little. For agents it rarely does: a run that is not conditioned on the data seldom follows it, so its likelihood can vary by hundreds of log units between runs at the same values. The fit measures this at its best draw (`fit.diagnostics.loglik_sd`), and above 2 it warns that the population is stuck at lucky estimates; `'abc-smc'` is then the posterior to use. It also estimates the log of the evidence (`fit.diagnostics.log_evidence`): for two models fitted to the same data with the same likelihoods, the difference is the log of the Bayes factor. `max_runs=` caps the runs, and `max_time=` the seconds; if either is reached before β = 1, the draws are wider than the posterior, and the fit warns. With `storage='fit.obj'`, the population is kept in that file, and the same fit called again resumes from it. `max_time=` works the same way for `'abc-smc'` (checked before each generation), `'nuts'` and `'pmcmc'` (between batches of draws, with `draws='auto'`), and Optuna.
+Sequential Monte Carlo moves a population of `samples=` values (1,000) from the prior to the posterior, by bringing the likelihood in a step at a time: at each temperature β from 0 to 1, the population is reweighted by the likelihood raised to the next β, resampled, and moved by random-walk steps until most values have moved. Every step runs the whole population at once, in `workers=` processes (one per CPU by default), so it suits a slow model and a machine with many cores. Its population can follow a curved ridge or split between modes. The likelihood of each value is exact for an ODE, the particle filter's estimate (`particles=`, 200) for a stochastic compartmental model, and otherwise (for agents) the mean likelihood of `n_runs=` runs; since each proposal has fresh runs, a lucky estimate is left behind as the population moves, as long as the estimate varies little. For agents it rarely does: a run that is not conditioned on the data seldom follows it, so its likelihood can vary by hundreds of log units between runs at the same values. The fit measures this at its best draw (`fit.diagnostics.loglik_sd`), and above 2 it warns that the population is stuck at lucky estimates; `'abc-smc'` is then the posterior to use. It also estimates the log of the evidence (`fit.diagnostics.log_evidence`): for two models fitted to the same data with the same likelihoods, the difference is the log of the Bayes factor. `max_runs=` caps the runs, and `max_time=` the seconds; if either is reached before β = 1, the draws are wider than the posterior, and the fit warns. With `storage='fit.obj'`, the population is kept in that file, and the same fit called again resumes from it. `max_time=` works the same way for `'abc-smc'` (checked before each generation), `'nuts'` and `'pmcmc'` (between batches of draws, with `draws='auto'`, so not during the warm-up, whose time NUTS prints), and Optuna.
 
-Here it fits the ODE, as a posterior without gradients, with a small population and few steps at each temperature to run quickly, and in this process (`workers=1`), since an ODE's runs are too quick for workers to pay off:
+The population is split between `chains=` chains (4), each moved on its own and from its own seed, and pooled, so that `fit.table` has an R-hat and an effective sample size, the fit has converged only if the chains agree, and `fit.diagnostics.log_evidence_chains` gives the evidence of each, whose spread shows how precise it is. Four chains of 250 cost the same as one of 1,000, since the runs are the same in all; the chains run one after another, each using all the workers, as do `max_runs=` and `max_time=`, which are split between them. One population can report that it has converged when it hasn't: on a posterior that is a narrow ridge, populations from different seeds each settle in a different part of it, which only several chains show. `chains=1` gives one population, with no R-hat or effective sample size, only the number of distinct values of each parameter among its draws (`distinct` in `fit.table`).
+
+Here it fits the ODE, as a posterior without gradients, with a small population in one chain and few steps at each temperature to run quickly (split four ways, 100 values are too few for the chains to agree; here they need about 400), and in this process (`workers=1`), since an ODE's runs are too quick for workers to pay off:
 
 ```{python}
-fit = fit_by('smc', deterministic, likelihood=likelihood, samples=100, max_moves=3, workers=1)
+fit = fit_by('smc', deterministic, likelihood=likelihood, samples=100, chains=1, max_moves=3, workers=1)
 fit.table
 ```
 
@@ -198,7 +200,7 @@ fit.table
 
 ## Comparing the methods
 
-Each fit above is kept, with how long it took, so their estimates can be put side by side, with the true values:
+Each fit above is kept, with how long it took, so their estimates can be put side by side, with the true values, and the evaluations each method made (`fit.diagnostics.evaluations`), a measure of its cost apart from the machine, though not in the same units for every method (for NUTS, an evaluation is of the log-density and its gradient; for a stochastic model, the runs or the particle filter that score a point):
 
 ```{python}
 rows = []
@@ -209,6 +211,7 @@ for method, entry in fits.items():
         row[par] = table.loc[par, 'median'] if fit.samples is not None else table.loc[par, 'best'] # The median of a posterior
         row[f'{par} 95% interval'] = f"{table.loc[par, 'lower']:.3f} to {table.loc[par, 'upper']:.3f}" if fit.samples is not None else ''
     row['seconds'] = entry['seconds']
+    row['evaluations'] = f'{fit.diagnostics.evaluations:,}'
     rows.append(row)
 rows.append(dict(method='(true values)', **truth))
 comparison = pd.DataFrame(rows).set_index('method')
@@ -231,7 +234,7 @@ choices = {
 }
 scores = []
 for name, lik in choices.items():
-    fit = deterministic.fit(method='smc', likelihood=dict(cases=lik), samples=50, max_moves=3, workers=1, verbose=False)
+    fit = deterministic.fit(method='smc', likelihood=dict(cases=lik), samples=50, chains=1, max_moves=3, workers=1, verbose=False)
     table = fit.table.set_index('par')
     scores.append(dict(likelihood=name, log_evidence=fit.diagnostics.log_evidence, beta=table.loc['beta', 'median'],
                      beta_interval=f"{table.loc['beta', 'lower']:.3f} to {table.loc['beta', 'upper']:.3f}",
@@ -240,6 +243,34 @@ pd.DataFrame(scores).set_index('likelihood').round(3).fillna('')
 ```
 
 The data favor Poisson: fitted, the dispersion is in the thousands, which is all but Poisson, and a negative binomial with `n = 10` expects far more spread than there is. Its wider interval for β contains the true value only because of that mistake. The weekly counts are not overdispersed; what the ODE misses is that one stochastic epidemic drifts from it over many weeks at once, which no likelihood that takes the weeks as independent can allow for. For that, fit the stochastic model, with `'pmcmc'` or `'smc'` and the particle filter. For real data, which often are overdispersed (reporting that varies from week to week), the same comparison, or a fitted dispersion, says so.
+
+## Limits and your own code
+
+- **A method that isn't here** (an ensemble sampler, history matching, IMIS, or an optimizer of your own) needs only a function of the values. `sim.restart(pars=...).run()` runs the sim at new values without building it again (`restart()` alone only resets it), and `ss.fitting.loglik()` scores it (or `ss.fitting.mismatch()`, for a best fit without a likelihood); `sim.log_density()` gives the same for an ODE in JAX, with gradients ([Gradients](calibration_gradients.qmd#the-log-density)). Here a random-walk Metropolis sampler, written by hand:
+
+```{python}
+import numpy as np
+
+def logpost(x):
+    """ The log of the posterior density at x = [beta, dur_inf], with a uniform prior over the bounds """
+    if not (0.05 < x[0] < 1 and 3 < x[1] < 15):
+        return -np.inf
+    run = deterministic.restart(pars=dict(beta=x[0], dur_inf=ss.days(x[1]))).run()
+    return ss.fitting.loglik(run, likelihood=likelihood)
+
+rng = np.random.default_rng(1)
+x, lp, draws = np.array([0.3, 8.0]), logpost([0.3, 8.0]), []
+for i in range(600): # A random-walk Metropolis sampler, written by hand
+    new = x + rng.normal(scale=[0.005, 0.1])
+    new_lp = logpost(new)
+    if np.log(rng.random()) < new_lp - lp:
+        x, lp = new, new_lp
+    draws.append(x)
+print('Median beta and dur_inf:', np.median(draws[200:], axis=0).round(3))
+```
+
+- **Starsim's samplers on a target of your own:** `ss.fitting.nuts()`, `ss.fitting.pmmh()`, `ss.fitting.smc()` (as [above](#smc-smc)), and `ss.fitting.abc_smc()` take functions, not sims.
+- **IF2** fits only single values of the model's rates; for anything else it says so, and `'pmcmc'` takes the same data. **ABC-SMC** refuses a deterministic model, whose runs have no chance in them; use `'smc'` or `'nuts'` with a likelihood.
 
 ## Further reading
 

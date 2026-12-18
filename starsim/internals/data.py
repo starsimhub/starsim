@@ -18,10 +18,10 @@ import pandas as pd
 import sciris as sc
 import starsim as ss
 
-__all__ = ['age', 'population', 'rates', 'contacts', 'geography', 'world', 'age_split', 'younger_than', 'age_labels', 'age_edges', 'starsim_data']
+__all__ = ['age', 'population_table', 'rates', 'contacts_table', 'geography_table', 'world', 'age_split', 'younger_than', 'age_labels', 'age_edges', 'starsim_data']
 
 layers = ['all', 'home', 'school', 'work', 'community'] # The settings of the contact matrices
-studies = ['prem', 'prem2021', 'prem2017', 'mistry2021', 'mistry2021_us'] # The studies of the contact matrices (see contacts())
+studies = ['prem', 'prem2021', 'prem2017', 'mistry2021', 'mistry2021_us'] # The studies of the contact matrices (see contacts_table())
 
 
 # The default ages of the people of a declared model, as a guess: the world's population in 2024 by 5-year age group
@@ -65,7 +65,7 @@ def age_pyramid(sim, strat=None):
         sim (Sim): the sim
         strat (Strat): the age stratification, if any
     """
-    named = sim.named_people # Both set when the sim is initialized (see ss.solvers.build.init_named_people())
+    named = metadata_of(sim) # Set when the sim is initialized (see ss.solvers.build.init_named_people()), as is given_pyramid
     if named is not None:
         return named.ages, named.counts
     if sim.given_pyramid is not None:
@@ -73,6 +73,14 @@ def age_pyramid(sim, strat=None):
     if strat is None or strat.guessed.get('fractions') == world.guess:
         return world.ages, world.counts
     return None
+
+
+def metadata_of(sim):
+    """ Where a sim's population came from, if it is a place's (`ss.population('Kenya')`), and its data: `sim.people.metadata`, or that of the people given until the sim has made its own; not for the user """
+    people = sim.__dict__.get('people')
+    if people is None:
+        people = sim.pars.get('people')
+    return getattr(people, 'metadata', None)
 
 
 def pyramid_of(people, edges=None):
@@ -85,9 +93,14 @@ def pyramid_of(people, edges=None):
     return edges, counts
 
 
+def end_of(ages):
+    """ Where the last, open-ended age group (e.g. 100 and over) is taken to end: as wide as the group before it (5 years, or 1 for single years) """
+    return ages[-1] + (ages[-1] - ages[-2] if len(ages) > 1 else 5)
+
+
 def to_age_data(ages, counts):
-    """ The `age_data` of `ss.People` for counts by 5-year age group (the last is 100 and over, taken to end at 105); not for the user """
-    return np.column_stack([np.append(ages, ages[-1] + 5), np.append(counts, 0)])
+    """ The `age_data` of `ss.People` for counts by age group (the last, e.g. 100 and over, taken to end one group on: see `end_of()`); not for the user """
+    return np.column_stack([np.append(ages, end_of(ages)), np.append(counts, 0)])
 
 
 def age(place='world', year=None):
@@ -108,7 +121,7 @@ def age(place='world', year=None):
             errormsg = f"year={year} is not available for the world's ages, which are those of 2024; give a country for another year"
             raise ValueError(errormsg)
         return to_age_data(world.ages, world.counts)
-    df = population(place, year=year)
+    df = population_table(place, year=year)
     return to_age_data(np.array(age_edges(df.index)), (df.female + df.male).values)
 
 
@@ -127,10 +140,10 @@ def age_split(edges, ages, counts):
 
 def younger_than(ages, counts):
     """
-    The fraction of people younger than an age, as a function of the age, from counts by 5-year age group, with ages uniform within each group (the last taken to end 5 years on)
+    The fraction of people younger than an age, as a function of the age, from counts by age group (e.g. by 5 years), with ages uniform within each group (the last taken to end one group on)
 
     Args:
-        ages (array): the lower edge of each 5-year group
+        ages (array): the lower edge of each group
         counts (array): the number of people in each
 
     Example:
@@ -139,7 +152,7 @@ def younger_than(ages, counts):
         frac(15) # The fraction of the world's people under 15
         ```
     """
-    ends = np.append(ages, ages[-1] + 5)
+    ends = np.append(ages, end_of(ages))
     cum = np.append(0, np.cumsum(counts))
     return lambda x: np.interp(x, ends, cum/cum[-1])
 
@@ -209,7 +222,7 @@ def nodes(ssd, place, level, year):
     return df
 
 
-def geography(place, level=1, year=None, places=None):
+def geography_table(place, level=1, year=None, places=None):
     """
     The administrative units of a place, for `ss.geo.geography('Kenya', level=1)`
 
@@ -284,38 +297,45 @@ def rates(place, which, revision=None):
         raise unknown(place, E) from E
 
 
-def population(place, year=None, revision=None):
+def population_table(place, year=None, revision=None, single_years=False):
     """
     The population of a named place by age and sex, for `ss.population('Kenya', year=2024)`
 
     For a country, the UN World Population Prospects give it every ten years (1950 to 2100); a year in
-    between is interpolated linearly, group by group. For a US state, the US Census gives it for 2023
+    between is interpolated along birth cohorts (the people aged 30 in 2005 are between those aged 25 in
+    2000 and those aged 35 in 2010), so that a large or small cohort keeps its place in the pyramid. For a US state, the US Census gives it for 2023
     only, by single year of age to 84+, and not by sex: it is grouped by 5 years (the last group, 80+,
     is taken to end at 85, as `ss.People` reads it), and split evenly between women and men.
+
+    With `single_years=True`, the counts are by single year of age instead: a country's 5-year groups are split smoothly
+    (a monotone cubic through the cumulative counts, which keeps each group's total), to 104 (the last, 100 and over, is
+    taken to end at 105); a US state's are the Census's own, to 84+.
 
     Args:
         place (str): a country, by name or code; or a US state, e.g. 'United States:Massachusetts' (downloaded on first use)
         year (int): the year (default: the year of the WPP revision, e.g. 2024); a US state has only 2023, which is used with a note for any other
         revision (str): the WPP revision (default: the latest bundled); not for a US state
+        single_years (bool): by single year of age, rather than by 5-year age group
 
     Returns:
-        A dataframe of the number of women and of men (columns `female` and `male`) in each 5-year age group (the index, labeled '0-4', '5-9', ..., '100+', or '80+' for a US state), with where it came from in `.attrs['ref']`
+        A dataframe of the number of women and of men (columns `female` and `male`) in each 5-year age group (the index, labeled '0-4', '5-9', ..., '100+', or '80+' for a US state), or each year of age ('0', '1', ..., '104+'), with where it came from in `.attrs['ref']`
 
     Examples:
         ```python
-        pop = ss.internals.data.population('Kenya', year=2024)
+        pop = ss.internals.data.population_table('Kenya', year=2024)
         pop.loc['0-4'].sum() # Children under 5
         pop.attrs['ref']['study'] # The source
+        ss.internals.data.population_table('Kenya', year=2024, single_years=True).loc['15'] # Women and men aged 15
         ```
     """
     ssd = starsim_data()
     if subnational(ssd, place):
-        return subnational_population(ssd, place, year, revision)
-    return national_population(ssd, place, year, revision)
+        return subnational_population(ssd, place, year, revision, single_years)
+    return national_population(ssd, place, year, revision, single_years)
 
 
-def subnational_population(ssd, place, year=None, revision=None):
-    """ The population of a place within a country, for `population()`: one year (any other is noted), by single year of age, grouped by 5 years and split evenly by sex (starsim_data has these only for US states, from the US Census) """
+def subnational_population(ssd, place, year=None, revision=None, single_years=False):
+    """ The population of a place within a country, for `population_table()`: one year (any other is noted), by single year of age, grouped by 5 years and split evenly by sex (starsim_data has these only for US states, from the US Census) """
     if revision is not None:
         errormsg = f'revision={revision} is a revision of the UN World Population Prospects, which are national; the population of {place} is from the US Census'
         raise ValueError(errormsg)
@@ -327,20 +347,20 @@ def subnational_population(ssd, place, year=None, revision=None):
     if year is not None and year != data_year:
         ss.note(f'the population of {place} is that of {data_year}, the only year starsim_data has for it, not {year}')
     single = df.sort_values('AgeGrp').Value.values.astype(float)
-    ages = np.arange(0, len(single), 5, dtype=float)
-    both = np.add.reduceat(single, ages.astype(int)) # By 5-year age group
+    ages = np.arange(0, len(single), 1 if single_years else 5, dtype=float)
+    both = single if single_years else np.add.reduceat(single, ages.astype(int)) # By 5-year age group
     info = ref(ssd, df, place=place, year=data_year, location=df.attrs.get('location'))
     return by_age(ages, dict(female=both/2, male=both/2), info)
 
 
-def national_population(ssd, place, year=None, revision=None):
-    """ The population of a country, from the UN World Population Prospects, for `population()`: by 5-year age group and sex, interpolated between its years """
+def national_population(ssd, place, year=None, revision=None, single_years=False):
+    """ The population of a country, from the UN World Population Prospects, for `population_table()`: by 5-year age group (or single year of age) and sex, interpolated between its years along birth cohorts """
     try:
         df = ssd.load(place, which='population', revision=revision)
     except KeyError as E:
         raise unknown(place, E) from E
     rev = df.attrs.get('provenance', {}).get('revision')
-    year = sc.ifelse(year, int(rev) if rev else 2024)
+    year = int(sc.ifelse(year, int(rev) if rev else 2024))
     years = np.array(sorted(set(df.Time)))
     if not years[0] <= year <= years[-1]:
         errormsg = f'year={year} is outside the years of the UN World Population Prospects ({years[0]} to {years[-1]})'
@@ -348,10 +368,41 @@ def national_population(ssd, place, year=None, revision=None):
     ages = np.array(sorted(set(df.AgeGrp)), dtype=float)
     counts = {}
     for sex in ['Female', 'Male']:
-        table = df[df.Sex == sex].pivot(index='Time', columns='AgeGrp', values='Value').loc[years, ages.astype(int)].values
-        counts[sex] = np.array([np.interp(year, years, table[:,i]) for i in range(len(ages))])
+        table = df[df.Sex == sex].pivot(index='Time', columns='AgeGrp', values='Value').loc[years, ages.astype(int)].values.astype(float) # float64, so that the cumulative counts are exact
+        counts[sex] = along_cohorts(year, years, ages, table, single_years)
     info = ref(ssd, df, place=place, year=int(year), location=df.attrs.get('location'), revision=rev)
-    return by_age(ages, dict(female=counts['Female'], male=counts['Male']), info)
+    edges = np.arange(len(counts['Female']), dtype=float) if single_years else ages
+    return by_age(edges, dict(female=counts['Female'], male=counts['Male']), info)
+
+
+def along_cohorts(year, years, ages, table, single_years=False):
+    """
+    Counts by 5-year age group (or single year of age) in a year, from those in the years of the data (each a row of `table`), interpolated along birth cohorts
+
+    The counts are split into single years of age, smoothly (a monotone cubic through the cumulative counts, which keeps each
+    group's total), and each cohort is followed between the years of the data on either side: in 2005, the people aged 30 are
+    between those aged 25 in 2000 and those aged 35 in 2010, not between those aged 30 in both. Interpolating each age group in
+    place instead misses cohorts larger or smaller than those around them. Those born since the year before are taken from the
+    year after alone, and those too old to follow to it are interpolated in place. Not for the user.
+    """
+    from scipy.interpolate import PchipInterpolator # Imported here, since only a named population between the years of the data needs it
+    j = min(np.searchsorted(years, year, side='right') - 1, len(years) - 2) # The year of the data before (or at) this one
+    k, gap = year - years[j], years[j+1] - years[j]
+    end = int(end_of(ages)) # The last group (100 and over) is taken to end one group on, as ss.People reads it
+    single = lambda counts: np.diff(PchipInterpolator(np.append(ages, end), np.append(0, np.cumsum(counts)))(np.arange(end + 1)))
+    if k == 0:
+        return single(table[j]) if single_years else table[j].astype(float)
+    before, after = single(table[j]), single(table[j+1])
+    w = k/gap
+    age = np.arange(end)
+    age_before, age_after = age - k, age + gap - k # The ages of this year's people in the years of the data before and after
+    out = (1 - w)*before + w*after # In place, for those too old to follow
+    follow = age_after < end
+    born = follow & (age_before < 0)
+    both = follow & (age_before >= 0)
+    out[born] = after[age_after[born]]
+    out[both] = (1 - w)*before[age_before[both]] + w*after[age_after[both]]
+    return out if single_years else np.add.reduceat(out, (ages - ages[0]).astype(int))
 
 
 def by_age(edges, cols, info):
@@ -361,7 +412,7 @@ def by_age(edges, cols, info):
     return df
 
 
-def contacts(place, study=None, layer='all'):
+def contacts_table(place, study=None, layer='all'):
     """
     A contact matrix by age for a named place, for `ss.contacts('Kenya')`
 
@@ -383,7 +434,7 @@ def contacts(place, study=None, layer='all'):
 
     Examples:
         ```python
-        school = ss.internals.data.contacts('Kenya', layer='school')
+        school = ss.internals.data.contacts_table('Kenya', layer='school')
         school.loc['10-14', '10-14'] # Contacts a day of a child aged 10-14 at school with children aged 10-14
         mixing = ss.contacts(school) # The same as ss.contacts('Kenya', layer='school')
         ```

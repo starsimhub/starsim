@@ -84,7 +84,7 @@ class Strat:
                 raise ValueError(errormsg)
             levels, fractions = list(levels.keys()), list(levels.values())
         if isinstance(mobility, (list, tuple)) and any(isinstance(m, (Mobility, gravity, radiation)) for m in mobility):
-            errormsg = f'mobility= takes one movement for "{name}", not {len(mobility)}; movements of one kind can be combined by adding their matrices (ss.geo.Mobility(M1 + M2)), but several kinds at once (e.g. a register and commuting) are not supported'
+            errormsg = (f'mobility= takes one movement for "{name}", not {len(mobility)}; add those of one kind (ss.geo.Mobility(M1 + M2)), and give migration as a transfer, e.g. sir.stratify({name}=ss.levels(towns, mobility=ss.geo.Mobility(C)), a_to_b=ss.transfer(dict({name}=("A", "B")), rate=ss.peryear(0.01)))')
             raise TypeError(errormsg)
         if mobility is not None and not isinstance(mobility, Mobility): # A movement model, or a matrix on its own, which is commuting
             given = getattr(mobility, 'kind', None)
@@ -638,6 +638,11 @@ def parse_stratify(kwargs, graphs, sim=False):
         raise ValueError(errormsg)
     dims = {k:v for k,v in kwargs.items() if not isinstance(v, Transfer)}
     transfers = {k:v for k,v in kwargs.items() if isinstance(v, Transfer)}
+    for key,val in dims.items():
+        vals = getattr(val, 'levels', val)
+        if any(isinstance(v, Transfer) for v in (vals.values() if isinstance(vals, dict) else vals if isinstance(vals, (list, tuple)) else [])):
+            errormsg = f'stratify() takes each ss.transfer as a keyword of its own, named for the transfer, e.g. stratify(patch=["A", "B"], a_to_b=ss.transfer(...), b_to_a=ss.transfer(...)), not a list of them under "{key}"'
+            raise ValueError(errormsg)
     if not dims and not transfers:
         errormsg = 'stratify() needs a dimension and its levels, e.g. stratify(age=[0, 15, 65])'
         raise ValueError(errormsg)
@@ -807,7 +812,7 @@ class Groups(sc.prettyobj):
     def split_from_people(self):
         """ For init(): age groups with no split of their own take that of a named population (or of the people given to a compartmental run), and places with populations give the population size """
         sim = self.sim
-        named = getattr(sim, 'named_people', None)
+        named = ss.internals.data.metadata_of(sim)
         given = getattr(sim, 'given_pyramid', None)
         for strat in self.strats: # Age groups with no split of their own take that of a named population, or of the people given to a compartmental run
             if (named is not None or given is not None) and strat.kind == 'age' and strat.edges is not None and strat.guessed.get('fractions') == ss.internals.data.world.guess:
@@ -898,7 +903,7 @@ class Groups(sc.prettyobj):
         over age and sex (each age group's row summing to 1), for a sim split by both with no split of sex given, so that
         a compartmental run starts with the population's sexes at each age, as agents do; None otherwise
         """
-        named = getattr(self.sim, 'named_people', None)
+        named = ss.internals.data.metadata_of(self.sim)
         if named is None or getattr(named, 'female', None) is None:
             return None
         plain = lambda strat: strat.states is None and strat.cond is None and strat.joint is None

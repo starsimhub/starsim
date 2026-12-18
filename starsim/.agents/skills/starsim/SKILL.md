@@ -88,6 +88,7 @@ https://docs.starsim.org/llms.txt is the map: every tutorial and user guide page
 | Import or export a model | The `convert-model` skill |
 | Scenarios and many runs | `running_scenarios` |
 | Which solver, and why | `running_solvers` |
+| Run one model many times (a fit, a sweep, a likelihood), or make it faster | `running_performance` |
 | Something looks wrong, or is slow | `running_debugging` |
 | Fit to data | `calibration_fitting`, `calibration_diagnostics` |
 | Find the best program | `calibration_optimization` |
@@ -97,6 +98,8 @@ Errors from Starsim say what to change; read the whole message before changing c
 ## Performance
 
 Starsim's numerical code (its backend) is in Rust, already compiled in the wheels on PyPI, or otherwise in Numba, compiled once per install. If `import starsim` prints a note that it is not compiled yet, suggest that the user run `starsim init compile` once (it takes a few minutes); don't run it yourself unprompted.
+
+To run one sim many times with new values (in a fit, a sweep, or a likelihood of your own), read `running_performance` first: a sim built once and restarted, or compiled whole with `ss.jit(sim)`, is many times faster than one built for each run.
 
 ## Skills
 

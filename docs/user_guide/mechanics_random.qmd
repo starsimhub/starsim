@@ -203,6 +203,14 @@ A related check is `sim.check_dt()`, which reruns the sim at half the timestep a
 
 Fitting uses the same streams. A stochastic sim is scored with the same seeds at every point (or fresh seeds, for Optuna), so a search follows the values rather than the noise; particle methods step many runs together, each with its own random numbers; and an ODE needs no randomness at all, so it can be differentiated. [Fitting a model](calibration_fitting.qmd), [Fitting methods](calibration_methods.qmd), and [Gradients](calibration_gradients.qmd) cover these.
 
+## Limits and your own code
+
+- **A decision no distribution fits**: draw uniforms from `ss.random()` for the people it is about, and turn them into the decision yourself (e.g. through an inverse CDF); each person keeps their own number.
+- **A varying number of draws per person**, or draws in compiled code: `dist.streams(uids)` with `ss.draws.next_u()` ([above](#a-varying-number-of-draws-in-compiled-code)).
+- **A decision about a pair of people**: `ss.multi_random('source', 'target')`.
+- **Random numbers from NumPy or another library** are not seeded by the sim and not tied to people, so they break both reproducibility and common random numbers; draw the uniforms from Starsim, and pass them in.
+- **Sampling without replacement, and joint draws across people**, keep common random numbers only approximately (`ss.choose_n()` is the closest); compare such scenarios over several seeds.
+
 ## Further reading
 
 - [Design record: Randomness and reproducibility](https://starsim.org/lingua_franca/design/11-random.html): streams, common random numbers, run identity, and `check_dt()`

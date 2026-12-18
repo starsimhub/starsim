@@ -972,7 +972,7 @@ def describe_sim(sim):
     mods = list(sim.modules)
     desc = Description()
     add = desc.add
-    named = getattr(sim, 'named_people', None)
+    named = ss.internals.data.metadata_of(sim)
     popguess = '' if ('total_pop' in sim.given or 'n_agents' in sim.given or getattr(sim, 'pop_from', None)) else ' [Default]'
     stopguess = '' if ('stop' in sim.given or 'dur' in sim.given) else ' [Default]' # The default length of a run
     when = ss.internals.progress.time_span(sim)
@@ -1000,10 +1000,11 @@ def describe_sim(sim):
                 add('', f'step={solver!r}: {sc.strjoin(names)}', dict(own='Its own solver=', sim=None, suggested="its class's suggested_solver", default='The default for agents')[source])
         if named is not None: # Where a named population came from
             ref = named.ref
-            guess = None if named.year is not None else 'Default: the year the sim starts' if sim.t.is_absolute else 'Default: the year of the revision'
+            guess = None if named.given.year is not None else 'Default: the year the sim starts' if ss.solvers.build.start_year(sim) is not None else 'Default: the year of the revision'
             if sim.people_from is not None:
                 guess = f'Guessed: the ages of the country of "{sim.people_from}"'
-            add('People', f"{named.place}, {ref['year']}, from starsim_data {ref['version']} ({ref.get('study', '?')} {ref.get('revision', '')})".rstrip(), guess)
+            ages = ', by single year of age (split from 5-year groups)' if named.get('single_years') and len(named.ages) > 1 and named.ages[1] - named.ages[0] == 1 else ''
+            add('People', f"{named.place}, {ref['year']}, from starsim_data {ref['version']} ({ref.get('study', '?')} {ref.get('revision', '')}){ages}".replace(' )', ')'), guess)
         if sim.unit is None:
             text = 'None: time is in timesteps' if unit == 'step' else f'None: time is in units with no name, and a step is {pars.dt.value:n} of them'
             add('Unit', text, 'Nothing in the model has a unit')
@@ -1124,6 +1125,11 @@ def describe_steps(sim, desc):
     for mod in sim.declared:
         dt = mod.t.dt.to(sim.unit_base).value
         desc.section(f'Per step of {mod.name}', f"{dt:n} {unit}{'s' if dt != 1 else ''}")
+        if isinstance(sim.solver, ss.solvers.binomial) and mod.engine.compartmental and (n_sub := mod.engine.substeps()):
+            auto = ' (chosen by the solver, the same length whatever the step: to check convergence, use sim.check_dt())' if sim.solver.substeps is None else ''
+            each = dt/n_sub
+            plural = 's' if each != 1 else ''
+            desc.add('Substeps', f'{n_sub} a step, each {each:n} {unit}{plural}{auto}')
         for name,tr in mod.graph.transitions.items():
             if tr.contact: # The rate of each person depends on the others, so only its parameters can be converted
                 for leaf in tr.rate.leaves:
@@ -1347,7 +1353,7 @@ def partnership_lines(mod, tr, sim, name):
 def seasonal_str(raw, mean):
     """ An `ss.seasonal` as the textbooks write it, e.g. "1.3 per day × (1 + 0.1 cos(2π(t − 0.25)))", given its mean as text """
     period = '' if raw.period_years == 1 else f'/{raw.period_years:.4g}'
-    return f'{mean} × (1 + {raw.amplitude:n} cos(2π(t − {raw.peak_frac:.4g}){period}))'
+    return f'{mean} × (1 + {ss.internals.parameters.const_value(raw.amplitude):n} cos(2π(t − {raw.peak_frac:.4g}){period}))'
 
 
 def timeseries_str(raw, most=4):

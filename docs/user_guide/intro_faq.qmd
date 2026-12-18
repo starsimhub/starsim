@@ -38,6 +38,10 @@ You don't have to decide up front. A model written as states and transitions can
 
 Yes. A model can be fully declared (states, transitions, and rates), fully written as code, or a mix of the two, e.g. a declared disease with an intervention written as a function. Declared parts get diagrams, equations, every solver, and fast fitting without any more work; coded parts can do anything Python can. See [What can be declared](building_declared.qmd#mixing-declared-and-coded-parts) for how to mix them, and [Custom modules](building_modules.qmd) for writing modules as code.
 
+### Starsim says it can't do something. What now?
+
+Most refusals say what to do instead: another solver (`solver='abm'` for agents), an option, or a form that Starsim can run. Where nothing built in fits, write that part yourself: a function of the sim where a value or an intervention goes, or a module of your own with a `step()` that can read and change anything in the sim (see [Custom modules](building_modules.qmd)). Most pages of the user guide end with what they don't cover, and how to do it with your own code ("Limits and your own code"). If something can't be written even that way, [open an issue](https://github.com/starsimhub/starsim/issues): that's a limit we want to fix.
+
 ### Are the models in the library ready to use?
 
 They are starting points, not models of a particular setting. The [library](library_diseases.qmd) of diseases, networks, and maternal-child health modules is illustrative rather than validated: some parameter values are placeholders, and interfaces may change between versions. Copy one and adapt it, with parameters from the evidence for your setting and checks against data. The same goes for any runnable example in these docs.

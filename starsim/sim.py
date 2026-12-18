@@ -85,8 +85,8 @@ class Sim(ss.internals.modules.Base):
     """
     # The attributes a sim sets on itself (in __init__(), init(), or only for some sims, e.g. imported): a module can't take one of these from its variable
     # (see _name_modules()), since sim.<name> would not find it, and the sim would find the module where it looks for its own
-    _attrs = {'capabilities', 'clipped', 'complete', 'created', 'data', 'declared', 'diagnostics', 'dists', 'elapsed', 'filename', 'gathered', 'given', 'given_pyramid',
-              'groups', 'imported', 'initialized', 'joint_states', 'laid', 'layouts', 'loop', 'metadata', 'mixed', 'contact_rates', 'modifiers', 'module', 'named_people',
+    _attrs = {'built_pars', 'capabilities', 'clipped', 'complete', 'created', 'data', 'declared', 'diagnostics', 'dists', 'elapsed', 'filename', 'gathered', 'given', 'given_pyramid',
+              'groups', 'imported', 'initialized', 'joint_states', 'laid', 'layouts', 'loop', 'metadata', 'mixed', 'contact_rates', 'modifiers', 'module',
               'named_unsized', 'notes', 'overlaps', 'pars', 'people_from', 'pop_from', 'progress', 'results', 'results_ready', 'rng_rescale', 'shrunken', 'sim',
               'solver_reason', 'stopped', 't', 'timer', 'unit_base', 'unit_source', 'unitless'}
 
@@ -361,6 +361,8 @@ class Sim(ss.internals.modules.Base):
         To run a finished sim again from the start, `sim.run()` is enough (and `sim.restart(pars=...).run()` with other
         values, which for a sim that is nothing but compartments is much faster than a new sim); `sim.new()` is for other
         sim parameters, e.g. `sim.new(solver='abm').run()`. To copy a sim as it is, including its results, use `sim.copy()`.
+        Modules given here replace the sim's of that kind rather than adding to them: `sim.new(interventions=campaign)` drops
+        the sim's own interventions, so to add one give them all, as first made (`interventions=[program, campaign]`).
 
         Args:
             pars (dict): values of module parameters by name, e.g. `dict(beta=0.1)`, and of sim parameters only if they were given as `ss.par` (e.g. `ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000]))`, so they can be fitted)
@@ -400,7 +402,7 @@ class Sim(ss.internals.modules.Base):
         sim._par_values = sc.mergedicts(sim._par_values, pars or None)
         return sim
 
-    def fit(self, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, method=None, rand_seed=None, verbose=None, **kwargs):
+    def fit(self, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, priors=True, method=None, rand_seed=None, verbose=None, **kwargs):
         """
         Fit every parameter that has bounds to every result that has data
 
@@ -446,12 +448,13 @@ class Sim(ss.internals.modules.Base):
         For a likelihood and a prior worked out in your own code, call `ss.fitting.smc()` directly, with the sim as the simulator.
 
         Args:
-            pars (list): the names of the parameters to fit (default: all that have bounds)
+            pars (list or dict): the names of the parameters to fit (default: all that have bounds), or their bounds by name, e.g. `dict(beta=[0.1, 1])`, which replace those the parameters have in this fit
             data (df): the data to fit to (default: the sim's data)
             weights (dict): the relative weight of each data series (default: equal)
             likelihood (`ss.Dist`/dict/bool): the likelihood of every data series (e.g. `ss.poisson()`), or of each by its name (e.g. `dict(prevalence=ss.normal(std=0.02))`), in place of any declared on its outcome; or False, for none (the declared ones are not used, and the fit minimizes the loss). The fit then maximizes their sum (plus the log of the priors of the parameters that have one, for the methods that find a best fit: the most probable values)
             loss (str/func): the measure of the mismatch to minimize, with no likelihoods (or in place of those declared on the outcomes): 'nae' (normalized absolute error, the default), 'rmse', or a function of the sim; any other name is an error
             penalty (func): a function of the parameter values (a dict by name, an array whole) returning a number added to what a best fit minimizes, e.g. a smoothness penalty, `lambda pars: 10*np.sum(np.diff(pars['knots'], 2)**2)`; with 'smc', 'pmcmc' or 'abc-smc', minus the log of a factor of the prior, so `np.inf` rules values out (SMC draws its first population from the whole prior, by SMC with the factor in place of the likelihood, which takes no runs)
+            priors (bool): whether to use the parameters' `prior=`; False treats each as uniform over its bounds, so a best fit is the maximum likelihood, to see what the data alone determine (e.g. with `ss.fitting.likelihood_profile()`)
             method (str/`ss.fitting.method`/list): how to fit (see below), by name; a list of methods runs each from the best fit of the one before, each a name or `ss.fitting.method()` with its settings, e.g. `[ss.fitting.method('optuna', n_trials=200), 'nelder-mead']` (a stage that does not converge stops the list, unless a SciPy method follows it, which starts from its best point; see `ss.fitting.fit_stages()`)
             rand_seed (int): the random seed for the fitting method (default: the sim's, so a fit gives the same answer each time)
             verbose (bool): whether to print progress
@@ -479,21 +482,26 @@ class Sim(ss.internals.modules.Base):
             else:
                 keys = sc.strjoin([f'{key}=' for key in kwargs])
                 if method is None:
-                    errormsg = f'sim.fit() takes {keys} only as a setting of a fitting method, so name the method too, e.g. sim.fit(method="optuna", {list(kwargs)[0]}=...); sim.fit()\'s own keywords are pars=, data=, weights=, likelihood=, loss=, penalty=, method=, rand_seed=, and verbose='
+                    errormsg = f'sim.fit() takes {keys} only as a setting of a fitting method, so name the method too, e.g. sim.fit(method="optuna", {list(kwargs)[0]}=...); sim.fit()\'s own keywords are pars=, data=, weights=, likelihood=, loss=, penalty=, priors=, method=, rand_seed=, and verbose='
                 elif isinstance(method, (list, tuple)):
                     errormsg = f'With a list of methods, each stage\'s settings are given with it, e.g. method=[ss.fitting.method("optuna", {list(kwargs)[0]}=...), "nelder-mead"], not as {keys} of sim.fit()'
                 else:
                     errormsg = f'The settings of {method!r} are given in it, not also as {keys} of sim.fit(); or give the method by name, sim.fit(method="{method.name}", {list(kwargs)[0]}=...)'
                 raise TypeError(errormsg)
-        common = dict(pars=pars, data=data, weights=weights, likelihood=likelihood, loss=loss, penalty=penalty, rand_seed=rand_seed, verbose=verbose)
+        common = dict(pars=pars, data=data, weights=weights, likelihood=likelihood, loss=loss, penalty=penalty, priors=priors, rand_seed=rand_seed, verbose=verbose)
         if isinstance(method, (list, tuple)): # Staged fitting: each method starts from the best fit of the one before
-            return fit.fit_stages(self, method, **common)
-        method = fit.as_method(method)
-        problem = fit.Problem(self, **common, **(method.scoring if method is not None else {}))
-        name = problem.choose(method.name if method is not None else None)
-        problem.start()
-        out = fit.methods[name](problem, **(method.options if method is not None else {}))
-        return problem.result(name, out)
+            result = fit.fit_stages(self, method, **common)
+            method = [fit.as_method(m) for m in method]
+        else:
+            method = fit.as_method(method)
+            problem = fit.Problem(self, **common, **(method.scoring if method is not None else {}))
+            name = problem.choose(method.name if method is not None else None)
+            problem.start()
+            out = fit.methods[name](problem, **(method.options if method is not None else {}))
+            result = problem.result(name, out)
+            method = method if method is not None else fit.method(name)
+        result._args = sc.objdict(sim=self.new(verbose=0), method=method, **common) # How it was made, so that fit.refit() can fit again the same way
+        return result
 
     def optimize(self, goal=None, total=None, start=None, spend=None, bounds=None, target=None, maxiter=50, verbose=None, **kwargs):
         """
@@ -815,9 +823,14 @@ class Sim(ss.internals.modules.Base):
             kwargs  (dict): passed to ss.People()
         """
         # Handle inputs
+        metadata = ss.internals.data.metadata_of(self) # A population of a place, which a compartmental run keeps on the people it makes
         people = self.pars.pop('people')
+        if people is not None and not isinstance(people, ss.People):
+            errormsg = (f'people= takes one ss.People, not {type(people).__name__}: a sim has one population of people; for another, such as vectors, '
+                        'give it states of its own as counts, e.g. ss.states("Sv Iv", people=False)')
+            raise TypeError(errormsg)
         agents = self.solver.agents
-        if (self.named_people is not None or self.given_pyramid is not None) and not agents: # A compartmental run takes the size and age split of a population, not its agents
+        if (metadata is not None or self.given_pyramid is not None) and not agents: # A compartmental run takes the size and age split of a population, not its agents
             people = None
         n_agents = self.pars.n_agents if agents else self.groups.n_groups # A compartmental run has a row for each group of people, not agents
 
@@ -855,6 +868,7 @@ class Sim(ss.internals.modules.Base):
                     state.link_people(people)
 
         # Finish up (NB: the People object is not yet initialized)
+        people.metadata = metadata
         self.people = people
         self.people.link_sim(self)
         return self.people
@@ -1456,7 +1470,8 @@ class Sim(ss.internals.modules.Base):
         repeated runs many times faster; any other sim (or a change the compartments were
         not laid out for, such as a new distribution) is built again, as `sim.new()` would. A sim that is built again only once its
         values are set (one that now varies in time where it did not, or the reverse) warns, as `allow_rebuild=` says.
-        `ss.parallel(sim, n_runs=...)` and `sim.fit()` use it where they can.
+        `ss.parallel(sim, n_runs=...)` and `sim.fit()` use it where they can. For an ODE run thousands of times, one set of values at
+        a time, `ss.jit(sim)` compiles it whole and is usually faster still (see the user guide's page on performance).
 
         Args:
             pars (dict): values of module parameters by name, e.g. `dict(beta=0.1)`, a bare number being in the parameter's own unit, as for `sim.new()`; a name that is not a parameter of the sim raises, so a misspelled one is not lost. For one set of values shared by several sims (e.g. a burn-in without treatment, and the main run), keep each sim's own: `{k:v for k,v in values.items() if k in sim.diseases.tb.pars}`
@@ -1469,6 +1484,8 @@ class Sim(ss.internals.modules.Base):
         """
         if not self.initialized:
             self.init()
+        if pars:
+            ss.solvers.build.check_par_names(self, pars)
         self.loop.index = 0
         def rebuild(why=None):
             """ Build the sim again, as sim.new() would, with the values of earlier restarts; saying why, as allow_rebuild= says, for a sim that would otherwise have been restarted """
@@ -1486,10 +1503,17 @@ class Sim(ss.internals.modules.Base):
         if pars:
             moving = [p for mod in self.declared for strat in mod.graph.strats if strat.mobility is not None for p in strat.mobility.fitted().values()]
             before = [repr(p.raw) for p in moving]
+            kept = (self._par_values, base._par_values if base is not None else None)
             self._par_values = sc.mergedicts(self._par_values, pars)
             if base is not None:
                 base._par_values = sc.mergedicts(base._par_values, pars)
-            ss.solvers.set_par_values(self)
+            try:
+                ss.solvers.set_par_values(self)
+            except Exception: # E.g. a name that is not a parameter: the sim keeps the values it had, so it can still be restarted
+                self._par_values = kept[0]
+                if base is not None:
+                    base._par_values = kept[1]
+                raise
             varies = lambda raw: isinstance(raw, ss.internals.parameters.TimeValue) or (isinstance(raw, ss.by) and raw.varies)
             for mod in self.declared: # The kernels' program knows which values vary in time from when it was built
                 built = getattr(mod.engine, 'time_pars', None)
@@ -1508,6 +1532,8 @@ class Sim(ss.internals.modules.Base):
         self.t.ti = 0
         ss.solvers.hold_flows(self, restore=True) # The results the run writes to
         ss.results.unfold_deliveries(self)
+        for _,_,res in self.results.walk(): # New arrays for the run to write to, so results read from the last run (sim.results.sir.I.values) keep their values
+            res.values = res.values.copy()
         for mod in self.declared:
             mod.t.ti = 0
             mod.finalized = False
@@ -1533,9 +1559,9 @@ class Sim(ss.internals.modules.Base):
         return compiled and not self._structural(pars)
 
     def _structural(self, pars):
-        """ Whether these values (a dict by name) need the sim built again, whatever it is: a distribution the compartments were not laid out for, any value in place of one they were, or a sim parameter (e.g. n_agents) """
+        """ Whether these values (a dict by name) need the sim built again, whatever it is: a distribution the compartments were not laid out for, any value in place of one they were, a sim parameter (e.g. n_agents), or one read only when the sim is built (see ss.solvers.build.adopt_built_pars()) """
         dists = {name for mod in self.declared for key,p in mod.graph.pars.items() if isinstance(p.raw, ss.Dist) for name in [key, f'{mod.name}.{key}']} if pars else {}
-        return any(isinstance(val, ss.Dist) or key in dists or key in self.pars.bounded() for key,val in pars.items())
+        return any(isinstance(val, ss.Dist) or key in dists or key in self.pars.bounded() or key in getattr(self, 'built_pars', {}) for key,val in pars.items())
 
     def finalize(self):
         """ Compute final results """
@@ -1554,9 +1580,10 @@ class Sim(ss.internals.modules.Base):
 
     def drop_unused_flows(self):
         """ Remove the sim's flows of people (`birth`, `death`, `emigration`) that nothing in it can make: a sim with no deaths at all has no `death` result, while one with `ss.death(rate=0)` has one of zeros (see `ss.solvers.people_flows()`) """
-        used = ss.solvers.people_flows(self) | getattr(self.people, '_flows', set())
-        for key in ['birth', 'death', 'emigration']:
-            if key in self.results and key not in used:
+        present = [key for key in ['birth', 'death', 'emigration'] if key in self.results] # None, once a rerun has dropped them
+        used = ss.solvers.people_flows(self) | getattr(self.people, '_flows', set()) if present else set()
+        for key in present:
+            if key not in used:
                 self.results.pop(key)
         return
 
@@ -1745,7 +1772,7 @@ class Sim(ss.internals.modules.Base):
         if noise == 'poisson':
             noise = ss.poisson()
         elif not (noise is None or isinstance(noise, ss.Dist)):
-            errormsg = f'noise={noise!r} is not a kind of noise; the choices are "poisson", a likelihood such as ss.nbinom(n=10), and None'
+            errormsg = f'noise={noise!r} is not a kind of noise; the choices are "poisson", a likelihood such as ss.nbinom(n=10), and None (for other noise, give None and add your own to the values, e.g. data["cases"] = np.random.default_rng(1).gamma(10, data["cases"]/10))'
             raise ValueError(errormsg)
         rng = np.random.default_rng(sc.ifelse(rand_seed, self.pars.rand_seed))
         columns = {}

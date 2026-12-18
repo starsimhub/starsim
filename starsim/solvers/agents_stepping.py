@@ -39,6 +39,8 @@ class Stepping:
         missed = {name:self.schedule(self.graph.states[name], members[name]) if self.unscheduled is None or name in self.unscheduled else None for name in members if name in self.listed} # Who has a draw of the competing rates to catch up on, by state: see schedule()
         self.unscheduled = set() if self.live is not None else None
         births = self.birth_amounts(dt) # From the people at the start of the step, before anyone leaves (or dies)
+        if self.tf_dists:
+            self.step_transfers(dt, timed_only=True) # A time that is up moves people before the step's exits are drawn, as a dwell time that is up does, so they face the exits at their new level
         for name in self.listed: # In order, since each state's moves are made as it is taken
             if name in quick:
                 self.leave(self.graph.states[name])
@@ -523,18 +525,24 @@ class Stepping:
             self.mod[f'ti_move_{name}'][uids] = ti + self.whole_steps(uids, dur, dt) # As for a dwell time
         return
 
-    def step_transfers(self, dt):
-        """ Movement between the levels of a stratification: the agent's property changes, and their disease state does not """
+    def step_transfers(self, dt, timed_only=False):
+        """
+        Movement between the levels of a stratification: the agent's property changes, and their disease state does not; with `timed_only`,
+        at the start of the step, only those whose drawn time is up (see `step_state()`), and the rest after the step's exits
+        """
         sim = self.sim
         mod = self.mod
         self.new_round()
         for name,tf in self.graph.transfers.items():
             if tf.states and not any(self.graph.states[state].people for state in tf.states): # Of counts only: see step_counts()
                 continue
+            timed = name in self.tf_dists
+            if timed_only and not timed:
+                continue
             strat, uids, level = self.transfer_uids(name, tf)
             arr = sim.people[strat.attr]
-            self.events[name] = ss.uids() # The people who moved this step, as an event (e.g. a delivery triggered by a symptom kept as a stratification)
-            timed = name in self.tf_dists
+            before = self.events.get(name) if timed and not timed_only and getattr(self, '_tf_ti', None) == self.ti else None # Those moved at the start of the step
+            self.events[name] = ss.uids() if before is None else before # The people who moved this step, as an event (e.g. a delivery triggered by a symptom kept as a stratification)
             if timed: # A time drawn for each person, as for a dwell time
                 due = mod[f'ti_move_{name}']
                 held = np.zeros(len(due.raw), dtype=bool)
@@ -548,9 +556,9 @@ class Stepping:
                     hazard = (self.eval_for(tf.rate, uids) if tf.rate is not None else 1/self.eval_for(tf.dur, uids))*self.mult('transition', tf.name, uids)
                     now = self.draw(f'transfer_{name}', uids) < -np.expm1(-np.maximum(hazard, 0)*dt)
                 moving = uids[now]
-                self.events[name] = moving
+                self.events[name] = moving if before is None else ss.uids(np.concatenate([before, moving]))
                 self.flowcounts[name] += self.n_of(moving)
-                self.flow_groups[name] = np.bincount(self.groups(moving), weights=self.weights(moving), minlength=sim.groups.n_groups)
+                self.flow_groups[name] = np.bincount(self.groups(moving), weights=self.weights(moving), minlength=sim.groups.n_groups) + (self.flow_groups[name] if before is not None and name in self.flow_groups else 0)
                 if tf.increment is not None:
                     arr[moving] = strat.add(arr[moving], tf.increment)
                 elif tf.p is None:
@@ -567,6 +575,9 @@ class Stepping:
                         new = strat.shifted(tf.increment)[level[now]]
                         self.new_round() # They can have been drawn for already in this one
                         self.schedule_transfer(name, moving[strat.shifted(tf.increment)[new] != new], dt, self.ti)
+        if timed_only:
+            self._tf_ti = self.ti
+            return
         rates = sim.contact_rates.migration
         if rates is not None and mod is sim.declared[0]: # People relocating between places; they are the same people for every module, so it is done once
             uids = sim.people.auids
@@ -674,6 +685,11 @@ class Stepping:
         """ The end of the step's contact-mediated part: derived attributes and results, and the movement register's events at the step's end (the counts are taken at the next `record_states()`) """
         mod = self.mod
         self.write_derived(self.sim.people.auids)
+        for kind in ['rel_trans', 'rel_sus']: # A modifier held after an event (who=sir.infection, until=...) learns who had it now, while the step's infections are its events; they are read only before, while transmitting
+            mods = self.sim.modifiers.get((mod.name, kind, None)) or []
+            if any(getattr(m, 'holding', False) for m in mods): # Products' effects are not held
+                with self.evaluating(for_uids=False):
+                    ss.connectors.combine(mods, 1.0, self) # Not the cached value (see mult_raw()), which was worked out before
         self.cache.clear() # Who is in each state has changed (including by the same-step cascade), so values read after the step (e.g. dis.current_value('rel_sus')) are worked out again
         if self.sim.contact_rates.register is not None and mod is self.sim.declared[-1]: # The events dated at the end of the step, after every module's transmissions; the people are the same for every module, so it is done once
             self.step_register(mod.ti + 1)
@@ -877,4 +893,6 @@ class Stepping:
     def susceptibility(self, tr, src):
         """ The effective susceptibility of each agent (by UID) to a transmission from a state: `rel_sus` for those in the state, with the state's own, the modifiers on it and on the transmission, and the multipliers by level of the stratifications """
         out = times(self.current_value('rel_sus', self.mod[src.name].raw, src.rel_sus), self.mult_raw('transition', tr.name))
+        if self.after_of(tr): # Nobody is infected before their minimum stay in the state (min_stay=)
+            out = out*self.stayed(tr, src, slice(None))
         return out if self.adjust[tr.name] is None else out*self.adjust[tr.name][self.sim.groups.group_raw()]

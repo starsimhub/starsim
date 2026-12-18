@@ -519,6 +519,8 @@ class Event(ss.products.EventSource, Intervention):
             src, dst = move.source or [], move.dest or []
             if len(dst) != 1 or not src or not all(isinstance(st, ss.State) for st in src + dst) or move.rate is not None or move.dur is not None or move.p is not None:
                 errormsg = f'"{called}" moves the people it reaches from one state (or several) to another, e.g. ss.Event(S >> V); not {move!r}'
+                if not src and dst: # Adding people (from ss.unborn or ss.outside)
+                    errormsg += '; to add people, give the disease an inflow, e.g. cohort=ss.unborn >> S @ ss.perday(1)*ss.timeseries({ss.days(9): 0, ss.days(10): 100, ss.days(11): 0}) for 100 on day 10'
                 raise ValueError(errormsg)
             self.move_states = ([st.name for st in src], dst[0].name)
             self.move_module = getattr(dst[0], 'module', None)
@@ -535,7 +537,7 @@ class Event(ss.products.EventSource, Intervention):
             raise TypeError(errormsg)
         if at_age is not None: # As people reach the age: routine delivery to those that age or older, leaving out those already past it at the start (see _skip_past())
             if rounds or every is not None or trigger is not None or or_when is not None:
-                errormsg = 'who=ss.at_age() reaches people as they reach the age, so it cannot have a when= other than ss.schedule(start=..., stop=...)'
+                errormsg = 'who=ss.at_age() reaches people as they reach the age, so its when= can only be ss.schedule(start=..., stop=...); for rounds, give who= an age band, e.g. who=(ss.person.age >= 1) & (ss.person.age < 3) with when=ss.schedule(every=ss.years(2))'
                 raise ValueError(errormsg)
             self._who_given = None if eligible is None else ss.internals.conditions.as_cond(eligible) # Checked for a compartmental form apart from the age: see _age_reason()
             reached = ss.internals.conditions.Cond('people', 'age') >= (ss.years(at_age).value if isinstance(at_age, ss.TimePar) else at_age)
@@ -627,10 +629,11 @@ class Event(ss.products.EventSource, Intervention):
 
     @property
     def _remembers(self):
-        """ Whether the model has to record who has been offered the product; not if everyone eligible receives something they then hold for good, nor for a rate among those eligible """
-        full = self.coverage is None and self.capacity is None and self._when_date is None
+        """ Whether the model has to record who has been offered the product; not if everyone eligible receives something they then hold for good, or is moved out of eligibility, nor for a rate among those eligible """
+        full = self.coverage is None and self._when_date is None # A capacity does not need the record: those it leaves out are not marked as offered (see `_serve()`), so they are offered it again at the next step
         lost = self._holds and self.product.waning is not None # Once lost (or for waning by a function, at once), they would be eligible again, and given it again at the next step
-        return self._routine and self.rate is None and (self._at_age is not None or not ((self._holds or self.move) and full and not lost))
+        moves = self.move or self.move_states is not None # A move between states (e.g. ss.Event(S >> I)) or to another level
+        return self._routine and self.rate is None and (self._at_age is not None or not ((self._holds or moves) and full and not lost))
 
     @property
     def _age_years(self):
@@ -789,7 +792,8 @@ class Event(ss.products.EventSource, Intervention):
             raise ValueError(errormsg)
         if self._routine and (sc.isnumber(cap) or (isinstance(cap, ss.internals.parameters.timeseries) and all(sc.isnumber(v) for v in cap.values))): # A count per round or per step is clear; for routine delivery, which has neither, a number needs a unit of time
             key = self._keys['capacity']
-            errormsg = f'The {key}= of "{self.name}" is a bare number, but with no when= it happens routinely, with no rounds for it to be a number per round: give it as a rate, e.g. {key}=ss.perday({cap if sc.isnumber(cap) else "..."}) or ss.peryear(...), or give a when='
+            why = f'its when= ({self.when!r}) has no rounds, so' if self.when is not None else 'with no when='
+            errormsg = f'The {key}= of "{self.name}" is a bare number, but {why} it happens routinely, with no rounds for it to be a number per round: give it as a rate, e.g. {key}=ss.perday({cap if sc.isnumber(cap) else "..."}) or ss.peryear(...)'
             raise ValueError(errormsg)
         to_ti = ss.connectors.to_ti
         npts = sim.t.npts
@@ -851,7 +855,9 @@ class Event(ss.products.EventSource, Intervention):
         for time in self._rounds:
             try:
                 ti = to_ti(sim, time, name=f'a round of "{self.name}"', after=True)
-            except ValueError as e: # Before the start
+            except ValueError as e:
+                if 'is outside the sim' not in str(e): # Not before the start (after the end is allowed), e.g. a date that cannot be read
+                    raise
                 raise ValueError(f'{e} For a round before the start, start the sim before it, or leave it out and give the disease starting values for those it protected, with init= (e.g. init=dict(R=0.6))') from None
             (tis if ti < npts else after).append(ti)
         if after: # A round after the end is not run
@@ -1751,7 +1757,7 @@ class Delivery(Event):
         reached = self._uids(chosen)
         if product.take is not None: # All or nothing: a fraction of those reached are protected, and the rest are not (they have still received it)
             chosen = chosen.copy()
-            chosen[reached[self.rng_eff.rvs(reached) >= product.take]] = False
+            chosen[reached[self.rng_eff.rvs(reached) >= product.p_take]] = False
         if product.holds:
             product.ti_delivered[self._uids(chosen)] = self.sim.ti
             chosen = self._hold(chosen)
@@ -1913,7 +1919,7 @@ class Delivery(Event):
         except ss.CapabilityError:
             if selector.abm or strict or ss.options.approximations == 'error': # The error says why
                 raise
-            ss.note(f'priority ignored: the priority of "{self.name}" ({pr}) is per agent, so it chooses pro rata', sim=self.sim, approx=True)
+            ss.note(f'priority ignored: the priority of "{self.name}" ({pr}) is per agent, so it chooses pro rata; for a priority by group, stratify the sim by it, e.g. stratify=dict(age=[0, 15, 65])', sim=self.sim, approx=True)
             return None
         return np.broadcast_to(np.asarray(key, dtype=float), selector.shape)
 

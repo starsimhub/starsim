@@ -352,7 +352,7 @@ def model_dict(model, run=None):
         size = model.N_nodes
         dynamic = False
     elif not any(getattr(model, f'{kind}_rate_functions', None) for kind in ['birth', 'linear', 'quadratic']):
-        errormsg = f'{type(model).__name__} has no reaction processes to read; models set by their ODEs or matrices are not translated'
+        errormsg = f'{type(model).__name__} has no reaction processes to read; models set by their ODEs or matrices are not translated; write it by hand (see "starsim ai show convert-model")'
         raise TypeError(errormsg)
     elif hasattr(model, 'parameter_values'):
         events, values = symbolic_events(model, comps)

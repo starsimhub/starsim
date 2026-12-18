@@ -147,6 +147,17 @@ def test_between():
     assert np.isclose(res.concurrency[-24:].mean(), 0.1, rtol=0.15), res.concurrency[-24:].mean()
 
 
+def test_contacts_by_group():
+    sc.heading('A modifier of a mixing pool\'s contacts by group (ss.by) runs as compartments, as the same modifier with who= does')
+    out = []
+    for kwargs in [dict(multiply=ss.by(age=[0.3, 1, 1])), dict(multiply=0.3, who=ss.person.age < 20)]:
+        S, I, R = ss.states('S I R')
+        d = ss.Disease(infection=S >> I @ ss.perday(0.3)*I, recovery=I >> R @ ss.perday(0.1), init=dict(I=0.01), name='sir').stratify(age=[0, 20, 60])
+        mix = ss.contacts(matrix=np.ones((3, 3))/3, ages=[0, 20, 60])
+        out.append(ss.Sim(d, networks=mix, connectors=ss.modify(mix, **kwargs), solver='ode', unit='day', stop=60, total_pop=1000, verbose=0).run().results.sir.R[-1])
+    assert np.isclose(*out)
+
+
 if __name__ == '__main__':
     T = sc.timer()
     for name, test in list(globals().items()):

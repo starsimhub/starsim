@@ -139,7 +139,8 @@ def remembered(selector, cond):
             last = mod[f'ti_{name}'].raw
             count = ~np.isnan(last)
         else:
-            raise ss.CapabilityError(f'{cond} cannot be read: "{mod.name}" does not keep the {"number" if kind == "n_times" else "time"} of {event.args[1]} for each person')
+            fix = f'read an array it keeps for each person instead, e.g. who={mod.name}.parity >= 2' if isinstance(getattr(mod, 'parity', None), ss.Arr) else 'count the event yourself, in a state of a module of your own'
+            raise ss.CapabilityError(f'{cond} cannot be read: "{mod.name}" does not keep the {"number" if kind == "n_times" else "time"} of {event.args[1]} for each person; {fix}')
     else: # An event of a delivery or product
         owner = selector.module(ss.internals.conditions.modname(event.args[0]))
         outcome = event.args[1]
@@ -634,7 +635,7 @@ class CompartmentalDelivery(sc.prettyobj):
             return
         parts = [] # Those reached, as they now are, with the people in each state and group they are a fraction of
         if getattr(product, 'take', None) is not None: # All or nothing: a fraction of those reached are protected, and the rest are not (they have still received it)
-            chosen, unprotected = self.eng.split(chosen, [product.take, 1 - product.take])
+            chosen, unprotected = self.eng.split(chosen, [product.p_take, 1 - product.p_take])
             parts.append((unprotected, eng.state_counts()))
         if product.holds:
             chosen = self.hold(chosen) # Those chosen as they are now, holding it (to cure them too)
@@ -931,8 +932,8 @@ class CompartmentalDelivery(sc.prettyobj):
         ever = {sim.groups.dim_index(strat.name):1 for key in [(d.name, None)] + ([(d.product.name, None)] if d.product is not None else []) if (strat := memory_layout(sim, key)) is not None} # Whether it happened, if read (see remember_levels())
         to = eng.targets(changes | offered | ever)
         miss = eng.targets(offered | ever) # Received, but not protected by an all-or-nothing product
-        take = getattr(d.product, 'take', None)
-        take = np.full(eng.n_groups, 1.0 if take is None else take)
+        take = getattr(d.product, 'p_take', None)
+        take = (1.0 if take is None else take)*np.ones(eng.n_groups) # (A JAX value while the model is traced)
         if cure is not None: # Of those reached, those cured; the rest stay, having failed
             take = np.clip(np.broadcast_to(d._edge_prob(cure, eng), selector.shape)[selector.states.index(cure.srcs[0].name)], 0, 1)
         land = np.zeros((len(eng.comps), eng.n_groups))

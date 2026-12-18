@@ -325,7 +325,7 @@ class Flows(Demographics):
 
 def adds_agents(mod, sim):
     """ Why `ss.Births` and `ss.Deaths` (and their subclasses) need agents: they add and remove them, unless the class says it works on groups (`compartmental = True`); see `ss.Module.agent_reasons()` """
-    return [] if getattr(mod, 'compartmental', None) else [f'"{mod.name}" ({type(mod).__name__}) adds and removes agents; ss.birth() and ss.death() in the disease are its compartmental form']
+    return [] if getattr(mod, 'compartmental', None) else [f'"{mod.name}" ({type(mod).__name__}) adds and removes agents; as compartments, give the rates in the disease, e.g. ss.Disease(..., ss.death(rate=ss.peryear(1)*ss.by(age=[0.005, 0.001, 0.02]))) with sir.stratify(age=[0, 5, 60])']
 
 
 def crude_rate(mod, counts):

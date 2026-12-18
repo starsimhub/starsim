@@ -303,6 +303,27 @@ With β uncertain, the band holds both the chance in each run and the uncertaint
 - **Running in parallel from a script.** On Windows and macOS, put the code that runs the sims under `if __name__ == '__main__':` (see [Speed and scale](running_performance.qmd#from-a-notebook-to-a-script)); where processes can't be started, use `workers=1`.
 - **Reading a band as a confidence interval for a parameter.** The band over runs with fixed values is the spread due to chance alone; it says nothing about how well β is known unless the runs drew β too (`priors=True`).
 
+## Limits and your own code
+
+- **Every combination of several parameters** is a list of dicts, which `pars=` takes as it is:
+
+```{python}
+import itertools
+
+beta = ss.par(ss.perday(0.3))
+dur = ss.par(ss.days(10))
+S, I, R = ss.states('S I R')
+sir = ss.Disease(S >> I @ beta*I, I >> R @ dur, init_prev=0.01, name='sir')
+base = ss.Sim(sir, stop=ss.days(150), verbose=0)
+
+grid = [dict(beta=b, dur=d) for b, d in itertools.product([0.2, 0.3], [5, 10])] # Every combination, rather than value by value
+msim = ss.parallel(base, pars=grid)
+msim.runs[['beta', 'dur']].assign(infected=msim.results.sir.R[:, -1].round())
+```
+
+- **A summary that isn't built in** is NumPy on `msim.results` (each result with a row for each run, in the order of `msim.runs`), or a loop over `msim.sims`.
+- **A scenario that changes anything else** (a population, a module of your own) is a sim made by a function, as in [Larger projects](running_sim.qmd#larger-projects-make_sim), given to `ss.parallel()` in a dict by label.
+
 ## Further reading
 
 - [Covasim: Running scenarios](https://docs.covasim.org/tutorials/tut_running.html): multisims, scenarios, and uncertainty in Starsim's predecessor

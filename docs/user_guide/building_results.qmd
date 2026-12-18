@@ -278,6 +278,15 @@ with ss.style():
 
 `msim.to_df(quantiles=[0.025, 0.5, 0.975])` gives the quantiles of every result across runs, in long form, for pandas, seaborn, or any library that works with tables. Besides results over time, Starsim draws maps, diagrams, people and contacts, distributions, fits, and timings; the [appendix](#appendix-every-plotting-function) lists every plotting function.
 
+## Limits and your own code
+
+Starsim keeps a result for each state, transition, outcome, and declared expression, by every group the model is stratified by. For anything else:
+
+- **A quantity about individuals** (the age at infection, the time to diagnosis): an [analyzer](interventions_analyzers.qmd) with results of its own, with `columns=` for several values at each time point, as [above](#results-with-several-columns).
+- **Results by a group the model isn't stratified by**: as agents, stratify the sim by a property people already have (`ss.Sim(..., stratify=dict(age=[0, 15, 65]))`), which changes nothing in the run; or group the table of `sim.people.to_df()` with pandas after the run.
+- **A combination of a delivery's dimension with others**: `ss.Sim(cross_deliveries=True)`.
+- **Any other summary or figure**: `sim.to_df()` and `msim.to_df(quantiles=...)` give tables for pandas, and a result is an array with its time points, for Matplotlib (with `ss.style()` for Starsim's look).
+
 ## Pitfalls and further reading
 
 - **The flow at a time point is the step that starts there.** The weekly total dated 3 March is the week from 3 March. Data dated by the end of each period ("week ending") needs its dates moved back by one period to be compared.

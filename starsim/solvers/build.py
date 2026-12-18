@@ -164,10 +164,10 @@ def set_par_values(sim):
         for p in mod.graph.pars.values():
             if p.module is None or not any(p.module is m for m in sim.declared):
                 p.module = mod
-    coded = [mod for key in ss.internals.modules.module_types() + ['custom'] for mod in sim.pars[key].values() if isinstance(mod, ss.Module) and getattr(mod, 'graph', None) is None] # Written as code
+    coded = coded_modules(sim)
     collect_attr_pars(coded)
-    for key,val in values_by_name(sim, coded).items():
-        mods, name = par_owners(sim, coded, key)
+    owned = [(val, *par_owners(sim, coded, key)) for key,val in values_by_name(sim, coded).items() if key not in getattr(sim, 'built_pars', {})] # Every name found before any is set, so a name that is not a parameter changes nothing
+    for val,mods,name in owned:
         if len(mods) > 1: # One ss.par shared by several modules written as code (e.g. a beta for every genotype): set in each
             for mod in mods:
                 mod.pars.update({name:val})
@@ -250,6 +250,22 @@ def collect_attr_pars(coded):
     return
 
 
+def coded_modules(sim):
+    """ The modules of the sim written as code, whose parameters can also be set by name """
+    mods = [m for m in sim.modules if not isinstance(m, ss.Product)] if sim.initialized else [m for key in ss.internals.modules.module_types() + ['custom'] for m in sim.pars[key].values()] # Once built, sim.pars has their parameters instead
+    return [mod for mod in mods if isinstance(mod, ss.Module) and getattr(mod, 'graph', None) is None]
+
+
+def check_par_names(sim, pars):
+    """ Raise if a value given by name (to `sim.restart()`) is for no parameter of the sim, before anything is set, so the sim keeps the values it had """
+    coded = coded_modules(sim)
+    collect_attr_pars(coded) # E.g. the parameters of a function given as a module
+    for key in [key for key in pars if key not in getattr(sim, 'built_pars', {})]: # Those set when the sim is built (see adopt_built_pars()) build it again
+        key = ss.utils.own_name(list(sim.declared) + coded, key).partition('[')[0]
+        par_owners(sim, coded, key)
+    return
+
+
 def values_by_name(sim, coded):
     """ The values given by name, by the name of each parameter, with those given for one level at a time ('beta[a]') joined into one value by level """
     values = {}
@@ -302,6 +318,10 @@ def unknown_par(sim, coded, key, mods):
         listed += (f' A recovery rate gamma is given as its duration, 1/gamma, e.g. {durs[0].rpartition(".")[2] if durs else "dur_I"}=ss.days(1/gamma).' if key == 'gamma' else
                    f' R0 is not a parameter: it follows from the model (sim.diseases[0].R0()); set the rate of transmission, beta, for the R0 wanted.')
     what = 'is no sim parameter or module parameter' if not mods else 'is a parameter of more than one module'
+    if not mods and isinstance((sim._par_values or {}).get(key), ss.internals.transitions.outcome): # An outcome given to the sim, e.g. ss.Sim(..., ili=ss.outcome(...))
+        names = [mod.name for mod in sim.declared][:2]
+        listed = (f'"{key}" is an outcome, which belongs to one disease; ' + (f'for one across diseases, add their results after the run, e.g. 0.3*({" + ".join(f"sim.results.{n}.infection" for n in names)})' if len(names) > 1 else
+                  f'give it there, ss.Disease(..., ss.outcome(..., name="{key}"))'))
     return sc.KeyNotFoundError(f'"{key}" (given by keyword, or in pars=) {what}. {listed}')
 
 
@@ -311,9 +331,19 @@ def by_levels(sim, key, given, whole=None):
     mods = [mod for mod in sim.declared if name in mod.graph.pars and modname in ['', mod.name]]
     raw = whole if whole is not None else (mods[0].pars.get(name) if mods else None)
     raw = raw.raw if isinstance(raw, ss.par) else raw # E.g. given as pars=dict(beta=ss.par(ss.by(patch=[...]), bounds=...))
-    if not isinstance(raw, ss.by) or raw.dim is None:
-        raise sc.KeyNotFoundError(f'pars= has values for levels of "{key}" ({sc.strjoin(given.keys())}), which is not a parameter with a value for each level of one stratification, e.g. ss.par(ss.by(patch=[0.2, 0.3]))')
+    if not isinstance(raw, ss.by) or (raw.dim is None and raw.array is None and raw.table is None):
+        raise sc.KeyNotFoundError(f'pars= has values for levels of "{key}" ({sc.strjoin(given.keys())}), which is not a parameter with a value for each level of one stratification, e.g. ss.par(ss.by(patch=[0.2, 0.3])), or for each combination of several, e.g. ss.par(ss.by(np.full((2, 2), 0.3), dims=["age", "risk"]))')
     strats = [strat for mod in sim.declared for strat in mod.graph.strats] + list(sim.groups.sim_strats)
+    if not sim.groups.sim_strats and sim.pars.stratify: # The sim's own, before the groups are made from them (see ss.internals.dimensions.Groups.collect_strats())
+        strats += ss.internals.dimensions.parse_stratify(ss.diseases.check_stratify(sim.pars.stratify, 'ss.Sim'), graphs=[mod.graph for mod in sim.declared], sim=True)[0]
+    if raw.dim is None: # A value for each combination of levels, as a fit labels them, e.g. 'beta[0-14,lo]'
+        labels = ss.fitting.vector_labels(sim, raw, key, strats=strats)
+        out = raw
+        for label,val in given.items():
+            if label not in labels:
+                raise sc.KeyNotFoundError(f'pars= has a value for "{key}[{label}]", which is no combination of its levels; they are {sc.strjoin(labels)}')
+            out = ss.fitting.with_level(raw, labels.index(label), val, prev=out)
+        return out
     strat = next((strat for strat in strats if strat.name == raw.dim), None)
     labels = [str(label) for label in strat.labels] if strat is not None else [str(i) for i in range(len(raw.values))]
     vals = list(sc.tolist(raw.values))
@@ -344,6 +374,17 @@ def check_par_values(sim):
     return
 
 
+def start_year(sim):
+    """ The year the sim starts, for a population of a place given no year: None if the sim has no dates (or a start before 1800, read as a number of steps or units) """
+    start = sim.pars.start
+    if start is None or (sc.isnumber(start) and start < 1800):
+        return None
+    try:
+        return ss.date(start).year
+    except Exception:
+        return None
+
+
 def init_named_people(sim):
     """
     A named population (`ss.population('Kenya')`): looked up for the year the sim starts, at the sim's number of agents, and the population size taken from it
@@ -352,7 +393,7 @@ def init_named_people(sim):
     (but not their number, since the contacts are only how people mix).
     """
     pars = sim.pars
-    named = getattr(pars.people, 'named', None)
+    named = getattr(pars.people, 'metadata', None)
     sim.given_pyramid = None # People given to a compartmental solver: the ages their age groups are split by
     sim.pop_from = None # Where the population size came from, if it was not given: the people given, named people, or the populations of places
     if isinstance(pars.people, ss.People) and named is None and sim.declared and (pars.solver != 'auto' and not isinstance(pars.solver, ss.solvers.abm)): # Their ages and number, not their agents
@@ -360,32 +401,29 @@ def init_named_people(sim):
         if 'total_pop' not in sim.given:
             pars.total_pop = len(pars.people)
             sim.pop_from = 'people'
-    sim.named_people = None
     sim.named_unsized = False # A named population with no number of agents of its own does not make the model agent-based
     sim.people_from = None # For people that come with a contact matrix, the matrix
     if named is None and pars.people is None and sim.declared:
         places = {net.ref['place']:name for name,net in pars.networks.items() if (getattr(net, 'ref', None) or {}).get('place')} # Each country's contact matrices (not those from a file, e.g. socialmixr's)
         if len(places) == 1:
             place, net = list(places.items())[0]
-            named = sc.obj(place=place, year=None, n_agents=None, revision=None)
+            named = sc.obj(place=place, revision=None, single_years=True, given=sc.obj(year=None, n_agents=None))
             sim.people_from = net
             ss.note(f'the ages of the people are those of {place}, since the contacts "{net}" are; give people= for others', sim=sim)
     if named is None:
         return
-    year = named.year
-    if year is None and pars.start is not None and not (sc.isnumber(pars.start) and pars.start < 1800): # The year the sim starts, if it has dates
-        try:
-            year = ss.date(pars.start).year
-        except Exception:
-            year = None
-    n_agents = sc.ifelse(named.n_agents, int(pars.n_agents))
-    ppl = ss.population(named.place, year=year, n_agents=n_agents, revision=named.revision)
-    ppl.named.update(year=named.year, n_agents=named.n_agents) # As given, so the sim can be rebuilt
+    year = sc.ifelse(named.given.year, start_year(sim))
+    n_agents = sc.ifelse(named.given.n_agents, int(pars.n_agents))
+    ppl = ss.population(named.place, year=year, n_agents=n_agents, revision=named.revision, single_years=named.single_years)
+    if isinstance(pars.people, ss.People): # The properties given to them or added to them (e.g. extra_states=, or people.add_state()), kept
+        for name, state in pars.people.states.items():
+            if name not in ppl.states:
+                ppl.add_state(state)
+    ppl.metadata.given = named.given # As given, so the sim can be rebuilt
     pars.people = ppl
-    sim.named_people = ppl.named
-    sim.named_unsized = named.n_agents is None
+    sim.named_unsized = named.given.n_agents is None
     if 'total_pop' not in sim.given and sim.people_from is None:
-        pars.total_pop = ppl.named.total
+        pars.total_pop = ppl.metadata.total
         sim.pop_from = 'people'
     return
 
@@ -506,7 +544,7 @@ def init_lifetables(sim):
             if age is None:
                 raise ss.CapabilityError(f'"{name}" of "{mod.name}" is a death rate by age, from a life table, which needs each person\'s age; it cannot run with solver="{sim.solver}" unless the model is stratified by age.\n'
                                          f'     Stratify by age (e.g. sir.stratify(age=[0, 5, 15, 50, 65])), or run with solver="abm".')
-            named = getattr(sim, 'named_people', None) # The people's ages, if known, weight each group's rate (see ss.lifetable.hazards())
+            named = ss.internals.data.metadata_of(sim) # The people's ages, if known, weight each group's rate (see ss.lifetable.hazards())
             ages, counts = (named.ages, named.counts) if named is not None else sim.given_pyramid if sim.given_pyramid is not None else (None, None)
             p.value = ss.by(**{age.name:[ss.peryear(h) for h in table.hazards(age.edges, ages, counts)]})
     return
@@ -561,6 +599,7 @@ def init_where(sim):
     add_who_modifiers(sim)
     adopt_modifier_pars(sim)
     add_inflow_pars(sim)
+    adopt_built_pars(sim)
     return
 
 
@@ -606,22 +645,101 @@ def add_who_modifiers(sim):
 def adopt_modifier_pars(sim):
     """
     A parameter used only by a modifier (its amount, e.g. ss.par(0.6, bounds=[0.1, 1])) belongs to the module it modifies, and one used only by a
-    delivery (its coverage, or a parameter in an expression for it) to the disease it names (or the first), so it can be set by name and fitted
+    delivery (its coverage, or a parameter in an expression for it) or by the product it delivers (its efficacy) to the disease it names (or the
+    first), so it can be set by name and fitted. One without a name is named after its keyword (`multiply`, `coverage`, `efficacy`), or after
+    its keyword and its module where that is taken (`coverage_campaign`)
     """
+    found = [] # (parameter, its keyword, the name of its module, the disease it belongs to)
+    declared = {mod.name:mod for mod in sim.declared}
     for m in list(sim.pars.interventions.values()) + list(sim.pars.connectors.values()):
         if isinstance(m, ss.modify) and isinstance(m.amount, ss.par):
-            pars, name = [m.amount], ss.internals.conditions.modname(m.target_module)
-        elif isinstance(m, ss.Event) and isinstance(cov := getattr(m, 'coverage', None), ss.internals.expressions.Expr) and sim.declared:
-            pars = [cov] if isinstance(cov, ss.par) else [leaf for leaf in cov.leaves if isinstance(leaf, ss.par) and leaf.name]
+            found.append((m.amount, m.op, m.name, ss.internals.conditions.modname(m.target_module)))
+        elif isinstance(m, ss.Event) and sim.declared:
             name = m._disease if isinstance(m._disease, str) else getattr(m._disease, 'name', None) or sim.declared[0].name
+            cov = getattr(m, 'coverage', None)
+            if isinstance(cov, ss.internals.expressions.Expr):
+                pars = [cov] if isinstance(cov, ss.par) else [leaf for leaf in cov.leaves if isinstance(leaf, ss.par) and leaf.name]
+                found += [(p, 'coverage', m.name, name) for p in pars]
+            product = getattr(m, 'product', None)
+            if isinstance(product, ss.products.Held):
+                if isinstance(product.take, ss.par): # All or nothing: the fraction fully protected
+                    found.append((product.take, 'efficacy', product.name, name))
+                eff = product.efficacy
+                effs = {(k.name if isinstance(k, ss.Module) else k):v for k,v in eff.items()} if isinstance(eff, dict) else {name:eff}
+                for key,val in effs.items(): # By disease (each a value or a dict by effect), or by effect for the delivery's disease
+                    dis, val = (key, val) if key in declared else (name, {key:val})
+                    for k,p in (val.items() if isinstance(val, dict) else [(product.default_key, val)]):
+                        if isinstance(p, ss.par):
+                            found.append((p, 'efficacy' if k == product.default_key else f'efficacy_{k}', product.name, dis))
+    found = [f for i,f in enumerate(found) if not any(g[0] is f[0] for g in found[:i])] # A product given by several deliveries is found once
+    anon = [(slot,name) for p,slot,_,name in found if p.name is None]
+    for p,slot,owner,name in found:
+        target = declared.get(name)
+        if p.name is None:
+            graph = target.graph if target is not None else None
+            clash = anon.count((slot,name)) > 1
+            taken = graph is not None and (slot in graph.pars or slot in graph.states or slot in graph.transitions)
+            p.name = f'{slot}_{owner}' if clash or taken else slot
+        if target is not None and p.name not in target.graph.pars:
+            target.graph.pars[p.name] = p
+            target.define_pars(**{p.name:p})
+    return
+
+
+def adopt_built_pars(sim):
+    """
+    A parameter (`ss.par`) in a place that is read only when the sim is built, such as a screen's sensitivity or a vaccine's waning: one in a declared
+    module, or in one of Starsim's deliveries, products, or modifiers, that is not a parameter of a module. It is named by its place (`sensitivity`,
+    or `sensitivity_screen` if that is taken), takes the value given by name if there is one, and is kept in `sim.built_pars`. So it can be set by
+    name and fitted, as a sim parameter (e.g. `n_agents`) can: each new value builds the sim again, which is slower than a restart
+    """
+    mods = [m for key in ss.internals.modules.module_types() for m in sim.pars[key].values() if isinstance(m, ss.Module)]
+    pars = [m.pars for m in mods + [getattr(m, 'product', None) for m in mods] if isinstance(getattr(m, 'pars', None), ss.Pars)]
+    known = {id(v) for p in pars for v in [*p.values(), *p.bounded().values()] if isinstance(v, ss.par)} # A module written as code keeps those given as ss.par in bounded()
+    known |= {id(q) for mod in sim.declared for p in mod.graph.pars.values() for q in [p, *ss.internals.graph.inner_pars(p.value)]}
+    own = {id(tr) for mod in sim.declared for tr in mod.graph.transitions.values()} # A transition elsewhere, e.g. read by a trigger, is found with its own module
+    found, seen = {}, set()
+    def walk(obj, owner, slot, holder, key, depth):
+        if depth > 8 or id(obj) in seen or obj is None or isinstance(obj, (str, bytes, int, float, np.ndarray, np.generic, type)):
+            return
+        seen.add(id(obj))
+        if isinstance(obj, ss.par):
+            if id(obj) not in known and not obj.literal:
+                found.setdefault(id(obj), (obj, owner, slot, holder, key))
+            return walk(obj.value, owner, slot, None, None, depth + 1)
+        if depth and (isinstance(obj, ss.Module) and not isinstance(obj, ss.Product) or isinstance(obj, ss.Transition) and id(obj) not in own):
+            return
+        if isinstance(obj, (ss.internals.expressions.Expr, ss.by)): # Read in place, so not replaced by its value
+            items, holder = enumerate(obj.leaves if isinstance(obj, ss.internals.expressions.Expr) else obj.items), None
+        elif isinstance(obj, (dict, list)):
+            items, holder = list(obj.items() if isinstance(obj, dict) else enumerate(obj)), obj
+        elif isinstance(obj, (tuple, set)):
+            items, holder = enumerate(obj), None
+        elif hasattr(obj, '__dict__') and type(obj).__module__.startswith('starsim') and not callable(obj) or isinstance(obj, (ss.Module, ss.Dist)):
+            items, holder = [(k,v) for k,v in vars(obj).items() if k not in ['sim', 'people', 'module', 'results', 'dists', 'loop', 'groups', 'graph']], obj
         else:
-            continue
-        target = next((mod for mod in sim.declared if mod.name == name), None)
-        for p in pars:
-            p.name = p.name or m.name
-            if target is not None and p.name not in target.graph.pars:
-                target.graph.pars[p.name] = p
-                target.define_pars(**{p.name:p})
+            return
+        for k,v in list(items):
+            walk(v, owner, k if isinstance(k, str) else f'{slot}_{k}', holder, k, depth + 1)
+    for mod in sim.declared:
+        walk(mod.graph, mod.name, mod.name, None, None, 0)
+    for mod in mods:
+        if type(mod).__module__.startswith('starsim') and isinstance(mod, (ss.Event, ss.modify)):
+            walk(mod, mod.name, mod.name, None, None, 0)
+    sim.built_pars = sc.objdict()
+    taken = {k for mod in sim.declared for k in mod.pars} | set(sim.pars.keys())
+    slots = [p.name or slot for p,_,slot,_,_ in found.values()]
+    given = sim._par_values or {}
+    for p,owner,slot,holder,key in found.values():
+        name = p.name or (slot if slots.count(slot) == 1 and slot not in taken else f'{slot}_{owner}')
+        p.name = name
+        sim.built_pars[name] = p
+        if name in given:
+            p.value = p.in_own_unit(given[name])
+        if isinstance(holder, (dict, list)): # Its value, as the code that reads it expects
+            holder[key] = p.value
+        elif holder is not None:
+            object.__setattr__(holder, key, p.value)
     return
 
 

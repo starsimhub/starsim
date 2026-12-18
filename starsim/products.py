@@ -306,7 +306,7 @@ class Effect(sc.prettyobj):
     def constant(self):
         """ Whether the effect is the same at every step (so the tables need not be worked out step by step): a number for each group (also as a parameter, e.g. to fit or sweep) """
         eff = self.efficacy.raw if isinstance(self.efficacy, ss.par) else self.efficacy
-        return sc.isnumber(eff) or (isinstance(eff, ss.by) and not any(isinstance(v, ss.internals.parameters.TimeValue) for v in eff.items))
+        return sc.isnumber(eff) or ss.internals.gradients.is_jax(eff) or (isinstance(eff, ss.by) and not any(isinstance(v, ss.internals.parameters.TimeValue) for v in eff.items))
 
     def apply(self, value, engine):
         """ The quantity (e.g. `rel_sus`, per agent or per state and group) scaled by `1 - efficacy` for those who hold the product """
@@ -322,7 +322,7 @@ class Effect(sc.prettyobj):
         fn = product.waning_for(self.key)
         if fn is not None and selector.abm: # Scaled by how much protection is left, given the time since it was delivered (as agents; in a compartmental run, a boxcar is levels of holding it: see Held.boxcar_form)
             efficacy = efficacy*product.remaining(fn, np.asarray(holds, dtype=bool), engine)
-        return value*np.where(holds, 1 - efficacy, 1.0)
+        return value*getattr(engine, 'xp', np).where(holds, 1 - efficacy, 1.0) # (JAX's while the model is traced)
 
     def describe(self):
         mult = f'{1 - self.efficacy:.12g}' if sc.isnumber(self.efficacy) else self.efficacy # At the precision given: 0.1, not 0.09999999999999998
@@ -454,7 +454,7 @@ class Held(Product):
         self.waning = waning
         self.doses = None if doses is None else list(doses)
         if self.doses and waning is not None:
-            errormsg = 'A product given in doses (doses=) cannot wane yet'
+            errormsg = 'A product given in doses (doses=) cannot wane yet; give a vaccine for each dose instead, each with its own waning=, e.g. ss.vaccinate(dose2, who=dose1.held)'
             raise NotImplementedError(errormsg)
         self.during = None if during is None else ss.internals.conditions.as_cond(during)
         self.cost = cost
@@ -757,7 +757,8 @@ class Vaccine(Held):
             raise ValueError(errormsg)
         take = None # With leaky=False: the fraction of those who receive it who are protected, fully
         if not leaky:
-            if not (sc.isnumber(efficacy) and 0 <= efficacy <= 1):
+            val = efficacy.raw if isinstance(efficacy, ss.par) else efficacy # A parameter, e.g. to fit or sweep, checked at its value now
+            if not (sc.isnumber(val) and 0 <= val <= 1):
                 errormsg = f'With leaky=False, the efficacy= of ss.Vaccine() is the fraction of those who receive it who are fully protected, a number from 0 to 1, not {efficacy}'
                 raise ValueError(errormsg)
             if kwargs.get('doses'): # Each dose would need its own take among those the last left unprotected, which a level of holding it does not keep
@@ -769,9 +770,14 @@ class Vaccine(Held):
         self.take = take
         return
 
+    @property
+    def p_take(self):
+        """ With leaky=False, the fraction of those who receive it who are fully protected, at its value now (for a parameter, as set by a restart or a fit); None if leaky """
+        return self.take.raw if isinstance(self.take, ss.par) else self.take
+
     def describe(self):
         out = super().describe()
-        return out if self.take is None else f'{out}; all or nothing: {self.take:n} of those who receive it are fully protected'
+        return out if self.take is None else f'{out}; all or nothing: {self.p_take:n} of those who receive it are fully protected'
 
 
 def _reach(start, links, stop):

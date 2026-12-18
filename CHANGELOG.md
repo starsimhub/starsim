@@ -3,6 +3,29 @@
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
 
+## Version 4.0.4 (2026-12-18)
+- A routine delivery with a capacity, or an `ss.Event` that moves everyone eligible, is 30–50 times faster in a compartmental run (closes issue [1684](https://github.com/starsimhub/starsim/issues/1684)).
+- A disease's `init=` can be a function of the sim, keyed by states, or set after the disease is made (issue [1685](https://github.com/starsimhub/starsim/issues/1685)).
+- *Regression*: `ss.population()` splits the UN's 5-year age groups smoothly into single years (`single_years=False` keeps them), interpolates between decades along birth cohorts, takes `extra_states=`, and no longer drops states added to its people.
+- *Migration*: `ppl.named` and `sim.named_people` are now `ppl.metadata` and `sim.people.metadata`; the tables behind `ss.population()`, `ss.contacts()`, and `ss.geo.geography()` are `ss.internals.data.population_table()`, `contacts_table()`, and `geography_table()`.
+
+### Fitting
+- New checks of a fit: `fit.check_predictive()`, `fit.cross_validate()`, `fit.check_recovery()`, and `fit.refit(data)`.
+- SMC runs 4 chains by default (`chains=`), at no extra cost, and gives R-hat.
+- `sim.fit(priors=False)` fits without priors, `method='optuna'` takes `sampler=`, priors can be SciPy distributions, and values by two stratifications (`ss.by(dims=...)`) can be fitted.
+- `ss.parallel()` is faster for many runs.
+- Fixed: `ss.par` values in an `ss.by()` table, bounds given as a list, NUTS with a fitted `ss.seasonal()`, class parameters used as delays, and other fitting bugs.
+- *Migration*: a fit's `penalty=` gets each parameter whole (an `ss.by`), and `ss.fitting.nuts()` and `pmmh()` return an objdict, not a tuple.
+
+### Extending Starsim
+- Most errors that refuse something now say how to do it another way, and most user guide pages end with "Limits and your own code".
+- More works under every solver: a disease's own `transmit()` with strains, dwell times of different families by group (`ss.histogram.by_group()` is removed: use `ss.by()`), a changing `ss.geo.gravity()` shape, `min_stay=` on a transmission, and `ssl.mnch.fetal_infection` (closes issue [1429](https://github.com/starsimhub/starsim/issues/1429)).
+- *Regression*: as agents, a timed `ss.transfer()` no longer holds people a step too long, and `ss.modify()` with `who=` or `until=` is fixed under both kinds of solver.
+- Fixed: a rate that is a function of the sim works as agents with the Rust kernels.
+- *Migration*: a few settings that did nothing are now refused with a route (e.g. `stratify(transfers=...)`).
+- *GitHub info*: PR [1687](https://github.com/starsimhub/starsim/pull/1687)
+
+
 ## Version 4.0.3 (2026-12-15)
 - Compiled rates can use many more NumPy functions, including rounding, inverse trigonometric functions, `np.where()`, `np.interp()`, SciPy's `erf()`, and the operators `abs()`, `round()`, `%`, and `//`. (Non-compiled rates can be anything, as before.)
 - A function decorated with `@ss.jit` can be used in a rate, for an ODE run in JAX.

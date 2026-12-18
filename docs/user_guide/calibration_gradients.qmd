@@ -179,7 +179,7 @@ ax.set_ylabel('Negative log-likelihood, above the lowest')
 ax.legend();
 ```
 
-A profile needs a deterministic model whose data series all have a likelihood, and parameters without priors.
+A profile needs a deterministic model whose data series all have a likelihood. It refits by maximum likelihood, so it refuses a refitted parameter with a prior; `likelihood_profile(sim, 'beta', priors=False)` profiles the likelihood alone, which shows what the data determine before any priors are added (`sim.fit(priors=False)` fits the same way).
 
 ### Projecting from a posterior
 
@@ -204,6 +204,25 @@ post.plot()
 ### Other samplers
 
 For stochastic models, and models JAX can't run, the other methods apply: `'pmcmc'`, `'smc'`, `'abc-smc'`, and `'if2'` (see [Fitting methods](calibration_methods.qmd)). Starsim's samplers can also be used directly: `ss.fitting.nuts()` and `ss.fitting.pmmh()` on a log-density of your own (such as `density` above), `ss.fitting.smc()` on a log-likelihood and a prior (see the [example](calibration_methods.qmd#smc-smc)), and `ss.fitting.abc_smc()` on a distance and a prior; see [ss.fitting](../api/internals.fitting.qmd). A posterior can also be put together by sampling-importance resampling (SIR, not to be confused with SIR): run draws from the priors (`ss.parallel(sim, priors=True, n_runs=1000)`), score each with `ss.fitting.loglik(run)`, and resample in proportion to the likelihoods; it works for any model, but needs many runs, and fails for many parameters (`'smc'` does the same job, and IMIS's, without failing).
+
+## Limits and your own code
+
+- **Gradients of a stochastic run, or of agents,** aren't taken: their draws are not smooth in the parameters. The usual stand-in is a difference between two runs at nearby values with the same random numbers (common random numbers), which keeps the noise from swamping it:
+
+```{python}
+stochastic = ss.Sim(measles, solver='binomial', verbose=0, **pars).init()
+
+def total_cases(beta):
+    """ The total reported cases at this beta, with the same random numbers each time """
+    return stochastic.restart(pars=dict(beta=beta), rand_seed=1).run().results.measles.cases.sum()
+
+h = 0.01
+print('Change in total cases per unit of beta:', round((total_cases(1.9 + h) - total_cases(1.9 - h))/(2*h)))
+```
+
+  Each seed gives a different answer; average over several for an estimate.
+- **A profile of a stochastic model** isn't taken by `ss.fitting.likelihood_profile()`, since its likelihoods are estimates. To profile by hand, restart the sim at each value and estimate its log-likelihood: with a particle filter for stochastic compartments (`pf = ss.fitting.ParticleFilter(sim)` after `sim.init()`, then `pf(200)` after each `sim.restart(pars=...)`), or as the mean of `ss.fitting.loglik()` over several runs.
+- **A rate written in Python** stops JAX; written with `@ss.jit`, or as an expression, it doesn't (see [What rules out gradients](#what-rules-out-gradients)).
 
 ## Further reading
 

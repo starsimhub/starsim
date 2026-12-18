@@ -7,7 +7,7 @@ to be extended for real applications.
 
 `fetal_infection` (a connector) applies fetal damage when a pregnant woman is infected, and `treat_pregnant`
 (a delivery) treats infected pregnant women and partially reverses it. Both need `ssl.mnch.FetalHealth()` given
-to the sim, `ss.Pregnancy()` in demographics, and the disease (by default an `ssl.AgentSIR` named "sir").
+to the sim, `ss.Pregnancy()` in demographics, and the disease (by default one named "sir"), declared (e.g. `ss.SIR`) or written as code (e.g. `ssl.AgentSIR`).
 
 Usage::
 
@@ -15,7 +15,7 @@ Usage::
     import starsim.library as ssl
 
     sim = ss.Sim(ssl.mnch.FetalHealth(),
-        diseases=ssl.AgentSIR(name='sir', beta=0.1), # Written as code, since treat_pregnant() sets its states directly
+        diseases=ss.SIR(beta=ss.perday(0.1)),
         demographics=[ss.Pregnancy(fertility_rate=ss.peryear(0.03)), ss.Deaths()],
         connectors=ssl.mnch.fetal_infection(),
         interventions=ssl.mnch.treat_pregnant(disease='sir', when=ss.schedule(start=2025)),
@@ -28,10 +28,13 @@ To extend for a different disease, subclass `fetal_infection` and override
 To extend `treat_pregnant`, give `who=` for other eligibility criteria, or
 subclass `PregnancyTreatment` and override `administer()` for other reversal logic.
 
-Used with: agents; coded modules
+Used with: agents; declared and coded diseases
 """
 
+import functools
+import operator
 import numpy as np
+import sciris as sc
 import starsim as ss
 
 __all__ = ['FetalHealth', 'treat_pregnant', 'PregnancyTreatment', 'fetal_infection']
@@ -337,7 +340,8 @@ class treat_pregnant(ss.Delivery):
     Note: CRN safe.
 
     Args:
-        disease (str):           name of the target disease (default: 'sir'), written as code (e.g. `ssl.AgentSIR`)
+        disease (str):           name of the target disease (default: 'sir'), declared (e.g. `ss.SIR`) or written as code (e.g. `ssl.AgentSIR`)
+        cure_to (str):           for a declared disease, the state the cured move to (default: 'R')
         coverage (float):        the probability that each woman eligible is treated
         who (Cond/func):         who among the infected pregnant women is offered it
         when (various):          when it is offered, as for any delivery (default: on every step, once to each woman when she becomes eligible)
@@ -353,8 +357,9 @@ class treat_pregnant(ss.Delivery):
         ssl.mnch.treat_pregnant(disease='sir', start=2025, coverage=0.5)
     """
 
-    def __init__(self, disease='sir', coverage=0.9, who=None, when=None, growth_reversal=0.7, timing_reversal=0.7, name=None, **kwargs):
+    def __init__(self, disease='sir', coverage=0.9, who=None, when=None, growth_reversal=0.7, timing_reversal=0.7, cure_to='R', name=None, **kwargs):
         self.disease_name = disease
+        self.cure_to = cure_to
         self.growth_reversal = growth_reversal
         self.timing_reversal = timing_reversal
         eligible = self.eligible if who is None else ss.internals.conditions.Cond('&', who, self.eligible)
@@ -374,13 +379,16 @@ class treat_pregnant(ss.Delivery):
             raise ValueError(f'treat_pregnant requires disease "{self.disease_name}" but it was not found in the sim.')
         if 'fetal_health' not in sim.custom:
             raise ValueError('treat_pregnant requires a FetalHealth module. Give it to the sim, e.g. ss.Sim(ssl.mnch.FetalHealth(), ...).')
+        dis = sim.diseases[self.disease_name]
+        if dis.graph is not None and self.cure_to not in dis.graph.states:
+            raise ValueError(f'treat_pregnant moves the cured to the state "{self.cure_to}", which "{self.disease_name}" does not have (it has {sc.strjoin(dis.graph.states.keys())}); give cure_to=, e.g. treat_pregnant(cure_to="{list(dis.graph.states.keys())[-1]}")')
         super().init_pre(sim)
         return
 
     def eligible(self, sim):
         """ The pregnant women infected with the disease """
         preg = sim.get_module(ss.Pregnancy)
-        return preg.P & sim.diseases[self.disease_name].infected
+        return preg.P & _infected(sim.diseases[self.disease_name])
 
 
 class PregnancyTreatment(ss.Product):
@@ -395,18 +403,28 @@ class PregnancyTreatment(ss.Product):
         sim     = self.sim
         disease = sim.diseases[tx.disease_name]
         fh      = sim.custom['fetal_health']
-        uids    = uids[disease.infected[uids]]
+        uids    = uids[_infected(disease)[uids]]
 
         # Cure infection
-        disease.infected[uids]  = False
-        disease.recovered[uids] = True
-        disease.ti_dead[uids]   = np.nan # Cancel any scheduled death from the disease
+        if disease.graph is not None: # Declared: move them to the cured state
+            disease.move(disease[tx.cure_to], uids=uids)
+        else:
+            disease.infected[uids]  = False
+            disease.recovered[uids] = True
+            disease.ti_dead[uids]   = np.nan # Cancel any scheduled death from the disease
         tx.ti_treated[uids]     = sim.ti
 
         # Partially reverse fetal damage from the infection
         fh.reverse_growth_restriction(uids, fh.growth_restriction[uids] * tx.growth_reversal)
         fh.reverse_timing_shift(uids, tx.timing_reversal)
         return
+
+
+def _infected(dis):
+    """ Who is infected with a disease: `infected` if written as code, or anyone in one of its infected states if declared """
+    if dis.graph is None:
+        return dis.infected
+    return functools.reduce(operator.or_, [dis[s.name] for s in dis.graph.people_states if s.infected])
 
 
 class fetal_infection(ss.Connector):
@@ -417,27 +435,29 @@ class fetal_infection(ss.Connector):
     of preterm birth) and reduces birth weight by a fixed fraction. Damage is applied at conception, if the mother is
     already infected (a callback on conception, after FetalHealth's), and in `step()` on a new infection in pregnancy.
 
-    Requires `ssl.mnch.FetalHealth()` given to the sim and an SIR disease written as code (`ssl.AgentSIR(name="sir")`) in `diseases`.
+    Requires `ssl.mnch.FetalHealth()` given to the sim and the disease (by default, one named "sir") in `diseases`: written as
+    code with the states `infected` and `ti_infected` (as `ssl.AgentSIR`), or declared, when the infected are those in its infected
+    states (e.g. E and I of `ss.SEIR`), and a new infection is one through a transition that infects (e.g. `infection`).
 
     Note: CRN safe.
 
     Args:
+        pars (dict): the parameters below, as a dict
+        disease (str): the name of the disease (default: 'sir')
         timing_shift (Dist):    weeks to shift delivery forward per infection (default: lognormal mean=3, std=1)
         growth_penalty (float): fractional birth weight reduction per infection (default: 0.15 = 15%)
-        pars (dict): the same parameters, as a dict
 
-    To adapt for a different disease::
+    Example::
+
+        ss.Sim(diseases=ss.SEIR(name='seir'), connectors=ssl.mnch.fetal_infection(disease='seir'), custom=ssl.mnch.FetalHealth(), ...)
+
+    For other damage (e.g. by stage)::
 
         class my_fetal_connector(fetal_infection):
-            def init_pre(self, sim):
-                # Register with FetalHealth, but check for your disease instead
-                ...
-
             def _apply_damage(self, uids):
                 # Custom damage logic, e.g. stage-dependent penalties
                 fh = self.fh
-                disease = self.sim.diseases.my_disease
-                severe = disease.severe[uids]
+                severe = self.disease.severe[uids]
                 mild_uids   = uids[~severe]
                 severe_uids = uids[severe]
                 fh.apply_growth_restriction(mild_uids, 0.05)
@@ -445,14 +465,21 @@ class fetal_infection(ss.Connector):
                 ...
     """
 
-    def __init__(self, pars=None, **kwargs):
+    def __init__(self, pars=None, disease='sir', **kwargs):
         super().__init__()
+        self.disease_name = disease
         self.define_pars(
             timing_shift   = ss.lognormal(mean=3.0, std=1.0),
             growth_penalty = 0.15,
         )
         self.update_pars(pars, **kwargs)
+        self._new = [] # As agents, those newly infected by a declared disease, since the last step (see _on_infection())
         return
+
+    @property
+    def disease(self):
+        """ The disease whose infections damage the fetus """
+        return self.sim.diseases[self.disease_name]
 
     @property
     def fh(self):
@@ -470,8 +497,11 @@ class fetal_infection(ss.Connector):
         # Validate that the required modules exist
         if 'fetal_health' not in sim.custom:
             raise ValueError('fetal_infection requires a FetalHealth module. Give it to the sim, e.g. ss.Sim(ssl.mnch.FetalHealth(), ...).')
-        if 'sir' not in sim.diseases:
-            raise ValueError('fetal_infection requires an SIR disease module.')
+        if self.disease_name not in sim.diseases:
+            raise ValueError(f'fetal_infection requires the disease "{self.disease_name}", which is not in the sim; name yours with disease=, e.g. ssl.mnch.fetal_infection(disease="{next(iter(sim.diseases.keys()), "hiv")}")')
+        dis = sim.diseases[self.disease_name]
+        if dis.graph is None and not all(hasattr(dis, key) for key in ('infected', 'ti_infected')):
+            raise ValueError(f'fetal_infection reads the states infected and ti_infected of "{self.disease_name}", which is written as code without them; define them, as ss.AgentDisease does')
         return
 
     def init_post(self):
@@ -479,11 +509,30 @@ class fetal_infection(ss.Connector):
         super().init_post()
         preg = self.sim.get_module(ss.Pregnancy)
         preg.add_callback(preg.conception, self._on_conception)
+        dis = self.disease
+        if dis.graph is not None: # A declared disease: told of each new infection
+            for tr in dis.graph.transitions.values():
+                if getattr(tr, 'acquisition', False):
+                    dis.add_callback(tr, self._on_infection)
         return
+
+    def _on_infection(self, uids):
+        """ Called by a declared disease at the end of a step with those it infected in it """
+        self._new.append(uids)
+        return
+
+    def _newly_infected(self):
+        """ The people infected on the previous step (transmission happens after connectors) """
+        dis = self.disease
+        if dis.graph is None:
+            return (dis.ti_infected == self.ti - 1).uids
+        uids = ss.uids(np.unique(np.concatenate(self._new))) if self._new else ss.uids()
+        self._new = []
+        return uids
 
     def _on_conception(self, uids):
         """ Called by Pregnancy when new pregnancies begin, after FetalHealth's baseline — damage if already infected """
-        self.expose(uids[self.sim.diseases.sir.infected[uids]])
+        self.expose(uids[_infected(self.disease)[uids]])
         return
 
     def expose(self, uids):
@@ -503,13 +552,10 @@ class fetal_infection(ss.Connector):
 
     def step(self):
         """ Each timestep, check for new infections in pregnant women and apply damage """
-        sim  = self.sim
-        preg = sim.get_module(ss.Pregnancy)
-        if not preg.P.any():
-            return
+        preg = self.sim.get_module(ss.Pregnancy)
+        uids = self._newly_infected()
 
-        # Find pregnant women infected on the previous timestep (since transmission happens after connectors), excluding new pregnancies (handled at conception)
-        pregnant_uids  = preg.P.uids
-        newly_infected = (sim.diseases.sir.ti_infected == self.ti - 1) & (preg.ti_P < self.ti)
-        self.expose(pregnant_uids[newly_infected[pregnant_uids]])
+        # Of those infected on the previous timestep, the pregnant women, excluding new pregnancies (handled at conception)
+        uids = uids[preg.P[uids] & (preg.ti_P[uids] < self.ti)]
+        self.expose(uids)
         return

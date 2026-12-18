@@ -196,6 +196,36 @@ pub fn set_step(parts: [A2<f64>; 4], ti: i64, tables: &Tables) {
     }
 }
 
+/// Whether any of the tables has, at a row, a parabola within the step for each value (`staged()`)
+#[inline(always)]
+pub fn staged(parts: [A2<f64>; 4], tables: &Tables, row: i64) -> bool {
+    (0..4).any(|k| {
+        let n = parts[k].n0();
+        n > 0 && row < tables[k].n0() as i64 && tables[k].n1() == 3*n
+    })
+}
+
+/// The parts of the program whose tables are staged at their values at s, from -1 at the start of the step to 1 at its end (`at_stage()`), and
+/// what is set from them (`set_movers()` and `set_targets()`, which Numba's step() calls after it); out of line, so that the steps of a model
+/// whose values do not vary within them stay as fast
+#[inline(never)]
+pub fn at_stage(p: &Program, tables: &Tables, row: i64, s: f64) {
+    let parts = parts(p);
+    for k in 0..4 {
+        let (part, n) = (parts[k], parts[k].n0());
+        if n > 0 && row < tables[k].n0() as i64 && tables[k].n1() == 3*n {
+            let vals = tables[k].plane(row as usize);
+            for i in 0..n {
+                for g in 0..part.n1() {
+                    part.set(i, g, vals.at(i, g) + s*(vals.at(n + i, g) + s*vals.at(2*n + i, g)));
+                }
+            }
+        }
+    }
+    set_movers(p);
+    set_targets(p);
+}
+
 /// The fractions of the targets and credits that vary in time, from their rows of consts at a step or stage (`set_targets()`)
 #[inline(always)]
 pub fn set_targets(p: &Program) {
@@ -276,25 +306,25 @@ pub fn cap_flows(y: A2<f64>, p: &Program, flows: A2<f64>, whole: bool) {
 
 /// Take one timestep (`step()`): the ODE by Euler or RK4, or the rates for the stochastic solvers, which hand them to `draw()` or `event()`
 #[allow(clippy::too_many_arguments)]
-pub fn step(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, varying: bool) {
+pub fn step(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, varying: bool, tables: &Tables, row: i64) {
     if y.n1() == 1 {
-        step_one(rng, y, latch, p, w, dt, n_sub, solver, flows, varying)
+        step_one(rng, y, latch, p, w, dt, n_sub, solver, flows, varying, tables, row)
     } else {
-        step_many(rng, y, latch, p, w, dt, n_sub, solver, flows, varying)
+        step_many(rng, y, latch, p, w, dt, n_sub, solver, flows, varying, tables, row)
     }
 }
 
 /// `step()` for one group, compiled apart: the loops over groups are gone, where their set-up costs more than the arithmetic in them
 #[allow(clippy::too_many_arguments)]
-fn step_one(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, varying: bool) {
-    step_groups::<true>(rng, y, latch, p, w, dt, n_sub, solver, flows, varying)
+fn step_one(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, varying: bool, tables: &Tables, row: i64) {
+    step_groups::<true>(rng, y, latch, p, w, dt, n_sub, solver, flows, varying, tables, row)
 }
 
 avx2! {
     /// `step()` for many groups, whose loops over groups are vectorized
     #[allow(clippy::too_many_arguments)]
-    pub fn step_many(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, varying: bool) {
-        step_groups::<false>(rng, y, latch, p, w, dt, n_sub, solver, flows, varying)
+    pub fn step_many(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, varying: bool, tables: &Tables, row: i64) {
+        step_groups::<false>(rng, y, latch, p, w, dt, n_sub, solver, flows, varying, tables, row)
     }
 }
 
@@ -310,6 +340,8 @@ const DP_A: [[f64; 7]; 7] = [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
                              [35.0/384.0, 0.0, 500.0/1113.0, 125.0/192.0, -2187.0/6784.0, 11.0/84.0, 0.0]];
 const DP_B: [f64; 7] = DP_A[6];
 const DP_4: [f64; 7] = [5179.0/57600.0, 0.0, 7571.0/16695.0, 393.0/640.0, -92097.0/339200.0, 187.0/2100.0, 1.0/40.0];
+const DP_C: [f64; 7] = [0.0, 1.0/5.0, 3.0/10.0, 4.0/5.0, 8.0/9.0, 1.0, 1.0]; // The time of each stage in its substep (and RK4_C, RK4's), for values that vary smoothly within a step (see at_stage())
+const RK4_C: [f64; 4] = [0.0, 0.5, 0.5, 1.0];
 
 /// Where stage s of Dormand-Prince is worked out (`dp_stage()`); out of line, so that the RK4 steps around it stay as fast
 #[inline(never)]
@@ -375,7 +407,7 @@ fn dp_substep(y: A2<f64>, yt: A2<f64>, dy: A3<f64>, df: A3<f64>, flows: A2<f64>,
 /// `step()`, for any number of groups, or (`ONE`) for one
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
-fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, dt: f64, mut n_sub: i64, solver: i64, flows: A2<f64>, varying: bool) {
+fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, dt: f64, mut n_sub: i64, solver: i64, flows: A2<f64>, varying: bool, tables: &Tables, row: i64) {
     let (rates, exposures, stack, groups, cells, dy, df, yt) = (w.rates, w.exposures, w.stack, w.groups, w.cells, w.dy, w.df, w.yt);
     let (n, local_n, vals, infectious) = (groups.row(0), groups.row(1), groups.row(2), groups.row(3));
     let (num, den, num2, den2, prev) = (cells.row(0), cells.row(1), cells.row(2), cells.row(3), cells.row(4));
@@ -402,9 +434,14 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Progra
     let (_om, moved_in) = if auto && p.n_movers > 0 { own2(nc, ng, 0.0) } else { own2(0, 0, 0.0) };
     let has_moved = moved_in.n0() > 0;
     let stack_top = p.depth.wrapping_sub(1); // The registers are the last rows of the stack
+    let stagewise = solver == RK4 && row >= 0 && staged(parts(p), tables, row); // Whether values vary smoothly within the step, so are taken at the time of each stage
     loop {
         for stage in first..stages {
             let ys = if stage == 0 { y } else { yt };
+            if stagewise { // The values at the time of the stage, from -1 at the start of the step to 1 at its end
+                let at = if dp { elapsed + DP_C[stage]*h } else { (sub as f64 + RK4_C[stage])*h };
+                at_stage(p, tables, row, 2.0*at/dt - 1.0);
+            }
 
             // The rate of every flow, by group
             for f in 0..nf {
@@ -937,7 +974,7 @@ pub fn time_point(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, t
     set_step(parts(p), row, tables);
     set_movers(p);
     set_targets(p);
-    step(rng, y, latch, p, w, dt, n_sub, solver, flows, varies(tables));
+    step(rng, y, latch, p, w, dt, n_sub, solver, flows, varies(tables), tables, row);
     if sh.to.n0() > 0 {
         credit_shifts(sh, ti, tally, flows);
     }
@@ -1091,7 +1128,7 @@ pub fn advance(rngs: &[Rng], p: &Program, ys: A3<f64>, latches: A3<f64>, first: 
             set_step(pt, row, &tables);
             set_movers(p);
             set_targets(p);
-            step(rng, y, latch, p, &w, a.dt, a.n_sub, a.solver, now, varies(&tables));
+            step(rng, y, latch, p, &w, a.dt, a.n_sub, a.solver, now, varies(&tables), &tables, row);
             if n_sh > 0 {
                 credit_shifts(a.sh, ti, tally, now);
             }

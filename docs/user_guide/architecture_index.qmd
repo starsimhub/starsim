@@ -210,11 +210,11 @@ Each row is one call. The rows that are missing are the ones left out because th
 
 The same plan is what `sim.loop.insert()` adds to (a function, or a module's `step()` moved to another point), and what `sim.perf_profile(kind='loop')` and `sim.loop.plot()` show; see [Profiling and debugging](running_debugging.qmd). A compartmental run that is taken by the kernels in one call doesn't use the plan at all, which is why it is made only when it is first needed.
 
-## Limits
+## Limits and your own code
 
-- **The order between kinds is fixed.** There are no priorities or phases; within a kind, modules run in the order given. A module that must run at another point is moved there with `sim.loop.insert()`.
-- **What code does to another module isn't recorded.** `describe()` and `what_modifies()` see declarations, not the writes of a `step()`.
-- **Whether code needs agents is decided by what it keeps, not what it does.** A module with no states that still reads per-agent values in a compartmental run is caught only when it first asks for them, part way into the run.
+- **The order between kinds is fixed.** There are no priorities or phases; within a kind, modules run in the order given. A module that must run at another point is moved there with `sim.loop.insert()`, and a function of the sim can be put anywhere in the step the same way ([Reading the loop](#reading-the-loop)).
+- **What code does to another module isn't recorded.** `describe()` and `what_modifies()` see declarations, not the writes of a `step()`. A change written as `ss.modify` instead (set, multiply, or add, while a condition holds) is listed, and can't clobber another's.
+- **Whether code needs agents is decided by what it keeps, not what it does.** A module with no states that still reads per-agent values in a compartmental run is caught only when it first asks for them, part way into the run. To say so in advance, set `compartmental = False` on the class (or `True`, for code that works on groups).
 
 ## Further reading
 

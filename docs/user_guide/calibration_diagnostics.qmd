@@ -71,6 +71,19 @@ A pattern in the residuals points to the structure of the model, or to how the d
 
 Also check that like is compared with like: incidence with case counts over the same interval, prevalence with a survey at a time, admissions with admissions rather than beds occupied, and dates aligned (see [The data](calibration_fitting.qmd#the-data)). `fit.objective` compares fits to the same data, but the plot shows *where* a model fails.
 
+### The data inside the model's noise
+
+With a likelihood, a fit says how far the data can stray from the model by chance, and `fit.check_predictive()` checks it: it runs the fitted model (at draws from the posterior, or for a best fit at the best values), draws data around each run from the likelihood, at the same points as the real data, and gives for each point the interval those draws span. About 95% of the data should fall inside 95% intervals. Far fewer means the model, or its noise, is too narrow; nearly all, with wide intervals, that the noise is too wide (e.g. a dispersion too small). The band that `fit.plot()` draws for a posterior is the model's values alone, without the noise, so the data are not expected to be inside it:
+
+```{python}
+checked = ss.Sim(make_seir(), data=data, **pars).fit(likelihood=ss.poisson(), method='nelder-mead', verbose=False)
+predicted = checked.check_predictive()
+print(predicted)
+predicted.table.head()
+```
+
+Each row of `predicted.table` is a data point, with the median of the model's values there, the interval, and whether the point is inside it; `predicted.table.groupby('series').inside.mean()` gives the fraction of each series inside, as printed. The interval's ends are values that were drawn, so for counts they are whole numbers. The runs are not conditioned on the data, so for a stochastic model, whose runs drift apart, the intervals widen as the epidemic goes on.
+
 ## Did the search converge?
 
 Every fit says whether it converged, and how it decided, in `fit.converged` and `fit.why`, which are also printed:
@@ -109,7 +122,7 @@ A model run as agents, or as a chain binomial with `ss.solvers.binomial(substeps
 
 ### A posterior
 
-For a posterior by NUTS or particle MCMC, `fit.summarize()` gives two checks for each parameter (SMC and ABC-SMC give one population, not chains, so they have no R-hat; for SMC, `ess` is the number of distinct values among the draws, which is at least its effective sample size):
+For a posterior by NUTS, particle MCMC, or SMC (with its default of 4 chains), `fit.summarize()` gives two checks for each parameter (ABC-SMC, and SMC with `chains=1`, give one population, so they have no R-hat; for SMC, `distinct` is the number of distinct values of each parameter among the draws, which is at least its effective sample size, and `ess` is given only with several chains):
 
 - **R-hat** (`rhat`) compares the spread within each chain with that between chains. Above 1.01, the chains disagree, and the posterior is not yet reliable.
 - **Effective sample size** (`ess`) is how many independent draws the correlated draws are worth. A few hundred is usually enough for a median and a rough 95% interval; the ends of an interval, or a more precise one, need more.
@@ -134,7 +147,7 @@ A parameter is *identifiable* if the data determine its value. This fails in two
 - **Structurally**: the model can't tell two parameters apart, whatever the data, e.g. when transmission depends only on the product of contacts and the chance of infection per contact.
 - **Practically**: these data can't, because there is too little of it, it is too noisy, or it doesn't cover the part of the epidemic that would show the difference.
 
-A practical check is to fit data made from the model with known values, as this page does. If the fit doesn't recover them, it is unlikely to recover the truth from real data. If it does, that is evidence for those values and data like these, not a proof of identifiability: other values, or other data, can behave differently. Starsim also notes when two parameters appear in the model only multiplied together (e.g. `contacts*p_infect*I`), so that the data determine only their product: fit one and fix the other, or make their product one parameter. For a posterior, it notes parameters that are almost perfectly correlated.
+A practical check is to fit data made from the model with known values, as this page does. If the fit doesn't recover them, it is unlikely to recover the truth from real data. If it does, that is evidence for those values and data like these, not a proof of identifiability: other values, or other data, can behave differently. Starsim also notes when two parameters appear in the model only multiplied together (e.g. `contacts*p_infect*I`), so that the data determine only their product: fit one and fix the other, or make their product one parameter. For a posterior, it notes parameters that are almost perfectly correlated; for a best fit, parameters where searches that reach the same score end far apart, so that the best values are one of many that fit about as well.
 
 ### Recovering known values
 
@@ -164,6 +177,14 @@ table = fit.table.copy()
 table['true'] = [1.9, 8, 0.5]
 table
 ```
+
+This check needs a run of the model with known values, which real data don't come with. `fit.check_recovery()` makes one for any fit: it draws data from the fitted model at its best values, by the fit's likelihood, at the same points as the real data, and fits each set of data the same way (the same method and settings). The fit with the SEIR model of two parameters from [above](#the-data-inside-the-models-noise), twice:
+
+```{python}
+recovered = checked.check_recovery(reps=2)
+```
+
+If the estimates are far from the true values, the fit can't be trusted to recover them from the real data either. For a posterior, the table also has each 95% interval and whether the true value is inside it; over many reps, about 95% of them should be. Each rep is a whole fit, so this takes `reps` times as long as the fit (`recovered.fits` has each one, and `recovered.data` its data).
 
 ### Which combinations the data determine
 
@@ -244,22 +265,44 @@ for cut in ['2025-06-01', '2025-07-01']:
 
 A stochastic model is scored over many runs at its best values (`n_runs=`, 100 by default), which is harsher than on an ODE. `folds=` repeats the comparison over several cut points, and `comparison.plot()` shows each model's fit and prediction.
 
+For one fit, `fit.cross_validate()` checks how well it predicts, by a rolling origin: it fits the same way to the data up to each of several cut points (`folds=`, 3 by default, over the last 25% of each series), and predicts the next block of data, with an interval as `fit.check_predictive()` gives it. It splits the data and runs the fits as `compare_models(folds=)` does, but rather than ranking models by one number, it compares one model's predictions with persistence, the last value fitted to carried forward: a skill above 0 is better than persistence, and 1 is perfect. Here with two folds:
+
+```{python}
+cv = checked.cross_validate(folds=2)
+```
+
+`cv.table` has the table shown, `cv.predictions` each point predicted, and `cv.fits` each fold's fit, whose convergence is in the table. Each fold is a whole fit, so with a posterior method this takes a while; `holdout=` sets how much of each series the folds cover.
+
 ## A checklist
 
 | Check | How | A problem looks like | What to do |
 |---|---|---|---|
-| The model matches the data | `fit.plot(residuals=True)` | A pattern in the residuals; a parameter pushed to a bound | Change the model, or how the data are matched to it |
+| The model matches the data | `fit.plot(residuals=True)`; `fit.check_predictive()` | A pattern in the residuals; a parameter pushed to a bound; far fewer than 95% of the data inside 95% intervals | Change the model, how the data are matched to it, or the likelihood |
 | The search converged | `fit.converged`, `fit.why` | "Not converged", with the reason | Run longer (see the [appendix](#when-each-method-has-converged)) |
 | No value is at a bound | The `AtBound` warning | A best value at the edge | Widen the bounds only if such values are plausible |
 | The answer is stable | Fit again with another `rand_seed=` or `scan=` | Different values each time | More trials, runs, or particles; a likelihood |
-| The parameters are identifiable | Recover known values; the notes that parameters appear only together or are correlated | Values far from the truth; a ridge | Fix one parameter from other evidence, or get more data, or data of another kind |
+| The parameters are identifiable | Recover known values (`fit.check_recovery()`); the notes that parameters appear only together or are correlated | Values far from the truth; a ridge | Fix one parameter from other evidence, or get more data, or data of another kind |
 | The posterior is reliable | `rhat`, `ess`, divergences | R-hat above 1.01, few effective draws, any divergences | More warm-up and draws; check identifiability |
-| The model predicts | `ss.fitting.compare_models()` | A model that fits well but predicts badly | A simpler model, or more data |
+| The model predicts | `fit.cross_validate()`; `ss.fitting.compare_models()` | A skill below 0 (worse than persistence); a model that fits well but predicts badly | A simpler model, or more data |
 | The fit is plausible | Compare with what is known from elsewhere | A reporting fraction above 1, an infectious period of months | Rethink the model |
 
 The last check matters most, and no software can make it: whether the values, and the model, make sense for the disease and the setting is a judgment for the modeler.
 
 When reporting a fit, say what each data series is and how it was matched to the model; the measure of fit or likelihood; the parameters fitted, with bounds and priors, and those fixed and why; the method, its settings, and the seed; the diagnostics above; and the versions of Starsim and the data.
+
+## Limits and your own code
+
+The checks on this page are the built-in ones. Any other is a few lines on what a fit holds: `fit.sim` (the calibrated sim), `fit.to_df()` (every evaluation), `fit.samples` (a posterior's draws, by chain, for ArviZ or plots of your own), and `ss.parallel()` for runs of it. Here, whether stochastic runs at the best values peak in the same week as the data, which none of the built-in checks asks:
+
+```{python}
+import numpy as np
+
+msim = ss.parallel(seir_fit.sim.new(solver='binomial'), n_runs=40) # The best values, with chance in transmission
+peaks = [sim.results.measles.cases.resample('week').values[:len(data)].argmax() for sim in msim.sims]
+print(f'The data peak in week {data.cases.values.argmax()}; the runs, in weeks {min(peaks)} to {max(peaks)}')
+```
+
+The same loop over seeds or data sets gives simulation-based checks of a method, as in [Noise in the data](#noise-in-the-data).
 
 ## Further reading
 
@@ -282,7 +325,7 @@ The rule by which each method sets `fit.converged` (and says why in `fit.why`), 
 | Iterated filtering (`'if2'`) | Chains from different starts end within 2 of the best log-likelihood | More passes (`iterations=`) or particles (`particles=`); better bounds, if a chain has wandered off where the outbreak dies out |
 | NUTS (`'nuts'`) | The chains agree (R-hat at most 1.01) and no draws diverged | More warm-up (`warmup=`); a higher `max_draws=`; check identifiability |
 | Particle MCMC (`'pmcmc'`) | The chains agree (R-hat at most 1.01) | More draws and warm-up; more particles, if the acceptance is low |
-| SMC (`'smc'`) | The likelihood was brought wholly in (β reached 1, which only `max_runs=` or `max_time=` stops sooner), and for a stochastic model, its estimate varies by at most 2 between runs at the best draw (`fit.diagnostics.loglik_sd`), with at least a tenth of the draws distinct; each failure warns | Raise `max_runs=` or `max_time=`, or leave them out; for a noisy estimate, more particles (`particles=`) or runs per point (`n_runs=`), or for agents, `'abc-smc'` |
+| SMC (`'smc'`) | The likelihood was brought wholly in (β reached 1, which only `max_runs=` or `max_time=` stops sooner), and for a stochastic model, its estimate varies by at most 2 between runs at the best draw (`fit.diagnostics.loglik_sd`), with at least a tenth of the draws distinct; with several chains (`chains=`), they agree (R-hat at most 1.01); each failure warns | Raise `max_runs=` or `max_time=`, or leave them out; for a noisy estimate, more particles (`particles=`) or runs per point (`n_runs=`), or for agents, `'abc-smc'` |
 | ABC-SMC (`'abc-smc'`) | Not assessed (`fit.converged` is None): no rule says when its final tolerance is close enough; `fit.why` and `fit.diagnostics` give it | More generations (`generations=`) or samples (`samples=`); with a likelihood, `'pmcmc'` |
 | A list of methods | Its last stage converged; a stage that doesn't still hands its best point to a SciPy method after it (with a warning), and otherwise stops the list, returning its fit (or the last that converged) | Make that stage converge, by its own rule |
 

@@ -181,9 +181,9 @@ def test_sbc(method):
         assert abs(table.best.beta - truth) < rtols[method]*truth and fit.converged # The optimizer recovers the value that made the data
     else:
         assert table.lower.beta < truth < table.upper.beta # The posterior covers the value that made the data
-        assert method in ['smc', 'abc-smc'] or table.rhat.beta < (1.3 if method == 'pmcmc' else 1.1) # The chains agree (two chains of 100 draws of particle MCMC are short and sticky, so their R-hat is noisy)
+        assert method == 'abc-smc' or table.rhat.beta < (1.3 if method == 'pmcmc' else 1.1) # The chains agree (two chains of 100 draws of particle MCMC are short and sticky, so their R-hat is noisy)
         assert (fit.converged is None) == (method == 'abc-smc') # Chains this short are not converged by the rule of an R-hat of at most 1.01, and say so; ABC-SMC makes no claim
-        assert method != 'smc' or (fit.converged and fit.diagnostics.beta == 1 and np.isfinite(fit.diagnostics.log_evidence)) # SMC brought the likelihood wholly in
+        assert method != 'smc' or (fit.diagnostics.beta == 1 and np.isfinite(fit.diagnostics.log_evidence)) # SMC brought the likelihood wholly in (its 4 chains of 25 are too few to meet the R-hat rule, which it says)
     if method == 'if2': # And a rate that varies in time (the summer2 pattern), whose values each particle's rates are worked out from, a data point at a time
         model = models.detect
         kw = dict(solver='binomial', total_pop=1e5)
@@ -214,8 +214,8 @@ def test_fitted_where_used():
 
 def test_likelihood_profile():
     """ The profile likelihood of a parameter, with the others refitted """
-    def make(solver='ode'):
-        beta, gamma = ss.par(ss.perday(0.3), bounds=[0.05, 1.0], name='beta'), ss.par(ss.perday(0.15), bounds=[0.01, 0.5], name='gamma')
+    def make(solver='ode', prior=None):
+        beta, gamma = ss.par(ss.perday(0.3), bounds=[0.05, 1.0], name='beta'), ss.par(ss.perday(0.15), bounds=[0.01, 0.5], prior=prior, name='gamma')
         S, I, R = ss.states(3)
         infection = S >> I @ beta * I
         cases = ss.outcome(0.6 * infection, likelihood=ss.poisson())
@@ -231,6 +231,11 @@ def test_likelihood_profile():
     assert {'beta', 'gamma', 'nll', 'within'} <= set(prof.table.columns) and prof.table.gamma.is_monotonic_increasing # Refitted: a faster recovery makes up for a higher beta
     alone = ss.fitting.likelihood_profile(sim, 'beta', pars=['beta']) # With gamma fixed, on the default grid: narrower
     assert alone.interval[0] < 0.4 < alone.interval[1] and alone.interval[1] - alone.interval[0] < high - low
+    priored = make(prior=ss.normal(0.3, 0.01)) # A prior on a parameter refitted: refused, since a fit would maximize the posterior, unless without the priors
+    priored.data = sim.data
+    with pytest.raises(ValueError, match='priors=False'):
+        ss.fitting.likelihood_profile(priored, 'beta', values=[0.4])
+    assert np.allclose(ss.fitting.likelihood_profile(priored, 'beta', values=np.linspace(0.37, 0.43, 7), priors=False).table.nll, prof.table.nll, atol=1e-3)
     return prof
 
 

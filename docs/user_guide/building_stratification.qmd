@@ -251,6 +251,14 @@ res.infection.by('age')                # New infections, one series per age grou
 
 A list of levels gives their total, so coarser groups don't need a model stratified more coarsely. A ratio, such as prevalence, is a ratio of the sums over the groups selected, not an average of the groups' ratios: see [Results](building_results.qmd#results-by-group).
 
+## Limits and your own code
+
+- **Size**: as compartments, every combination of levels is a compartment, and a model past `ss.options.max_compartments` warns; use fewer or wider levels, raise the limit, or run as agents, where a dimension costs little.
+- **A condition that splits a group** (`ss.person.age < 5` with age groups 0–14, 15–64, 65+) has no value for the group as compartments, so it is refused: add the value as an edge (`age=[0, 5, 15, 65]`), or run as agents, where each person has their own age.
+- **Moving people between groups by a rule of your own**: `ss.transfer()` with a rate that is a time series or a function of the sim (e.g. `rate=lambda sim: ss.peryear(0.5 if sim.now > ss.date('2025-06-01') else 0)`), or a delivery; `ss.move()` moves people between states, not groups.
+- **Contacts or fractions that aren't separable**: give a joint matrix, or `ss.by()` over both dimensions.
+- **Diseases tracked jointly** (when a modifier of one reads the states of another): some layouts can't be run as compartments yet, which the error says; run them as agents.
+
 ## Pitfalls and further reading
 
 - **`stratify()` changes the model it is called on**, and returns it. To keep the original as well, use `inplace=False`, which returns a stratified copy. Running the same cell twice in a notebook is safe: stratifying again in the same way does nothing, with a note. Stratifying by a dimension the model already has, in another way, is an error; build the model again.

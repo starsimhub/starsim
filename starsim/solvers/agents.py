@@ -17,6 +17,8 @@ from .agents_stepping import Stepping
 from .agents_branching import Branching
 from .agents_transmission import Transmission, Transmitting
 
+level_route = 'stratify by it and give the value by level instead, e.g. {mod}.stratify(age={{0: 0.4, 20: 0.6}}) and ss.by(age=[1, 0])' # For messages: a value by person where one by group is needed
+
 __all__ = ['agent_solver', 'Transmission', 'Agents']
 
 def suggested_step(module):
@@ -168,7 +170,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         self.halved = set() if self.wholestep else infected & {s.name for s in graph.infectious if hazards[s.name]}
         self.midway = set() if self.wholestep else infected - {s.name for s in graph.infectious} # The states people can enter by an infection that are not sources of it (a latent state), whose stays start halfway through the step: see enter()
         self.late = set() # The states with a late_ array: see enter()
-        unkept = [state.name for state in graph.people_states if read is not None and not state.keep_time and state.name not in read and state.name not in self.scheduled and state.name not in clocked and not any(getattr(tr, 'min_stay', None) is not None for tr in graph.exits[state.name].hazards)]
+        unkept = [state.name for state in graph.people_states if read is not None and not state.keep_time and state.name not in read and state.name not in self.scheduled and state.name not in clocked and not any(getattr(tr, 'min_stay', None) is not None for tr in graph.exits[state.name].hazards + graph.exits[state.name].contact)]
         exited = {s.name for tr in graph.transitions.values() if any(getattr(d, 'people', False) for d in (tr.dest or [])) for s in (tr.source or []) if getattr(s, 'people', False)}
         self.lefts = {self.state_index[name]:f'ti_left_{name}' for name in self.state_index if name in exited and name not in unkept} # The engine's time each agent last left a state that leads to another and whose time of entering is kept, for its stays: see enter() and ss.BoolArr.stays
         for state in graph.people_states:
@@ -403,15 +405,12 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
         return
 
     def init_pre(self):
-        for tr in self.graph.transmissions: # Not yet built for agents either, so not silently ignored
-            if getattr(tr, 'min_stay', None) is not None:
-                raise ss.CapabilityError(f'"{tr.name}" has a minimum stay (min_stay=), which a transmission cannot have yet; put it on the transition out of the state before, or out of the state infected people enter')
         for tr in self.graph.transitions.values(): # Noise on a rate (noise=): a multiplier on it, drawn once a step for each group, as the chain binomial draws it (counts are an ODE: see init_pre())
             if tr.noise is not None and tr.people:
                 self.sim.modifiers[(self.mod.name, 'transition', tr.name)].append(RateNoise(tr))
         for tr in self.graph.inflows: # The amount is worked out by group, but a modifier's by agent
             if tr.rate is not None and tr.people and self.added_dims(tr):
-                raise ss.CapabilityError(f'a modifier adds to (or sets) the inflow "{self.mod.name}.{tr.name}" by level (e.g. add=ss.by(patch=[...])), which agents cannot run yet; give it one number, or run with solver="ode" or "binomial"')
+                raise ss.CapabilityError(f'a modifier adds to (or sets) the inflow "{self.mod.name}.{tr.name}" by level (e.g. add=ss.by(patch=[...])), which agents cannot run yet; give the inflow its rate by level instead, e.g. ss.outside >> I @ ss.perday(1)*ss.by(patch=[5, 0])')
         self.init_immunity()
         self.init_adjust()
         if self.graph.count_states: # Stepped as a compartmental run steps them, with the agents as its people (see step_counts())
@@ -663,7 +662,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
             if not hasattr(people, name):
                 raise sc.KeyNotFoundError(f'"{mod.name}" reads people.{name}, which is not a property of the people{ss.internals.expressions.did_you_mean(name, list(people.states.keys()))}')
         fracs, counts = self.init_fractions()
-        if self.graph.equilibrium: # The shares of each group in each state at the equilibrium of the model as an ODE (see ss.solvers.Compartmental.equilibrium()), rounded to agents below
+        if self.graph.equilibrium or self.graph.init_fn is not None: # The shares of each group in each state at the start of the model as an ODE: at its equilibrium (see ss.solvers.Compartmental.equilibrium()), or from init= as a function, laid out as its compartments; rounded to agents below
             ode = ss.solvers.as_ode(self.sim._before_init or self.sim, verbose=0).init().diseases[mod.name].engine # (A copy of the sim as given, since this one is being initialized)
             people = ode.y[ode.people_comps].sum(axis=0)
             fracs = sc.obj({s.name:ode.y[ode.state_comps[s.name]].sum(axis=0)/people for s in self.graph.people_states})
@@ -1408,7 +1407,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
     def by_people(self, by, uids=None):
         """ A value read from each person's own properties (see `ss.by.lookup()`), for the agents being evaluated (or for `uids`): looked up for those agents alone, since often few are asked for (e.g. those entering a state), or, for a value by sex, from a table kept for the run """
         if self._by_group and uids is None:
-            errormsg = f'{by} is read from each person, so cannot be used where a value is worked out for groups rather than agents (a count that is not people, an inflow, or init_prev)'
+            errormsg = f'{by} is read from each person, so cannot be used where a value is worked out by group (a count that is not people, an inflow, or init_prev); {level_route.format(mod=self.mod.name)}'
             raise ValueError(errormsg)
         if uids is not None and not self.sim.people.initialized: # A distribution's parameter, tried when the distribution is made, before there are people
             return np.ones(np.size(uids))
@@ -1575,7 +1574,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
     def prop(self, cond):
         """ A property of people or a condition, in a rate (see `ss.internals.expressions.Prop`): its value for each agent being evaluated, as it was when first asked for in the step """
         if self._by_group:
-            errormsg = f'{cond} is a property of each person, so cannot be used where a value is worked out for groups rather than agents (a count that is not people, an inflow, or init_prev)'
+            errormsg = f'{cond} is a property of each person, so cannot be used where a value is worked out by group (a count that is not people, an inflow, or init_prev); {level_route.format(mod=self.mod.name)}'
             raise ValueError(errormsg)
         key = ('prop', id(cond))
         n = self.sim.people.n_uids

@@ -124,12 +124,14 @@ Each of these is a separate object from the disease, so changing one doesn't tou
 
 The code is in `starsim/networks.py` and `solvers/contact_rates.py` (routes), `connectors.py` and `internals/conditions.py` (effects), `interventions.py`, `products.py` and `solvers/deliveries.py` (interventions), and `results.py`.
 
-## Limits
+## Limits and your own code
 
 - Solvers that take whole steps differ from the ODE by an amount of order `dt`, which is why the agreement tests use a quarter-day step. With whole weekly steps (`ss.solvers.binomial(substeps=1)`) on an SIR with daily rates, the chain binomial's peak is about a third higher than the ODE's; by default it takes enough substeps to stay within a few percent. A compartment holds about x/2 too many people, for x its total rate out times the substep, so `Compartmental.binomial_substeps()` keeps x to 5%, and near the epidemic threshold (where a small bias in R moves prevalence a lot) to a tenth of |R0 − 1|.
 - Agreement is tested on simple models. For complex ones (a sexual network as an ODE), solvers are expected to differ; the guarantee is that Starsim says what it approximated.
 - Gillespie is exact but takes events one at a time; for millions of events in groups that mix, `'tau'` is the practical choice.
-- Gradients exist only for `solver='ode'` and for rates written as expressions. One model can't yet mix solvers (an ODE with rare importations as discrete events).
+- Gradients exist only for `solver='ode'` and for rates written as expressions. For a stochastic run, a difference between two runs with the same seed is the usual stand-in ([Gradients](calibration_gradients.qmd#limits-and-your-own-code)).
+- One model can't run under two solvers at once. A module written as code that keeps nothing per person runs beside the compartments, so rare importations into an ODE can be its `step()`, adding whole people with `ss.move()` ([Solvers](running_solvers.qmd#limits-and-your-own-code) has the example).
+- There is no base class for a solver of your own. A method that none of the five has is a module written as code that keeps its own state (an ODE in NumPy runs as just that; see [Using a model you already have](building_modules.qmd#using-a-model-you-already-have)), beside any declared modules.
 - Modifiers on one quantity combine by the one rule in [Effects](#effects-interventions-and-results) (set, then multiply, then add). Protection from several strains a person holds needs a different rule (the strongest, or a capped sum), which is `ss.immunity`; anything else is `step()` code.
 - Functions in `who=` and `ss.modify` keep no memory apart from `until=`; anything that must remember is a class.
 

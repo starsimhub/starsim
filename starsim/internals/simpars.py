@@ -9,6 +9,8 @@ import numpy as np
 import sciris as sc
 import starsim as ss
 
+__all__ = ['SimPars'] # The public names, shown in the API reference; the rest are helpers
+
 
 def module_kind(mod, default='custom'):
     """ The kind of a module, e.g. 'diseases' (see `ss.internals.modules.module_map()`), or `default` for one of no standard kind """
@@ -53,6 +55,7 @@ def sort_inputs(models, kwargs, pars, given, names):
     """
     ss.internals.v3_deprecations.check('Sim', '__init__', kwargs) # E.g. modules=, which Starsim v3 took
     kwargs = dict(kwargs)
+    models = [m for arg in models for m in (module_list(arg) if isinstance(arg, dict) and arg and all(isinstance(v, ss.Module) for v in arg.values()) else [arg])] # A dict of modules (e.g. ssl.Dengue(), its serotypes) is those modules, not sim parameters
     models, pars = take_modules(models, pars)
     kwargs = settings_in_models(models, kwargs, given)
     models = [arg for arg in models if not isinstance(arg, dict)] + module_list(given['modules']) + module_list(kwargs.pop('modules', None)) # modules= (by keyword, or in pars= or a dict of sim parameters) is the same as giving them as arguments
@@ -368,8 +371,8 @@ class SimPars(ss.Pars):
 
     def validate_agents(self):
         """ Make n_agents a whole number (the nearest, e.g. for a value a fit chose), and check it against the people given, if any """
-        named = getattr(self.people, 'named', None)
-        if named is not None and named.n_agents is None: # A named population is made at the sim's number of agents: see ss.solvers.build.init_named_people()
+        named = getattr(self.people, 'metadata', None)
+        if named is not None and named.given.n_agents is None: # A named population is made at the sim's number of agents: see ss.solvers.build.init_named_people()
             self.n_agents = round(self.n_agents)
         elif self.people is not None:
             len_people = len(self.people)

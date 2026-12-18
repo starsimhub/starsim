@@ -136,7 +136,15 @@ pub mod bind {
 
     #[pyfunction]
     fn nb_true_raw<'py>(py: Python<'py>, auids: &Bound<'py, PyAny>, raw: &Bound<'py, PyAny>, want: bool) -> PyResult<Bound<'py, PyAny>> {
-        typed!(raw, T in [bool, u8, i8, i16, i32, i64, f32, f64] => Ok(arr(py, small::nb_true_raw::<T>(sl(auids)?, sl(raw)?, want))))
+        typed!(raw, T in [bool, u8, i8, i16, i32, i64, f32, f64] => Ok(arr(py, small::nb_true_raw::<T>(sl(auids)?, has_values(sl(auids)?, sl(raw)?)?, want))))
+    }
+
+    /// A state read before the people have values (e.g. by a rate that is a function of the sim, while the sim initializes) has an empty array: an IndexError, as Python's indexing gives, rather than a panic
+    fn has_values<'a, T>(auids: &[i64], raw: &'a [T]) -> PyResult<&'a [T]> {
+        if raw.is_empty() && !auids.is_empty() {
+            return Err(pyo3::exceptions::PyIndexError::new_err("index out of bounds: the array has no values yet"));
+        }
+        Ok(raw)
     }
 
     #[pyfunction]
@@ -174,7 +182,7 @@ pub mod bind {
 
     #[pyfunction]
     fn nb_count(auids: &Bound<PyAny>, raw: &Bound<PyAny>) -> PyResult<i64> {
-        typed!(raw, T in [bool, u8, i8, i16, i32, i64, f32, f64] => Ok(small::nb_count::<T>(sl(auids)?, sl(raw)?)))
+        typed!(raw, T in [bool, u8, i8, i16, i32, i64, f32, f64] => Ok(small::nb_count::<T>(sl(auids)?, has_values(sl(auids)?, sl(raw)?)?)))
     }
 
     #[pyfunction]

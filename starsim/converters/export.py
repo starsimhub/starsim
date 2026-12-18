@@ -179,6 +179,12 @@ def timeseries_expr(raw, sim, year, unit):
     return f'where(({year}) < {years[0]!r}, {vals[0]!r}, {out})'
 
 
+def own_code(mod):
+    """ What a declared disease's own code (a step() of its class, say, which may change a parameter) leaves out of an export of its declared states and transitions, as a line of what was lost (or None) """
+    coded = [name for name in ['step', 'step_state', 'start_step', 'finish_step', 'custom_transmit', 'transmit', 'infect', 'on_death'] if getattr(type(mod), name) is not getattr(ss.Disease, name)]
+    return f'not exported: the code of "{mod.name}" in {sc.strjoin(f"{name}()" for name in coded)} ({type(mod).__name__}); only its declared states and transitions are' if coded else None
+
+
 def flatten(sim, solvers=('ode',)):
     """
     The compartmental form of a sim's declared diseases, as plain data for the exporters
@@ -314,6 +320,9 @@ def flatten(sim, solvers=('ode',)):
             lost.append(f'not exported: {kind} "{name}"')
         for name in sorted(mod.graph.funcs):
             miss(f'not exported: function "{name}" (Python code)')
+        text = own_code(mod)
+        if text:
+            miss(text)
         for name,tr in mod.graph.transitions.items():
             if tr.noise is not None:
                 miss(f'not exported: the noise on the rate of "{name}" (noise=)')

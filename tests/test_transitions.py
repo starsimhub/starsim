@@ -511,6 +511,17 @@ def test_agent_steps():
     res = sims[0].results.d
     assert all(res[name].sum() > 0 for name in ['infection', 'onset', 'severe', 'mild', 'flag', 'unflag', 'release', 'die', 'wane']), {name: res[name].sum() for name in sims[0].diseases.d.graph.transitions}
 
+    # A delay that is a parameter of a class is the instance's, in the sim's copy, so setting it (by name, or on restart) sets the delay
+    class Lag(ss.SIR):
+        lag = ss.par(ss.days(20))
+        V = ss.State()
+        vax = ss.Transition(ss.SIR.R, V, when=ss.on(ss.SIR.recovery, delay=lag))
+    pars = dict(n_agents=1000, unit='day', stop=120, verbose=0, rand_seed=1)
+    short, long = [ss.Sim(Lag(name='lag'), pars=dict(lag=ss.days(lag)), **pars).run().results.lag.vax.sum() for lag in [20, 60]]
+    again = ss.Sim(Lag(name='lag'), **pars).run()
+    again.restart(pars=dict(lag=ss.days(60)))
+    assert long < short and again.run().results.lag.vax.sum() == long
+
 
 def test_held_rate():
     sc.heading('Testing a rate held in a parameter (ss.par(beta*I)), and a function that reads a parameter')

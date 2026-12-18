@@ -141,9 +141,114 @@ def test_unknown_pars():
     return
 
 
+def test_routes_in_messages():
+    """ Refusals of modules and products name the route that works instead """
+    with pytest.raises(NotImplementedError, match='who=dose1.held'):
+        ss.Vaccine(efficacy=0.8, doses=[0.5, 1.0], waning=ss.years(3))
+    with pytest.raises(ss.CapabilityError, match='one disease for each strain'):
+        import starsim.library as ssl
+        ssl.AgentSIS(strains=ss.Strains(['a', 'b']))
+    sis = ss.SIS()
+    with pytest.raises(TypeError, match='make one modifier each'):
+        ss.modify([sis.infection, sis.recovery], multiply=0.5)
+    S, I, R = ss.states('S I R')
+    strains = ss.Strains(['a', 'b'], immunity=ss.immunity(due_to=R, protection=[[1, 0.3], [0.3, 1]]))
+    with pytest.warns(RuntimeWarning, match='lost'):
+        ss.Disease(infection=S >> I @ 0.3*I, reinfection=R >> I @ 0.3*I, recovery=I >> R @ ss.days(7), strains=strains, name='d')
+    class W(ss.SIR):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.define_transitions(waning=self.R >> self.S @ ss.years(1))
+    with pytest.raises(ss.CapabilityError, match=re.escape('class W(ss.SIR): waning = ss.SIR.R >> ss.SIR.S')):
+        W()
+    return
+
+
+def test_fit_routes():
+    """ A refusal in fitting (and of a second population) names the way to do it by hand """
+    import scipy.stats as sps
+    sim = fittable()
+    with pytest.raises(TypeError, match='fit one and hold the other'):
+        sim.fit(pars=[ss.par(0.3, name='beta')*ss.par(2.0, name='c')])
+    with pytest.raises(ValueError, match='for another optimizer or sampler, give it the score of a run'):
+        sim.fit(method='differential_evolution')
+    assert isinstance(ss.par(0.3, bounds=[0.1, 0.5], prior=sps.norm(0.3, 0.1)).prior, ss.Dist) # A prior from SciPy is taken as it is
+    with pytest.raises(TypeError, match='not a distribution'):
+        ss.par(0.3, prior=[0.1, 0.5])
+    with pytest.raises(TypeError, match='a sim has one population of people'):
+        ss.Sim(people=[ss.People(100), ss.People(100)], **kw).init()
+    return
+
+
+def test_compartmental_routes():
+    """ A compartmental refusal names the compartmental route, and the other diseases by name """
+    S, V, I, R = ss.states('S V I R')
+    vax = ss.Disease(S, V, I, R, infection=S >> I @ ss.perday(0.1)*I, recovery=I >> R @ ss.perday(0.1), vax=ss.Transition(S, {V: 0.8, S: None}, when=ss.on(ss.person.age >= 0.75)), init=dict(I=0.01), name='sir')
+    vax.stratify(age=[0, 0.75, 5, 100])
+    with pytest.raises(ss.CapabilityError, match=re.escape('ss.Delivery(S >> V, who=ss.at_age(')):
+        ode(vax, unit='day', stop=10).run()
+    reg = pd.DataFrame({'date':[5], 'from':[None], 'to':['b'], 'n':[100], 'states':['E']})
+    S, E, I, A, R = ss.states('S E I A R')
+    d = ss.Disease(S, E, I, A, R, infection=S >> E @ ss.perday(0.3)*(I + A), onset=ss.Transition(E, I, p=0.6, dur=ss.days(3)), onset_a=ss.Transition(E, A, p=None, dur=ss.days(5)),
+                   rec=I >> R @ ss.perday(0.1), reca=A >> R @ ss.perday(0.1), init_n=dict(I=20), name='d')
+    d.stratify(herd=ss.levels(['a', 'b'], kind='space', mobility=ss.geo.register(reg)))
+    with pytest.raises(ss.CapabilityError, match='add them to a state of their own'):
+        ode(d, unit='day', stop=10).run()
+    a, b = sir('a', init='equilibrium'), sir('b')
+    with pytest.raises(ss.CapabilityError, match='tracked jointly with "b".*burn-in'):
+        ode(diseases=[a, b], connectors=ss.modify(b.rel_sus, multiply=3, who=a.I), unit='day', stop=10).run()
+    return
+
+
+def test_agent_routes():
+    """ Refusals as agents name a route that works: a vaccine in a branching process of agents, and a rate by person where a value is worked out by group """
+    S, I, R = ss.states('S I R')
+    d = ss.Disease(infection=S >> I @ ss.perday(0.2)*I, recovery=I >> R @ ss.days(10), init=dict(I=0.01), name='sir')
+    with pytest.raises(ss.CapabilityError, match='declare a state for the vaccinated'):
+        ss.Sim(d, interventions=ss.vaccinate(efficacy=0.9, when=ss.days(2), coverage=0.5), n_agents=500, unit='day', stop=5, branching=True, **kw).run()
+    S, I, R = ss.states('S I R')
+    d = ss.Disease(infection=S >> I @ ss.perday(0.1)*I, recovery=I >> R @ ss.days(10), importation=ss.outside >> I @ ss.perday(1)*(ss.person.age < 20), name='sir')
+    with pytest.raises(ValueError, match='stratify by it'):
+        ss.Sim(d, n_agents=500, unit='day', stop=5, solver='abm', **kw).run()
+    return
+
+
+def test_routes_internals():
+    """ Refusals that name the route to take instead (hard-edges audit, internals and converters) """
+    tf = ss.transfer(dict(patch=('A', 'B')), rate=ss.perday(0.01))
+    with pytest.raises(ValueError, match='as a keyword of its own'):
+        ss.SIR().stratify(patch=['A', 'B'], transfers=[tf])
+    S, I, R = ss.states('S I R')
+    with pytest.raises(ValueError, match=re.escape('beta*(I1 + 0.2*I2)')):
+        ss.Disease(S >> I @ ss.perweek(1.8)*(I*(I.time_in < ss.weeks(1))), I >> R @ ss.weeks(5), name='d')
+    with pytest.raises(ss.CapabilityError, match=r'when=\w+\.recovery'):
+        d = ss.SIR()
+        ss.Sim(diseases=d, interventions=ss.Event(ss.Transition(d.R, d.S), when=d.R.enter, p=0.2), solver='ode', dur=ss.days(5), verbose=0).run()
+    return
+
+def test_engine_routes():
+    """ Refusals in the engines that name a route that works: an expression as init_prev, a count of what is not people with strains, an outcome given to the sim """
+    S, I, R = ss.states('S I R')
+    with pytest.raises(TypeError, match=re.escape('init_prev=ss.by(age={0: 0.05, 20: 0})')):
+        ode(ss.SIR(init_prev=0.05*(ss.person.age < 20))).init()
+    Sv, Iv = ss.states('Sv Iv', people=False)
+    d = ss.Disease(S, I, R, Sv, Iv, infection=S >> I @ ss.perday(0.3)*Iv.n/1000, vinf=Sv >> Iv @ ss.perday(0.3)*I, recovery=I >> R @ ss.perday(0.1), init=dict(I=0.01, Sv=1000), strains=ss.Strains(['a', 'b']), name='den')
+    with pytest.raises(ValueError, match='as ssl.Dengue does'):
+        ss.Sim(d, n_agents=500, unit='day', stop=10, verbose=0).init()
+    a, b = sir('a'), sir('b')
+    with pytest.raises(KeyError, match='belongs to one disease'):
+        ode([a, b], ili=ss.outcome(0.3*(a.infection + b.infection))).init()
+    return
+
 if __name__ == '__main__':
     T = sc.timer()
     for match in triggers:
         test_trigger(match)
     test_unknown_pars()
+    test_routes_in_messages()
+    test_fit_routes()
+    test_compartmental_routes()
+    test_agent_routes()
+    test_routes_internals()
+    test_engine_routes()
     T.toc()

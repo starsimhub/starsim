@@ -72,16 +72,20 @@ class ContactRates:
             amount (float): the fraction of time away (`away=`), or for migration the scale of its rates, if not the movement's own
         """
         self._varying_known = False # Worked out when first asked, once the modifiers are known (see varying_amount())
+        self.shaping = None # The parameters of the movement other than its amount that change during the run, as agents (see reshape())
+        self._shaped = None
         mobility = self.sim.groups.strats[self.space].mobility if self.space is not None else None
         if mobility is not None:
             amount = 1.0 if amount is None and self.amount_par() is not None and not sc.isnumber(self.amount_par().raw) else amount # Its value at a step is set in varying_amount()
+            n = self.sim.groups.strats[self.space].n
+            later = any(callable(p.raw) for p in mobility.fitted().values() if p is not self.amount_par()) # A shape that is a function: worked out at each step (see reshape()), so no one moves until then
             if mobility.kind in ['commute', 'visit', 'force-of-infection']:
-                self.time_frac = self.time_frac_at(amount)
+                self.time_frac = sps.eye_array(n, format='csr') if later else self.time_frac_at(amount)
                 self.present = mobility.kind == 'commute' # Visitors are exposed to the residents of a place, and do not expose anyone there
             elif mobility.data is not None:
                 self.register = mobility
             else:
-                self.migration = self.migration_at(amount)
+                self.migration = np.zeros((n, n)) if later else self.migration_at(amount)
         self.frac = self.time_frac # Sparse, since most pairs of places share no one
         return
 
@@ -109,10 +113,17 @@ class ContactRates:
             varies = lambda p: callable(p.raw) or bool(self.sim.modifiers.get((getattr(p.module, 'name', None), 'par', p.name)))
             changing = [key for key,p in pars.items() if varies(p) and p is not par]
             strat = self.sim.groups.strats[self.space] if self.space is not None else None
-            if changing:
-                amount = 'scale' if strat.mobility.kind == 'migrate' else 'away'
-                errormsg = f'{sc.strjoin(changing)} of the movement between the levels of "{strat.name}" changes during the run, which only its amount, {amount}=, can: give {amount}= as an ss.timeseries(), or change it with ss.modify()'
-                raise ss.CapabilityError(errormsg)
+            if changing: # Its shape changes: worked out again at each step as agents (see reshape()), which the compartments, holding its entries for the run, cannot
+                if getattr(self.sim.solver, 'agents', False) and all(getattr(pars[key].module, 'engine', None) is not None for key in changing):
+                    self.shaping = {key:pars[key] for key in changing}
+                else:
+                    amount = 'scale' if strat.mobility.kind == 'migrate' else 'away'
+                    if getattr(self.sim.solver, 'agents', False):
+                        why, how = 'which a stratification given to the sim cannot follow', f'stratify the disease instead (sir.stratify({strat.name}=..., mobility=...))'
+                    else:
+                        why, how = f'which a compartmental run cannot follow (only its amount, {amount}=, can change)', 'run with solver="abm"'
+                    errormsg = f'{sc.strjoin(changing)} of the movement between the levels of "{strat.name}" changes during the run, {why}: {how}'
+                    raise ss.CapabilityError(errormsg)
             self._varying_known = True
             self._varying = None
             if par is not None and varies(par):
@@ -152,15 +163,47 @@ class ContactRates:
         out.data = np.where(self.diag, np.maximum(1 + vals, 0), vals)
         return out
 
-    def step_movement(self):
-        """ At the start of each step (see `ss.Sim.start_step()`): the movement between places with the amount it has now, if it changes during the run (see `varying_amount()`) """
-        par = self.varying_amount()
-        if par is None:
-            return
+    @staticmethod
+    def value_now(par):
+        """ The value a parameter of the movement has this step, as its module's engine works it out: called if it is a function (or varies in time), then modified """
         engine = par.module.engine
         raw = par.raw
         value = engine.call(raw) if callable(raw) else engine.convert(raw)
-        value = float(np.mean(engine.modified(par, value)))
+        return float(np.mean(engine.modified(par, value)))
+
+    def reshape(self, par):
+        """
+        As agents, the movement between places worked out again from the values its parameters have this step, when one other than its amount changes
+        during the run (see `varying_amount()`), e.g. gravity's `distance_power` raised from a date, so that a lockdown cuts long trips more than short ones
+        """
+        mobility = self.sim.groups.strats[self.space].mobility
+        values = {key:self.value_now(p) for key,p in self.shaping.items()}
+        amount = None if par is None else self.value_now(par)
+        if (values, amount) == self._shaped:
+            return
+        self._shaped = (values, amount)
+        holders = {key:(mobility if key == 'away' else mobility.model) for key in values}
+        held = {key:getattr(obj, key) for key,obj in holders.items()}
+        try:
+            for key,obj in holders.items():
+                setattr(obj, key, values[key])
+            if self.time_frac is not None:
+                self.time_frac = self.frac = self.time_frac_at(amount)
+            else:
+                self.migration = self.migration_at(amount)
+        finally:
+            for key,obj in holders.items():
+                setattr(obj, key, held[key])
+        return
+
+    def step_movement(self):
+        """ At the start of each step (see `ss.Sim.start_step()`): the movement between places with the amount it has now, if it changes during the run (see `varying_amount()`), or as agents with the shape it has now (see `reshape()`) """
+        par = self.varying_amount()
+        if self.shaping:
+            return self.reshape(par)
+        if par is None:
+            return
+        value = self.value_now(par)
         if value != self.amount:
             self.amount = value
             if self.time_frac is not None:
@@ -281,7 +324,7 @@ class ContactRates:
                 raise ss.CapabilityError(f'cannot run "{net.name}" with solver="{self.solver}": {kind} with who= has contacts among some people only, which homogeneous mixing between compartments does not follow. Run with solver="abm", or leave who= out.')
             contacts, source = net.mean_contacts(sim)
             if contacts is None:
-                raise ss.CapabilityError(f'cannot run with solver="{self.solver}": {kind} has no compartmental approximation yet{source}. Run with solver="abm".')
+                raise ss.CapabilityError(f'cannot run with solver="{self.solver}": {kind} has no compartmental approximation yet{source}; give it one, its mean contacts per person per unit of the sim\'s time, e.g. def mean_contacts(self, sim): return 10.0, "about 10 contacts a day"')
             lasts = net.pars.get('dynamic', True) # Edges that change, each of which transmits at most once in a step (see edge_dur())
             what = f'{kind} approximated by homogeneous mixing with {contacts:n} contacts per {sim._unit_name} ({source}){", each transmitting at most once in a step" if lasts else ""}'
             ss.note(f'{what}; solver="abm" runs it as agents', sim=sim, approx=True)

@@ -213,6 +213,30 @@ In a module, `init()` is done for each of its distributions when the sim is init
 - **A unit given twice, or not at all.** Give a distribution's unit on its parameters or with `unit=`; a bare number takes the model's unit.
 - **Making distributions at every step** in a module written as code. One made in `step()` is not initialized, so drawing from it raises an error, and initializing it there would break common random numbers. Make them once, in the class body (or in `__init__()`).
 
+## Limits and your own code
+
+A distribution that neither Starsim nor SciPy has, such as a mixture or one from a table, is a SciPy distribution of your own: a subclass of `scipy.stats.rv_continuous` with its CDF and inverse CDF (`_cdf()` and `_ppf()`; with only the CDF, drawing is slow). It then works as any SciPy distribution does, with common random numbers, as a duration under every solver. Here most stays are short and some are long:
+
+```{python}
+x = np.linspace(0, 100, 2001)
+cdf = 0.8*sps.gamma.cdf(x, a=5, scale=1) + 0.2*sps.gamma.cdf(x, a=5, scale=4) # A mixture: most stays short, some long
+
+class mixture_gen(sps.rv_continuous):
+    def _cdf(self, q): return np.interp(q, x, cdf)
+    def _ppf(self, u): return np.interp(u, cdf, x) # An inverse CDF makes drawing fast
+
+stay = ss.Dist(dist=mixture_gen(a=0, name='mixture'), scale=ss.days(1), name='Mixed stay') # In days, the unit of its scale
+draws = stay.rvs(10_000)
+print('Mean:', draws.mean().round(1), 'days; 95th percentile:', np.percentile(draws, 95).round(1), 'days')
+
+S, I, R = ss.states('S I R')
+sir = ss.Disease(S >> I @ 0.4*I, ss.Transition(I, R, dur=stay), init_prev=0.01)
+sim = ss.Sim(sir, n_agents=2000, stop=ss.days(60), verbose=0).run()
+print('Infected:', round(sim.results.sir.infection.sum()))
+```
+
+In a compartmental run, a distribution that is not exponential, Erlang, or fixed is approximated by Erlang stages with the same mean and standard deviation, with a note. A value drawn in a module written as code can come from anything, as long as its randomness comes from a Starsim distribution ([Random numbers](mechanics_random.qmd)).
+
 ## Further reading
 
 - [SciPy: statistical functions](https://docs.scipy.org/doc/scipy/reference/stats.html): the distributions that Starsim's are built on, with their parameters

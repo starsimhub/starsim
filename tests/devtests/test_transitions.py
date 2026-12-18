@@ -355,6 +355,30 @@ def test_syndromic():
     assert sims.ode.joint_states
 
 
+
+def test_transmission_min_stay():
+    sc.heading('Testing a minimum stay on a transmission as agents: the same as a state with a fixed stay before the susceptible one')
+    beta = ss.perday(0.3)
+    S, I, R = ss.states('S I R')
+    given = ss.Disease(infection=ss.Transition(S, I, rate=beta*I, min_stay=ss.days(20)), recovery=I >> R @ ss.days(7), waning=R >> S @ ss.days(10), init_prev=0.05, name='d')
+    S0, S, I, R = ss.states('S0 S I R')
+    route = ss.Disease(settle=S0 >> S @ ss.constant(ss.days(20)), infection=S >> I @ beta*I, recovery=I >> R @ ss.days(7), waning=R >> S0 @ ss.days(10), init=dict(S0=0.95, I=0.05), name='d')
+    for net in [None, ss.RandomNet(n_contacts=4)]:
+        a, b = [ss.Sim(d, networks=net, n_agents=3000, stop=ss.days(150), rand_seed=2, **kw).run().results.d.infection.sum() for d in [given, route]]
+        assert abs(a/b - 1) < 0.1, f'{a} infections with min_stay=, against {b} with a state before'
+    with pytest.raises(ss.CapabilityError, match='Add a state before'):
+        ss.Sim(given, solver='ode', stop=ss.days(10), **kw).run()
+
+def test_dwell_by_family():
+    """ A dwell time of a different family for each group, under agents and compartments; a function of the sim as a declared parameter """
+    dur = ss.by(sex=dict(female=ss.lognormal(mean=ss.days(8), std=ss.days(2)), male=ss.gamma(shape=4, scale=ss.days(2))))
+    sim = ss.Sim(diseases=ss.SIR(dur_inf=dur), networks='random', solver='ode', dur=ss.days(30), stratify=dict(sex=['female', 'male']), verbose=0).run()
+    assert sim.diseases.sir.engine.dwells['recovery'].std.tolist() == [2, 4]
+    dur = ss.by(sex=dict(female=ss.lognormal(mean=ss.days(8), std=ss.days(2)), male=ss.gamma(shape=4, scale=ss.days(2))))
+    sim = ss.Sim(diseases=ss.SIR(dur_inf=dur, beta=lambda sim: ss.perday(0.001)), networks='random', n_agents=500, dur=ss.days(30), verbose=0).run()
+    assert sim.results.sir.R[-1] < 50 # The function is the value of beta
+    return
+
 if __name__ == '__main__':
     for name,test in list(globals().items()):
         if name.startswith('test_'):

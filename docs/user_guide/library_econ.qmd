@@ -164,6 +164,26 @@ A net cost below zero means a program saves more than it costs; `ssl.ICER` then 
 
 The API reference for this page: [Products](../api/products.qmd), [Economics](../api/library.econ.qmd).
 
+## Limits and your own code
+
+`ssl.econ` counts the costs of deliveries, fixed costs per year, costs per event, and DALYs, with one discount rate. Everything it works from is a result, so anything else is NumPy on the results: a cost per person-year in a state, a discount rate that changes, QALYs, or net monetary benefit. Here the cost of care at $200 per person-year infectious, discounted at 3% a year for 10 years and 1.5% after:
+
+```{python}
+import numpy as np
+
+S, I, R = ss.states('S I R')
+sis = ss.Disease(S >> I @ ss.peryear(4)*I, I >> S @ ss.years(0.5), init_prev=0.01, name='sis')
+sim = ss.Sim(sis, total_pop=100_000, start=2025, stop=2045, dt=ss.years(0.25), verbose=0).run()
+
+years = np.array([t.years for t in sim.results.timevec]) - 2025 # Years since the start
+care = 200*sim.results.sis.I.values*0.25                         # $200 per person-year infectious, for each quarter: a cost by stock, not by delivery
+rate = np.where(years < 10, 0.03, 0.015)                         # 3% a year for 10 years, then 1.5%
+weights = np.r_[1, np.cumprod((1 + rate[:-1])**-0.25)]           # The discount of each quarter
+print(f'Cost of care: ${care.sum():,.0f}; discounted: ${(care*weights).sum():,.0f}')
+```
+
+For a cost that every sim should record, put the same lines in an analyzer ([Analyzers](interventions_analyzers.qmd)) or a subclass of `ssl.Costs`; `ssl.ICER(cost=..., outcome=...)` then compares any two results.
+
 ## Further reading
 
 - [WHO: Making choices in health, a guide to cost-effectiveness analysis](https://www.who.int/publications/i/item/9241546018): the methods behind cost per outcome averted

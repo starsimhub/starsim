@@ -792,16 +792,15 @@ def why_not(sim, kind, mods=None):
     Why a sim cannot be run in one of two ways (`'compiled'`, the whole run in one compiled call; or `'jax'`, the ODE in JAX, as for gradients), in a few words, or None if it can
 
     Args:
-        sim (`ss.Sim`): the sim, initialized (the answer depends on what it is built into)
+        sim (`ss.Sim`): the sim (initialized if it is not, since the answer depends on what it is built into)
         kind (str): 'compiled' or 'jax'
         mods (list): for 'compiled', only these declared modules' rules
     """
     if kind not in ['compiled', 'jax']:
         errormsg = f'ss.solvers.why_not() asks about "compiled" or "jax", not {kind!r}'
         raise ValueError(errormsg)
-    if not sim.initialized:
-        errormsg = 'ss.solvers.why_not() needs an initialized sim, since the answer depends on what it is built into: call sim.init() first'
-        raise RuntimeError(errormsg)
+    if not sim.initialized: # The answer depends on what it is built into
+        sim.init()
     rows = dict(compiled=compiled, jax=jax)[kind]
     rows = [rule for rule in rows if rule.scope == 'declared'] if mods else rows
     for rule,_,values in findings(sim, rows, mods):
@@ -1067,14 +1066,14 @@ def strain_needs(sim, mod):
 capabilities = [ # What decides between agents and compartments (see init_capabilities())
     Rule('sim', lambda sim: 'n_agents' in sim.given, ASKED, 'n_agents was given', 'n_agents'),
     Rule('sim', lambda sim: 'people' in sim.given and not sim.named_unsized, ASKED, 'people were given', 'people'),
-    Rule('sim', memory_read, AGENTS, 'a condition reads {event}.{kind}, which only agents keep (.ever is the memory a compartmental run has)', 'memory: {event}'),
+    Rule('sim', memory_read, AGENTS, 'a condition reads {event}.{kind}, which only agents keep (as compartments, put the time in a state that people enter by the event, e.g. ss.Transition(I1, I2, dur=ss.constant(ss.days(5))))', 'memory: {event}'),
     Rule('sim', several_givers, AGENTS, '"{mod.name}" is triggered by {leaf}, which is delivered by {givers}, whose shared people only agents follow', 'module: {mod.name}'),
     Rule('module', says_itself, AGENTS, '{reason}', '{kind}: {mod.name}'),
     Rule('module', bad_age, RAISES, '{reason}', 'at_age: {mod.name}'),
     Rule('module', group_conditions, AGENTS, '{reason}', 'condition: {mod.name}'),
-    Rule('graph', kept_attrs, AGENTS, 'the attributes of "{mod.name}" ({kept}) are kept per agent', 'attributes: {mod.name}'),
+    Rule('graph', kept_attrs, AGENTS, 'the attributes of "{mod.name}" ({kept}) are kept per agent (as compartments, give them as classes chosen at the event, e.g. ss.Transition(S, {{I_low: 0.5, I_high: None}}, rate=...))', 'attributes: {mod.name}'),
     Rule('graph', trait_attrs, ASKED, 'the attribute "{name}" of "{mod.name}" is a distribution across people', 'attribute: {name}'),
-    Rule('module', lambda sim, mod: [dict(clock=clock) for clock in clocks_of(mod)[:1]], AGENTS, '{clock} is a clock, which only agents keep', 'module: {mod.name}'),
+    Rule('module', lambda sim, mod: [dict(clock=clock) for clock in clocks_of(mod)[:1]], AGENTS, '{clock} is a clock, which only agents keep (as compartments, split the state at the time that matters, e.g. ss.Transition(I1, I2, dur=ss.constant(ss.days(5))))', 'module: {mod.name}'),
     Rule('graph', lambda sim, mod: getattr(mod, 'compartmental', None) is False, AGENTS, '"{mod.name}" ({mod.__class__.__name__}) has compartmental = False, so runs only as agents', 'module: {mod.name}'),
     Rule('graph', own_arrays, AGENTS, '"{mod.name}" has per-agent arrays of its own ({arrays}), which only agents have', 'arrays: {mod.name}'),
     Rule('graph', lambda sim, mod: type(mod).compartmental_form is not ss.Disease.compartmental_form, ASKED, '"{mod.name}" has only a small approximate compartmental form, used when a compartmental solver is named', 'module: {mod.name}'),
@@ -1328,6 +1327,7 @@ jax = [ # What stops JAX taking a whole run of the ODE
     Rule('declared', lambda sim, mod: mod.engine.compartmental and mod.engine.time_branches(), COMPILED, 'a branch probability of "{mod.name}" changes in time, which only the kernels take at each step'),
     Rule('sim', lambda sim: sim.contact_rates.varying_amount() is not None, COMPILED, 'the movement between places changes in time, which only the kernels take at each step'),
     Rule('declared', lambda sim, mod: [dict(name=name) for name,tr in mod.graph.transitions.items() if tr.capacity is not None][:1], COMPILED, '"{name}" of "{mod.name}" has a capacity, which only the kernels hold it to'),
+    Rule('declared', lambda sim, mod: mod.graph.init_fn is not None, COMPILED, '"{mod.name}" starts from a function of your own (init=), which JAX does not trace'),
 ]
 
 rules = capabilities + layouts + compiled + fixed + jax # The whole table, as solver_table() shows it

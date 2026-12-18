@@ -283,7 +283,7 @@ class par(Nameable, Expr):
     Args:
         value (any): a number, typed quantity (e.g. `ss.perday(0.1)`), distribution, or function
         bounds (list): the lower and upper bounds; a parameter with bounds can be calibrated
-        prior (`ss.Dist`): the prior distribution, for calibration
+        prior (`ss.Dist`): the prior distribution, for calibration (a SciPy distribution, e.g. `scipy.stats.norm(0.5, 0.1)`, is taken as `ss.Dist(dist=...)`)
         source (str): where the value came from (shown under the parameter by `describe()`)
         doc (str): a description of the parameter (likewise)
         name (str): the name; if not given, taken from the keyword or variable it is assigned to
@@ -321,6 +321,11 @@ class par(Nameable, Expr):
             raise ValueError(errormsg)
         self.value = value
         self.bounds = bounds
+        if prior is not None and not isinstance(prior, ss.Dist):
+            if not hasattr(prior, 'logpdf') or isinstance(prior, type) or not hasattr(prior, 'dist'): # SciPy's frozen distribution (scipy.stats.norm(0.4, 0.1)), not the family (scipy.stats.norm)
+                errormsg = f'prior={prior!r} of ss.par() is not a distribution; give one, e.g. prior=scipy.stats.norm(0.4, 0.1)'
+                raise TypeError(errormsg)
+            prior = ss.Dist(dist=prior) # A SciPy distribution, e.g. scipy.stats.norm(0.5, 0.1), as an ss.Dist
         self.prior = prior
         self.source = source
         self.doc = doc
@@ -719,7 +724,8 @@ class Func(Expr):
 
     def __init__(self, name, *args, fn=None):
         if fn is None and name not in self.names:
-            errormsg = f'np.{name}() cannot be used in a rate; the functions that can are {sc.strjoin(f"np.{k}()" for k in self.names if k not in self.scipy + ["latch"])}, np.clip(), np.round(), np.interp(), and SciPy\'s expit() and erf(); or write a function of your own with @ss.jit (for an ODE run in JAX)'
+            errormsg = (f'{name}() cannot be used in a rate (those that can are {sc.strjoin(f"np.{k}()" for k in self.names if k not in self.scipy + ["latch"])}, np.clip(), np.round(), np.interp(), expit(), and erf()); '
+                        f'apply it as a factor instead, e.g. ss.modify(sir.infection, multiply=lambda sim: {name}(...))')
             raise TypeError(errormsg)
         if fn is None and self.names[name] != len(args):
             errormsg = f'np.{name}() takes {self.names[name]} argument{"s" if self.names[name] != 1 else ""} in a rate, not {len(args)}'

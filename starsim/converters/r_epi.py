@@ -122,15 +122,16 @@ def to_dist(family, pars, unit=None, offset=0):
     elif family == 'weibull':
         return ss.weibull(shape=pars['shape'], scale=pars['scale'], **loc, **kw)
     elif family == 'lnorm':
-        if offset:
-            errormsg = f'This entry is a lognormal shifted by {offset}, which ss.lognormal() cannot be; use its parameters ({pars}) by hand'
-            raise ValueError(errormsg)
+        if offset: # Shifted: SciPy's lognormal, whose loc= is the shift, with the unit on its parameters (as ss.Dist takes no unit=)
+            import scipy.stats # Here, since importing SciPy's distributions is slow
+            typed = ss.days if unit else lambda val: val
+            return ss.Dist(dist=scipy.stats.lognorm, distname='lognorm', s=pars['sdlog'], scale=typed(float(np.exp(pars['meanlog']))), loc=typed(float(offset)))
         return ss.lognormal(log_mean=pars['meanlog'], log_std=pars['sdlog'], **kw)
     elif family == 'nbinom':
         return ss.nbinom(n=pars['dispersion'], mean=pars['mean'], **kw)
     elif family == 'norm':
         return ss.normal(mean=pars['mean'] + offset, std=pars['sd'], **kw)
-    errormsg = f'The distribution "{family}" has no counterpart here'
+    errormsg = f'The distribution "{family}" has no counterpart here; make it from SciPy with its parameters ({pars}), e.g. ss.Dist(dist=scipy.stats.<family>, ..., scale=ss.days(...))'
     raise ValueError(errormsg)
 
 

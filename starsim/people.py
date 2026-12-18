@@ -54,6 +54,7 @@ class LazyPeople:
         return 'ss.person'
 
 person = LazyPeople()
+""" Each person's properties, before there are people, e.g. `ss.person.age`: see `LazyPeople` """
 
 
 class AgentScale(ss.FloatArr):
@@ -139,7 +140,7 @@ class People:
         self.has_unborn = False # Whether a module makes agents before they are born, with a negative age (e.g. ss.Pregnancy's fetuses), who are not counted among the people: see unborn_uids()
         self.initialized = False
         self.n_agents_init = round(n_agents) # The nearest whole number, as ss.SimPars takes it (e.g. a number a fit chose)
-        self.named = None # For a named population (ss.population('Kenya')), where it came from: see ss.population()
+        self.metadata = None # For a population of a place (ss.population('Kenya')), where it came from and its data: see ss.population()
         self.p_female, self.female_by_age = self.female_split(p_female) # One fraction, or by age (the lower edges of the age groups, and the fraction in each)
 
         # The four fundamental arrays (auids, uid, slot, and parent) are made on first use: see make_uids()
@@ -1126,15 +1127,20 @@ class People:
         return person
 
 
-def population(place, year=None, n_agents=None, revision=None):
+def population(place, year=None, n_agents=None, revision=None, single_years=True, extra_states=None):
     """
     A named population: the size, age structure, and sex ratio of a country or a US state, as on 1 July of the year (the UN's mid-year population)
 
-    The data are the UN World Population Prospects, bundled with `starsim_data` (for a US state, the US Census for 2023, downloaded on first use: see `ss.internals.data.population()`). The
+    The data are the UN World Population Prospects, bundled with `starsim_data` (for a US state, the US Census for 2023, downloaded on first use: see `ss.internals.data.population_table()`). The
     sim takes its population size (`total_pop`) from them, unless it is given one, and
     the split of an age stratification that is not given one, so a compartmental model
     can use a named population as well as agents can. Where the population came from is
     shown by `sim.describe()`.
+
+    The UN gives the population in 5-year age groups. By default (`single_years=True`) these are split into single years
+    of age, smoothly (a monotone cubic through the cumulative counts, which keeps each group's total), so that ages
+    don't jump at the edges of the groups: in a growing population, there are more 0-year-olds than 4-year-olds. With
+    `single_years=False`, ages are uniform within each 5-year group.
 
     So results are for the whole place under every solver: as agents, `n_agents` sets only how many agents there are,
     each standing for total / n_agents people (`sim.pop_scale`). For results for fewer people with the place's ages, give
@@ -1142,25 +1148,27 @@ def population(place, year=None, n_agents=None, revision=None):
 
     Args:
         place (str): a country, by name or code ('Kenya', 'KE', 'KEN'), or a US state ('United States:Massachusetts')
-        year (int): the year (default: the year the sim starts, if it has dates; otherwise the year of the WPP revision, e.g. 2024); years between the decadal values are interpolated
+        year (int): the year (default: the year the sim starts, if it has dates; otherwise the year of the WPP revision, e.g. 2024); years between the decadal values are interpolated along birth cohorts
         n_agents (int): the number of agents (default: the sim's); giving it makes the model agent-based, as `ss.People(n_agents)` does
         revision (str): the WPP revision (default: the latest bundled)
+        single_years (bool): split the UN's 5-year age groups into single years of age (see above), rather than taking ages as uniform within each group
+        extra_states (list): more properties of each person, as for `ss.People`, e.g. `[ss.FloatArr('income')]`
 
     Returns:
-        An `ss.People`, with `ppl.named` saying where it came from
+        An `ss.People`, with `ppl.metadata` saying where it came from (`place`, `year`, `ref`, and in `given`, the year and number of agents as given), and its data: the total (`total`), and the number of people (`counts`) and of women (`female`) in each age group (`ages`, the lower edges); after the sim is initialized, `sim.people.metadata`
 
     Examples:
         ```python
         sim = ss.Sim(sir, people=ss.population('Kenya', year=2024), networks=ss.contacts('Kenya'))
-        ss.population('NG').named.total # The population of Nigeria in 2024
+        ss.population('NG').metadata.total # The population of Nigeria in 2024
         ```
     """
-    pop = ss.internals.data.population(place, year=year, revision=revision)
+    pop = ss.internals.data.population_table(place, year=year, revision=revision, single_years=single_years)
     ages = np.array(ss.internals.data.age_edges(pop.index))
     total = (pop.female + pop.male).values
     p_female = np.column_stack([ages, np.divide(pop.female.values, total, out=np.full(len(total), 0.5), where=total > 0)]) # By age (the lower edge of each group, and the fraction female in it), so agents and age groups split by sex take the population's split at each age
-    ppl = People(n_agents=sc.ifelse(n_agents, ss.SimPars().n_agents), age_data=ss.internals.data.to_age_data(ages, total), p_female=p_female)
-    ppl.named = sc.obj(place=place, year=year, n_agents=n_agents, revision=revision, total=float(total.sum()), ages=ages, counts=total, female=pop.female.values, ref=pop.attrs['ref'])
+    ppl = People(n_agents=sc.ifelse(n_agents, ss.SimPars().n_agents), age_data=ss.internals.data.to_age_data(ages, total), p_female=p_female, extra_states=extra_states)
+    ppl.metadata = sc.obj(place=place, year=pop.attrs['ref']['year'], n_agents=ppl.n_agents_init, revision=revision, single_years=single_years, given=sc.obj(year=year, n_agents=n_agents), total=float(total.sum()), ages=ages, counts=total, female=pop.female.values, ref=pop.attrs['ref'])
     return ppl
 
 

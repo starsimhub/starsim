@@ -224,6 +224,7 @@ website:
             - api/distributions.qmd
             - api/geo.qmd
             - api/interventions.qmd
+            - api/mixing.qmd
             - api/networks.qmd
             - api/people.qmd
             - api/products.qmd
@@ -274,6 +275,8 @@ website:
               text: parameters
             - href: api/internals.progress.qmd
               text: progress
+            - href: api/internals.simpars.qmd
+              text: simpars
             - href: api/internals.time.qmd
               text: time
             - href: api/internals.timeline.qmd
@@ -309,9 +312,13 @@ website:
             - href: api/solvers.joint_states.qmd
               text: joint_states
             - href: api/solvers.contact_rates.qmd
-              text: mixing
+              text: contact_rates
             - href: api/solvers.particles.qmd
               text: particles
+            - href: api/solvers.backends.compiling.qmd
+              text: backends.compiling
+            - href: api/solvers.backends.jit.qmd
+              text: backends.jit
     - id: main # The pages that aren't in a section of their own (e.g. Home and Tour): the same links as the navbar. Last, so the pages above keep their own sidebars
       contents:
         - href: index.qmd
@@ -351,6 +358,7 @@ quartodoc:
         - distributions
         - geo
         - interventions
+        - mixing
         - networks
         - people
         - products
@@ -392,6 +400,7 @@ quartodoc:
         - internals.modules
         - internals.parameters
         - internals.progress
+        - internals.simpars
         - internals.time
         - internals.timeline
         - internals.transitions
@@ -459,6 +468,8 @@ quartodoc:
         - solvers.joint_states
         - solvers.contact_rates
         - solvers.particles
+        - solvers.backends.compiling
+        - solvers.backends.jit
 format:
   html:
     theme: 
@@ -487,6 +498,8 @@ interlinks:
   aliases:
     starsim: [null, ss]
     starsim.library: [ssl]
+    starsim.Sim: [sim] # sim.fit(), sim.run(), ...
+    starsim.fitting.Fit: [fit] # fit.check_predictive(), ...
 
 qpyd:
   variables: # For {{< var version >}}, read from the Starsim source

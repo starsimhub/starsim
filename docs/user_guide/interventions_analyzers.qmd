@@ -228,6 +228,14 @@ Seeds start from the reference, or with strains, from the founding genome of the
 
 The API reference for this page: [Analyzers](../api/analyzers.qmd).
 
+## Limits and your own code
+
+An analyzer can read anything in the sim, so most limits are those of the model it reads:
+
+- **Who infected whom** needs particular sources, so a network: with a mixing pool, a contact matrix, or mixing with everyone, infections come from a group, and the log has no source. Give a network (e.g. `ss.RandomNet()`) where chains matter.
+- **Anything about individuals** needs agents; in a compartmental run, an analyzer sees counts by group (`sim.diseases.measles.I.n`), and anything that can be worked out from the results after the run is better worked out then.
+- **A summary that needs every run** (a quantile of a ratio, a difference between scenarios) is worked out from the runs' results after they are done ([Results](building_results.qmd#summaries-export-and-many-runs)).
+
 ## Further reading
 
 - [T8 – Custom modules](../tutorials/t8_modules.qmd): the tutorial on modules written as code, including analyzers

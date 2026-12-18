@@ -48,16 +48,18 @@ Without either, a model has 10,000 people. Fewer agents than people make a model
 
 As agents, each person has an age and a sex. By default, agents have the ages of the world's population in 2024, and an even chance of being female (`ss.People(n_agents, p_female=0.49)` for another fraction). A compartmental model split into age groups without a fraction for each takes the fractions from the same ages, and `describe()` marks them as guessed.
 
-The population of a country is `ss.population()`: its size, its ages, and the fraction of women at each age, from the UN World Population Prospects (see [Places and data](populations_places.qmd)). Agents are female by the fraction at their age, and children are born female by the fraction at ages 0 to 4, unless the birth gives its own (`ss.birth(p_female=)`, `ss.Pregnancy(p_female=)`); a compartmental model split by age and sex starts with the same fraction in each age group, and splits its births the same way. The sim takes its size from it, under any solver:
+The population of a country is `ss.population()`: its size, its ages, and the fraction of women at each age, from the UN World Population Prospects (see [Places and data](populations_places.qmd)). Agents are female by the fraction at their age, and children are born female by the fraction at age 0, unless the birth gives its own (`ss.birth(p_female=)`, `ss.Pregnancy(p_female=)`); a compartmental model split by age and sex starts with the same fraction in each age group, and splits its births the same way. The sim takes its size from it, under any solver:
 
 ```{python}
 kenya = ss.population('Kenya', year=2024)
-print('Population of Kenya in 2024:', round(kenya.named.total))
+print('Population of Kenya in 2024:', round(kenya.metadata.total))
 
 sim = ss.Sim(measles, people=ss.population('Kenya', year=2024, n_agents=5000), stop=ss.days(50))
 sim.init()
 sim.people.plot_ages();
 ```
+
+The UN gives the population in 5-year age groups. `ss.population()` splits these into single years of age, smoothly, keeping each group's total, so that ages don't jump at the edges of the groups (in a growing population there are more babies than 4-year-olds); `describe()` says so, and `single_years=False` takes ages as uniform within each 5-year group instead. For a year between the UN's, which are every ten years, each birth cohort is followed: the people aged 30 in 2005 are between those aged 25 in 2000 and those aged 35 in 2010. `ss.internals.data.population_table('Kenya', year=2005, single_years=True)` gives the same counts as a table, by sex.
 
 In a compartmental model, ages matter only once the model is split into age groups (`measles.stratify(age=[0, 15, 65])`; see [Stratification](building_stratification.qmd)), which then take their fractions from the named population.
 
@@ -240,7 +242,7 @@ sim.run()
 sim.results.alive.plot()
 for year in [2010, 2020, 2030]:
     ti = sc.findnearest(sim.t.yearvec, year + 0.5) # 1 July
-    print(year, 'model:', round(sim.results.alive[ti]), 'UN:', round(ss.population('Kenya', year=year).named.total))
+    print(year, 'model:', round(sim.results.alive[ti]), 'UN:', round(ss.population('Kenya', year=year).metadata.total))
 ```
 
 **Steps of a month or less for projections.** Births each step are worked out from the population at the step's start, so with long steps a growing population is undercounted: Kenya by 2030 comes out about 0.8 million low with yearly steps, and less than 0.1 million low with monthly ones. For projections compared with data, use `dt=ss.months(1)` or shorter.
@@ -250,6 +252,16 @@ Crude birth rates by year are a time series, so births from data run under every
 ### Data of your own
 
 Rates of your own are given as a table: crude birth rates with columns `Year` and `CBR` (`ss.birth(rate=df)`), and death rates with columns `Time`, `Sex` (`Male` or `Female`), `AgeGrpStart`, and `mx` (`ss.death(rate=df)`). For other column names, give `columns=`. Each rate holds from its year until the next.
+
+**Yearly UN rates.** A place by name uses the UN's rates every ten years, which `starsim_data` bundles. The UN's rates for every year are downloaded on first use (about 300 MB for death rates, then cached), in the same form:
+
+```python
+import starsim_data as ssd
+years = range(2000, 2031)
+births = ssd.download('Kenya', which='births', years=years) # Crude birth rates per 1,000, by year
+deaths = ssd.download('Kenya', which='deaths', years=years) # Death rates by year, sex, and age
+sim = ss.Sim(people=ss.population('Kenya', n_agents=20_000), demographics=[ss.birth(rate=births, rate_per=1000), ss.death(rate=deaths)], start=2000, stop=2030, dt=ss.months(1))
+```
 
 **Per person or per 1,000.** For births, deaths, conceptions, and migration, a rate (a bare number per year, a typed rate, or a table) is per person, unless `rate_per=` says otherwise: `ss.birth(rate=0.035)` and `ss.birth(rate=35, rate_per=1000)` are both 35 per 1,000 people a year. Data are often per 1,000 (the UN's crude birth rates and fertility rates are), so a rate above 1 a year (for a table, its median) with no `rate_per=` gives a warning: give `rate_per=1000` if it is per 1,000, or `rate_per=1` if per person is meant. A place by name needs neither, since Starsim knows what its UN rates are per.
 
@@ -272,7 +284,7 @@ def make_albania(migration):
 msim = ss.parallel({'Births and deaths': make_albania([]), 'With emigration': make_albania([ss.migration(rate='Albania')])})
 for year in [2010, 2020, 2030]:
     model = [round(sim.results.alive[year - 2000]/1e6, 2) for sim in msim.sims]
-    print(year, '- millions without emigration:', model[0], 'with:', model[1], 'UN:', round(ss.population('Albania', year=year).named.total/1e6, 2))
+    print(year, '- millions without emigration:', model[0], 'with:', model[1], 'UN:', round(ss.population('Albania', year=year).metadata.total/1e6, 2))
 ```
 
 The UN's rates are net, so emigrants are chosen at random. For movement between places within a model, see [Movement between places](populations_places.qmd#movement-between-places).
@@ -402,6 +414,28 @@ for code, cause in enumerate(ppl.causes):
 
 In a compartmental run there are no agents: `sim.people` has one row for each group the model is split into. Results, `describe()`, `sim.people.n`, and conditions such as `who=ss.person.age < 5` (in a model stratified by age) work the same either way; a property of each person, such as `sim.people.age`, raises an error saying to stratify by it or run as agents.
 
+## Limits and your own code
+
+- **Some demography needs agents**: pregnancy with links between mother and child, births at another module's transitions (`ss.birth(when=)`), and death rates by year, age, and sex from a table. As compartments, give a [life table](#life-tables) with the model stratified by age, or rates by age group (`ss.death(rate=ss.peryear(1)*ss.by(age=[0.005, 0.001, 0.02]))` in the disease).
+- **People added or removed by a rule of your own**: `ss.move()` from `ss.outside` adds people, and to `ss.dead` (or `ss.outside`) removes them, under every solver. Here 500 susceptible pupils arrive each September:
+
+```{python}
+S, I, R = ss.states('S I R')
+measles = ss.Disease(S >> I @ 1.9*I, I >> R @ ss.days(8), init_prev=0.001)
+
+def school_intake(sim):
+    """ 500 susceptible pupils arrive on 1 September each year """
+    if sim.now.month == 9 and sim.now.day == 1:
+        ss.move(ss.outside, sim.diseases.measles.S, n=500)
+
+for kw in [dict(total_pop=20_000), dict(n_agents=20_000)]:
+    sim = ss.Sim(measles, custom=school_intake, start='2025-01-01', stop='2026-12-31', verbose=0, **kw).run()
+    print(sim.solver, '- people at the end:', round(sim.results.alive[-1]))
+```
+
+- **Births or deaths written as code**: subclass `ss.Births` or `ss.Deaths` ([API reference](../api/demographics.qmd)).
+- **A property of your own** goes to `ss.People(extra_states=...)` as agents, and is a stratification as compartments ([above](#properties-of-people)).
+
 ## Further reading
 
 - The API reference: [People](../api/people.qmd), [Arrays](../api/internals.arrays.qmd), [ss.birth() and ss.death()](../api/internals.transitions.qmd), and [ss.Pregnancy](../api/demographics.qmd)
@@ -445,7 +479,7 @@ The parameters of `ss.Pregnancy` (`ss.Pregnancy().pars` gives them with their de
 | `p_maternal_death` | The chance of a maternal death at delivery (agents only); with `maternal_death_rate`, both happen | 0 |
 | `infant_death_rate` | The hazard of death before the age of 1 | 0 |
 | `children` | The number of children of each delivery (a distribution, for twins) | 1 |
-| `p_female` | The chance a child is born female | The people's at birth: 0.5, or a named population's at ages 0 to 4 |
+| `p_female` | The chance a child is born female | The people's at birth: 0.5, or a named population's at age 0 |
 | `preterm` | Preterm birth, as `ss.preterm(threshold=, very_threshold=, rel=, by_age=)`: the gestational ages below which a birth is preterm and very preterm, and the relative risk of preterm birth for each woman and by the mother's age; newborns get `preterm`, `very_preterm`, and `gestation_at_birth` | 37 and 32 weeks; 1 (varying by 10% between women); 1.2 at the youngest and oldest ages |
 | `p_breastfeed` | The chance a mother breastfeeds a newborn | 1 |
 | `dur_breastfeed` | The duration of breastfeeding | 9 months on average |

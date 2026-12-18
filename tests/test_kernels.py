@@ -11,6 +11,7 @@ from unittest import mock
 import pytest
 import numpy as np
 import sciris as sc
+import scipy.integrate as spi
 import scipy.special as spec
 import scipy.stats as sps
 import starsim as ss
@@ -106,6 +107,14 @@ def test_seasonal_steps():
     stepped = sim()
     stepped.run_one_step() # And a step at a time from then on
     assert np.allclose(stepped.run().results.sir.I, sim().run().results.sir.I, rtol=1e-9)
+    # The ODE takes a value that varies smoothly at the time of each stage of its substeps, so they make it as accurate as for one that does not vary
+    S, I, R = ss.states('S I R')
+    beta = ss.perday(0.5)*(1 + 0.2*np.cos(2*np.pi*ss.now/ss.days(365)))
+    sir = ss.Disease(infection=S >> I @ beta*I, recovery=I >> R @ ss.perday(0.1), init=dict(I=1e-3), name='sir')
+    I8 = ss.Sim(sir, total_pop=1, unit='day', stop=200, solver=ss.solvers.ode(substeps=8), **kw).run().results.sir.I.values
+    b = lambda t: 0.5*(1 + 0.2*np.cos(2*np.pi*t/365))
+    exact = spi.solve_ivp(lambda t, y: [-b(t)*y[0]*y[1], b(t)*y[0]*y[1] - 0.1*y[1]], (0, 200), [1 - 1e-3, 1e-3], method='DOP853', rtol=1e-10, atol=1e-12, t_eval=np.arange(201)).y[1]
+    assert np.abs(I8 - exact).max() < 1e-6*exact.max() # 7e-6 with it held over each step
     return
 
 
@@ -273,6 +282,18 @@ def test_jit_sim():
     assert np.isclose(ss.jit(sim, pars='beta', results=share)(), share(sim.results), rtol=1e-5)
     with pytest.raises(ValueError, match='function of'):
         run(gamma=2)
+
+    # A starting value that is a parameter (alone, or inside ss.by), and a vaccine's efficacy and coverage, are parameters of the traced run too
+    I0 = ss.par(1e-3)
+    dis = ss.Disease(infection=S >> I @ ss.perday(0.4)*I, recovery=I >> R @ ss.perday(0.2), init=dict(I=ss.by(patch=[I0, 0])), name='sir')
+    dis.stratify(patch=ss.levels(['a', 'b'], kind='space'))
+    vx = ss.vaccinate(efficacy=ss.par(0.9), leaky=False, coverage=ss.par(0.5), when=ss.days(10))
+    sim = ss.Sim(dis, interventions=vx, total_pop=1.0, unit='day', stop=ss.days(40), verbose=0).init()
+    vals = dict(I0=[1e-3, 1e-2], efficacy=[0.9, 0.2], coverage=[0.5, 0.8])
+    out = ss.jit(sim, results='I')(**vals)
+    for i in range(2):
+        ref = sim.restart(pars={k:v[i] for k,v in vals.items()}).run().results.sir.I.values
+        assert np.allclose(out['I'][i], ref, rtol=1e-5)
     return
 
 

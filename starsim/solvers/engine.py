@@ -19,6 +19,8 @@ __all__ = ['Effects', 'Engine', 'CountState', 'StockCtx', 'convert', 'add_rows',
 
 from .numba.compartmental import no_tables # For a step whose program holds for the whole step: see ss.solvers.numba.compartmental.step()
 
+dwell_by_group = 'give the parameter by group instead, e.g. mean=ss.by(age=[ss.days(5), ss.days(10)]), with the disease stratified by age' # For messages: a dwell time whose parameter is a function, as compartments
+
 
 def convert(val, unit, cache=None):
     """ Convert a typed quantity to a plain number in a unit: a duration to units, a rate to per unit; with a `cache` (a dict), each is converted once, unless its number is changed """
@@ -309,7 +311,7 @@ def p_female_birth(sim, tr):
     people = sim.people
     if people is not None and people.female_by_age is not None:
         return people.p_female
-    named = getattr(sim, 'named_people', None) # A compartmental run takes the population's split, not its people
+    named = ss.internals.data.metadata_of(sim) # A compartmental run takes the population's split, not its people
     if named is not None and getattr(named, 'female', None) is not None and named.counts[0] > 0:
         return float(named.female[0]/named.counts[0])
     return None
@@ -320,7 +322,7 @@ def female_fraction(p, tr):
     if isinstance(p, ss.bernoulli):
         p = p.pars.p
     if not sc.isnumber(p) or not 0 <= p <= 1:
-        errormsg = f'p_female of "{tr.name}" must be a fraction from 0 to 1 (or ss.bernoulli(p)) in a compartmental run, not {p!r}'
+        errormsg = f'p_female of "{tr.name}" must be a fraction from 0 to 1 (or ss.bernoulli(p)) in a compartmental run, not {p!r}; for one that differs between people, run with solver="abm"'
         raise ValueError(errormsg)
     return float(p)
 
@@ -1312,8 +1314,11 @@ class Engine(Effects):
                 own = [s for s in (states or []) if isinstance(s, ss.internals.transitions.State) and self.graph.states.get(s.name) is s]
                 if own:
                     names = sc.strjoin(s.name for s in own)
-                    errormsg = (f'the rate of "{tr.name}" counts {names} of "{self.mod.name}" ({leaf}), which has strains: a count carries no strain, so each new case would take a strain from the split rather than from who infected them.\n'
-                                f'     Write it as a transmission, which has the same force under homogeneous mixing and passes on the strain: beta*I for beta*I.frac (and for beta*I.n, beta times the population size, times I).')
+                    if all(st.people for st in own):
+                        route = 'write it as a transmission instead, which passes on the strain: beta*I for beta*I.frac (and for beta*I.n, beta times the population size, times I)'
+                    else: # A count of something other than people (e.g. mosquitoes), which no transmission is from
+                        route = 'make one disease for each strain instead, each with its own counts, as ssl.Dengue does (one ssl.DengueSerotype for each)'
+                    errormsg = f'the rate of "{tr.name}" counts {names} of "{self.mod.name}" ({leaf}), which has strains, but a count carries no strain; {route}'
                     raise ValueError(errormsg)
         return
 
@@ -1497,6 +1502,8 @@ class Engine(Effects):
     def series_over(self, func, years, key):
         """ The values of something that varies in time at some years, kept under `key`, as (func, the values of any parameters inside it, which can change between runs, values) """
         inner = tuple(p.raw for p in getattr(func, 'pars', []))
+        if any(self.traced(v) for v in inner): # Traced for a gradient: worked out afresh, since the values can't be compared (or kept past the trace)
+            return (func, inner, func.series(years, self.sim, self.convert))
         kept = self.held_series.get((id(func), key))
         if kept is None or kept[0] is not func or kept[1] != inner:
             kept = self.held_series[(id(func), key)] = (func, inner, func.series(years, self.sim, self.convert))
@@ -1648,7 +1655,7 @@ class Engine(Effects):
                 dw.dist = trans.numeric_dist(raw, to_unit)
                 if np.isnan(mean): # A parameter is a function of the agents
                     if not self.solver.agents:
-                        raise ss.CapabilityError(f'"{name}" cannot run with solver="{self.solver}": its dwell time {raw} has a parameter that is a function of the agents. Run with solver="abm".')
+                        raise ss.CapabilityError(f'"{name}" cannot run with solver="{self.solver}": its dwell time {raw} has a parameter that is a function, which compartments cannot lay out as stages; {dwell_by_group}')
                     typed_factor = scaled is not None and any(isinstance(getattr(leaf, 'raw', None), ss.TimePar) for leaf in trans.as_expr(scaled[1]).leaves) # e.g. dur=d*ss.days(1), whose numbers are days
                     if getattr(raw, 'unit', None) is None and not typed_factor and not any(isinstance(v, ss.TimePar) for v in raw.pars.values()): # What the function returns has no unit to say otherwise
                         funcs = sc.strjoin(getattr(v, '__name__', 'a function') if callable(v) else str(v) for v in raw.pars.values() if callable(v) or isinstance(v, (ss.internals.conditions.Cond, ss.internals.expressions.Expr)))
@@ -1709,10 +1716,11 @@ class Engine(Effects):
             if m.op != 'set':
                 continue
             if m._who_now is not None or m.holding:
-                raise ss.CapabilityError(f'the modifier "{m.name}" sets {path}, the dwell time of "{name}", with who= or until=, which is not supported yet for a dwell time that is a distribution; set it for everyone, or use multiply= with who=.')
+                raise ss.CapabilityError(f'the modifier "{m.name}" sets {path}, the dwell time of "{name}", with who= or until=, which a distribution does not take; give the distribution a parameter that is a function of the agents instead, '
+                                         f'e.g. {p.name}=ss.lognormal(mean=lambda sim, uids: np.where(sim.people.age[uids] > 50, 5, 10), std=2).')
             new = m.amount if isinstance(m.amount, ss.Dist) else ss.expon(mean=m.amount) if isinstance(m.amount, ss.TimePar) or sc.isnumber(m.amount) else None
             if new is None or ss.internals.transitions.varying_pars(new):
-                raise ss.CapabilityError(f'the modifier "{m.name}" sets {path}, the dwell time of "{name}", to {m.amount}; a dwell time that is a distribution can be set to another distribution with fixed parameters, or to a duration (the mean of an exponential).')
+                raise ss.CapabilityError(f'the modifier "{m.name}" sets {path}, the dwell time of "{name}", to {m.amount}, but only to a duration or a distribution with fixed parameters; for one that differs between people, give the distribution the parameter itself, e.g. {p.name}=ss.lognormal(mean=lambda sim, uids: ..., std=2)')
             mean, std = ss.internals.transitions.dwell_stats(new, to_unit)
             dw.sets[i] = Bunch(key=f'dwell_{name}_{i}', dist=ss.internals.transitions.numeric_dist(new, to_unit), mean=mean)
         return
@@ -1792,8 +1800,11 @@ class Engine(Effects):
         for tr in self.graph.transitions.values(): # Transmission: someone infected in a step infects others only from the next, so a fast one is slowed down (as measles is at daily steps)
             if tr.contact and tr.people and not tr._inflow: # Its β for each infectious state, per contact (with a network) or per fraction infectious
                 E = ss.internals.expressions
-                if any(isinstance(leaf, (ss.internals.transitions.State, E.Count, E.Clock, E.Flow, E.Stock)) for coef in tr.terms.values() for leaf in getattr(coef, 'leaves', [])):
+                leaves = [leaf for coef in tr.terms.values() for leaf in getattr(coef, 'leaves', [coef])]
+                if any(isinstance(leaf, (ss.internals.transitions.State, E.Count, E.Clock, E.Flow, E.Stock)) for leaf in leaves):
                     continue # It reads states (e.g. another disease's prevalence), which have no values yet
+                if any(callable(getattr(leaf, 'raw', leaf)) and not isinstance(getattr(leaf, 'raw', leaf), (ss.internals.parameters.TimeValue, ss.TimePar)) for leaf in leaves):
+                    continue # A function, not called before the run
                 try:
                     rate = max(float(np.max(np.asarray(self.eval(coef), dtype=float))) for coef in tr.terms.values())
                 except (ValueError, TypeError, IndexError): # A value not known until the run (e.g. a function of time, which raises a ValueError such as ss.CapabilityError, or a TypeError; or a value by person, read before the people have them, an IndexError)
@@ -1804,7 +1815,7 @@ class Engine(Effects):
             tr = self.graph.transitions[name]
             if name in inflows or self.never_taken(tr):
                 continue
-            if dw.dist is None and (callable(dw.par.raw) or isinstance(dw.par.raw, (ss.by, ss.internals.expressions.Expr))): # Not known until the sim runs, or not one number
+            if dw.dist is None and not (sc.isnumber(dw.par.raw) or isinstance(dw.par.raw, ss.TimePar)): # Not known until the sim runs, or not one number (e.g. a function, ss.by, an expression, or a trigger given as rate=ss.on(...))
                 continue
             mean = dw.mean if dw.dist is not None else self.dwell_mean(name)
             if sim.solver.agents and dw.dist is not None and dw.family != 'exponential' and mean is not None and getattr(dw, 'std', None) is not None and np.all(np.asarray(mean, dtype=float) - 2*np.asarray(dw.std, dtype=float) >= dt): # As agents, a dwell drawn from a distribution that seldom reaches below a step (e.g. a pregnancy of 32 to 42 weeks, at a monthly step) loses nobody to whole steps
@@ -1934,8 +1945,8 @@ class Engine(Effects):
                     vals = grid[index] # For each group
                     size = self.total_pop*split
                     fracs[state.name] = np.divide(vals, size, out=np.zeros(sim.groups.n_groups), where=size>0) if is_n else vals
-                    lost = (vals > 0) & (size <= 0) # Given where the split puts nobody
-                    if np.any(lost):
+                    lost = (vals > 0) & (size <= 0) if self.checking else None # Given where the split puts nobody (checked when the defaults were run, not when traced)
+                    if lost is not None and np.any(lost):
                         strats = sim.groups.strats
                         cells = sorted({'(' + ', '.join(f'{strats[d].name}={strats[d].labels[ix[g]]}' for d,ix in zip(ds, index) if ix[g] < strats[d].n) + ')' for g in np.flatnonzero(lost)})
                         msg = f'init= of "{state.name}" in "{self.mod.name}" is given at {sc.strjoin(cells[:3])}{" and more" if len(cells) > 3 else ""}, where the split puts nobody'
@@ -1963,6 +1974,9 @@ class Engine(Effects):
         if init_prev is not None and self.seed_dist() is not None: # Drawn for each agent instead: see Agents.init_post()
             init_prev = None
             exact = False
+        if isinstance(init_prev, (ss.internals.expressions.Expr, ss.internals.conditions.Cond)) and not isinstance(init_prev, ss.internals.expressions.par): # E.g. 0.05*(ss.person.age < 20), which is not worked out for a fraction
+            route = 'a function, e.g. init_prev=lambda sim, uids: 0.05*(sim.people.age[uids] < 20)' if self.solver.agents else 'it by level, e.g. init_prev=ss.by(age={0: 0.05, 20: 0}), with the disease stratified by age'
+            raise TypeError(f'init_prev of "{self.mod.name}" is {init_prev}, an expression, which init_prev does not take; for a fraction that differs between people, give {route}')
         if isinstance(init_prev, ss.by): # A fraction for each level of some dimensions (a property of each person that is not one raises here, unless run as agents: see seed_dist())
             init_prev = init_prev.per_group(self.sim, self.convert)
         elif callable(init_prev): # A function of the sim, giving a fraction (or one for each group)
@@ -2072,12 +2086,12 @@ class Engine(Effects):
         Returns:
             The fractions, with any rounding above 1 taken off
         """
+        if not self.checking: # Traced (see xp): checked when the defaults were run
+            return vals
         name, mod = state.name, self.mod.name
         vals = np.asarray(vals, dtype=float)[()]
         if np.any(vals > 1 + 1e-12):
-            top = np.max(vals)
-            errormsg = f'init= of "{name}" in "{mod}" is {np.format_float_positional(top, trim="-")}, but init= is a fraction of people (1.0 is everyone); for a number of people, use init_n=dict({name}={np.format_float_positional(top, trim="-")})'
-            raise ValueError(errormsg)
+            raise ValueError(ss.internals.graph.share_error(name, mod, vals))
         if whole and np.any(vals == 1):
             ss.warn(f'init= of "{name}" in "{mod}" is the whole number 1, which is read as a fraction: everyone starts in {name}. Write 1.0 for everyone, or init_n=dict({name}=1) for one person')
         return np.minimum(vals, 1.0)[()]
@@ -2649,8 +2663,10 @@ class Engine(Effects):
     def note_chance(self):
         """ For a run with real numbers (ode): say where chance would matter, as a stochastic run would show """
         sim = self.sim
+        if not isinstance(sim.solver, ss.solvers.ode): # Other solvers show chance themselves
+            return
         infected = [s for s in self.graph.infected if s.people]
-        if not isinstance(sim.solver, ss.solvers.ode) or not infected or not self.graph.transmissions or ss.solvers.in_proportions(sim): # In proportions, there is no chance to speak of
+        if not infected or not self.graph.transmissions or ss.solvers.in_proportions(sim): # In proportions, there is no chance to speak of
             return
         res = self.mod.results
         n = sum(np.asarray(res[s.name].values, dtype=float) for s in infected)

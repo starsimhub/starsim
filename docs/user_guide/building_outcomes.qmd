@@ -113,7 +113,7 @@ An outcome stands for an observation process that the model doesn't represent. W
 | Testing is modeled, by interventions | The interventions' own results: each test reports the diagnoses it made ([Products](interventions_products.qmd)) |
 | Being counted changes what happens to the person (people in hospital are isolated and stop transmitting) | A state, with transitions in and out ([Diseases](building_diseases.qmd)) |
 
-An outcome is a result, so anything can read it: an intervention can be triggered when `n_hosp` passes a threshold. What it can't do is single out individuals. An outcome belongs to one disease; a total over several diseases is arithmetic on their results after the run (`sim.results.measles.cases + sim.results.rubella.cases`), which is a result but not a declared one, so data can't be attached to it.
+An outcome is a result, so anything can read it: an intervention can be triggered when `n_hosp` passes a threshold. What it can't do is single out individuals. An outcome belongs to one disease; a total over several diseases is arithmetic on their results after the run (`sim.results.measles.cases + sim.results.rubella.cases`), which is a result but not a declared one; for data on such a total, see [below](#limits-and-your-own-code).
 
 ## Data attached by name
 
@@ -158,6 +158,35 @@ cases = ss.outcome(0.5*onset, delay=ss.days(4), likelihood=ss.nbinom(n=ss.par(10
 ```
 
 The model's value is the mean of the distribution, and the rest (here the dispersion of a negative binomial) is given, or fitted as a parameter. Use `ss.poisson()` for counts with no more spread than chance gives, `ss.nbinom()` for overdispersed counts (most surveillance data), and `ss.binom()` for the positives among those tested; [Fitting a model](calibration_fitting.qmd#likelihoods-and-priors) lists every likelihood and the data each suits.
+
+## Limits and your own code
+
+An outcome is worked out from the counts of one disease's flows, by fractions, delays, and durations. For anything else, such as a total over several diseases, reporting that depends on each person's history, or a delay that depends on the day of the week, write the result in an [analyzer](interventions_analyzers.qmd): data is attached to its results by name, as to any other, and a fit uses them. Here reported cases of measles and rubella together are compared with data on their total:
+
+```{python}
+def make(name, beta):
+    S, I, R = ss.states('S I R')
+    infection = S >> I @ beta*I
+    return ss.Disease(infection, I >> R @ ss.days(8), ss.outcome(0.5*infection, delay=ss.days(4), name='cases'), init_prev=0.001, name=name)
+
+class AllCases(ss.Analyzer):
+    """ The reported cases of measles and rubella together, as one result """
+    def init_results(self):
+        super().init_results()
+        self.define_results(ss.FlowResult('all_cases', label='Reported cases, both diseases'))
+
+    def step(self):
+        res = self.sim.results
+        self.results.all_cases[self.ti] = res.measles.cases[self.ti] + res.rubella.cases[self.ti]
+
+kw = dict(total_pop=100_000, start='2025-01-01', stop='2025-05-01', verbose=0)
+truth = ss.Sim([make('measles', 1.9), make('rubella', 0.6)], analyzers=AllCases(), rand_seed=2, **kw).run()
+data = truth.to_synthetic_data('all_cases', resample='week') # Data for the total
+sim = ss.Sim([make('measles', 1.9), make('rubella', 0.6)], analyzers=AllCases(), data=data, **kw).run()
+sim.plot('all_cases') # The model and the data, compared by name
+```
+
+The analyzer takes the run a step at a time, which is slower but gives the same results.
 
 ## Pitfalls and further reading
 

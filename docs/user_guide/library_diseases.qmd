@@ -267,6 +267,25 @@ msim.plot(['cold.infectious', 'cold.susceptible'])
 
 Copying a library module and editing it is also a good way to use it; that is what these modules are for. See [Custom modules](building_modules.qmd) for writing modules from scratch, and the tutorial [T8 – Custom modules](../tutorials/t8_modules.qmd) for a worked example.
 
+## Limits and your own code
+
+The library has a few diseases, each in one form. For anything else:
+
+- **Another disease:** copy the closest one (its source is linked from the [API reference](../api/library.diseases.qmd)) and change it, or declare it from scratch ([Diseases](building_diseases.qmd)).
+- **A declared disease with a state or transition more:** subclass it, and declare the new ones in the class body, where they join the parent's (not in `__init__()`, since the parent's `__init__()` has already built the disease). Here measles whose vaccine protection wanes:
+
+```{python}
+class WaningMeasles(ssl.Measles):
+    """ Measles whose vaccine protection wanes, after 15 years on average """
+    vaccine_waning = ssl.Measles.V >> ssl.Measles.S @ ss.years(15)
+
+for cls in [ssl.Measles, WaningMeasles]:
+    sim = ss.Sim(cls(cov_mcv1=0.9, name='measles'), total_pop=100_000, start=2000, stop=2030, dt=ss.weeks(1), verbose=0).run()
+    print(cls.__name__, '- protected by vaccine in 2030:', round(sim.results.measles.V[-1]))
+```
+
+- **A disease written as code** (`ssl.HIV`, `ssl.NCD`) runs only as agents; for compartments, declare the parts that matter.
+
 ## Further reading
 
 - [STIsim: repository](https://github.com/starsimhub/stisim): fuller Starsim models of HIV, syphilis, and other sexually transmitted infections

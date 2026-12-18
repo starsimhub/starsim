@@ -349,7 +349,7 @@ def count_now(sim, cond=None, mod=None, by=None):
         n = np.sum(weights[sel]) if weights is not None else np.count_nonzero(sel)
         return float(n*sim.current_scale)
     if engine is None:
-        errormsg = f'the number now of {cond!r} needs a declared disease to count people in with solver="{sim.solver}"'
+        errormsg = f'the number now of {cond!r} needs a declared disease to count people in with solver="{sim.solver}"; run with solver="abm" to count agents'
         raise ss.CapabilityError(errormsg)
     if by is not None:
         return by_level(sim, np.sum(sel*engine.state_counts(), axis=0), by)
@@ -893,7 +893,7 @@ def group_reasons(cond, sim):
             if isinstance(x, Cond) and x.op == 'people' and sc.isnumber(v) and not isinstance(v, (bool, np.bool_)):
                 strat = next((strat for strat in sim.groups.strats if strat.name == x.args[0]), None)
                 if strat is not None and strat.edges is not None and on_edge(strat, v) is None and strat.edges[0] < v:
-                    out.append(f'a condition uses people.{x.args[0]} and {v:n}, which falls inside a bin of {x.args[0]}')
+                    out.append(f'a condition uses people.{x.args[0]} and {v:n}, which falls inside a bin of {x.args[0]} (as compartments, add {v:n} as a bin edge: stratify({x.args[0]}={edge_list(sorted(set(strat.edges.tolist() + [v])))}))')
     for arg in cond.args:
         out += group_reasons(arg, sim)
     return out
@@ -910,17 +910,17 @@ def rebind(cond, memo):
     return ss.internals.expressions.rebind(cond, memo) if isinstance(cond, Cond) else cond
 
 
-def event_leaves(cond):
-    """ The event leaves of a condition, including those that its memory is read from """
+def event_leaves(cond, memory=True):
+    """ The event leaves of a condition, including those that its memory is read from (or, with `memory=False`, only those that select people on the step they happen) """
     if isinstance(cond, ss.internals.expressions.mother): # Read on the mother
-        return event_leaves(cond.x)
+        return event_leaves(cond.x, memory)
     if not isinstance(cond, Cond):
         return []
     if cond.op == 'memory':
-        return [cond.args[0]]
+        return [cond.args[0]] if memory else []
     elif cond.op in leaves:
         return [cond] if is_event(cond) else []
-    return [leaf for arg in cond.args for leaf in event_leaves(arg)]
+    return [leaf for arg in cond.args for leaf in event_leaves(arg, memory)]
 
 
 def event_key(leaf):
@@ -1334,7 +1334,10 @@ class Selector(sc.prettyobj):
             return self.of_uids(engine.event_uids(**spec))
         if 'tr' in spec:
             raise ss.CapabilityError(f'the condition {event} cannot run with solver="{self.sim.solver}" yet: it is an event that only agents record. Run with solver="abm".')
-        raise ss.CapabilityError(f'the condition {event} cannot run with solver="{self.sim.solver}" yet: entering or leaving a state as an event is agents only for now. Run with solver="abm".')
+        kind, states = next(((k, v) for k,v in spec.items() if k in ['enter', 'exit']), (None, []))
+        trs = [tr.name for tr in (graph.transitions.values() if graph is not None else []) if any(s.name in states for s in ((tr.dest or []) if kind == 'enter' else (tr.source or [])))]
+        route = f'use the transition as the event, e.g. when={mod.name}.{trs[0]}' if trs else 'Run with solver="abm".'
+        raise ss.CapabilityError(f'the condition {event} cannot run with solver="{self.sim.solver}" yet: entering or leaving a state as an event is agents only for now; {route}')
 
     def dim_strat(self, name):
         """ The stratification of the sim with a given name, if there is one """
@@ -1486,7 +1489,12 @@ class Selector(sc.prettyobj):
             ds, grid = val.grid(sim, convert=typed)
             return grid[tuple(self.dim(sim.groups.strats[d].name) for d in ds)]
         if callable(val) and not isinstance(val, ss.Dist):
-            val = ss.utils.call_fn(val, self=self.mod if owner is None else owner, sim=sim)
+            uids = {}
+            if ss.utils.takes_uids(val): # A value for each agent alive, e.g. multiply=lambda sim, uids: ...
+                if not self.abm:
+                    raise ss.CapabilityError(f'the function "{getattr(val, "__name__", "function")}" cannot run with solver="{sim.solver}": it takes uids, which exist only per agent; give a value by group instead, e.g. multiply=ss.by(age=[1, 2])')
+                uids = dict(uids=sim.people.auids)
+            val = ss.utils.call_fn(val, self=self.mod if owner is None else owner, sim=sim, **uids)
         if isinstance(val, ss.TimePar) and convert is not None:
             val = convert(val)
         if isinstance(val, ss.Arr):

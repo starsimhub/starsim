@@ -232,10 +232,10 @@ An importer keeps the source's names, marks what it guessed (as `[Guessed]` in `
 
 The code is in `starsim/converters/`: `core.py` holds `Source`, `write()`, and `build()`, there is one file per framework, and `export.py` has the exporters. The files for epipack, epydemix, epymorph, MEmilio, and summer2 also run as scripts in those frameworks' own environments, writing the model as JSON for the importer (EpiModel's equivalent is `dump_epimodel.R`). Each importer is tested against its framework's own examples (`tests/devtests/io/`). For the modeler's view, with worked examples, see [Import and export](library_import.qmd).
 
-## Limits
+## Limits and your own code
 
-- **A disease written as code is not data.** It runs in the same loop, but `describe()` shows only its class, arrays, and parameters, and it can't be exported. See [Declared modules and modules written as code](architecture_index.qmd#declared-modules-and-modules-written-as-code).
-- **Order between modules is a modeling choice** that Starsim won't make for you. By convention, the module whose accuracy matters most runs last, since it sees the most up-to-date state.
+- **A disease written as code is not data.** It runs in the same loop, but `describe()` shows only its class, arrays, and parameters, and it can't be exported. A class can be both: declare what states and transitions can say, and put the rest in its `step()` after `super().step()` ([Declared modules and modules written as code](architecture_index.qmd#declared-modules-and-modules-written-as-code)); `describe()`, `equations()`, and the exports then have the declared part, and an export lists the code as left out.
+- **Order between modules is a modeling choice** that Starsim won't make for you. By convention, the module whose accuracy matters most runs last, since it sees the most up-to-date state; `sim.loop.insert()` moves a module's `step()`, or adds a function, at any point in the step.
 
 ## Further reading
 

@@ -434,6 +434,23 @@ print('Peak infectious:', sim.results.flu.I.max())
 
 The API reference for this page: [Interventions](../api/interventions.qmd), [Connectors](../api/connectors.qmd) (for `ss.modify()`).
 
+## Limits and your own code
+
+Deliveries and modifiers cover who, when, how many, and by how much. Beyond them:
+
+- **What needs agents** (waiting, tracing, a person's own history) is listed in the [appendix](#appendix-what-needs-agents); under a compartmental solver it is an error that names the reason.
+- **A rule with a memory** (a lockdown that starts and ends by rules of its own, a budget spent over the year): an intervention [written as code](#writing-an-intervention-as-code) that decides, and an `ss.modify()` that applies the change.
+- **Susceptibility or infectiousness changed by an amount** rather than a factor: `rel_sus` and `rel_trans` take `multiply=` only, since each person has their own value. Give a factor that differs by person instead: an expression of `ss.person` (`multiply=1 + 1*(ss.person.age >= 65)`), an `ss.by()`, or, as agents, a function of the sim and `uids`.
+- **A product whose effect needs code**: a subclass of `ss.Product` ([Products](interventions_products.qmd#writing-a-product-as-code)).
+- **A change held for a time after an event, as compartments** (`who=flu.infection, until=ss.days(4)`): compartments count those held as a share of each state, which is approximate (within a few percent of the final size; it does not improve with a smaller step). For an exact hold, declare it as a stratification: the event moves people to a level, a transfer moves them back after the hold, and the rate is by level, which also follows people from state to state:
+
+  ```python
+  infection = ss.Transition(S, E, rate=ss.perday(0.6)*I, move=dict(held=('no', 'yes')))
+  onset = E >> I @ ss.perday(1/3)*ss.by(held=dict(no=1.0, yes=0.2)) # Slower onset while held
+  d = ss.Disease(infection=infection, onset=onset, ..., name='d')
+  d.stratify(held={'no': 1.0, 'yes': 0.0}, release=ss.transfer(dict(held=('yes', 'no')), dur=ss.constant(ss.days(4))))
+  ```
+
 ## Further reading
 
 - [Covasim: Interventions](https://docs.covasim.org/tutorials/tut_interventions.html): changing transmission, testing, tracing, and vaccination in an agent-based model

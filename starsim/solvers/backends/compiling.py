@@ -37,6 +37,8 @@ from numba.core import event
 import sciris as sc
 import starsim as ss
 
+__all__ = ['compile', 'compile_status', 'uncompiled', 'timed', 'timed_first'] # The public names, shown in the API reference; the rest are helpers
+
 deps = {} # The extra files each source file's cache depends on
 hashes = {} # The hash of each file's contents, with the time and size it was read at, so that each file is read once
 

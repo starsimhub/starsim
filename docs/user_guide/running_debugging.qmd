@@ -209,6 +209,25 @@ prof.disp(maxentries=5)
 
 `sim.perf_profile(kind='function')` profiles every function the run calls, for when you don't yet know where to look. Only functions called during the run can be followed this way; for anything else, such as building the sim, use `sc.profile()` from Sciris directly. When the time is in your own code, [Speed and scale](running_performance.qmd#code-of-your-own) has the remedies. A fit runs the model thousands of times, so profile the model before fitting it.
 
+## Limits and your own code
+
+The tools above look at the model and its results. For anything else, a function of the sim does it, at the end of each step as an analyzer, or anywhere in the step with `sim.loop.insert()`: following a person, checking an invariant and raising an error when it fails, or stopping with `sim.run(until=...)` when a condition holds. Here the state of one agent at each step:
+
+```{python}
+history = []
+def follow(sim):
+    """ Record the state of the agent with UID 7 at each step """
+    sir = sim.diseases.sir
+    history.append(next(name for name in 'SIR' if getattr(sir, name)[ss.uids(7)][0]))
+
+S, I, R = ss.states('S I R')
+sir = ss.Disease(S >> I @ ss.perday(0.3)*I, I >> R @ ss.days(10), init_prev=0.05, name='sir')
+ss.Sim(sir, analyzers=follow, n_agents=1000, stop=ss.days(60), verbose=0).run()
+print(''.join(history))
+```
+
+A compartmental run in the compiled kernels can't be stepped into with a debugger; `ss.options.backend = 'python'` runs the same steps as plain Python, which can ([Backends](running_performance.qmd#backends)).
+
 ## Further reading
 
 If none of this finds the problem, cut it down to the smallest script that shows it (a small population, a short run, one disease, no data files) and ask on the [Starsim GitHub issues](https://github.com/starsimhub/starsim/issues), with the script, what it printed, and what you expected; see [How to contribute](../contributing/index.qmd).

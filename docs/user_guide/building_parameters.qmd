@@ -298,6 +298,15 @@ A distribution in a rate gives each person their own rate: in `S >> I @ ss.gamma
 - **A distribution as a value or as a prior.** A distribution as a value is variation between people. Uncertainty about a single value is a prior, `ss.par(1.9, prior=...)`, used in calibration and in runs with `priors=True`.
 - **A function where a time series would do.** A function can't be printed by `describe()`, exported to another framework, or written out as equations.
 
+## Limits and your own code
+
+Every form above goes wherever a number does. Beyond them:
+
+- **Any rule of your own** is a function: of the sim (worked out at each step, under every solver), or of the sim and `uids` (one value for each person, as agents). It returns a typed value, so its unit is known. What it costs is that `describe()`, `equations()`, and exports can't show it, and a compartmental run with it goes a step at a time.
+- **A value from code for each place or group**: `ss.by(patch=fn)`, where `fn(sim)` gives one value for each level.
+- **A value for each combination of two stratifications**: an array with `dims=`, e.g. `ss.par(ss.by([[0.4, 0.9], [0.3, 0.5]], dims=['age', 'risk']), bounds=[0.1, 1.5])` (ages by row, risk by column), or a table with a column for each dimension and one for the value. It is fitted like any other, each value on its own (`beta[0-14,lo]`, ...).
+- **Uncertainty about a value** is a prior (`ss.par(1.9, prior=...)`), which takes a Starsim or SciPy distribution ([Fitting a model](calibration_fitting.qmd#likelihoods-and-priors)).
+
 ## Further reading
 
 - [epiparameter](https://epiverse-trace.github.io/epiparameter/): a library of epidemiological parameters (incubation periods, serial intervals, and the like) from the literature, in R
