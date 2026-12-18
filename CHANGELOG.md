@@ -3,7 +3,7 @@
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
 
-## Version 4.0.4 (2026-12-17)
+## Version 4.0.4 (2026-12-18)
 - A routine delivery with a capacity, or an `ss.Event` that moves everyone eligible, is 30–50 times faster in a compartmental run (closes issue [1684](https://github.com/starsimhub/starsim/issues/1684)).
 - A disease's `init=` can be a function of the sim, keyed by states, or set after the disease is made (issue [1685](https://github.com/starsimhub/starsim/issues/1685)).
 - *Regression*: `ss.population()` splits the UN's 5-year age groups smoothly into single years (`single_years=False` keeps them), interpolates between decades along birth cohorts, takes `extra_states=`, and no longer drops states added to its people.
