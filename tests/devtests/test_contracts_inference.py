@@ -214,8 +214,8 @@ def test_fitted_where_used():
 
 def test_likelihood_profile():
     """ The profile likelihood of a parameter, with the others refitted """
-    def make(solver='ode'):
-        beta, gamma = ss.par(ss.perday(0.3), bounds=[0.05, 1.0], name='beta'), ss.par(ss.perday(0.15), bounds=[0.01, 0.5], name='gamma')
+    def make(solver='ode', prior=None):
+        beta, gamma = ss.par(ss.perday(0.3), bounds=[0.05, 1.0], name='beta'), ss.par(ss.perday(0.15), bounds=[0.01, 0.5], prior=prior, name='gamma')
         S, I, R = ss.states(3)
         infection = S >> I @ beta * I
         cases = ss.outcome(0.6 * infection, likelihood=ss.poisson())
@@ -231,6 +231,11 @@ def test_likelihood_profile():
     assert {'beta', 'gamma', 'nll', 'within'} <= set(prof.table.columns) and prof.table.gamma.is_monotonic_increasing # Refitted: a faster recovery makes up for a higher beta
     alone = ss.fitting.likelihood_profile(sim, 'beta', pars=['beta']) # With gamma fixed, on the default grid: narrower
     assert alone.interval[0] < 0.4 < alone.interval[1] and alone.interval[1] - alone.interval[0] < high - low
+    priored = make(prior=ss.normal(0.3, 0.01)) # A prior on a parameter refitted: refused, since a fit would maximize the posterior, unless without the priors
+    priored.data = sim.data
+    with pytest.raises(ValueError, match='priors=False'):
+        ss.fitting.likelihood_profile(priored, 'beta', values=[0.4])
+    assert np.allclose(ss.fitting.likelihood_profile(priored, 'beta', values=np.linspace(0.37, 0.43, 7), priors=False).table.nll, prof.table.nll, atol=1e-3)
     return prof
 
 

@@ -371,8 +371,8 @@ class SimPars(ss.Pars):
 
     def validate_agents(self):
         """ Make n_agents a whole number (the nearest, e.g. for a value a fit chose), and check it against the people given, if any """
-        named = getattr(self.people, 'named', None)
-        if named is not None and named.n_agents is None: # A named population is made at the sim's number of agents: see ss.solvers.build.init_named_people()
+        named = getattr(self.people, 'metadata', None)
+        if named is not None and named.given.n_agents is None: # A named population is made at the sim's number of agents: see ss.solvers.build.init_named_people()
             self.n_agents = round(self.n_agents)
         elif self.people is not None:
             len_people = len(self.people)

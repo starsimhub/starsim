@@ -311,7 +311,7 @@ def p_female_birth(sim, tr):
     people = sim.people
     if people is not None and people.female_by_age is not None:
         return people.p_female
-    named = getattr(sim, 'named_people', None) # A compartmental run takes the population's split, not its people
+    named = ss.internals.data.metadata_of(sim) # A compartmental run takes the population's split, not its people
     if named is not None and getattr(named, 'female', None) is not None and named.counts[0] > 0:
         return float(named.female[0]/named.counts[0])
     return None

@@ -32,7 +32,7 @@ def test_contacts():
     assert sims[0].pars.total_pop == 10_000 and sims[0].groups.strats[0].fractions[:2].sum() > 0.4 # The ages of Kenya, but not its size
 
     # The data itself is a table labeled by age group, which ss.contacts() takes as it is
-    school = ss.internals.data.contacts('Kenya', layer='school')
+    school = ss.internals.data.contacts_table('Kenya', layer='school')
     assert school.loc['10-14', '10-14'] == school.values[2, 2] and school.index[-1] == '75+' and school.attrs['ref']['layer'] == 'school'
     table = ss.contacts(school)
     assert np.array_equal(table.edges, ss.contacts('Kenya', layer='school').edges) and table.ref == school.attrs['ref'] and table.unit == 'day'
@@ -42,7 +42,7 @@ def test_contacts():
         assert np.array_equal(ss.contacts(age=df).dims['age'], ss.contacts(age=m).dims['age'])
     intervals = pd.DataFrame(m, index=['[0,18)', '[18,Inf)'], columns=['[0,18)', '[18,Inf)']) # Age groups as R's cut() and socialmixr label them
     assert ss.internals.data.age_edges(intervals.index) == [0, 18] and list(ss.contacts(intervals).edges) == [0, 18]
-    assert ss.internals.data.contacts('Japan').attrs['ref']['study'] == 'Prem et al. 2017' # By default, Prem 2021 where it has the place, else Prem 2017
+    assert ss.internals.data.contacts_table('Japan').attrs['ref']['study'] == 'Prem et al. 2017' # By default, Prem 2021 where it has the place, else Prem 2017
     return sims
 
 
@@ -98,21 +98,22 @@ def test_geo():
 @sc.timer()
 def test_people():
     sc.heading('Testing populations by name')
-    ppl = ss.population('Kenya', year=2025)
-    pop = ss.internals.data.population('Kenya', year=2020) # A table of women and men by age group
-    later = ss.internals.data.population('Kenya', year=2030)
-    assert np.isclose(ppl.named.total, 0.5*pop.values.sum() + 0.5*later.values.sum()) # Between the decadal values, interpolated
+    ppl = ss.population('Kenya', year=2025, single_years=False)
+    pop = ss.internals.data.population_table('Kenya', year=2020) # A table of women and men by age group
+    later = ss.internals.data.population_table('Kenya', year=2030)
+    both = lambda df, group: df.loc[group].sum()
+    assert np.isclose(ppl.metadata.counts[2], 0.5*both(pop, '5-9') + 0.5*both(later, '15-19')) # Between the decadal values, interpolated along birth cohorts: those aged 10-14 in 2025 were 5-9 in 2020
     assert np.array_equal(ss.internals.data.age('Kenya', year=2020)[:-1], np.column_stack([np.arange(0, 101, 5), pop.female + pop.male])) # The age_data of ss.People, ending with 0 people at 105
     assert list(pop.columns) == ['female', 'male'] and pop.index[1] == '5-9' and pop.attrs['ref']['year'] == 2020
 
     # The size and the age split of a compartmental model, with no agents
     stratify = dict(age=[0, 5, 18, 65])
     ode = ss.Sim(make_sir(), people=ss.population('Kenya', year=2024), stratify=stratify, unit='day', stop=60, **kw).run()
-    total = ss.population('Kenya', year=2024).named.total
+    total = ss.population('Kenya', year=2024).metadata.total
     assert isinstance(ode.solver, ss.solvers.ode) and ode.pars.total_pop == total
     n = ode.results.sir
     initial = n.S.strata[:, 0] + n.I.strata[:, 0] + n.R.strata[:, 0]
-    pop = ss.internals.data.population('Kenya', year=2024)
+    pop = ss.internals.data.population_table('Kenya', year=2024)
     assert np.isclose(initial[0], pop.loc['0-4'].sum()) # The 0-4 group, which is one WPP age group
     female, male = pop.female.values, pop.male.values
 
@@ -136,10 +137,13 @@ def test_people():
         ages = ss.Sim(make_sir(), n_agents=20_000, stratify=stratify, unit='day', stop=10, **kw).init().people.age.values
         assert 0.08 < (ages >= 65).mean() < 0.12 and 0.23 < (ages < 15).mean() < 0.27 # Not uniform from 0 to 60 (no one over 65) or to 100 (35%)
 
-    # The year the sim starts, if it has dates, and the people say where they came from
-    sim = ss.Sim(make_sir(), people=ss.population('Kenya'), start='1990-01-01', stop='1990-03-01', unit='day', **kw)
+    # The year the sim starts, if it has dates, and the people say where they came from; their own properties are kept
+    ppl = ss.population('Kenya', n_agents=1000, extra_states=[ss.FloatArr('income')])
+    ppl.add_state(ss.BoolArr('fine'))
+    sim = ss.Sim(make_sir(), people=ppl, start='1990-01-01', stop='1990-03-01', unit='day', **kw)
     sim.init()
-    assert sim.named_people.ref['year'] == 1990
+    assert sim.people.metadata.ref['year'] == 1990
+    assert 'income' in sim.people.states and 'fine' in sim.people.states
     return ode, abm
 
 
@@ -152,12 +156,13 @@ def test_us_states():
     except OSError as E:
         pytest.skip(f'The US states\' data of starsim_data are not available: {E}')
     ppl = ss.population(state)
-    assert 6.5e6 < ppl.named.total < 7.5e6 and ppl.named.ref['year'] == 2023 # The US Census for 2023
-    assert list(ppl.named.ages) == list(range(0, 85, 5)) # Grouped by 5 years, as a country's
+    assert 6.5e6 < ppl.metadata.total < 7.5e6 and ppl.metadata.ref['year'] == 2023 # The US Census for 2023
+    assert list(ppl.metadata.ages) == list(range(85)) # By single year of age, to 84+, as the Census gives it
+    assert list(ss.population(state, single_years=False).metadata.ages) == list(range(0, 85, 5)) # Or grouped by 5 years, as a country's
     school = ss.contacts(state, layer='school')
     assert school.ref['source'] == 'mistry2021_us' and len(school.edges) == 85 # By single year of age, from its own study
     sim = ss.Sim(make_sir(), people=ss.population(state), networks=school, stratify=dict(age=[0, 5, 18, 65]), unit='day', stop=30, **kw).run()
-    assert sim.pars.total_pop == ppl.named.total and sim.results.sir.I[-1] > sim.results.sir.I[0]
+    assert sim.pars.total_pop == ppl.metadata.total and sim.results.sir.I[-1] > sim.results.sir.I[0]
     return sim
 
 

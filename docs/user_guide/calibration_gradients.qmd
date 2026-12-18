@@ -179,7 +179,7 @@ ax.set_ylabel('Negative log-likelihood, above the lowest')
 ax.legend();
 ```
 
-A profile needs a deterministic model whose data series all have a likelihood, and parameters without priors.
+A profile needs a deterministic model whose data series all have a likelihood. It refits by maximum likelihood, so it refuses a refitted parameter with a prior; `likelihood_profile(sim, 'beta', priors=False)` profiles the likelihood alone, which shows what the data determine before any priors are added (`sim.fit(priors=False)` fits the same way).
 
 ### Projecting from a posterior
 

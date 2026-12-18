@@ -812,7 +812,7 @@ class Groups(sc.prettyobj):
     def split_from_people(self):
         """ For init(): age groups with no split of their own take that of a named population (or of the people given to a compartmental run), and places with populations give the population size """
         sim = self.sim
-        named = getattr(sim, 'named_people', None)
+        named = ss.internals.data.metadata_of(sim)
         given = getattr(sim, 'given_pyramid', None)
         for strat in self.strats: # Age groups with no split of their own take that of a named population, or of the people given to a compartmental run
             if (named is not None or given is not None) and strat.kind == 'age' and strat.edges is not None and strat.guessed.get('fractions') == ss.internals.data.world.guess:
@@ -903,7 +903,7 @@ class Groups(sc.prettyobj):
         over age and sex (each age group's row summing to 1), for a sim split by both with no split of sex given, so that
         a compartmental run starts with the population's sexes at each age, as agents do; None otherwise
         """
-        named = getattr(self.sim, 'named_people', None)
+        named = ss.internals.data.metadata_of(self.sim)
         if named is None or getattr(named, 'female', None) is None:
             return None
         plain = lambda strat: strat.states is None and strat.cond is None and strat.joint is None

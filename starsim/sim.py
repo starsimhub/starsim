@@ -86,7 +86,7 @@ class Sim(ss.internals.modules.Base):
     # The attributes a sim sets on itself (in __init__(), init(), or only for some sims, e.g. imported): a module can't take one of these from its variable
     # (see _name_modules()), since sim.<name> would not find it, and the sim would find the module where it looks for its own
     _attrs = {'built_pars', 'capabilities', 'clipped', 'complete', 'created', 'data', 'declared', 'diagnostics', 'dists', 'elapsed', 'filename', 'gathered', 'given', 'given_pyramid',
-              'groups', 'imported', 'initialized', 'joint_states', 'laid', 'layouts', 'loop', 'metadata', 'mixed', 'contact_rates', 'modifiers', 'module', 'named_people',
+              'groups', 'imported', 'initialized', 'joint_states', 'laid', 'layouts', 'loop', 'metadata', 'mixed', 'contact_rates', 'modifiers', 'module',
               'named_unsized', 'notes', 'overlaps', 'pars', 'people_from', 'pop_from', 'progress', 'results', 'results_ready', 'rng_rescale', 'shrunken', 'sim',
               'solver_reason', 'stopped', 't', 'timer', 'unit_base', 'unit_source', 'unitless'}
 
@@ -402,7 +402,7 @@ class Sim(ss.internals.modules.Base):
         sim._par_values = sc.mergedicts(sim._par_values, pars or None)
         return sim
 
-    def fit(self, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, method=None, rand_seed=None, verbose=None, **kwargs):
+    def fit(self, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, priors=True, method=None, rand_seed=None, verbose=None, **kwargs):
         """
         Fit every parameter that has bounds to every result that has data
 
@@ -454,6 +454,7 @@ class Sim(ss.internals.modules.Base):
             likelihood (`ss.Dist`/dict/bool): the likelihood of every data series (e.g. `ss.poisson()`), or of each by its name (e.g. `dict(prevalence=ss.normal(std=0.02))`), in place of any declared on its outcome; or False, for none (the declared ones are not used, and the fit minimizes the loss). The fit then maximizes their sum (plus the log of the priors of the parameters that have one, for the methods that find a best fit: the most probable values)
             loss (str/func): the measure of the mismatch to minimize, with no likelihoods (or in place of those declared on the outcomes): 'nae' (normalized absolute error, the default), 'rmse', or a function of the sim; any other name is an error
             penalty (func): a function of the parameter values (a dict by name, an array whole) returning a number added to what a best fit minimizes, e.g. a smoothness penalty, `lambda pars: 10*np.sum(np.diff(pars['knots'], 2)**2)`; with 'smc', 'pmcmc' or 'abc-smc', minus the log of a factor of the prior, so `np.inf` rules values out (SMC draws its first population from the whole prior, by SMC with the factor in place of the likelihood, which takes no runs)
+            priors (bool): whether to use the parameters' `prior=`; False treats each as uniform over its bounds, so a best fit is the maximum likelihood, to see what the data alone determine (e.g. with `ss.fitting.likelihood_profile()`)
             method (str/`ss.fitting.method`/list): how to fit (see below), by name; a list of methods runs each from the best fit of the one before, each a name or `ss.fitting.method()` with its settings, e.g. `[ss.fitting.method('optuna', n_trials=200), 'nelder-mead']` (a stage that does not converge stops the list, unless a SciPy method follows it, which starts from its best point; see `ss.fitting.fit_stages()`)
             rand_seed (int): the random seed for the fitting method (default: the sim's, so a fit gives the same answer each time)
             verbose (bool): whether to print progress
@@ -481,13 +482,13 @@ class Sim(ss.internals.modules.Base):
             else:
                 keys = sc.strjoin([f'{key}=' for key in kwargs])
                 if method is None:
-                    errormsg = f'sim.fit() takes {keys} only as a setting of a fitting method, so name the method too, e.g. sim.fit(method="optuna", {list(kwargs)[0]}=...); sim.fit()\'s own keywords are pars=, data=, weights=, likelihood=, loss=, penalty=, method=, rand_seed=, and verbose='
+                    errormsg = f'sim.fit() takes {keys} only as a setting of a fitting method, so name the method too, e.g. sim.fit(method="optuna", {list(kwargs)[0]}=...); sim.fit()\'s own keywords are pars=, data=, weights=, likelihood=, loss=, penalty=, priors=, method=, rand_seed=, and verbose='
                 elif isinstance(method, (list, tuple)):
                     errormsg = f'With a list of methods, each stage\'s settings are given with it, e.g. method=[ss.fitting.method("optuna", {list(kwargs)[0]}=...), "nelder-mead"], not as {keys} of sim.fit()'
                 else:
                     errormsg = f'The settings of {method!r} are given in it, not also as {keys} of sim.fit(); or give the method by name, sim.fit(method="{method.name}", {list(kwargs)[0]}=...)'
                 raise TypeError(errormsg)
-        common = dict(pars=pars, data=data, weights=weights, likelihood=likelihood, loss=loss, penalty=penalty, rand_seed=rand_seed, verbose=verbose)
+        common = dict(pars=pars, data=data, weights=weights, likelihood=likelihood, loss=loss, penalty=penalty, priors=priors, rand_seed=rand_seed, verbose=verbose)
         if isinstance(method, (list, tuple)): # Staged fitting: each method starts from the best fit of the one before
             result = fit.fit_stages(self, method, **common)
             method = [fit.as_method(m) for m in method]
@@ -822,13 +823,14 @@ class Sim(ss.internals.modules.Base):
             kwargs  (dict): passed to ss.People()
         """
         # Handle inputs
+        metadata = ss.internals.data.metadata_of(self) # A population of a place, which a compartmental run keeps on the people it makes
         people = self.pars.pop('people')
         if people is not None and not isinstance(people, ss.People):
             errormsg = (f'people= takes one ss.People, not {type(people).__name__}: a sim has one population of people; for another, such as vectors, '
                         'give it states of its own as counts, e.g. ss.states("Sv Iv", people=False)')
             raise TypeError(errormsg)
         agents = self.solver.agents
-        if (self.named_people is not None or self.given_pyramid is not None) and not agents: # A compartmental run takes the size and age split of a population, not its agents
+        if (metadata is not None or self.given_pyramid is not None) and not agents: # A compartmental run takes the size and age split of a population, not its agents
             people = None
         n_agents = self.pars.n_agents if agents else self.groups.n_groups # A compartmental run has a row for each group of people, not agents
 
@@ -866,6 +868,7 @@ class Sim(ss.internals.modules.Base):
                     state.link_people(people)
 
         # Finish up (NB: the People object is not yet initialized)
+        people.metadata = metadata
         self.people = people
         self.people.link_sim(self)
         return self.people

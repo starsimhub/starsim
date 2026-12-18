@@ -483,7 +483,7 @@ def contacts(matrix=None, ages=None, dims=None, name=None, study=None, layer='al
 
     - a place's age groups, by its name (`ss.contacts('Kenya')`), from `starsim_data`, by 5-year age group;
     - its own age groups, given by their lower edges (`ss.contacts(matrix, ages=[0, 15, 65])`), which need not be the model's (it is
-      regrouped to them); a table labeled by age group (as `ss.internals.data.contacts()` gives) says its own;
+      regrouped to them); a table labeled by age group (as `ss.internals.data.contacts_table()` gives) says its own;
     - several of the model's stratifications together (`ss.contacts(matrix, dims=['sex', 'risk'])`), for mixing that is not a product,
       e.g. men mix with women, and by risk differently for each sex;
     - with none of these, the model's one stratification with as many levels (`ss.contacts(matrix)` for a model stratified into 3 age
@@ -504,7 +504,7 @@ def contacts(matrix=None, ages=None, dims=None, name=None, study=None, layer='al
     So a textbook's matrix goes in as the textbook gives it, with no rescaling. See the user guide's page on population data for more.
 
     Args:
-        matrix (array/str/df/`ss.Dist`): `matrix[i,j]`, the number of contacts per unit time that one person in group `i` has with people in group `j` (as in a contact survey), with `ages=` or `dims=`; or a place, by name or code ('Kenya', 'KE'), or a US state ('United States:Massachusetts'); or a table by age group, as `ss.internals.data.contacts()` gives (with labels such as '0-4' and '75+', or an index named "age"); or a distribution whose parameters are matrices by age (with `ages=`) or tables by age group, for contacts that differ between people (e.g. `ss.contacts(ss.poisson(ss.internals.data.contacts('Kenya')))`: see `ss.networks.MixingPools`)
+        matrix (array/str/df/`ss.Dist`): `matrix[i,j]`, the number of contacts per unit time that one person in group `i` has with people in group `j` (as in a contact survey), with `ages=` or `dims=`; or a place, by name or code ('Kenya', 'KE'), or a US state ('United States:Massachusetts'); or a table by age group, as `ss.internals.data.contacts_table()` gives (with labels such as '0-4' and '75+', or an index named "age"); or a distribution whose parameters are matrices by age (with `ages=`) or tables by age group, for contacts that differ between people (e.g. `ss.contacts(ss.poisson(ss.internals.data.contacts_table('Kenya')))`: see `ss.networks.MixingPools`)
         ages (list/array): the lower edge of each age group of the matrix, e.g. `[0, 15, 65]` for 0–14, 15–64, and 65+
         dims (list): for one matrix over several of the model's stratifications together: their names, and `matrix[i, k, j, l]` is the number of contacts per unit time
             that one person at levels `(i, k)` has with people at levels `(j, l)`, or the same as a square matrix over the combinations of levels, the first stratification slowest
@@ -543,7 +543,7 @@ def contacts(matrix=None, ages=None, dims=None, name=None, study=None, layer='al
         mixing = ss.contacts(matrix, dims=['sex', 'risk'])
 
         # Contacts that differ between people: lognormal, around a country's mean contacts a day
-        C = ss.internals.data.contacts('Kenya')
+        C = ss.internals.data.contacts_table('Kenya')
         mixing = ss.contacts(ss.lognormal(mean=C, std=C*0.5))
         ```
     """
@@ -577,8 +577,8 @@ def contacts(matrix=None, ages=None, dims=None, name=None, study=None, layer='al
         raise ValueError(errormsg)
     ref = None
     if isinstance(matrix, str): # A country's matrix, from starsim_data, as a table by age group
-        matrix = ss.internals.data.contacts(matrix, study=study, layer=layer)
-    if isinstance(matrix, pd.DataFrame): # A table by age group (e.g. ss.internals.data.contacts('Kenya')), with the lower edge of each from its labels
+        matrix = ss.internals.data.contacts_table(matrix, study=study, layer=layer)
+    if isinstance(matrix, pd.DataFrame): # A table by age group (e.g. ss.internals.data.contacts_table('Kenya')), with the lower edge of each from its labels
         if ages is None and dims is None and ss.internals.data.is_age_index(matrix.index):
             ages, ref = ss.internals.data.age_edges(matrix.index), matrix.attrs.get('ref')
         matrix = matrix.values
@@ -695,7 +695,7 @@ def age_groups(ages):
 def dist_contacts(dist, ages, name, unit):
     """
     `ss.contacts()` for a distribution whose parameters are matrices by age, e.g. `ss.contacts(ss.poisson(C), ages=[0, 15])`, or tables by age
-    group, as `ss.internals.data.contacts()` gives them (whose age groups and unit, contacts a day, are then read from the table, as for the table itself).
+    group, as `ss.internals.data.contacts_table()` gives them (whose age groups and unit, contacts a day, are then read from the table, as for the table itself).
     Each person draws their own contacts with each age group: see `ss.networks.MixingPools`
     """
     dist = sc.dcp(dist)
@@ -710,7 +710,7 @@ def dist_contacts(dist, ages, name, unit):
             ages, ref = ss.internals.data.age_edges(first.index), first.attrs.get('ref')
         dist.pars.update({k:table.values for k,table in tables.items()})
     if ages is None:
-        errormsg = f'ss.contacts() with a distribution (ss.{type(dist).__name__}()) needs the lower edge of each of its age groups, e.g. ss.contacts(ss.poisson(C), ages=[0, 15, 65]), or its parameters as tables by age group, as ss.internals.data.contacts() gives'
+        errormsg = f'ss.contacts() with a distribution (ss.{type(dist).__name__}()) needs the lower edge of each of its age groups, e.g. ss.contacts(ss.poisson(C), ages=[0, 15, 65]), or its parameters as tables by age group, as ss.internals.data.contacts_table() gives'
         raise ValueError(errormsg)
     groups = age_groups(ages)
     out = MixingPools(source=groups, target=dict(groups), n_contacts=dist, name=name)

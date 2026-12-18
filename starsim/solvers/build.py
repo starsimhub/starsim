@@ -374,6 +374,17 @@ def check_par_values(sim):
     return
 
 
+def start_year(sim):
+    """ The year the sim starts, for a population of a place given no year: None if the sim has no dates (or a start before 1800, read as a number of steps or units) """
+    start = sim.pars.start
+    if start is None or (sc.isnumber(start) and start < 1800):
+        return None
+    try:
+        return ss.date(start).year
+    except Exception:
+        return None
+
+
 def init_named_people(sim):
     """
     A named population (`ss.population('Kenya')`): looked up for the year the sim starts, at the sim's number of agents, and the population size taken from it
@@ -382,7 +393,7 @@ def init_named_people(sim):
     (but not their number, since the contacts are only how people mix).
     """
     pars = sim.pars
-    named = getattr(pars.people, 'named', None)
+    named = getattr(pars.people, 'metadata', None)
     sim.given_pyramid = None # People given to a compartmental solver: the ages their age groups are split by
     sim.pop_from = None # Where the population size came from, if it was not given: the people given, named people, or the populations of places
     if isinstance(pars.people, ss.People) and named is None and sim.declared and (pars.solver != 'auto' and not isinstance(pars.solver, ss.solvers.abm)): # Their ages and number, not their agents
@@ -390,32 +401,29 @@ def init_named_people(sim):
         if 'total_pop' not in sim.given:
             pars.total_pop = len(pars.people)
             sim.pop_from = 'people'
-    sim.named_people = None
     sim.named_unsized = False # A named population with no number of agents of its own does not make the model agent-based
     sim.people_from = None # For people that come with a contact matrix, the matrix
     if named is None and pars.people is None and sim.declared:
         places = {net.ref['place']:name for name,net in pars.networks.items() if (getattr(net, 'ref', None) or {}).get('place')} # Each country's contact matrices (not those from a file, e.g. socialmixr's)
         if len(places) == 1:
             place, net = list(places.items())[0]
-            named = sc.obj(place=place, year=None, n_agents=None, revision=None)
+            named = sc.obj(place=place, revision=None, single_years=True, given=sc.obj(year=None, n_agents=None))
             sim.people_from = net
             ss.note(f'the ages of the people are those of {place}, since the contacts "{net}" are; give people= for others', sim=sim)
     if named is None:
         return
-    year = named.year
-    if year is None and pars.start is not None and not (sc.isnumber(pars.start) and pars.start < 1800): # The year the sim starts, if it has dates
-        try:
-            year = ss.date(pars.start).year
-        except Exception:
-            year = None
-    n_agents = sc.ifelse(named.n_agents, int(pars.n_agents))
-    ppl = ss.population(named.place, year=year, n_agents=n_agents, revision=named.revision)
-    ppl.named.update(year=named.year, n_agents=named.n_agents) # As given, so the sim can be rebuilt
+    year = sc.ifelse(named.given.year, start_year(sim))
+    n_agents = sc.ifelse(named.given.n_agents, int(pars.n_agents))
+    ppl = ss.population(named.place, year=year, n_agents=n_agents, revision=named.revision, single_years=named.single_years)
+    if isinstance(pars.people, ss.People): # The properties given to them or added to them (e.g. extra_states=, or people.add_state()), kept
+        for name, state in pars.people.states.items():
+            if name not in ppl.states:
+                ppl.add_state(state)
+    ppl.metadata.given = named.given # As given, so the sim can be rebuilt
     pars.people = ppl
-    sim.named_people = ppl.named
-    sim.named_unsized = named.n_agents is None
+    sim.named_unsized = named.given.n_agents is None
     if 'total_pop' not in sim.given and sim.people_from is None:
-        pars.total_pop = ppl.named.total
+        pars.total_pop = ppl.metadata.total
         sim.pop_from = 'people'
     return
 
@@ -536,7 +544,7 @@ def init_lifetables(sim):
             if age is None:
                 raise ss.CapabilityError(f'"{name}" of "{mod.name}" is a death rate by age, from a life table, which needs each person\'s age; it cannot run with solver="{sim.solver}" unless the model is stratified by age.\n'
                                          f'     Stratify by age (e.g. sir.stratify(age=[0, 5, 15, 50, 65])), or run with solver="abm".')
-            named = getattr(sim, 'named_people', None) # The people's ages, if known, weight each group's rate (see ss.lifetable.hazards())
+            named = ss.internals.data.metadata_of(sim) # The people's ages, if known, weight each group's rate (see ss.lifetable.hazards())
             ages, counts = (named.ages, named.counts) if named is not None else sim.given_pyramid if sim.given_pyramid is not None else (None, None)
             p.value = ss.by(**{age.name:[ss.peryear(h) for h in table.hazards(age.edges, ages, counts)]})
     return

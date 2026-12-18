@@ -1671,7 +1671,7 @@ class Fit(sc.prettyobj):
         if self._args is None:
             raise ValueError('This fit does not say how it was made, which fitting again needs; make it with sim.fit()')
         a = self._args
-        return Problem(a.sim, pars=a.pars, data=a.data, weights=a.weights, likelihood=a.likelihood, loss=a.loss, penalty=a.penalty, rand_seed=a.rand_seed, verbose=False)
+        return Problem(a.sim, pars=a.pars, data=a.data, weights=a.weights, likelihood=a.likelihood, loss=a.loss, penalty=a.penalty, priors=a.get('priors', True), rand_seed=a.rand_seed, verbose=False)
 
     def _points(self, p, n_runs, rng):
         """ The points that the checks run the fit's problem `p` at: draws from the posterior, or the best values (once, for a deterministic sim), each with a seed (see `check_seeds()`) """
@@ -2586,8 +2586,8 @@ def likelihood_profile(sim, par, values=None, level=0.95, **kwargs):
     degree of freedom (1.92 for 95%) of the lowest. Unlike the spread of a point estimate, it also shows whether
     the data determine the parameter at all: a profile that stays flat to a bound does not end within it.
 
-    For a deterministic sim (an ODE) whose data series all have a likelihood, and parameters with no priors
-    (so each refit is the maximum likelihood); a stochastic sim's estimates of the likelihood are noisy, and
+    For a deterministic sim (an ODE) whose data series all have a likelihood, and parameters with no priors, or with
+    `priors=False` (so each refit is the maximum likelihood); a stochastic sim's estimates of the likelihood are noisy, and
     need a smoothed profile, which is not yet supported.
 
     Args:
@@ -2595,7 +2595,7 @@ def likelihood_profile(sim, par, values=None, level=0.95, **kwargs):
         par (str): the name of the parameter to profile, one with a single value
         values (list): its values (default: the best fit of every parameter, 10 points spread over the bounds of this one, on the scale it is searched on, then 10 more at a time over the interval and the points next to it, until 5 are within it, at most 4 times)
         level (float): the confidence level of the interval
-        kwargs (dict): passed to `sim.fit()` for each fit, e.g. `likelihood=` or `pars=` (the parameters to refit; default: all that have bounds)
+        kwargs (dict): passed to `sim.fit()` for each fit, e.g. `likelihood=`, `pars=` (the parameters to refit; default: all that have bounds), or `priors=False` (to profile the likelihood alone, for parameters that have priors)
 
     Returns an objdict with `table` (a dataframe with a row for each value: the value, the refitted values of the
     others, the negative log-likelihood `nll`, and whether the value is in the interval), `best` (the value with
@@ -2611,7 +2611,7 @@ def likelihood_profile(sim, par, values=None, level=0.95, **kwargs):
     """
     kwargs.setdefault('verbose', 0)
     given = as_method(kwargs.get('method')) if not isinstance(kwargs.get('method'), (list, tuple)) else None
-    problem = Problem(sim, **{k:kwargs[k] for k in ['pars', 'data', 'weights', 'likelihood', 'loss', 'penalty', 'rand_seed'] if k in kwargs}, **(given.scoring if given is not None else {}), verbose=0)
+    problem = Problem(sim, **{k:kwargs[k] for k in ['pars', 'data', 'weights', 'likelihood', 'loss', 'penalty', 'priors', 'rand_seed'] if k in kwargs}, **(given.scoring if given is not None else {}), verbose=0)
     name_of = lambda key: key.rpartition('[')[0] if key in problem.levels else key
     if par in problem.levels or any(name_of(key) == par for key in problem.levels): # Before the check below, which "beta" for "beta[a]" fails
         level = par if par in problem.levels else next(key for key in problem.levels if name_of(key) == par)
@@ -2625,7 +2625,7 @@ def likelihood_profile(sim, par, values=None, level=0.95, **kwargs):
         raise ValueError(errormsg)
     others = [key for key in dict.fromkeys(map(name_of, problem.names)) if key != par]
     if not problem.use_lik or any(has for key,has in zip(problem.names, problem.priors) if name_of(key) in others):
-        why = no_lik if not problem.use_lik else 'a parameter refitted has a prior, so a fit would maximize the posterior; refit only those without one, holding the rest at their values, with pars=[...]'
+        why = no_lik if not problem.use_lik else 'a parameter refitted has a prior, so a fit would maximize the posterior; give priors=False to fit without them, or refit only those without one, holding the rest at their values, with pars=[...]'
         raise ValueError(f'likelihood_profile() maximizes the likelihood, but {why}')
     calibrate = dict(kwargs, pars=others)
     cls = problem.types[problem.names.index(par)] if par in problem.names else None # Keep the unit of a typed value
@@ -2849,8 +2849,10 @@ class Problem(sc.prettyobj):
 
     Args: as for `sim.fit()`
     """
-    def __init__(self, sim, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, n_runs=None, reseed=None, particles=None, rand_seed=None, require_jax=True, verbose=None):
+    def __init__(self, sim, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, priors=True, n_runs=None, reseed=None, particles=None, rand_seed=None, require_jax=True, verbose=None):
         pars = [pars] if isinstance(pars, str) else pars # One name, or several (or their bounds by name)
+        if not priors: # A copy, since the priors of a likelihood's own parameters are cleared below, and these are the user's
+            likelihood = sc.dcp(likelihood)
         base = sim.new(verbose=0)
         self.require_jax = require_jax
         self.rand_seed = sc.ifelse(rand_seed, base.pars.rand_seed) # A fit is reproducible, as a sim is
@@ -2888,6 +2890,9 @@ class Problem(sc.prettyobj):
                 print(f'Using the likelihood: the sum of the log-likelihoods of {sc.strjoin(liks.keys())}, treated as independent' + (' (weighted)' if weights else ''))
         if not fitted:
             raise ValueError('fit() found no parameter with bounds; give the parameters to fit bounds, e.g. beta = ss.par(0.1, bounds=[0.01, 0.5]).')
+        if not priors: # Each uniform over its bounds; the probe's copies (and the likelihood's), which only the fit reads priors from
+            for p in fitted.values():
+                p.prior = None
         self.fitted = fitted
         self.names = names = list(fitted.keys())
         self.products = product_pairs(probe, names[:self.n_model]) # Parameters that the data cannot tell apart, from the model
@@ -3387,7 +3392,7 @@ class Problem(sc.prettyobj):
             if out.get('spread') is not None: # Not a posterior, but some indication of the uncertainty
                 out.table['spread_lower'], out.table['spread_upper'] = out.spread
         best = out.best
-        notes = self.unidentifiable(best, samples=out.get('samples'), by_slopes=method in grad_methods and not self.no_grad)
+        notes = self.unidentifiable(best, samples=out.get('samples'), by_slopes=method in grad_methods and not self.no_grad) + out.get('notes', [])
         seeds = self.seeds
         before = self.run(self.x0, seed=seeds[0], fresh=True)
         after = self.run(best, seed=seeds[0], fresh=True) # A run at the best values, for plotting; also the last, so a likelihood's own parameters keep their best values
@@ -3473,13 +3478,21 @@ def fit_scipy(problem, method='nelder-mead', scan=None, restarts=None, **options
     at = lambda res: f' at {sc.strjoin([f"{name}={p.shown(i, val)}" for i,(name,val) in enumerate(zip(p.names, p.decode(res.x)))])}' if len(p.names) <= 3 else '' # Where each search ended, if that is short
     ends = sc.strjoin([f'{res.fun:.4g}{at(res)}' for res in results], sep='; ')
     converged = bool(results[1].fun - result.fun <= tol)
+    notes = []
     if converged:
         why = f'the best two of {len(results)} searches, from points of the scan that are apart, ended within {tol:.2g} of each other (objective values {ends}; {evals} evaluations)'
+        tied = np.array([res.x for res in results if res.fun - result.fun <= tol]) # Where the searches that agree on the value ended, on the scale searched on
+        lows, highs = np.array(bounds).T
+        apart = np.flatnonzero(tied.max(axis=0) - tied.min(axis=0) > 0.1*(highs - lows)) # As far apart as points of the scan that are apart
+        if len(apart):
+            ranges = sc.strjoin([f'"{p.names[i]}" from {p.shown(i, p.decode(tied.min(axis=0))[i])} to {p.shown(i, p.decode(tied.max(axis=0))[i])}' for i in apart])
+            notes.append(f'the searches that ended within {tol:.2g} of the best ended far apart in {ranges}, so the data may not determine {"it" if len(apart) == 1 else "them"}: '
+                         f'the best values are one of many that fit about as well; see ss.fitting.likelihood_profile() (with priors=False, for parameters with priors)')
     else:
         why = f'the {len(results)} searches, from points of the scan that are apart, ended at different objective values ({ends}; {evals} evaluations), so the best may be a local optimum; try a larger scan (scan=) or more searches (restarts=)'
         if not p.use_lik and 0 <= result.fun < results[1].fun/10:
             why += '. The best is far below the others, which may have stalled where the fit is flat (e.g. where there is no epidemic), so it is likely the best there is'
-    return sc.obj(best=best, converged=converged, why=why, runs=len(p.trials)) # The scan's and the searches'
+    return sc.obj(best=best, converged=converged, why=why, notes=notes, runs=len(p.trials)) # The scan's and the searches'
 
 
 def smoothed_best(zs, values):

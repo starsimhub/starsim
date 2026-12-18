@@ -118,6 +118,16 @@ def test_fit_keywords():
         return ss.fitting.product_pairs(ss.Sim(dis, total_pop=1e4, unit='day', stop=10, verbose=0).init(), ['rho', 'cfr'])
     assert pairs(cases=False) == [('rho', 'cfr', 'product')] and pairs(cases=True) == []
     assert 'solver="ode"' in ss.fitting.ParticleFilter.reason(ss.Sim(ss.SIR(), unit='day', stop=10, verbose=0)) # A sim not yet initialized is
+
+    # A ridge: early growth determines only beta - 1/dur, so searches that agree on the score end far apart, with a note; and a fit without the priors, which the sim keeps
+    S, I, R = ss.states(3)
+    ridge = lambda beta, dur: ss.Sim(ss.Disease(S >> I @ beta*I, I >> R @ dur, init_prev=1e-4, name='sir'), total_pop=1e6, unit='day', stop=25, verbose=0)
+    dur = ss.par(ss.days(5), bounds=[2, 100], prior=ss.normal(20, 1))
+    sim = ridge(ss.par(0.2, bounds=[0.1, 2]), dur)
+    sim.data = ss.SimData(pd.DataFrame(dict(time=np.arange(26), prevalence=ridge(0.3, ss.days(10)).run().results.sir.prevalence.values)))
+    fit = sim.fit(likelihood=dict(prevalence=ss.normal(std=1e-3)), method='nelder-mead', priors=False)
+    assert fit.converged and fit.measure == 'negative log-likelihood' and any('ended far apart in "dur"' in note for note in fit.sim.notes)
+    assert dur.prior is not None
     return fit
 
 

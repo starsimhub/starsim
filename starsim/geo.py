@@ -103,8 +103,8 @@ class geography:
         return
 
     def from_country(self, data, level, year, places):
-        """ The names, populations, positions, and borders of a country's administrative units (see `ss.internals.data.geography()`), and where they came from """
-        found = ss.internals.data.geography(data, level=level, year=year, places=places)
+        """ The names, populations, positions, and borders of a country's administrative units (see `ss.internals.data.geography_table()`), and where they came from """
+        found = ss.internals.data.geography_table(data, level=level, year=year, places=places)
         self.area, self.codes, self.ref = found['area'], found['codes'], found['ref']
         return dict(names=found['names'], populations=found['pop'], lat=found['lat'], lon=found['lon'], adjacency=found['adjacency'])
 
