@@ -1212,6 +1212,8 @@ class Event(ss.products.EventSource, Intervention):
                         errormsg = f'rate= of "{self.name}" is a rate, which needs a unit of time, but its function returned {val!r}; return e.g. ss.peryear(...) (a rate), or ss.probperyear(...) (a probability per year); for a fraction of those eligible in each round, give {self._keys["coverage"]}='
                         raise TypeError(errormsg)
                     return val
+            elif isinstance(rate, ss.internals.expressions.Expr): # A parameter or an expression of them (e.g. ss.peryear(4)*uptake), worked out as a rate in the sim's unit, then converted as a whole
+                return -np.expm1(-selector.per_person(rate, owner=self)*self._span)
             return selector.per_person(rate, convert=lambda val: -np.expm1(-self._convert(val)*self._span), owner=self)
         return selector.per_person(1.0 if self.coverage is None else self.coverage, convert=self._not_rate, owner=self)
 

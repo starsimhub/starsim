@@ -473,7 +473,13 @@ def test_whole_and_stepped():
     split.run_one_step()
     split.run()
     assert expr._runs_whole() and np.allclose(expr.results.d.deaths.values, split.results.d.deaths.values)
-    assert np.allclose(expr.results.d.deaths.sum(), whole.results.d.deaths.sum(), rtol=1e-3) # About the same as with numbers (not exactly: a rate written as an expression is converted to a probability leaf by leaf)
+    assert np.allclose(expr.results.d.deaths.values, whole.results.d.deaths.values) # The same as with numbers
+
+    def weekly(rate): # A rate written as an expression is converted to a chance over the step as a whole (it was used as a chance per step in the sim's unit, 7 times too low at a weekly step)
+        S, I, R = ss.states('S I R', infected='I')
+        d = ss.Disease(S >> I @ ss.perday(0.3)*I, I >> R @ ss.days(10), init=dict(I=0.01), name='d')
+        return ss.Sim(d, interventions=ss.vaccinate(efficacy=0.5, rate=rate, name='vx'), solver='ode', dt=ss.days(7), dur=ss.days(98), verbose=0).run().results.vx.delivered.values
+    assert np.allclose(weekly(ss.peryear(4)*ss.par(0.5, name='uptake')), weekly(ss.peryear(2)))
     return sim
 
 

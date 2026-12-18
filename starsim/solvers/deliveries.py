@@ -102,6 +102,15 @@ def memory_needs(sim):
     return out
 
 
+def events_read(sim):
+    """ The events that something in the sim reads, as an event (e.g. `when=screening.positive`) or from its memory (e.g. `screening.positive.ever`), by (module name, outcome): the only ones a move later in the step must carry along (see `CompartmentalDelivery.carry_events()`) """
+    out = sim.__dict__.get('_events_read')
+    if out is None:
+        out = {(ss.internals.conditions.modname(c.args[0]), c.args[1]) for c in _conds_in(sim) if c.op == 'event'} | set(memory_needs(sim))
+        sim.__dict__['_events_read'] = out
+    return out
+
+
 def flush_memory(sim):
     """ At the start of a step: put any events not yet there into the memory """
     ti = sim.ti
@@ -497,8 +506,11 @@ class CompartmentalDelivery(sc.prettyobj):
         after = eng.state_counts()
         frac = np.clip(frac, 0, 1)
         moved = frac*before
+        read = events_read(sim)
         for owner in [m for m in list(sim.interventions()) + list(sim.products()) if m.__dict__.get('_live')]:
             for outcome,entries in owner._live.items():
+                if (owner.name, outcome) not in read: # Nothing reads it later (its results are counted as it fires)
+                    continue
                 for i,(t,sel,b,e) in enumerate(entries):
                     if t != sim.ti or e is not eng:
                         continue
