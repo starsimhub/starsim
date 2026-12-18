@@ -2,7 +2,7 @@
 # Release the current version of Starsim (from starsim/version.py): check that it can be released, say what will happen, and ask before doing it
 set -euo pipefail # Fail fast if needed
 
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/.."
 repo=starsimhub/starsim
 fail() { echo "Not released: $1" >&2; exit 1; }
 
