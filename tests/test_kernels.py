@@ -41,6 +41,22 @@ def test_ode():
     sim = ss.Sim(ss.Disease(infection=S >> I @ 0.1*I, recovery=I >> R @ 1.0, init=dict(I=0.01), name='sir'), stop=1000, solver='ode', **kw).run()
     I = sim.results.sir.I.values
     assert I[-1] == 0 and not ((I > 0) & (I < 1e-300)).any()
+
+    def endemic(**kwargs): # At its equilibrium, with a branch fast enough for Dormand-Prince, whose error estimate there is 0: its substeps stay short enough to be stable
+        S, I, R, F = ss.states('S I R F', infected='I')
+        r0 = ss.par(4.0, bounds=[1, 10])
+        recovery = ss.Transition(I, {F: 0.01, R: None}, dur=ss.days(10))
+        d = ss.Disease(S >> I @ r0*ss.peryear(36.5)*I, recovery, F >> R @ ss.days(1), R >> S @ ss.years(4), init='equilibrium', name='d')
+        return ss.Sim(d, total_pop=1e6, start=2000, stop=2010, dt=ss.days(7), solver='ode', **kw, **kwargs)
+    base = endemic().run()
+    noop = endemic(interventions=ss.vaccinate(efficacy=0, waning=ss.years(5), rate=ss.peryear(0.2), start=2005)).run() # A program with no effect leaves the run as it was
+    assert largest_diff(base, noop) < 1e-12
+    if ss.fitting.no_jax() is None: # Its derivative, through the run, matches finite differences (it grew without bound)
+        sim = endemic().init()
+        read = lambda s: s.results.d.I.values.copy()
+        _, (deriv,) = ss.internals.gradients.gradient(sim, lambda x: sim.restart(pars=dict(r0=x[0])), [4.0], read)
+        fd = (read(sim.restart(pars=dict(r0=4.004)).run()) - read(sim.restart(pars=dict(r0=3.996)).run()))/0.008
+        assert np.allclose(deriv, fd, rtol=1e-3)
     return
 
 

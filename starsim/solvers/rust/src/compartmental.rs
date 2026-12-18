@@ -331,6 +331,7 @@ avx2! {
 // Dormand-Prince, for a step of the ODE too fast for RK4 (see FAST in compartmental.py)
 const FAST: f64 = 0.15;
 const TOL: f64 = 1e-6;
+const DP_MOST: f64 = 8.0; // The longest substep, as a multiple of the first (see DP_MOST in compartmental.py)
 const DP_A: [[f64; 7]; 7] = [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
                              [1.0/5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
                              [3.0/40.0, 9.0/40.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -362,7 +363,7 @@ fn dp_stage(y: A2<f64>, yt: A2<f64>, dy: A3<f64>, h: f64, s: usize, nc: usize, n
 #[inline(never)]
 #[cold]
 #[allow(clippy::too_many_arguments)]
-fn dp_substep(y: A2<f64>, yt: A2<f64>, dy: A3<f64>, df: A3<f64>, flows: A2<f64>, mut h: f64, dt: f64, least: f64, elapsed: &mut f64, nc: usize, ng: usize, nflows: usize) -> f64 {
+fn dp_substep(y: A2<f64>, yt: A2<f64>, dy: A3<f64>, df: A3<f64>, flows: A2<f64>, mut h: f64, dt: f64, least: f64, elapsed: &mut f64, h_most: f64, nc: usize, ng: usize, nflows: usize) -> f64 {
     let mut worst = 0.0;
     for c in 0..nc {
         for g in 0..ng {
@@ -396,6 +397,9 @@ fn dp_substep(y: A2<f64>, yt: A2<f64>, dy: A3<f64>, df: A3<f64>, flows: A2<f64>,
         *elapsed += h;
     }
     h *= if worst == 0.0 { 5.0 } else { mn(5.0, mx(0.2, 0.9*worst.powf(-0.2))) };
+    if h > h_most { // (See DP_MOST)
+        h = h_most;
+    }
     let left = dt - *elapsed;
     if h > left || left - h < 1e-9*dt {
         h = left;
@@ -420,6 +424,7 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Progra
     let by_place = solver == GILLESPIE && p.local;
     let auto = solver < BINOMIAL && n_sub <= 0;
     let mut dp = false; // Whether the step is taken by Dormand-Prince
+    let mut h_most = dt; // Its longest substep (see DP_MOST)
     let mut first = 0; // The stage a substep starts at
     let mut chosen = false; // Whether Dormand-Prince has just been chosen, after the step's first stage
     let mut least = 0.0;
@@ -877,6 +882,7 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Progra
                     stages = 7;
                     first = 1;
                     chosen = true;
+                    h_most = DP_MOST*h;
                     dp_stage(y, yt, dy, h, 1, nc, ng);
                     break;
                 }
@@ -913,7 +919,7 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Progra
                 }
             }
         } else if dp { // The substep is kept if its error is within the tolerance, and the next is as long as that allows
-            h = dp_substep(y, yt, dy, df, flows, h, dt, least, &mut elapsed, nc, ng, nflows);
+            h = dp_substep(y, yt, dy, df, flows, h, dt, least, &mut elapsed, h_most, nc, ng, nflows);
             first = 1;
         } else {
             for c in 0..nc {

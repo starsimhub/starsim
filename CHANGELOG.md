@@ -3,6 +3,13 @@
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
 
+## Version 4.0.5 (in progress)
+- A product's efficacy on a branch (e.g. against dying once infected, `efficacy={'recovery.F': 0.8}`) no longer stops a compartmental run being compiled whole, nor does an efficacy or a delivery's `rate=` that is an expression of parameters (e.g. `efficacy=effect*ve`, `rate=ss.peryear(1)*uptake`): such programs run 30 to 100 times faster.
+- `init='equilibrium'` works with a product whose protection never wanes: the groups it protects, which nobody is in until it starts, are left empty, and the equilibrium is found for the others (it raised an error that they had nobody in them).
+- `init='equilibrium'` no longer takes an epidemic's deep trough to the disease-free equilibrium and then says the equilibrium is unstable (e.g. a fast infection with immunity that wanes over decades): the search checks again whether anything grows where a step empties a compartment.
+- Regression: the ODE's Dormand-Prince substeps are at most 8 times as long as the first, so they stay stable where the error estimate cannot tell (it is 0 at an equilibrium). A model started at its equilibrium no longer changes, by up to 1%, when a program with no effect is added, and its derivatives (for fitting with gradients) no longer grow without bound. Runs through fast steps near an equilibrium can differ slightly, and take a few more substeps.
+- A disease written as code records its infections with `log_infections()`, which it can override to record more about each one. A disease with strains of its own (not `ss.Strains`, e.g. Covasim's variants) records each infection's strain as `strain`, which `ssl.Genomes(founders=...)` and the samplers' `strain` column now read.
+
 ## Version 4.0.4 (2026-12-18)
 - A routine delivery with a capacity, or an `ss.Event` that moves everyone eligible, is 30–50 times faster in a compartmental run (closes issue [1684](https://github.com/starsimhub/starsim/issues/1684)).
 - A disease's `init=` can be a function of the sim, keyed by states, or set after the disease is made (issue [1685](https://github.com/starsimhub/starsim/issues/1685)).

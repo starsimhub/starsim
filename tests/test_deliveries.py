@@ -451,6 +451,29 @@ def test_whole_and_stepped():
     for mod,key in [('sir', 'infection'), ('first', 'delivered'), ('second', 'delivered'), ('sia', 'delivered')]:
         vals = whole.results[mod][key].values
         assert np.array_equal(vals, split.results[mod][key].values) and np.array_equal(vals, np.round(vals)) and vals.sum() > 0, f'{mod}.{key}' # The same, in whole people
+
+    def severe(death=0.8, of_pars=False): # A product's efficacy on a branch (against dying, once infected) is the same at every step, so the kernels take it
+        S, I, R, F = ss.states('S I R F', infected='I')
+        recovery = ss.Transition(I, {F: 0.02, R: None}, dur=ss.days(10))
+        d = ss.Disease(S >> I @ ss.perday(0.3)*I, recovery, ss.outcome(recovery.to(F), name='deaths'), init=dict(I=0.01), name='d')
+        if of_pars: # So are a rate and efficacies that are expressions of parameters, e.g. to fit or sweep
+            scale = ss.par(1.0, name='scale')
+            vx = ss.vaccinate(efficacy={'acquisition': 0.5*scale, 'recovery.F': death*scale}, rate=ss.peryear(2)*ss.par(1.0, name='uptake'), start=ss.days(10), name='vx')
+        else:
+            vx = ss.vaccinate(efficacy={'acquisition': 0.5, 'recovery.F': death}, rate=ss.peryear(2), start=ss.days(10), name='vx')
+        return ss.Sim(d, interventions=vx, solver='ode', total_pop=10_000, dt=ss.days(1), dur=ss.days(100), verbose=0)
+    whole = severe().run()
+    split = severe()
+    split.run_one_step()
+    split.run()
+    assert whole._runs_whole() and np.allclose(whole.results.d.deaths.values, split.results.d.deaths.values)
+    assert whole.results.d.deaths.sum() < 0.95*severe(death=0).run().results.d.deaths.sum() # The efficacy against dying acts
+    expr = severe(of_pars=True).run()
+    split = severe(of_pars=True)
+    split.run_one_step()
+    split.run()
+    assert expr._runs_whole() and np.allclose(expr.results.d.deaths.values, split.results.d.deaths.values)
+    assert np.allclose(expr.results.d.deaths.sum(), whole.results.d.deaths.sum(), rtol=1e-3) # About the same as with numbers (not exactly: a rate written as an expression is converted to a probability leaf by leaf)
     return sim
 
 

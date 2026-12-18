@@ -1168,9 +1168,32 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         betamap = self.route_betas() if beta is None else engine.code_betas(beta)
         out = engine.over_routes(rel_trans, rel_sus, betamap)
         new, sources, routes = engine.first_infections([(srcs, trgs, nets) for trgs,srcs,nets in out])
-        if self.infection_log is not None and len(new):
-            self.infection_log.add_entries(new, sources, self.t.tvec[self.ti], network=routes)
+        self.log_infections(new, sources, network=routes)
         return new
+
+    def log_infections(self, uids, sources=-1, **data):
+        """
+        Record new infections in the disease's `ss.infection_log` (if it has one), at the step's time point: by a disease written as code, from `transmit()`, `infect()`, and the seeds
+
+        Override it to record more about every infection. In particular, a disease with strains of its own (not `ss.Strains`)
+        records each infection's strain by its label as `strain`, which `ssl.Genomes` (for `founders=`) and the samplers read.
+
+        Args:
+            uids (array): the agents infected
+            sources (array/int): who infected them; -1 for seeds and others with no source
+            data (dict): other data to record, one value or one for each agent (e.g. `network=`)
+
+        Example:
+            ```python
+            class MyDisease(ss.AgentDisease):
+                def log_infections(self, uids, sources=-1, **data):
+                    labels = np.array(['wild', 'alpha'], dtype=object)
+                    super().log_infections(uids, sources, strain=labels[self.variant[uids]], **data)
+            ```
+        """
+        if self.infection_log is not None and len(uids):
+            self.infection_log.add_entries(uids, sources, self.t.tvec[max(self.ti, 0)], **data)
+        return
 
     def route_betas(self):
         """
@@ -1338,7 +1361,8 @@ class AgentDisease(Disease):
     first (`self.ti` is -1 while they are set), so they have the same course.
 
     A disease that can be written as states and transitions is shorter declared (see `ss.SIR`), and runs with every solver;
-    strains (`ss.Strains`) are only for a declared disease.
+    strains (`ss.Strains`) are only for a declared disease. A disease with strains of its own records each infection's strain in
+    `log_infections()`, for `ssl.Genomes` and the samplers.
 
     Args:
         pars (dict): parameters, e.g. `beta` and `init_prev` (a fraction, or an `ss.bernoulli`)
@@ -1412,8 +1436,7 @@ class AgentDisease(Disease):
             return ss.uids()
         people = self.sim.people
         seeds = self.pars.init_prev.filter(people.auids[people.age[people.auids] >= 0])
-        if self.infection_log is not None: # With no source (-1)
-            self.infection_log.add_entries(seeds, -1)
+        self.log_infections(seeds) # With no source (-1)
         saved, self.t.ti = self.t.ti, -1
         try:
             self.infect(seeds, log=False)
@@ -1470,8 +1493,8 @@ class AgentDisease(Disease):
         """
         uids = ss.uids(uids)
         uids = uids[self.susceptible[uids]]
-        if log and self.infection_log is not None:
-            self.infection_log.add_entries(uids, -1)
+        if log:
+            self.log_infections(uids)
         if self.sim.initialized:
             ss.results.add_count(self.results.infection, self.ti, uids, self.sim)
         self.set_outcomes(uids)

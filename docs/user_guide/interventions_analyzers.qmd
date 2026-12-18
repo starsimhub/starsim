@@ -217,7 +217,26 @@ print(genomes.to_fasta(cases.samples)[:200])
 print(genomes.to_newick(cases.samples)[:200])
 ```
 
-Seeds start from the reference, or with strains, from the founding genome of their strain (`founders=`, a sequence or a FASTA file). With `fitness=`, a table of the fitness of each base at each site (times `scale=`), each genome has a fitness, which multiplies the transmissibility of the agents who carry it (`genomes.rel_fitness`), so selection acts on the mutations. Fitness is the one way the genomes act back on the epidemic: without it, they are an output, and change nothing about the run. An infection whose source is not known (by a mixing pool, or with no network) is taken to be a seed, so use networks for chains of transmission. For catchments by place, give the shapes of the catchments (`catchments=sheds`) with agents at points (see [Places](populations_places.qmd#agents-at-points)).
+Seeds start from the reference (`reference=`, a sequence or a FASTA file; by default, a random one of `length=` sites). With strains, each strain can have its own founding genome: `founders=` is a dict by the strain's name, as given to `ss.Strains`, of a sequence or a FASTA file, as long as the reference. Any base other than A, C, G, or T (e.g. N) is the reference's, so a founder can give only the sites where it differs. The strains go to the disease, not to `ssl.Genomes`; a disease written as code, with strains of its own (such as Covasim's variants), records each infection's strain in `log_infections()`:
+
+```{python}
+reference = 'ACGT'*250 # 1000 sites; usually a FASTA file, e.g. reference='ref.fasta'
+founders = dict(
+    A = reference, # Strain A starts with the reference
+    B = 'N'*240 + 'T' + 'N'*759, # Strain B differs at site 241; N is the reference's base
+)
+genomes = ssl.Genomes(reference=reference, founders=founders, rate=ss.peryear(0.01))
+strains = ss.Strains(['A', 'B'], fractions=[0.8, 0.2])
+sim = ss.Sim(n_agents=3000, diseases=ss.SIS(strains=strains), networks=ss.RandomNet(n_contacts=6), connectors=genomes, dur=ss.days(40), verbose=0)
+sim.run()
+genomes = sim.connectors.genomes
+df = genomes.to_df()
+for strain in ['A', 'B']:
+    seed = df[(df.parent < 0) & (df.strain == strain)].index[0] # The first seed of each strain
+    print(strain, genomes.sequence(seed)[238:243]) # Sites 239 to 243
+```
+
+With `fitness=`, a table of the fitness of each base at each site (times `scale=`), each genome has a fitness, which multiplies the transmissibility of the agents who carry it (`genomes.rel_fitness`), so selection acts on the mutations. Fitness is the one way the genomes act back on the epidemic: without it, they are an output, and change nothing about the run. An infection whose source is not known (by a mixing pool, or with no network) is taken to be a seed, so use networks for chains of transmission. For catchments by place, give the shapes of the catchments (`catchments=sheds`) with agents at points (see [Places](populations_places.qmd#agents-at-points)).
 
 ## Pitfalls
 

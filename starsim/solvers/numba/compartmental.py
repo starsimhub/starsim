@@ -1766,6 +1766,7 @@ def step_end(rng, y, p, w, flows):
 # it is the first of the next ("first same as last")
 FAST = 0.15
 TOL = 1e-6
+DP_MOST = 8 # The longest substep, as a multiple of the first (the quarter rule's, so a substep at most 2 over the fastest rate): within Dormand-Prince's region of stability (about 3.3), where its error estimate alone would not keep it, since that is zero at an equilibrium; a longer substep there leaves the run at the equilibrium, but any change to it (a program, a derivative) grows each step
 DP_A = np.array([[0, 0, 0, 0, 0, 0, 0],
                  [1/5, 0, 0, 0, 0, 0, 0],
                  [3/40, 9/40, 0, 0, 0, 0, 0],
@@ -1792,7 +1793,7 @@ def dp_stage(y, yt, dy, h, s):
 
 
 @jit
-def dp_substep(y, yt, dy, df, flows, h, dt, least, elapsed):
+def dp_substep(y, yt, dy, df, flows, h, dt, least, elapsed, h_most):
     """ The end of a substep of Dormand-Prince: kept if its error is within the tolerance (y, flows and the first stage of the next changed), and the length of the next, whose first stage is worked out; returns it and how much of the step has been taken """
     nc, ng = y.shape
     nflows = flows.shape[0]
@@ -1819,6 +1820,8 @@ def dp_substep(y, yt, dy, df, flows, h, dt, least, elapsed):
                 df[0, f, g] = df[6, f, g]
         elapsed += h
     h *= 5.0 if worst == 0 else min(5.0, max(0.2, 0.9*worst**-0.2))
+    if h > h_most: # (See DP_MOST)
+        h = h_most
     left = dt - elapsed
     if h > left or left - h < 1e-9*dt: # The last substep ends at the end of the step
         h = left
@@ -1866,6 +1869,7 @@ def step(rng, y, latch, p, w, dt, n_sub, solver, flows, varying, tables, row):
     by_place = solver == GILLESPIE and p.local # The exact solver by place, where each place works out its own rates (see gillespie_places())
     auto = solver < BINOMIAL and n_sub <= 0 # The ODE, with as many substeps as the step needs
     dp = False # Whether the step is taken by Dormand-Prince (see FAST)
+    h_most = dt # Its longest substep (see DP_MOST)
     first = 0 # The stage a substep starts at (Dormand-Prince's first stage is the last one's of the substep before)
     least = 0.0 # A number of people too small to count: 1e-9 of everyone
     elapsed = 0.0 # For these, and Dormand-Prince: how much of the timestep has been taken
@@ -2190,6 +2194,7 @@ def step(rng, y, latch, p, w, dt, n_sub, solver, flows, varying, tables, row):
                     dp = True
                     stages = 7
                     first = 1
+                    h_most = DP_MOST*h
                     dp_stage(y, yt, dy, h, 1)
                     break
 
@@ -2214,7 +2219,7 @@ def step(rng, y, latch, p, w, dt, n_sub, solver, flows, varying, tables, row):
                 for g in range(ng):
                     flows[f, g] += h*df[0, f, g]
         elif dp: # The substep is kept if its error is within the tolerance, and the next is as long as that allows
-            h, elapsed = dp_substep(y, yt, dy, df, flows, h, dt, least, elapsed)
+            h, elapsed = dp_substep(y, yt, dy, df, flows, h, dt, least, elapsed, h_most)
             first = 1
         else:
             for c in range(nc):

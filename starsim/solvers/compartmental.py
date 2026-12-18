@@ -3724,24 +3724,31 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             K = labels.max() + 1
             member = (labels[None, None, :] == np.arange(K)[:, None, None]) & people[None, :, None] # The people's compartments of each set of groups
             sizes = np.array([y0[m].sum() for m in member])
-            if np.any(sizes <= 0):
-                raise ValueError(f'"{self.mod.name}" has groups with nobody in them, so it has no equilibrium to start from')
-            scale = np.broadcast_to(sizes[labels], y0.shape).ravel() # The size of the set of each compartment and group (flattened, as are the shares)
-            lab = np.broadcast_to(labels, y0.shape).ravel()
-            rows = [np.flatnonzero((m*np.maximum(y0, 0)).ravel() == (m*np.maximum(y0, 0)).max())[0] for m in member] # The equation of each set replaced by its total: its largest compartment's
-            sums = member.reshape(K, -1).astype(float).T # Each set's people
+            empty = sizes <= 0 # Sets of groups nobody is in, and nobody moves into from the others (e.g. those a program not yet started protects, when its protection never wanes): left empty, and solved for without them
+            if empty.all():
+                raise ValueError(f'"{self.mod.name}" has nobody in it, so it has no equilibrium to start from')
+            on = np.flatnonzero(~member[empty].any(axis=0).ravel()) # What is solved for: all but the empty sets' compartments (flattened, as are the shares)
+            member, rows = member[~empty], [] # The equation of each set replaced by its total: its largest compartment's
+            for m in member:
+                held = (m*np.maximum(y0, 0)).ravel()
+                rows.append(np.searchsorted(on, np.flatnonzero(held == held.max())[0]))
+            scale = np.broadcast_to(np.where(empty, 1.0, sizes)[labels], y0.shape).ravel() # The size of the set of each compartment and group
+            lab = np.broadcast_to(np.cumsum(~empty)[labels] - 1, y0.shape).ravel()[on] # Each one's set, among those with people
+            sums = member.reshape(len(member), -1)[:, on].astype(float).T # Each set's people
             def F(U): # The rate of change of the shares (each set's people summing to 1), for each row of U
-                dz = f((U*scale).reshape(-1, *y0.shape)).reshape(U.shape)/scale
+                Y = np.zeros((len(U), y0.size))
+                Y[:, on] = U*scale[on]
+                dz = f(Y.reshape(-1, *y0.shape)).reshape(len(U), -1)[:, on]/scale[on]
                 growth = (dz @ sums)/(U @ sums) # The rate each set's people grow at, so that their total stays as it is
                 return dz - growth[:, lab]*U
-            n = y0.size
+            n = len(on)
             def slopes(u): # F, and its Jacobian by forward differences, all in one call
                 du = 1e-7*np.maximum(np.abs(u), 1e-6)
                 Fs = F(np.vstack([u, u + np.diag(du)]))
                 return Fs[0], ((Fs[1:] - Fs[0])/du[:, None]).T
             unstable = f'The equilibrium of "{self.mod.name}" is unstable, so the model would not stay there (e.g. it keeps oscillating around it). {fix}'
             warm = warm_start and self.warm is not None and self.warm.size == n
-            u = self.warm if warm else y0.ravel()/scale
+            u = self.warm if warm else y0.ravel()[on]/scale[on]
             Fu, J = slopes(u)
             fastest = max(np.abs(np.diag(J)).max(), 1e-12)
             h = (1e8 if warm else 0.1)/fastest # Implicit Euler steps, from about a tenth of the fastest rate (or at once Newton's method, near an equilibrium)
@@ -3752,8 +3759,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                     A = np.eye(n)/h - J
                     b = Fu.copy()
                     for m,r in zip(member, rows):
-                        A[r] = m.ravel()
-                        b[r] = 1 - u[m.ravel()].sum()
+                        A[r] = m.ravel()[on]
+                        b[r] = 1 - u[m.ravel()[on]].sum()
                     du = np.linalg.solve(A, b)
                     falling = (du < 0) & (u > 0)
                     frac = np.min(0.9*u[falling]/-du[falling], initial=1.0) # So that no compartment loses more than 90% of its people in one step
@@ -3765,7 +3772,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                     Fu, J = slopes(u)
                     if done:
                         break
-                    if settled < 2:
+                    if settled < 2 or frac < 1: # Or again where a step empties a compartment, which long steps do on their way to an equilibrium where it is empty, though it may grow there (e.g. the infection, once immunity wanes after an epidemic)
                         growing, lead = self.growth(J, lead, above=max(2*growing, 0.02*fastest))
                         if growing > (1e-9 if n <= 30 else 1e-7)*fastest: # Steps short enough to follow a mode that grows (e.g. the infection, away from the disease-free state), which longer ones would damp
                             h = min(h, 0.5/growing)
@@ -3792,7 +3799,9 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                 raise RuntimeError(unstable)
         if warm_start:
             self.warm = u
-        y = (u*scale).reshape(y0.shape)
+        y = np.zeros(y0.size)
+        y[on] = u*scale[on]
+        y = y.reshape(y0.shape)
         infected = [i for s in self.graph.infected if s.people for i in self.state_comps[s.name]]
         if infected and y0[infected].any() and not y[infected].any(): # Seeded, but nobody infected at the equilibrium: said once for the sim (a fit's restarts often find it), then as a note
             msg = f'the equilibrium of "{self.mod.name}" is disease-free, with nobody infected: with these values, the infection dies out from where it starts'
@@ -3805,7 +3814,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         have, want = [np.bincount(kept, weights=vals[people].sum(axis=0))[kept] for vals in [y, y0]]
         if np.any((have <= 0) & (want > 0)):
             raise RuntimeError(f'At the equilibrium of "{self.mod.name}", some of its groups have nobody in them, though they start with people. {fix}')
-        apart = np.abs(have - want)/sizes[labels]
+        apart = np.abs(have - want)/np.where(empty, np.inf, sizes)[labels]
         if apart.max() > 0.01: # Sizes given (e.g. by a stratification's fractions) that the model does not keep: kept, but the start is not quite steady
             g, groups = np.argmax(apart), self.sim.groups
             where = ', '.join(f'{strat.name}={strat.labels[lev]}' for strat,lev in zip(groups.strats, groups.group_levels[g]) if lev >= 0)

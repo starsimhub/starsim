@@ -17,6 +17,9 @@ class Typhoid(ss.Disease):
     """
     Typhoid fever, after Pitzer et al. (2014): clinical and subclinical infections, chronic carriers, and water-borne spread
 
+    **For real analyses of typhoid, use Typhoidsim (https://github.com/starsimhub/typhoidsim), not this.** This is a
+    short example to learn from and adapt; that is the full, maintained model of typhoid, built on Starsim.
+
     People are fully susceptible (`S1`; babies are in `S0` until routine vaccination, below). A first infection
     (`I1`) is the one that can be clinical typhoid (about 1 in 10 are). After 4 weeks, a few people die, a fraction
     that rises with age become chronic carriers (`C`), who shed for life, and the rest are immune (`R`). Full
