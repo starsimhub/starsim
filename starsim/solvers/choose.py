@@ -1223,6 +1223,11 @@ def modified_key(sim, mod, kind):
     return any(key[:2] == (mod.name, kind) for key,mods in sim.modifiers.items() if mods)
 
 
+def changing_branch_mod(sim, mod):
+    """ A modifier of a branch probability that is not the same at every step (a product's efficacy that is a number by group is: see `ss.products.Effect.constant`) """
+    return next((dict(m=m) for key,mods in sim.modifiers.items() if key[:2] == (mod.name, 'branch') for m in mods if not getattr(m, 'constant', False)), None)
+
+
 def changed_branch(sim, mod):
     """ A modifier of a parameter that a branch probability reads, which is read once for a whole run, including one by a time series, which is otherwise tabulated """
     read = [leaf.name for tr in mod.graph.transitions.values() for p in sc.tolist(tr.p) if p is not None for leaf in p.leaves if isinstance(leaf, ss.par) and leaf.name and not leaf.literal]
@@ -1258,7 +1263,7 @@ compiled = [ # What stops the compiled backend taking a whole run in one call: s
     Rule('declared', lambda sim, mod: bool(mod.engine.net_mods), STEPPED, 'a modifier changes the contacts of a network'), # The contacts are set once for a whole run
     Rule('declared', weighted_rate, STEPPED, '{leaf} is {what}, which is worked out in Python once a step and held through it (so an ODE run is only first order in dt)'),
     Rule('declared', lambda sim, mod: modified_key(sim, mod, 'route'), STEPPED, 'a modifier acts on a transmission of "{mod.name}" on one route'),
-    Rule('declared', lambda sim, mod: modified_key(sim, mod, 'branch'), STEPPED, 'a modifier changes a branch probability of "{mod.name}"'), # Where arrivals go is set once for a whole run
+    Rule('declared', changing_branch_mod, STEPPED, 'the modifier "{m.name}" changes a branch probability of "{mod.name}" during the run'), # Where arrivals go is set once for a whole run, so only a modifier that is the same at every step (a product's efficacy) is taken
     Rule('declared', changed_branch, STEPPED, 'a modifier changes "{name}", which a branch probability of "{mod.name}" reads'),
     Rule('declared', fixed_reason, STEPPED, '{reason}'),
     Rule('sim', lambda sim: bool(sim.loop.index or sim.loop.insertions), STEPPED, 'it has been stepped already, or has functions inserted into its loop'), # Last, since a sim that was stepped for one of the reasons above is still stepped for it

@@ -673,6 +673,27 @@ def test_equilibrium():
             warnings.simplefilter('ignore')
             warm, cold = [sim.restart(pars=dict(beta=ss.perday(beta)), warm_start=w).diseases.sirs.y for w in [True, False]]
         assert np.allclose(warm, cold, rtol=1e-7, atol=1e-3)
+
+    def wave(init): # An epidemic from a seed leaves almost nobody infected until immunity wanes, which long steps of the search took to the disease-free equilibrium (issue 25)
+        S, Is, Ia, R = ss.states('S Is Ia R')
+        R0, dur, sym, cfr = 2.792903800633108, 6.329456272017238, 0.29583518163695294, 0.049137590244930356 # Where an agent's fit found it: whether the trough empties the infection is sensitive to these, so this may stop testing that after unrelated changes to the search (then find another such point)
+        rate = R0/dur*ss.perday(1)*(Is + Ia)
+        dying, recovering = [ss.Transition(Is, to, rate=ss.perday(p/dur)) for to,p in [(ss.dead, cfr), (R, 1 - cfr)]]
+        d = ss.Disease(ss.Transition(S, Is, rate=sym*rate), ss.Transition(S, Ia, rate=(1 - sym)*rate), dying, recovering, Ia >> R @ ss.days(dur), R >> S @ ss.peryear(4.3865*dur/365/(R0 - 1)), init=init, name='d')
+        return ss.Sim(d, solver='ode', start=2000, stop=2001 if init == 'equilibrium' else 2500, dt=ss.days(7), verbose=0)
+    y = wave('equilibrium').init().diseases.d.y[:, 0]
+    r = wave(dict(Is=0.001, Ia=0.003)).run().results.d
+    z = np.array([r[k].values[-1] for k in 'S Is Ia R'.split()])
+    assert np.allclose(y/y.sum(), z/z.sum(), rtol=1e-6) # The equilibrium the model settles into
+
+    def protected(**kw): # A product whose protection never wanes: those it protects are a set of groups nobody is in until it starts, which is left empty
+        S, I, R = ss.states('S I R', infected='I')
+        sirs = ss.Disease(S >> I @ ss.perday(0.25)*I, I >> R @ ss.perday(0.1), R >> S @ ss.peryear(1), init='equilibrium', name='sirs')
+        return ss.Sim(sirs, interventions=[ss.vaccinate(rate=ss.peryear(0.2), start=2005, name='vx', **kw)] if kw else [], solver='ode', start=2000, stop=2010, verbose=0).run().results.sirs.I.values
+    alone = protected()
+    for kw in [dict(efficacy=0.9), dict(efficacy=0.9, waning=ss.years(5))]:
+        I = protected(**kw)
+        assert np.allclose(I[:5], alone[:5], rtol=1e-6) and I[-1] < 0.9*alone[-1] # The same start and steady until it starts, then fewer infected
     return
 
 

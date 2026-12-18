@@ -13,6 +13,9 @@ class HIV(ss.AgentDisease):
     """
     Simple HIV model with CD4 count dynamics and ART.
 
+    **For real analyses of HIV, use STIsim (https://docs.stisim.org), not this.** This is a short example to learn from
+    and adapt; that is the full, maintained model of HIV, built on Starsim.
+
     Infected agents have a CD4 count that declines towards `cd4_min` while
     untreated and recovers towards `cd4_max` while on ART, at a rate set by
     `cd4_rate`. The per-timestep probability of death scales with how far the

@@ -664,7 +664,7 @@ class Run(sc.prettyobj):
                     flows = jnp.where(keep, flows + h*sum(B[j]*dfs[j] for j in range(7)), flows)
                     dy0, df0 = jnp.where(keep, dys[6], dy0), jnp.where(keep, dfs[6], df0)
                     t = jnp.where(keep, t + h, t)
-                    h = h*jnp.where(worst == 0, 5.0, jnp.clip(0.9*jnp.where(worst == 0, 1.0, worst)**-0.2, 0.2, 5.0))
+                    h = jnp.minimum(h*jnp.where(worst == 0, 5.0, jnp.clip(0.9*jnp.where(worst == 0, 1.0, worst)**-0.2, 0.2, 5.0)), K.DP_MOST*h_fast) # (See ss.solvers.numba.compartmental.DP_MOST)
                     left = dt - t
                     h = jnp.where((h > left) | (left - h < 1e-9*dt), left, h)
                     return k + 1, t, h, y, flows, dy0, df0, forced

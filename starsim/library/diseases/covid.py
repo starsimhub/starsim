@@ -18,6 +18,9 @@ class COVID(ss.Disease):
     """
     COVID-19, as a SECIR model by age: a chain of increasingly severe states, each of which some people leave by recovering
 
+    **For real analyses of COVID-19, use Covasim (https://docs.covasim.org), not this.** This is a short example to
+    learn from and adapt; that is the full, maintained model of COVID-19, built on Starsim.
+
     People who are infected are exposed (`E`), then infected without symptoms (`INS`), and then either recover or
     develop symptoms (`ISy`); of those, some become severe (`ISev`, in hospital), then critical (`ICr`, in
     intensive care), and some of those die. People without symptoms and with symptoms are both infectious, at

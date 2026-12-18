@@ -71,6 +71,12 @@ class Sampler(ss.Analyzer):
         if strains is not None:
             strat = next(s for s in self.sim.groups.strats if s.name == strains.name)
             out['strain'] = np.array(strat.labels, dtype=object)[np.asarray(self.sim.people[strat.attr].raw[uids], dtype=int)] # The strains each carries (e.g. 'A+B' for two)
+        else: # A disease with strains of its own records them in its infection log (see ss.Disease.log_infections())
+            log = getattr(self.dis, 'infection_log', None)
+            entries = log.entries() if log is not None else {}
+            if 'strain' in entries:
+                last = pd.Series(entries['strain'], index=entries['target']).groupby(level=0).last() # The strain of each agent's last infection
+                out['strain'] = last.reindex(np.asarray(uids)).to_numpy(dtype=object)
         return out
 
     def now(self):

@@ -13,6 +13,9 @@ class Syphilis(ss.Disease):
     """
     Syphilis, as a staged infection, wholly declared
 
+    **For real analyses of syphilis, use STIsim (https://docs.stisim.org), not this.** This is a short example to learn
+    from and adapt; that is the full, maintained model of syphilis, built on Starsim.
+
     People who are infected incubate (`E`), then have a primary chancre (`P`), then secondary syphilis (`Se`),
     and then early latent syphilis (`El`), from which some relapse to secondary syphilis and the rest pass to late
     latent syphilis (`Ll`). A fraction of those develop tertiary syphilis (`T`), which can kill; the rest are no
@@ -92,6 +95,9 @@ class Syphilis(ss.Disease):
 class Gonorrhea(ss.Disease):
     """
     Gonorrhea, as an SIS model on a sexual network
+
+    **For real analyses of gonorrhea, use STIsim (https://docs.stisim.org), not this.** This is a short example to learn
+    from and adapt; that is the full, maintained model of gonorrhea, built on Starsim.
 
     Gonorrhea leaves no lasting immunity: people clear the infection, by treatment or on their own, and are
     susceptible again at once. Most infections in women go without symptoms and so last much longer than those in

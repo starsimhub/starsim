@@ -504,6 +504,11 @@ class Stock(Expr):
         return self.state.name
 
 
+def of_pars(x):
+    """ Whether `x` is an expression of plain parameters (numbers or typed values, not time series, functions or distributions), and so the same at every step, e.g. `ss.peryear(1)*uptake` """
+    return isinstance(x, Expr) and all(isinstance(leaf, par) and not callable(leaf.raw) for leaf in x.leaves)
+
+
 def transform(obj, fn):
     """
     An expression or a condition with `fn` applied to each part, from the top: where it gives something else, that is the

@@ -102,6 +102,15 @@ def memory_needs(sim):
     return out
 
 
+def events_read(sim):
+    """ The events that something in the sim reads, as an event (e.g. `when=screening.positive`) or from its memory (e.g. `screening.positive.ever`), by (module name, outcome): the only ones a move later in the step must carry along (see `CompartmentalDelivery.carry_events()`) """
+    out = sim.__dict__.get('_events_read')
+    if out is None:
+        out = {(ss.internals.conditions.modname(c.args[0]), c.args[1]) for c in _conds_in(sim) if c.op == 'event'} | set(memory_needs(sim))
+        sim.__dict__['_events_read'] = out
+    return out
+
+
 def flush_memory(sim):
     """ At the start of a step: put any events not yet there into the memory """
     ti = sim.ti
@@ -497,8 +506,11 @@ class CompartmentalDelivery(sc.prettyobj):
         after = eng.state_counts()
         frac = np.clip(frac, 0, 1)
         moved = frac*before
+        read = events_read(sim)
         for owner in [m for m in list(sim.interventions()) + list(sim.products()) if m.__dict__.get('_live')]:
             for outcome,entries in owner._live.items():
+                if (owner.name, outcome) not in read: # Nothing reads it later (its results are counted as it fires)
+                    continue
                 for i,(t,sel,b,e) in enumerate(entries):
                     if t != sim.ti or e is not eng:
                         continue
@@ -799,9 +811,9 @@ class CompartmentalDelivery(sc.prettyobj):
         cures = product is not None and not product.holds and bool(d.edges) # A treatment that cures, and is not held
         moves = (product is None and (d.move_states is None or self.plain_move())) or (product is not None and product.holds and not d.edges) or cures # A move between states only within each group, a product that is held (all or nothing too), or a cure; not a treatment that is held and cures
         coverage = d.coverage.raw if isinstance(d.coverage, ss.par) else d.coverage # A parameter (e.g. to fit or sweep) is fixed for the run if its value is
-        of_pars = isinstance(coverage, ss.internals.expressions.Expr) and all(isinstance(leaf, ss.par) and not callable(leaf.raw) for leaf in coverage.leaves) # An expression of parameters, e.g. 0.9*(1 - np.exp(-k*budget))
-        fixed = coverage is None or sc.isnumber(coverage) or isinstance(coverage, ss.by) or of_pars or ss.internals.gradients.is_jax(coverage) # (A JAX value while the model is traced)
-        typed = d.rate is None or (isinstance(d.rate, ss.TimePar) and not d._in_rounds) # A rate among those eligible, the same fraction at each step
+        fixed = coverage is None or sc.isnumber(coverage) or isinstance(coverage, ss.by) or ss.internals.expressions.of_pars(coverage) or ss.internals.gradients.is_jax(coverage) # (A JAX value while the model is traced)
+        rate = d.rate.raw if isinstance(d.rate, ss.par) else d.rate
+        typed = d.rate is None or ((isinstance(d.rate, ss.TimePar) or ss.internals.expressions.of_pars(rate)) and not d._in_rounds) # A rate among those eligible, the same fraction at each step
         if not moves:
             return 'moves people to other groups or with a strain, or gives a product that is neither held nor cures, or is held and cures'
         if not (d._routine or (d._in_rounds and d._trigger is None)) or d._when_date is not None or d._or_when is not None:

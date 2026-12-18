@@ -113,7 +113,7 @@ class Genomes(ss.Connector):
         length (int): the number of sites (default 1000), if `reference` is not given
         rate (float/`ss.Rate`): the rate of substitutions per site (a number is per year)
         reference (str): the reference sequence, of bases A, C, G, and T, or a FASTA file of one; by default, a random one
-        founders (dict): the founding genome of each strain (by its label; see `ss.Strains`), as a sequence or a FASTA file, if not the reference; any base other than A, C, G, or T (e.g. N) is the reference's
+        founders (dict): the founding genome of each strain (by its label; see `ss.Strains`, or for a disease written as code, `ss.Disease.log_infections()`), as a sequence or a FASTA file, if not the reference; any base other than A, C, G, or T (e.g. N) is the reference's
         fitness (dataframe/str/array): the fitness of each base at each site, on a log scale (0 for no effect): a dataframe or CSV file with columns `site` (counted from 1), `nt` (the base), and `fitness`, or an array of sites by bases (A, C, G, T)
         scale (float): what to multiply the fitness by, for data on a different scale (e.g. 0.1 to temper its effect)
         kwargs (dict): passed to `ss.Connector`
@@ -131,6 +131,11 @@ class Genomes(ss.Connector):
         print(genomes.to_df(mutations=True).head())
         print(genomes.to_fasta(cases.samples))
         print(genomes.to_newick(cases.samples))
+
+        # A founding genome for each strain (the strains go to the disease); N is the reference's base
+        founders = dict(A='ref.fasta', B='B.fasta') # Or sequences, e.g. B='N'*240 + 'T' + 'N'*759
+        genomes = ssl.Genomes(reference='ref.fasta', founders=founders)
+        sim = ss.Sim(diseases=ss.SIS(strains=ss.Strains(['A', 'B'])), networks='random', connectors=genomes)
         ```
     """
     needs_infection_log = True
