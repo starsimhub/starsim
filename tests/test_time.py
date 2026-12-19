@@ -48,6 +48,7 @@ def test_dates():
         a + d0
     assert np.array_equal(a.days_since('2020-01-01'), [0, 366])
     assert d0 == '2020-01-01' and d0 < '2020-02-01'
+    assert d0 in {pd.Timestamp('2020-01-01')} and pd.Index([pd.Timestamp('2020-01-01')], dtype=object).isin([d0])[0] # Hashed as the timestamp it equals
     assert ss.DateArray(np.array([ss.days(0), ss.days(0.5)], dtype=object)).subdaily
     return
 

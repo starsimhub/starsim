@@ -160,6 +160,15 @@ def test_fit_start():
     bad.loc[3, 'cases'] = -2
     with pytest.raises(ValueError, match=f'cases at {bad.date[3].date()} is -2, which ss.poisson'):
         ss.Sim(sir, data=bad, start='2024-01-15', **pars).fit(verbose=0)
+
+    def blowup(sim): # A run that raises at some points (e.g. a model with no equilibrium there) is scored as impossible, unless die=True
+        if sim.diseases.sir.results.I[sim.ti] > 5_000:
+            raise ValueError('no equilibrium here')
+    with pytest.warns(RuntimeWarning, match='raised an error at'):
+        raised = ss.Sim(sir, data=data, interventions=blowup, start='2024-01-15', **pars).fit(pars=['beta'], method='nelder-mead', scan=0)
+    assert raised.diagnostics.raised > 0 and abs(raised.pars.beta - 0.5) < 0.05
+    with pytest.raises(ValueError, match='no equilibrium'):
+        ss.Sim(sir, data=data, interventions=blowup, start='2024-01-15', **pars).fit(pars=['beta'], method='nelder-mead', scan=0, die=True)
     return fit
 
 

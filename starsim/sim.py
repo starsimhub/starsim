@@ -402,7 +402,7 @@ class Sim(ss.internals.modules.Base):
         sim._par_values = sc.mergedicts(sim._par_values, pars or None)
         return sim
 
-    def fit(self, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, priors=True, method=None, rand_seed=None, verbose=None, **kwargs):
+    def fit(self, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, priors=True, method=None, rand_seed=None, die=False, verbose=None, **kwargs):
         """
         Fit every parameter that has bounds to every result that has data
 
@@ -457,6 +457,7 @@ class Sim(ss.internals.modules.Base):
             priors (bool): whether to use the parameters' `prior=`; False treats each as uniform over its bounds, so a best fit is the maximum likelihood, to see what the data alone determine (e.g. with `ss.fitting.likelihood_profile()`)
             method (str/`ss.fitting.method`/list): how to fit (see below), by name; a list of methods runs each from the best fit of the one before, each a name or `ss.fitting.method()` with its settings, e.g. `[ss.fitting.method('optuna', n_trials=200), 'nelder-mead']` (a stage that does not converge stops the list, unless a SciPy method follows it, which starts from its best point; see `ss.fitting.fit_stages()`)
             rand_seed (int): the random seed for the fitting method (default: the sim's, so a fit gives the same answer each time)
+            die (bool): whether an error in a run stops the fit; by default, a point whose run raises (e.g. a model with no equilibrium there) is scored as impossible, and the fit goes on and warns at the end, with the first error and their number (`fit.diagnostics.raised`). An error at the starting values always stops it
             verbose (bool): whether to print progress
             kwargs (dict): the settings of the method named by `method=`, e.g. `sim.fit(method='nuts', draws=1000, chains=2)`; those of each method, such as the number of runs per point for a stochastic sim, are listed in `ss.fitting.method()`, and a setting the method does not take is an error
 
@@ -482,13 +483,13 @@ class Sim(ss.internals.modules.Base):
             else:
                 keys = sc.strjoin([f'{key}=' for key in kwargs])
                 if method is None:
-                    errormsg = f'sim.fit() takes {keys} only as a setting of a fitting method, so name the method too, e.g. sim.fit(method="optuna", {list(kwargs)[0]}=...); sim.fit()\'s own keywords are pars=, data=, weights=, likelihood=, loss=, penalty=, priors=, method=, rand_seed=, and verbose='
+                    errormsg = f'sim.fit() takes {keys} only as a setting of a fitting method, so name the method too, e.g. sim.fit(method="optuna", {list(kwargs)[0]}=...); sim.fit()\'s own keywords are pars=, data=, weights=, likelihood=, loss=, penalty=, priors=, method=, rand_seed=, die=, and verbose='
                 elif isinstance(method, (list, tuple)):
                     errormsg = f'With a list of methods, each stage\'s settings are given with it, e.g. method=[ss.fitting.method("optuna", {list(kwargs)[0]}=...), "nelder-mead"], not as {keys} of sim.fit()'
                 else:
                     errormsg = f'The settings of {method!r} are given in it, not also as {keys} of sim.fit(); or give the method by name, sim.fit(method="{method.name}", {list(kwargs)[0]}=...)'
                 raise TypeError(errormsg)
-        common = dict(pars=pars, data=data, weights=weights, likelihood=likelihood, loss=loss, penalty=penalty, priors=priors, rand_seed=rand_seed, verbose=verbose)
+        common = dict(pars=pars, data=data, weights=weights, likelihood=likelihood, loss=loss, penalty=penalty, priors=priors, rand_seed=rand_seed, die=die, verbose=verbose)
         if isinstance(method, (list, tuple)): # Staged fitting: each method starts from the best fit of the one before
             result = fit.fit_stages(self, method, **common)
             method = [fit.as_method(m) for m in method]
