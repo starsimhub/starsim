@@ -229,6 +229,19 @@ def test_delivery_pars():
     runs = [sim.restart(pars=dict(budget=50 + d)).run().results.sir.I.values.copy() for d in [1e-4, -1e-4]]
     fd = (runs[0] - runs[1])/2e-4
     assert np.abs(grad['budget'].sir.I - fd).max() < 1e-5*np.abs(fd).max()
+
+    S, I = ss.states('S I', infected='I') # And those of a program: a screening rate that scales up, the test's sensitivity, and the chance of a cure
+    values = dict(sens=0.8, up=1.0, cure=0.7)
+    par = {key:ss.par(val, name=key) for key,val in values.items()}
+    scr = ss.screen(sensitivity=par['sens'], specificity=0.95, rate=ss.timeseries({0: ss.perday(0.01), 60: ss.perday(0.1)})*par['up'], name='scr')
+    d = ss.Disease(S >> I @ ss.par(0.3, name='beta')*I, I >> S @ ss.days(10), init=dict(I=0.1), name='d')
+    program = ss.Sim(d, interventions=[scr, ss.treat(cure=par['cure'], when=scr.positive, coverage=0.9, name='tx')], unit='day', stop=120, solver='ode', **kw).init()
+    grad = program.gradient('I', pars=list(values))
+    for key,val in values.items():
+        runs = [program.restart(pars=values | {key:val + d}).run().results.d.I.values.copy() for d in [1e-4, -1e-4]]
+        fd = (runs[0] - runs[1])/2e-4
+        assert np.abs(fd).max() > 0 and np.abs(grad[key].d.I - fd).max() < 1e-5*np.abs(fd).max(), key
+
     with pytest.raises(ss.CapabilityError, match='JAX can'):
         ss.jit(make(init=lambda sim: 10*float(sim.diseases.sir.pars.beta)), pars='beta')(beta=0.4)
     return sim

@@ -700,9 +700,12 @@ class Run(sc.prettyobj):
         """
         jnp = jax().numpy
         landed = []
+        held = jnp.zeros((X['sh_keep'].shape[1], *y.shape)) # The people reached, or left out, that later deliveries follow
         for k in range(X['sh_due'].shape[0]):
-            reached = y*X['sh_sel'][k]*X['sh_due'][k, ti]
-            a = reached*X['sh_cov'][k]
+            offered = y*X['sh_all'][k] + jnp.tensordot(X['sh_src'][k], held, axes=1) # To everyone, or to those of an earlier one
+            reached = offered*X['sh_sel'][k]*X['sh_due'][k, ti]
+            cov = X['sh_cov'][k]*X['sh_mult'][X['sh_row'][k, ti].astype(int)]
+            a = reached*cov
             b = reached - a
             total, cap = a.sum(), X['sh_cap'][k, ti]
             over = total > cap
@@ -711,7 +714,10 @@ class Run(sc.prettyobj):
             a = a - m
             moves = X['sh_moves'][k] # 1 for a move between states, whose people land in the state's compartments (sh_land)
             landed.append(moves*(a.sum(axis=0) @ X['sh_to'][k]))
-            y = y - reached + (reached*X['sh_cov'][k] - a - m) + (1 - moves)*(a @ X['sh_to'][k]) + X['sh_land'][k]*landed[-1] + b @ X['sh_rest'][k] + m @ X['sh_miss'][k]
+            stay, left = a @ X['sh_to'][k], b @ X['sh_rest'][k]
+            missed = m @ X['sh_miss'][k]
+            y = y - reached + (reached*cov - a - m) + (1 - moves)*stay + X['sh_land'][k]*landed[-1] + left + missed
+            held = held + X['sh_keep'][k][:, None, None]*(stay + missed) + X['sh_left'][k][:, None, None]*left
         return y, X['sh_credit'] @ jnp.stack(landed) if landed else 0.0
 
     def prepare(self, X):
@@ -881,6 +887,8 @@ def capture(engine, compact=True):
     X['y'] = xp.array(y, dtype=float)
     sh = engine.shifts # The deliveries, with where each group's people go as matrices
     onehot = lambda to: np.eye(engine.n_groups)[to] if len(to) else np.zeros((0, engine.n_groups, engine.n_groups))
+    which = lambda keys: (keys[:, None] == np.arange(len(engine.held))[None, :]).astype(float) # As deliveries by the people kept
+    X.update(sh_mult=sh.mult, sh_row=sh.row.astype(float), sh_src=which(sh.src), sh_all=(sh.src < 0).astype(float), sh_keep=which(sh.keep), sh_left=which(sh.left))
     X.update(sh_due=sh.due.astype(float), sh_sel=sh.sel, sh_cov=sh.cov, sh_to=onehot(sh.to), sh_rest=onehot(sh.rest), sh_take=sh.take, sh_miss=onehot(sh.miss), sh_land=sh.land, sh_moves=(sh.land.sum(axis=(1, 2)) > 0).astype(float),
              sh_cap=sh.cap, sh_credit=(sh.credit[None, :] == np.arange(program.n_trans + program.n_movers)[:, None]).astype(float)) # The flow each delivery's cures are counted in, as flows by deliveries
     return sc.obj(program=program, how=(dt, npts, solver, n_sub), X=X)

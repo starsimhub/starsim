@@ -20,7 +20,7 @@ from .agents_events import Events
 from .engine import convert
 from .build import init_model, init_lifetables, check_routes, flows_of
 
-__all__ = ['Solver', 'ode', 'binomial', 'gillespie', 'tau', 'abm', 'solver_names', 'as_solver', 'Undeclared', 'make_engine', 'choose_solver', 'choose_backend', 'init_joint_states', 'init_capabilities', 'auto_reasons', 'why_not', 'solver_table', 'rules', 'as_ode', 'in_proportions']
+__all__ = ['Solver', 'ode', 'binomial', 'gillespie', 'tau', 'abm', 'solver_names', 'as_solver', 'Undeclared', 'make_engine', 'choose_solver', 'choose_backend', 'init_joint_states', 'init_capabilities', 'auto_reasons', 'why_not', 'check_compiled', 'solver_table', 'rules', 'as_ode', 'in_proportions']
 
 
 solver_names = ['auto', 'ode', 'binomial', 'gillespie', 'tau', 'abm'] # The solvers that can be asked for by name: see ss.Sim(solver=)
@@ -808,6 +808,40 @@ def why_not(sim, kind, mods=None):
     return None
 
 
+def stepped_reasons(sim):
+    """ Everything that stops the compiled backend taking a whole run of an initialized sim in one call (`why_not()` gives the first), as a dict: each reason, and a compiled way to write the same thing (or None) """
+    for mod in sim.declared: # Which also finds the triggers that are known once the program is made, so later_trigger() is not needed below
+        fixed_reason(sim, mod)
+    rows = [rule for rule in compiled if rule.test is not fixed_reason] + [rule for rule in fixed if rule.test is not later_trigger]
+    out, seen = {}, []
+    for rule,item,values in findings(sim, rows):
+        if rule.test is own_steps:
+            seen = item['others']
+        elif rule.test is stepped_modifier and any(item['m'] is mod for mod in seen): # Said already
+            continue
+        out[rule.message.format(**values)] = rule.instead.format(**values) if rule.instead else None
+    return out
+
+
+def check_compiled(sim, what, allow):
+    """
+    Raise an error if a compartmental sim that is about to be run many times would be run a step at a time in Python, with every reason and what to write instead
+
+    Args:
+        sim (`ss.Sim`): the sim (initialized if it is not); one that runs as agents, or has no declared model, is always stepped, so is not checked
+        what (str): what runs it, e.g. 'sim.fit()'
+        allow (str): how to run it anyway, e.g. 'sim.fit(require_compiled=False)'
+    """
+    reason = why_not(sim, 'compiled')
+    if reason is None or sim.solver.agents or not sim.declared:
+        return
+    reasons = stepped_reasons(sim) or {reason:None}
+    lines = [f'- {why}' + (f'\n  Instead: {instead}' if instead else '') for why,instead in reasons.items()]
+    errormsg = (f'{what} runs the sim many times, but each run would be taken a step at a time in Python, which can be 100 times slower than in one compiled call, since:\n' + '\n'.join(lines)
+                + f'\nThe user guide\'s page "Speed and scale" lists what can be compiled. To accept the slow runs: {allow}')
+    raise ss.CapabilityError(errormsg)
+
+
 def solver_table():
     """
     What decides how a model can be run, as a dataframe: a row for each rule, in the order they are read, with a column for each
@@ -831,7 +865,7 @@ def solver_table():
 
 #%% The rules
 
-Rule = collections.namedtuple('Rule', ['scope', 'test', 'engines', 'message', 'ingredient'], defaults=[None]) # What it reads ('sim'; 'module', every module; 'graph', a module with a graph; 'transition', each of its transitions; 'declared', every declared module); what it looks for: truthy, or a dict of values for the message, or several; the engines that can run a model with it; why not; and for a capability record, the ingredient
+Rule = collections.namedtuple('Rule', ['scope', 'test', 'engines', 'message', 'ingredient', 'instead'], defaults=[None, None]) # What it reads ('sim'; 'module', every module; 'graph', a module with a graph; 'transition', each of its transitions; 'declared', every declared module); what it looks for: truthy, or a dict of values for the message, or several; the engines that can run a model with it; why not; and for a capability record, the ingredient
 
 engine_names = ['agents', 'compartments', 'compiled', 'jax'] # Each needs what the one before it does
 AGENTS = ('agents',) # A compartmental solver is refused, and solver='auto' runs as agents
@@ -1186,9 +1220,17 @@ def own_steps(sim):
     def kind(mod):
         why = mod.in_compartments.stepped_by() if isinstance(mod, ss.Event) and mod.in_compartments is not None else None
         return modifier_steps(mod) if isinstance(mod, ss.modify) else f'a delivery that {why}' if why else 'a module written as code'
+    def instead(mod):
+        if isinstance(mod, ss.modify):
+            return 'give a modifier\'s amount as a number, an ss.timeseries, or an expression of ss.now; and its when= as times, an ss.schedule(), or a condition on counts (e.g. I.n >= 1000)'
+        elif isinstance(mod, ss.Event) and mod.in_compartments is not None:
+            return 'give a delivery\'s coverage= or rate= as a number, an ss.par, or an ss.timeseries, and its when= as times or an ss.schedule(), on the timestep of the sim'
+        elif isinstance(mod, ss.Analyzer):
+            return 'leave an analyzer out of these runs, and add it to a sim with the final values; or declare what it records with ss.outcome()'
+        return 'if a declared form does the same as the code, use it, e.g. ss.modify(), ss.vaccinate(), ss.screen(), or ss.treat()'
     kinds = list(dict.fromkeys(kind(mod) for mod in others))
     one = len(others) == 1
-    return dict(names=sc.strjoin(mod.name for mod in others), has='has' if one else 'have', its='its' if one else 'their', kinds=' or '.join(kinds))
+    return dict(others=others, instead='; '.join(dict.fromkeys(instead(mod) for mod in others)), names=sc.strjoin(mod.name for mod in others), has='has' if one else 'have', its='its' if one else 'their', kinds=' or '.join(kinds))
 
 
 def flow_births(sim, mod):
@@ -1250,11 +1292,11 @@ def fixed_reason(sim, mod):
 compiled = [ # What stops the compiled backend taking a whole run in one call: something in Python needs to see the model between one step and the next (see why_not())
     Rule('sim', lambda sim: isinstance(sim.solver, ss.solvers.abm), STEPPED, 'it runs as agents'),
     Rule('sim', lambda sim: not getattr(sim, 'declared', None), STEPPED, 'it has no declared model'),
-    Rule('sim', lambda sim: sim.diagnostics, STEPPED, 'it records diagnostics'),
+    Rule('sim', lambda sim: sim.diagnostics, STEPPED, 'it records diagnostics', instead='leave out the diagnostics'),
     Rule('sim', lambda sim: sim.verbose >= 2, STEPPED, 'it prints each step (verbose=2)'),
-    Rule('sim', own_steps, STEPPED, '{names} {has} a step of {its} own ({kinds})'),
-    Rule('sim', lambda sim: [dict(mod=mod) for mod in sim.interventions() if mod.t.npts != sim.t.npts][:1], STEPPED, '"{mod.name}" has a timestep of its own'), # Whatever the kernels could otherwise take of it
-    Rule('declared', flow_births, STEPPED, '"{tr.name}" is a birth driven by a flow (ss.birth(when=)), added at each step'),
+    Rule('sim', own_steps, STEPPED, '{names} {has} a step of {its} own ({kinds})', instead='{instead}'),
+    Rule('sim', lambda sim: [dict(mod=mod) for mod in sim.interventions() if mod.t.npts != sim.t.npts][:1], STEPPED, '"{mod.name}" has a timestep of its own', instead='leave out its dt=, so it takes the sim\'s'), # Whatever the kernels could otherwise take of it
+    Rule('declared', flow_births, STEPPED, '"{tr.name}" is a birth driven by a flow (ss.birth(when=)), added at each step', instead='if each death is replaced by one birth, write the two as one move, e.g. L >> S @ ss.years(5) in place of L >> ss.dead @ ss.years(5) and the birth (the deaths are then the flow of that move)'),
     Rule('declared', lambda sim, mod: dict(sync=mod.engine.syncs[0]) if mod.engine.syncs else None, STEPPED, '"{sync.mod.name}.{sync.otr.name}" is a synchronized flow of "{mod.name}.{sync.tr.name}"'), # Recorded in the other module after each step
     Rule('declared', lambda sim, mod: dict(tr=mod.engine.triggers[0]) if mod.engine.triggers else None, STEPPED, '"{tr.name}" is triggered by {tr._trigger}, which is applied at each step'), # In Python, for those who come to meet them other than by a transition
     Rule('declared', lambda sim, mod: dict(tr=mod.engine.event_triggers[0]) if mod.engine.event_triggers else None, STEPPED, '"{tr.name}" is triggered by {tr._trigger}, which is applied at each step'), # Moved in Python at the end of each step

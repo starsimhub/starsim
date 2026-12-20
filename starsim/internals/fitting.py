@@ -1671,7 +1671,7 @@ class Fit(sc.prettyobj):
         if self._args is None:
             raise ValueError('This fit does not say how it was made, which fitting again needs; make it with sim.fit()')
         a = self._args
-        return Problem(a.sim, pars=a.pars, data=a.data, weights=a.weights, likelihood=a.likelihood, loss=a.loss, penalty=a.penalty, priors=a.get('priors', True), rand_seed=a.rand_seed, verbose=False)
+        return Problem(a.sim, pars=a.pars, data=a.data, weights=a.weights, likelihood=a.likelihood, loss=a.loss, penalty=a.penalty, priors=a.get('priors', True), rand_seed=a.rand_seed, require_compiled=False, verbose=False) # If it had to be compiled, the fit checked
 
     def _points(self, p, n_runs, rng):
         """ The points that the checks run the fit's problem `p` at: draws from the posterior, or the best values (once, for a deterministic sim), each with a seed (see `check_seeds()`) """
@@ -2186,7 +2186,7 @@ class Optimization(sc.prettyobj):
         return df
 
 
-def optimize(sim, goal, total=None, start=None, spend=None, bounds=None, target=None, maxiter=50, verbose=None):
+def optimize(sim, goal, total=None, start=None, spend=None, bounds=None, target=None, maxiter=50, require_compiled=True, verbose=None):
     """
     Allocate spending between programs to reach a goal; see `sim.optimize()`, which takes the same arguments
     """
@@ -2257,6 +2257,8 @@ def optimize(sim, goal, total=None, start=None, spend=None, bounds=None, target=
         return float(vals[i])
 
     runner = sim.new(pars=values(before), verbose=0).init() # Built with the spending as it will be given, so a restart can change it
+    if require_compiled:
+        ss.solvers.check_compiled(runner, what='sim.optimize()', allow='sim.optimize(require_compiled=False)')
     restart = runner._compiled_reason() is None
     n_runs = 0
     def run(amounts):
@@ -2611,7 +2613,7 @@ def likelihood_profile(sim, par, values=None, level=0.95, **kwargs):
     """
     kwargs.setdefault('verbose', 0)
     given = as_method(kwargs.get('method')) if not isinstance(kwargs.get('method'), (list, tuple)) else None
-    problem = Problem(sim, **{k:kwargs[k] for k in ['pars', 'data', 'weights', 'likelihood', 'loss', 'penalty', 'priors', 'rand_seed'] if k in kwargs}, **(given.scoring if given is not None else {}), verbose=0)
+    problem = Problem(sim, **{k:kwargs[k] for k in ['pars', 'data', 'weights', 'likelihood', 'loss', 'penalty', 'priors', 'rand_seed', 'require_compiled'] if k in kwargs}, **(given.scoring if given is not None else {}), verbose=0)
     name_of = lambda key: key.rpartition('[')[0] if key in problem.levels else key
     if par in problem.levels or any(name_of(key) == par for key in problem.levels): # Before the check below, which "beta" for "beta[a]" fails
         level = par if par in problem.levels else next(key for key in problem.levels if name_of(key) == par)
@@ -2849,7 +2851,7 @@ class Problem(sc.prettyobj):
 
     Args: as for `sim.fit()`
     """
-    def __init__(self, sim, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, priors=True, n_runs=None, reseed=None, particles=None, rand_seed=None, require_jax=True, die=False, verbose=None):
+    def __init__(self, sim, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, priors=True, n_runs=None, reseed=None, particles=None, rand_seed=None, require_jax=True, die=False, require_compiled=True, verbose=None):
         pars = [pars] if isinstance(pars, str) else pars # One name, or several (or their bounds by name)
         if not priors: # A copy, since the priors of a likelihood's own parameters are cleared below, and these are the user's
             likelihood = sc.dcp(likelihood)
@@ -2924,6 +2926,8 @@ class Problem(sc.prettyobj):
         self.particles = None # The particles of the filter that scores each point, if one does; see choose()
         self.runner = runner = base.new() # If the sim is nothing but compartments, it is built once and restarted for each evaluation
         runner.data = base.data
+        if require_compiled:
+            ss.solvers.check_compiled(runner, what='sim.fit()', allow='sim.fit(require_compiled=False)')
         self.can_restart = runner.init()._compiled_reason() is None and not contacts and not settings and not staged # The mixing is worked out when the sim is built, as are its sim parameters and the stages of its dwell times, so a new value needs a new sim
         self.no_grad = (ss.solvers.why_not(runner, 'jax') or (f'{contacts[0]} sets the mixing when the sim is built' if contacts else None) or (f'{settings[0]} is a sim parameter' if settings else None)
                         or (f'{staged[0]} sets the stages of a dwell time when the sim is built' if staged else None) or no_jax()) # Why there are no gradients, if there are not

@@ -155,6 +155,8 @@ shift_fields = [
     'due',  # Whether each delivery happens at each time point (deliveries by time points)
     'sel',  # The fraction of the people in each compartment and group who are eligible (deliveries by compartments by groups)
     'cov',  # The fraction of those who are reached
+    'mult', # What that fraction is multiplied by, for a chance that varies in time: rows by groups, the first all 1, for those that do not
+    'row',  # The row of `mult` at each time point (deliveries by time points)
     'to',   # The group that each group's people go to if they are reached (deliveries by groups)
     'rest', # The group they go to if they are eligible but not reached (their own, unless the delivery records who has been offered it)
     'take', # The fraction of those reached who go to `to`: 1, or for an all-or-nothing product, the chance it protects (deliveries by groups)
@@ -162,6 +164,9 @@ shift_fields = [
     'land', # For a move between states (move=S >> I), the fraction of the people reached who land in each compartment, by the group they go to; all zero for a delivery that leaves people in their state (deliveries by compartments by groups)
     'cap',  # The most people it can reach at each time point (capacity=), or infinity (deliveries by time points)
     'credit', # For a treatment that cures, the transition whose flow those cured are counted in, or -1
+    'src',  # For a delivery to the people an earlier one reached on this step (e.g. when=screening.positive), or left out, which of those kept they are (see `held_people()`), or -1 for one to everyone
+    'keep', # Where the people it reaches are kept, for the deliveries to them, or -1
+    'left', # Where those eligible but not reached are kept, or -1
 ]
 
 N_TALLY = 4 # What the kernels count of each delivery, by group: the number reached, the number eligible, the number who landed in a state (a move between states, or a cure), and the number not reached for lack of capacity
@@ -2368,7 +2373,16 @@ def apply_events(rng, y, r, ti, whole):
 
 
 @jit
-def apply_shifts(rng, y, sh, ti, whole, tally, marks=None):
+def held_people(sh, nc, ng):
+    """ For `apply_shifts()`: an array for the people that deliveries reached on a step, or left out, for the deliveries that follow them (by those kept, compartments, and groups) """
+    n = 0
+    for k in range(len(sh.to)):
+        n = max(n, sh.keep[k] + 1, sh.left[k] + 1)
+    return np.zeros((n, nc, ng))
+
+
+@jit
+def apply_shifts(rng, y, sh, ti, whole, tally, held, marks=None):
     """
     Apply the deliveries that happen at time point ti, at the start of the step from it, in order
 
@@ -2378,18 +2392,25 @@ def apply_shifts(rng, y, sh, ti, whole, tally, marks=None):
         ti (int): the time point
         whole (bool): whether the compartments hold whole people, so the people reached are drawn
         tally (array): what each delivery did (see `N_TALLY`), by group (deliveries by N_TALLY by groups); added to
+        held (array): the people the deliveries of this step reached, or left out, that others follow (see `held_people()`), where they now are; changed in place
         marks (array): the people events happened to, by event, compartment, and group (see `ss.solvers.Compartmental.marks`), moved with the rest; changed in place
     """
     nc, ng = y.shape
     arrived = np.zeros(ng) # For a move between states: the people reached, by the group they go to, who land in the state once all have left (as ss.solvers.Compartmental.move_states() moves them)
     drawn = np.zeros((2, nc, ng)) # With a capacity: those reached in each compartment and group, and those eligible but not, drawn before anyone moves (see serve())
     for k in range(len(sh.to)):
+        src, keep, left = sh.src[k], sh.keep[k], sh.left[k]
+        if keep >= 0: # Nobody, if it is not due
+            held[keep] = 0.0
+        if left >= 0:
+            held[left] = 0.0
         if not sh.due[k, ti]:
             continue
         moves = sh.land[k].sum() > 0
         capped = sh.cap[k, ti] < np.inf
+        mult = sh.mult[sh.row[k, ti]]
         if capped:
-            serve(rng, y, sh, k, sh.cap[k, ti], whole, tally[k], drawn)
+            serve(rng, held[src] if src >= 0 else y, sh, k, mult, sh.cap[k, ti], whole, tally[k], drawn)
         arrived[:] = 0
         for c in range(nc):
             before = y[c].copy() # Each group's people as they were, so nobody moved into a group is moved on again (a counter up a level)
@@ -2400,10 +2421,10 @@ def apply_shifts(rng, y, sh, ti, whole, tally, marks=None):
                     a, b = drawn[0, c, g], drawn[1, c, g]
                 else:
                     e = sh.sel[k, c, g]
-                    n = before[g]
+                    n = before[g] if src < 0 else held[src, c, g]
                     if e <= 0 or n <= 0:
                         continue
-                    p = sh.cov[k, c, g]
+                    p = sh.cov[k, c, g]*mult[g]
                     tally[k, 1, g] += n*e
                     if whole:
                         a = binomial(rng, n, e*p)
@@ -2430,6 +2451,11 @@ def apply_shifts(rng, y, sh, ti, whole, tally, marks=None):
                 if b > 0 and rest != g:
                     y[c, g] -= b
                     y[c, rest] += b
+                if keep >= 0: # Where they now are (a move between states keeps nobody)
+                    held[keep, c, to] += a
+                    held[keep, c, miss] += m
+                if left >= 0:
+                    held[left, c, rest] += b
                 if marks is not None:
                     move_marks(marks, marked, c, g, before[g], a, m, b, to, miss, rest, moves)
         if moves:
@@ -2463,11 +2489,11 @@ def move_marks(marks, marked, c, g, n, a, m, b, to, miss, rest, moves):
 
 
 @jit
-def serve(rng, y, sh, k, cap, whole, tally, drawn):
+def serve(rng, y, sh, k, mult, cap, whole, tally, drawn):
     """
     For `apply_shifts()`, a delivery with a capacity: those it reaches in each compartment and group, and those eligible but not reached (into `drawn`),
     the first then held to the capacity: each the same share of them, or where people are whole, that number (rounded at random) drawn from them
-    without replacement, as `ss.solvers.CompartmentalDelivery.take()` takes them; those left out are tallied, and stay where they are
+    without replacement, as `ss.solvers.CompartmentalDelivery.take()` takes them; those left out are tallied, and stay where they are. `y` is the people it is offered to
     """
     nc, ng = y.shape
     total = 0.0
@@ -2478,7 +2504,7 @@ def serve(rng, y, sh, k, cap, whole, tally, drawn):
             drawn[0, c, g] = drawn[1, c, g] = 0.0
             if e <= 0 or n <= 0:
                 continue
-            p = sh.cov[k, c, g]
+            p = sh.cov[k, c, g]*mult[g]
             tally[1, g] += n*e
             if whole:
                 drawn[0, c, g] = binomial(rng, n, e*p)
@@ -2626,17 +2652,17 @@ def varies(tables):
 
 
 @kernel(inline='always')
-def time_point(rng, y, latch, p, w, ti, row, dt, n_sub, solver, flows, tables, reg, sh, tally):
+def time_point(rng, y, latch, p, w, ti, row, dt, n_sub, solver, flows, tables, reg, sh, tally, held):
     """
     Step ti of a run, from time point ti to ti+1, as `run()`, `run_many()` and `advance()` take it, in this order: the
-    deliveries at its start (added to `tally`), the values of the step (row `row` of the tables), the step, the events
+    deliveries at its start (added to `tally`, with room for the people they follow: see `held_people()`), the values of the step (row `row` of the tables), the step, the events
     of the register dated at its end (time point ti+1), and (for the exact solver by place) the places' fixed delays. Returns the number
     of people that events of the register could not find. `advance()` takes the same steps in a loop of its own, since
     going through this costs a small particle filter about 15% (with step() compiled into it either way).
     """
     whole = solver >= BINOMIAL
     if len(sh.to):
-        apply_shifts(rng, y, sh, ti, whole, tally)
+        apply_shifts(rng, y, sh, ti, whole, tally, held)
         if sh.due[:, ti].any():
             wake(w)
     set_step((p.fixed, p.mult, p.consts, p.rel_trans), row, tables)
@@ -2687,11 +2713,12 @@ def run(rng, y, latch, p, dt, npts, solver, n_sub, fixed, mult, consts, rel_tran
     stocks = np.empty((npts - start, y.shape[0], y.shape[1]))
     flows = np.zeros((npts - start, p.n_trans + p.n_movers, y.shape[1]))
     short = 0.0
+    held = held_people(sh, *y.shape)
     tables = borrow((fixed, mult, consts, rel_trans)) # Held by the caller, since step() reads them at each stage
     for ti in range(start, npts): # Step ti goes from time point ti to ti+1, with the values at the start of it
         k = ti - start
         stocks[k] = y
-        short += time_point(rng, y, latch, p, w, ti, k, dt, n_sub, solver, flows[k], tables, reg, sh, tally[k])
+        short += time_point(rng, y, latch, p, w, ti, k, dt, n_sub, solver, flows[k], tables, reg, sh, tally[k], held)
     hold(ws)
     return y, stocks, flows, short
 
@@ -2739,7 +2766,7 @@ def run_many(rngs, ys, latches, p, dt, start, npts, solver, n_sub, fixed, mult, 
                         stocks_g[r, rows[ti], grp_state[s], g] += y[c, g]
             k = ti - start
             now_sh[:] = 0
-            time_point(rng, y, latches[r], p, w, ti, k, dt, n_sub, solver, now, tables, reg, sh, now_sh)
+            time_point(rng, y, latches[r], p, w, ti, k, dt, n_sub, solver, now, tables, reg, sh, now_sh, held)
             if len(sh.to):
                 for d in range(len(sh.to)):
                     for j in range(N_TALLY):
@@ -2783,6 +2810,7 @@ def advance(rngs, p, ys, latches, first, last, dt, start, end, solver, n_sub, fi
     w, p = borrow((ws, p)) # Held to the end, and by the caller
     now = np.empty((nflows, ng))
     tally = np.zeros((len(sh.to), N_TALLY, ng)) # Not kept
+    held = held_people(sh, nc, ng)
     parts = (p.fixed, p.mult, p.consts, p.rel_trans)
     own = ys[first:last].copy() # Copies of its own of these runs and their values, since threads that share an array contend for the count of references to it
     own_latches = latches[first:last].copy()
@@ -2805,7 +2833,7 @@ def advance(rngs, p, ys, latches, first, last, dt, start, end, solver, n_sub, fi
                     stocks[r, ti, state_of[c], g if by_group else 0] += y[c, g]
             if len(sh.to): # As time_point() does, written out here: see its docstring
                 tally[:] = 0
-                apply_shifts(rng, y, sh, ti, solver >= BINOMIAL, tally)
+                apply_shifts(rng, y, sh, ti, solver >= BINOMIAL, tally, held)
                 if sh.due[:, ti].any():
                     wake(w)
             set_step(parts, ti - row0, tables)

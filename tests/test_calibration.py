@@ -161,14 +161,25 @@ def test_fit_start():
     with pytest.raises(ValueError, match=f'cases at {bad.date[3].date()} is -2, which ss.poisson'):
         ss.Sim(sir, data=bad, start='2024-01-15', **pars).fit(verbose=0)
 
+    # An ODE that would be stepped in Python for every run is refused, with every reason and what to write instead, unless asked for
+    def look(sim):
+        return
+    S, I, R = ss.states(3)
+    death = R >> ss.dead @ ss.days(50)
+    stepped = ss.Disease(S >> I @ beta*I, I >> R @ ss.days(8), death=death, replace=ss.birth(S, when=death, children=1), init_n=dict(I=10), name='sir')
+    stepped = ss.Sim(stepped, data=data.rename(columns=dict(cases='I')), interventions=look, start='2024-01-15', solver='ode', **pars)
+    with pytest.raises(ss.CapabilityError, match='(?s)look has a step.*ss.modify.*driven by a flow.*one move.*require_compiled=False'):
+        stepped.fit()
+    stepped.run() # A run on its own is not refused
+
     def blowup(sim): # A run that raises at some points (e.g. a model with no equilibrium there) is scored as impossible, unless die=True
         if sim.diseases.sir.results.I[sim.ti] > 5_000:
             raise ValueError('no equilibrium here')
     with pytest.warns(RuntimeWarning, match='raised an error at'):
-        raised = ss.Sim(sir, data=data, interventions=blowup, start='2024-01-15', **pars).fit(pars=['beta'], method='nelder-mead', scan=0)
+        raised = ss.Sim(sir, data=data, interventions=blowup, start='2024-01-15', **pars).fit(pars=['beta'], method='nelder-mead', scan=0, require_compiled=False) # Since blowup() is called at each step
     assert raised.diagnostics.raised > 0 and abs(raised.pars.beta - 0.5) < 0.05
     with pytest.raises(ValueError, match='no equilibrium'):
-        ss.Sim(sir, data=data, interventions=blowup, start='2024-01-15', **pars).fit(pars=['beta'], method='nelder-mead', scan=0, die=True)
+        ss.Sim(sir, data=data, interventions=blowup, start='2024-01-15', **pars).fit(pars=['beta'], method='nelder-mead', scan=0, die=True, require_compiled=False)
     return fit
 
 
@@ -221,7 +232,7 @@ def test_posterior_choices():
     sir = ss.Disease(infection, I >> R @ dur, ss.outcome(k*infection, name='cases', likelihood=ss.poisson()), init=dict(I=0.01), name='sir')
     pars = dict(total_pop=10_000, unit='day', stop=60, verbose=0, interventions=lambda sim: None)
     data = ss.Sim(sir, pars=dict(beta=0.5, k=0.3), **pars).run().to_synthetic_data('cases', resample='week', rand_seed=1)
-    fit = ss.Sim(sir, data=data, **pars).fit(method=ss.fitting.method('l-bfgs-b', scan=0, maxiter=5), verbose=0) # A few steps, by SciPy's finite differences
+    fit = ss.Sim(sir, data=data, **pars).fit(method=ss.fitting.method('l-bfgs-b', scan=0, maxiter=5), require_compiled=False, verbose=0) # A few steps, by SciPy's finite differences
     assert fit.objective < fit.objective_before
     return fit
 

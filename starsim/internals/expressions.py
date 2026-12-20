@@ -504,9 +504,24 @@ class Stock(Expr):
         return self.state.name
 
 
-def of_pars(x):
-    """ Whether `x` is an expression of plain parameters (numbers or typed values, not time series, functions or distributions), and so the same at every step, e.g. `ss.peryear(1)*uptake` """
-    return isinstance(x, Expr) and all(isinstance(leaf, par) and not callable(leaf.raw) for leaf in x.leaves)
+def changes(x):
+    """
+    How a value (e.g. a coverage, or an efficacy) can change during a run: `'never'` (a number, a typed value, an `ss.by` of them, or an expression of parameters that are, e.g.
+    `ss.peryear(1)*uptake`), `'in time'` alone, so it can be worked out for every step before the run (`ss.timeseries`, `ss.seasonal`, `ss.now`, or an `ss.by` or expression of them), or `'in the run'` (anything else, e.g. a function of the sim)
+    """
+    kinds = ['never', 'in time', 'in the run']
+    worst = lambda vals: max([changes(val) for val in vals], key=kinds.index, default='never')
+    if isinstance(x, par):
+        return changes(x.raw)
+    elif x is None or sc.isnumber(x) or ss.internals.gradients.is_jax(x) or (isinstance(x, ss.TimePar) and not isinstance(x, Expr)): # (A JAX value while the model is traced)
+        return 'never'
+    elif isinstance(x, ss.by):
+        return worst(x.items)
+    elif isinstance(x, ss.internals.parameters.TimeValue):
+        return 'in time'
+    elif isinstance(x, Expr) and all(isinstance(leaf, par) for leaf in x.leaves):
+        return worst(x.leaves)
+    return 'in the run'
 
 
 def transform(obj, fn):

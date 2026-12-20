@@ -4086,50 +4086,63 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         """ The deliveries that the kernels take in a whole run (see `ss.Event.tabulated`), as arrays: see `ss.solvers.numba.compartmental.Shifts` """
         self.deliveries = [mod for mod in self.sim.interventions() if isinstance(mod, ss.Event) and mod._dis is self.mod and mod.tabulated]
         nc, ng, npts = len(self.comps), self.n_groups, self.mod.t.npts
-        rows = [] # Each delivery, and for routine delivery that records who has been offered it, the new spells of being eligible before it (and after a transfer), each as a delivery that reaches nobody: see CompartmentalDelivery.respell()
+        same = np.arange(ng)
+        blank = dict(sel=0.0, cov=0.0, mult=None, to=same, rest=same, take=1.0, miss=same, land=0.0, cap=np.inf, credit=-1, src=None, keep=None, left=None) # A delivery that does nothing
+        rows = [] # Each delivery, as a row or several (see CompartmentalDelivery.shifts()), and for routine delivery that records who has been offered it, the new spells of being eligible before it (and after a transfer), each as a delivery that reaches nobody: see CompartmentalDelivery.respell()
         skips = [] # For who=ss.at_age(), as ss.Event._skip_past(): on the first step it is due, those eligible (already past the age) are recorded as offered it, reaching nobody, before anyone moves up an age group (so those who reach the age in the first move get it)
-        shift_of = []
-        bounds = [] # The rows of each delivery, from its first to the last
+        shift_of = [] # The rows of each delivery itself
+        bounds = [] # And with its new spells, from the first to the last
         for mod in self.deliveries:
             row = len(rows)
-            due, sel_k, cov_k, to, rest, take, miss, land, cap, credit = mod.in_compartments.shifts()
-            none = (np.arange(ng), np.ones(ng), np.arange(ng)) # Reaching nobody, nobody goes to `to` or `miss`
-            nothing = (np.full(npts, np.inf), -1) # No capacity, and no flow credited
+            own = mod.in_compartments.shifts()
+            due = own[0]['due']
             respell = mod.in_compartments.respell()
             if mod._at_age is not None and respell is not None:
                 first = np.zeros_like(due)
                 first[np.argmax(due)] = due.any()
-                skips.append((first, sel_k, np.zeros_like(cov_k), none[0], rest, *none[1:], np.zeros_like(land), *nothing))
+                skips.append(dict(due=first, sel=own[0]['sel'], rest=own[0]['rest']))
             if respell is not None:
-                rows.append((due, respell[0], np.zeros_like(respell[0]), none[0], respell[1], *none[1:], np.zeros_like(land), *nothing))
-            shift_of.append(len(rows))
-            rows.append((due, sel_k, cov_k, to, rest, take, miss, land, cap, credit))
+                rows.append(dict(due=due, sel=respell[0], rest=respell[1]))
+            shift_of.append((len(rows), len(rows) + len(own)))
+            rows += own
             if respell is not None and mod.product is None and mod.changes: # A transfer ends the spell of those it moves
-                rows.append(rows[-2])
+                rows.append(dict(due=due, sel=respell[0], rest=respell[1]))
             bounds.append((row, len(rows)))
         A = int(self.cohort.due.max()) if self.cohort is not None else 0 # Aging by cohort first, as agents age at the end of the step before: a row for each group people move up at once
         S = len(skips)
-        shift_of = [k + S + A for k in shift_of]
         K = S + A + len(rows)
         due = np.zeros((K, npts), dtype=np.bool_)
         sel, cov = np.zeros((K, nc, ng)), np.zeros((K, nc, ng))
+        mult, row_of = [np.ones((1, ng))], np.zeros((K, npts), dtype=np.int64)
         to, rest, miss = [np.zeros((K, ng), dtype=np.int64) for _ in range(3)]
         take = np.ones((K, ng))
         land = np.zeros((K, nc, ng))
         cap = np.full((K, npts), np.inf)
-        credit = np.full(K, -1)
+        credit, src, keep, left = [np.full(K, -1) for _ in range(4)]
+        held = {key:i for i,key in enumerate(dict.fromkeys(row['src'] for row in rows if row.get('src') is not None))} # The people that a later row is offered to, kept as they are reached
         for k in range(S, S + A):
             due[k] = self.cohort.due > k - S
             sel[k, self.cohort.comps] = cov[k, self.cohort.comps] = 1.0
-            to[k], rest[k], miss[k] = self.cohort.to, np.arange(ng), self.cohort.to
-        for k,(due_k, sel_k, cov_k, to_k, rest_k, take_k, miss_k, land_k, cap_k, credit_k) in [*enumerate(skips), *enumerate(rows, S + A)]:
-            due[k], to[k], rest[k], miss[k], land[k], cap[k], credit[k] = due_k, to_k, rest_k, miss_k, land_k, cap_k, credit_k
-            take = self.put(take, k, take_k) # A JAX value while the model is traced, for an all-or-nothing product's efficacy as a parameter
+            to[k], rest[k], miss[k] = self.cohort.to, same, self.cohort.to
+        for k,row in [*enumerate(skips), *enumerate(rows, S + A)]:
+            row = blank | row
+            for arr,key in [(due, 'due'), (to, 'to'), (rest, 'rest'), (miss, 'miss'), (land, 'land'), (cap, 'cap'), (credit, 'credit')]:
+                arr[k] = row[key]
+            for arr,key in [(src, 'src'), (keep, 'keep'), (left, 'left')]:
+                arr[k] = held.get(row[key], -1)
+            take = self.put(take, k, row['take']) # A JAX value while the model is traced, for an all-or-nothing product's efficacy as a parameter
+            if row['mult'] is not None: # A row for each step it is due
+                row_of[k, row['due']] = sum(len(m) for m in mult) + np.arange(len(row['mult']))
+                mult.append(row['mult'])
+            sel_k, cov_k = [self.xp.broadcast_to(row[key], self.selector.shape) for key in ['sel', 'cov']]
             for s,name in enumerate(self.selector.states):
                 for comp in self.state_comps[name]:
-                    sel[k, comp] = sel_k[s]
+                    sel = self.put(sel, (k, comp), sel_k[s])
                     cov = self.put(cov, (k, comp), cov_k[s])
-        self.shifts, self.shift_of = ss.solvers.numba.compartmental.Shifts(due=due, sel=sel, cov=cov, to=to, rest=rest, take=take, miss=miss, land=land, cap=cap, credit=credit), shift_of
+        mult = np.concatenate(mult) if all(isinstance(m, np.ndarray) for m in mult) else self.xp.concatenate(mult)
+        self.shifts = ss.solvers.numba.compartmental.Shifts(due=due, sel=sel, cov=cov, mult=mult, row=row_of, to=to, rest=rest, take=take, miss=miss, land=land, cap=cap, credit=credit, src=src, keep=keep, left=left)
+        self.shift_of = [slice(S + A + a, S + A + b) for a,b in shift_of]
+        self.held = np.zeros((len(held), nc, ng)) # In a run taken a step at a time (see take_shifts())
         self.n_pre = S + A
         self.shift_rows = [slice(S + A + a, S + A + b) for a,b in bounds]
         return self.shifts
@@ -4142,7 +4155,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         """
         if self.step_parts is None: # As a whole run packs them at its start (see run_args())
             sh = self.init_shifts()
-            self.step_parts = [ss.solvers.numba.compartmental.Shifts(**{k:getattr(sh, k)[part] for k in sh._fields}) for part in [slice(None, self.n_pre), *self.shift_rows]]
+            self.step_parts = [sh._replace(**{k:getattr(sh, k)[part] for k in sh._fields if k != 'mult'}) for part in [slice(None, self.n_pre), *self.shift_rows]]
         self.take_shifts(self.step_parts[0])
         return
 
@@ -4154,16 +4167,21 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         """
         k = self.deliveries.index(mod)
         tally = self.take_shifts(self.step_parts[1 + k])
-        mod.in_compartments.store_shifts(tally[self.shift_of[k] - self.shift_rows[k].start][None], start=self.mod.ti)
+        own, first = self.shift_of[k], self.shift_rows[k].start
+        mod.in_compartments.store_shifts(tally[own.start - first:own.stop - first][None], start=self.mod.ti)
         return
 
     def take_shifts(self, sh):
         """ Take the shifts due at this step, as the kernels do; returns their tally """
         tally = np.zeros((len(sh.to), ss.solvers.numba.compartmental.N_TALLY, self.n_groups))
-        if sh.due[:, self.mod.ti].any():
+        if not sh.due[:, self.mod.ti].any():
+            for k in [*sh.keep, *sh.left]: # It reached nobody, for those that follow it
+                if k >= 0:
+                    self.held[k] = 0.0
+        else:
             if self.kernel_rng is None: # Before the engine's first step, which makes it (see init_program())
                 self.kernel_rng = self.make_rng(stream=1)
-            self.kernels().apply_shifts(self.kernel_rng, self.y, sh, self.mod.ti, self.integer, tally, self.marks)
+            self.kernels().apply_shifts(self.kernel_rng, self.y, sh, self.mod.ti, self.integer, tally, self.held, self.marks)
             names = {i:name for name,i in self.tr_index.items()}
             for k in np.flatnonzero((sh.credit >= 0) & sh.due[:, self.mod.ti]): # Those a treatment cured, counted in its transition's flow, as force() counts them
                 name = names[sh.credit[k]]
@@ -4366,7 +4384,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         tally = np.zeros((self.mod.t.npts, len(sh.to), ss.solvers.numba.compartmental.N_TALLY, self.n_groups))
         for ti in np.flatnonzero(sh.due.any(axis=0)):
             if ti < len(stocks):
-                self.kernels().apply_shifts(self.rng, np.array(stocks[ti]), sh, ti, False, tally[ti]) # Expected numbers, so nothing is drawn; at the step from ti
+                self.kernels().apply_shifts(self.rng, np.array(stocks[ti]), sh, ti, False, tally[ti], self.held) # Expected numbers, so nothing is drawn; at the step from ti
         for k,mod in enumerate(self.deliveries):
             mod.in_compartments.store_shifts(tally[:, self.shift_of[k]])
         return

@@ -132,7 +132,8 @@ namedtuple! {
 namedtuple! {
     /// The deliveries of a whole run (`kernels.Shifts`)
     Shifts {
-        due: A2<u8>, sel: A3<f64>, cov: A3<f64>, to: A2<i64>, rest: A2<i64>, take: A2<f64>, miss: A2<i64>, land: A3<f64>, cap: A2<f64>, credit: A1<i64>,
+        due: A2<u8>, sel: A3<f64>, cov: A3<f64>, mult: A2<f64>, row: A2<i64>, to: A2<i64>, rest: A2<i64>, take: A2<f64>, miss: A2<i64>, land: A3<f64>, cap: A2<f64>, credit: A1<i64>,
+        src: A1<i64>, keep: A1<i64>, left: A1<i64>,
     }
 }
 
@@ -969,10 +970,10 @@ pub fn varies(tables: &Tables) -> bool {
 /// Step ti of a run, from time point ti to ti+1 (`time_point()`): the deliveries at its start, the values of the step, the step, the events of the register at its end (time point ti+1), and the places' fixed delays; returns the people the register could not find
 #[allow(clippy::too_many_arguments)]
 pub fn time_point(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, ti: usize, row: i64, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, tables: &Tables,
-                  reg: &Register, sh: &Shifts, tally: A3<f64>) -> f64 {
+                  reg: &Register, sh: &Shifts, tally: A3<f64>, held: A3<f64>) -> f64 {
     let whole = solver >= BINOMIAL;
     if sh.to.n0() > 0 {
-        apply_shifts(rng, y, sh, ti, whole, tally, None);
+        apply_shifts(rng, y, sh, ti, whole, tally, held, None);
         if (0..sh.due.n0()).any(|k| sh.due.b(k, ti)) {
             wake(w);
         }
@@ -1002,11 +1003,12 @@ pub fn time_point(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, t
 pub fn run(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, dt: f64, npts: usize, solver: i64, n_sub: i64, tables: &Tables, reg: &Register, sh: &Shifts, tally: Nd<f64, 4>,
            start: usize, stocks: A3<f64>, flows: A3<f64>) -> f64 {
     let w = workspace(y.n0(), y.n1(), p);
+    let (_o1, held) = own3(n_held(sh), y.n0(), y.n1(), 0.0);
     let mut short = 0.0;
     for ti in start..npts {
         let k = ti - start;
         stocks.plane(k).copy_from(y);
-        short += time_point(rng, y, latch, p, &w, ti, k as i64, dt, n_sub, solver, flows.plane(k), tables, reg, sh, tally.sub(k));
+        short += time_point(rng, y, latch, p, &w, ti, k as i64, dt, n_sub, solver, flows.plane(k), tables, reg, sh, tally.sub(k), held);
     }
     short
 }
@@ -1032,6 +1034,7 @@ pub fn run_many(rngs: &[Rng], ys: A3<f64>, latches: A3<f64>, p: &Program, dt: f6
     let (_o1, now) = own2(nflows, ng, 0.0);
     let n_sh = sh.to.n0();
     let (_o2, now_sh) = own3(n_sh, N_TALLY, ng, 0.0);
+    let (_o3, held) = own3(n_held(sh), nc, ng, 0.0);
     for (r, &rng) in rngs.iter().enumerate() {
         let (y, latch) = (ys.plane(r), latches.plane(r));
         wake(&w);
@@ -1048,7 +1051,7 @@ pub fn run_many(rngs: &[Rng], ys: A3<f64>, latches: A3<f64>, p: &Program, dt: f6
             }
             let k = ti - start;
             for d in 0..n_sh { now_sh.plane(d).fill(0.0); }
-            time_point(rng, y, latch, p, &w, ti, k as i64, dt, n_sub, solver, now, tables, reg, sh, now_sh);
+            time_point(rng, y, latch, p, &w, ti, k as i64, dt, n_sub, solver, now, tables, reg, sh, now_sh, held);
             for d in 0..n_sh {
                 for j in 0..N_TALLY {
                     for g in 0..ng {
@@ -1097,6 +1100,7 @@ pub fn advance(rngs: &[Rng], p: &Program, ys: A3<f64>, latches: A3<f64>, first: 
     let (_o1, now) = own2(nflows, ng, 0.0);
     let n_sh = a.sh.to.n0();
     let (_o2, tally) = own3(n_sh, N_TALLY, ng, 0.0); // Not kept
+    let (_o4, held) = own3(n_held(a.sh), nc, ng, 0.0);
     let pt = parts(p);
     let (_o3, own) = own3(last - first, nc, ng, 0.0); // A copy of these runs, so threads do not write to the same lines of memory
     for r in first..last {
@@ -1125,7 +1129,7 @@ pub fn advance(rngs: &[Rng], p: &Program, ys: A3<f64>, latches: A3<f64>, first: 
             }
             if n_sh > 0 {
                 for d in 0..n_sh { tally.plane(d).fill(0.0); }
-                apply_shifts(rng, y, a.sh, ti, a.solver >= BINOMIAL, tally, None);
+                apply_shifts(rng, y, a.sh, ti, a.solver >= BINOMIAL, tally, held, None);
                 if (0..a.sh.due.n0()).any(|k| a.sh.due.b(k, ti)) {
                     wake(&w);
                 }

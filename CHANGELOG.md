@@ -3,16 +3,14 @@
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
 
-## Version 4.0.5 (in progress)
-- A product's efficacy on a branch (e.g. against dying once infected, `efficacy={'recovery.F': 0.8}`) no longer stops a compartmental run being compiled whole, nor does an efficacy or a delivery's `rate=` that is an expression of parameters (e.g. `efficacy=effect*ve`, `rate=ss.peryear(1)*uptake`): such programs run 30 to 100 times faster.
-- Regression: a delivery's `rate=` written as a parameter or an expression (e.g. `rate=ss.peryear(4)*uptake`) is converted to a chance over the step as a whole. It was used as a chance per step in the sim's unit (per day), so it reached about 7 times too few people at a weekly step, and slightly too many at a daily one.
-- A fit goes on when the sim raises an error at one of the points it tries (e.g. a model with no equilibrium there): the point is scored as impossible, and the fit warns at the end with how many raised and the first error (`fit.diagnostics.raised`). `sim.fit(die=True)` stops at the first, as before. An error at the starting values always stops it.
-- Migration: `ss.date` hashes as the `pd.Timestamp` it equals, so it is found in a set, dict, or pandas index of timestamps or datetimes; it was hashed as its year as a float, so a dict keyed by years (e.g. `{2020.0: ...}`) no longer finds it: look up `d.to_year()`. It still equals a string that names it (`sim.now == '2020-04-01'`) without hashing like one, so match dates read as text by parsing them first (`ss.date(text)`).
-- A treatment that cures people on a compartmental run no longer carries along the events of the step that nothing reads, which makes screen-and-treat programs about 20% faster.
-- `init='equilibrium'` works with a product whose protection never wanes: the groups it protects, which nobody is in until it starts, are left empty, and the equilibrium is found for the others (it raised an error that they had nobody in them).
-- `init='equilibrium'` no longer takes an epidemic's deep trough to the disease-free equilibrium and then says the equilibrium is unstable (e.g. a fast infection with immunity that wanes over decades): the search checks again whether anything grows where a step empties a compartment.
-- Regression: the ODE's Dormand-Prince substeps are at most 8 times as long as the first, so they stay stable where the error estimate cannot tell (it is 0 at an equilibrium). A model started at its equilibrium no longer changes, by up to 1%, when a program with no effect is added, and its derivatives (for fitting with gradients) no longer grow without bound. Runs through fast steps near an equilibrium can differ slightly, and take a few more substeps.
-- A disease written as code records its infections with `log_infections()`, which it can override to record more about each one. A disease with strains of its own (not `ss.Strains`, e.g. Covasim's variants) records each infection's strain as `strain`, which `ssl.Genomes(founders=...)` and the samplers' `strain` column now read.
+## Version 4.0.5 (2026-12-19)
+- Compartmental runs with e.g. screen-and-treat programs, or a `coverage=` or `rate=` that varies in time, are much faster and can be fitted with gradients.
+- *Migration*: `sim.fit()` and `sim.optimize()` refuse a compartmental sim that would run step by step in Python, and say how to compile it; `require_compiled=False` allows it.
+- `sim.fit()` skips points where the sim raises an error, and warns at the end (`die=True` stops at the first).
+- `init='equilibrium'` works with vaccines that never wane, and finds more equilibria.
+- Diseases written as code record their infections, including strains, with `log_infections()`.
+- *Migration*: `ss.date` now hashes as a `pd.Timestamp`, not a float year, so use `to_year()` to look it up in a dict of years.
+
 
 ## Version 4.0.4 (2026-12-18)
 - A routine delivery with a capacity, or an `ss.Event` that moves everyone eligible, is 30–50 times faster in a compartmental run (closes issue [1684](https://github.com/starsimhub/starsim/issues/1684)).

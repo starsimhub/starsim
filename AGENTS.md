@@ -155,6 +155,7 @@ The framework uses a modular architecture where all components inherit from base
 ## Important notes
 
 - Follow the AI policy in `CONTRIBUTING.md` ("Using AI"): when drafting a pull request, include the line on AI use, and leave it to the user to say what they reviewed
+- Keep `CHANGELOG.md` entries concise, focusing on what changed for users; combine related changes, and leave out small ones. Aim for under 10 entries in a patch release
 - Follow the style guide here: https://github.com/starsimhub/styleguide/blob/main/README.md
 - Use built-in Starsim plotting commands if possible, only falling back to Matplotlib if necessary
 - Use Sciris where possible to shorten commands

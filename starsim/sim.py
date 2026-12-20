@@ -402,7 +402,7 @@ class Sim(ss.internals.modules.Base):
         sim._par_values = sc.mergedicts(sim._par_values, pars or None)
         return sim
 
-    def fit(self, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, priors=True, method=None, rand_seed=None, die=False, verbose=None, **kwargs):
+    def fit(self, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, priors=True, method=None, rand_seed=None, die=False, require_compiled=True, verbose=None, **kwargs):
         """
         Fit every parameter that has bounds to every result that has data
 
@@ -458,6 +458,7 @@ class Sim(ss.internals.modules.Base):
             method (str/`ss.fitting.method`/list): how to fit (see below), by name; a list of methods runs each from the best fit of the one before, each a name or `ss.fitting.method()` with its settings, e.g. `[ss.fitting.method('optuna', n_trials=200), 'nelder-mead']` (a stage that does not converge stops the list, unless a SciPy method follows it, which starts from its best point; see `ss.fitting.fit_stages()`)
             rand_seed (int): the random seed for the fitting method (default: the sim's, so a fit gives the same answer each time)
             die (bool): whether an error in a run stops the fit; by default, a point whose run raises (e.g. a model with no equilibrium there) is scored as impossible, and the fit goes on and warns at the end, with the first error and their number (`fit.diagnostics.raised`). An error at the starting values always stops it
+            require_compiled (bool): whether a compartmental sim that can't be run in one compiled call is an error (default True), which says why and what to write instead; False fits it anyway, with each run taken a step at a time in Python, which can be 100 times slower
             verbose (bool): whether to print progress
             kwargs (dict): the settings of the method named by `method=`, e.g. `sim.fit(method='nuts', draws=1000, chains=2)`; those of each method, such as the number of runs per point for a stochastic sim, are listed in `ss.fitting.method()`, and a setting the method does not take is an error
 
@@ -483,13 +484,13 @@ class Sim(ss.internals.modules.Base):
             else:
                 keys = sc.strjoin([f'{key}=' for key in kwargs])
                 if method is None:
-                    errormsg = f'sim.fit() takes {keys} only as a setting of a fitting method, so name the method too, e.g. sim.fit(method="optuna", {list(kwargs)[0]}=...); sim.fit()\'s own keywords are pars=, data=, weights=, likelihood=, loss=, penalty=, priors=, method=, rand_seed=, die=, and verbose='
+                    errormsg = f'sim.fit() takes {keys} only as a setting of a fitting method, so name the method too, e.g. sim.fit(method="optuna", {list(kwargs)[0]}=...); sim.fit()\'s own keywords are pars=, data=, weights=, likelihood=, loss=, penalty=, priors=, method=, rand_seed=, die=, require_compiled=, and verbose='
                 elif isinstance(method, (list, tuple)):
                     errormsg = f'With a list of methods, each stage\'s settings are given with it, e.g. method=[ss.fitting.method("optuna", {list(kwargs)[0]}=...), "nelder-mead"], not as {keys} of sim.fit()'
                 else:
                     errormsg = f'The settings of {method!r} are given in it, not also as {keys} of sim.fit(); or give the method by name, sim.fit(method="{method.name}", {list(kwargs)[0]}=...)'
                 raise TypeError(errormsg)
-        common = dict(pars=pars, data=data, weights=weights, likelihood=likelihood, loss=loss, penalty=penalty, priors=priors, rand_seed=rand_seed, die=die, verbose=verbose)
+        common = dict(pars=pars, data=data, weights=weights, likelihood=likelihood, loss=loss, penalty=penalty, priors=priors, rand_seed=rand_seed, die=die, require_compiled=require_compiled, verbose=verbose)
         if isinstance(method, (list, tuple)): # Staged fitting: each method starts from the best fit of the one before
             result = fit.fit_stages(self, method, **common)
             method = [fit.as_method(m) for m in method]
@@ -504,7 +505,7 @@ class Sim(ss.internals.modules.Base):
         result._args = sc.objdict(sim=self.new(verbose=0), method=method, **common) # How it was made, so that fit.refit() can fit again the same way
         return result
 
-    def optimize(self, goal=None, total=None, start=None, spend=None, bounds=None, target=None, maxiter=50, verbose=None, **kwargs):
+    def optimize(self, goal=None, total=None, start=None, spend=None, bounds=None, target=None, maxiter=50, require_compiled=True, verbose=None, **kwargs):
         """
         Allocate spending between programs to reach a goal, keeping the total fixed; or find the least total that reaches a target
 
@@ -523,6 +524,7 @@ class Sim(ss.internals.modules.Base):
             bounds (tuple/dict): the least and most a program can have, as amounts (default: 0 and the total); a dict gives them by program, e.g. `dict(testing=(1e5, None))` (None for no limit), and a program not in it has the default
             target (float): the value of the result to reach (at least this with `ss.fitting.maximize()`, at most with `ss.fitting.minimize()`) with the least total
             maxiter (int): the most iterations of the search (of each total's, with `target=`)
+            require_compiled (bool): whether a compartmental sim that can't be run in one compiled call is an error (default True); see `sim.fit()`
             verbose (bool): whether to print progress
 
         Returns an `ss.fitting.Optimization`.
@@ -542,7 +544,7 @@ class Sim(ss.internals.modules.Base):
                 raise TypeError(errormsg)
         if kwargs:
             raise TypeError(f'sim.optimize() got an unexpected keyword argument "{list(kwargs)[0]}"')
-        return fit.optimize(self, goal=goal, total=total, start=start, spend=spend, bounds=bounds, target=target, maxiter=maxiter, verbose=verbose)
+        return fit.optimize(self, goal=goal, total=total, start=start, spend=spend, bounds=bounds, target=target, maxiter=maxiter, require_compiled=require_compiled, verbose=verbose)
 
     def sensitivity_analysis(self, **kwargs):
         """ Which parameters matter: partial rank correlations of each parameter with bounds and each result, over samples within the bounds; see `ss.fitting.sensitivity()`

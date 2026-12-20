@@ -74,8 +74,13 @@ pub fn apply_events(rng: Rng, y: A2<f64>, r: &Register, ti: usize, whole: bool) 
     short
 }
 
-/// The deliveries that happen at time point ti, at the start of the step from it, in order (`apply_shifts()`); tally is deliveries by N_TALLY by groups; marks, the people events happened to, by event, compartment, and group, move with the rest
-pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, tally: A3<f64>, marks: Option<A3<f64>>) {
+/// The number of sets of people that deliveries keep for those that follow them (`held_people()`)
+pub fn n_held(sh: &Shifts) -> usize {
+    (0..sh.to.n0()).map(|k| (sh.keep.at(k) + 1).max(sh.left.at(k) + 1)).max().unwrap_or(0).max(0) as usize
+}
+
+/// The deliveries that happen at time point ti, at the start of the step from it, in order (`apply_shifts()`); tally is deliveries by N_TALLY by groups; held, the people they reached, or left out, that others follow, where they now are; marks, the people events happened to, by event, compartment, and group, move with the rest
+pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, tally: A3<f64>, held: A3<f64>, marks: Option<A3<f64>>) {
     let (nc, ng) = (y.n0(), y.n1());
     let nm = marks.map_or(0, |m| m.n0());
     let (_o4, marked) = own2(nm, ng, 0.0);
@@ -83,9 +88,18 @@ pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, t
     let (_o2, before) = own1(ng, 0.0);
     let (_o3, drawn) = own3(2, nc, ng, 0.0); // With a capacity: those reached, and those eligible but not, drawn before anyone moves (see serve())
     for k in 0..sh.to.n0() {
+        let (src, keep, left) = (sh.src.at(k), sh.keep.at(k), sh.left.at(k));
+        for i in [keep, left] {
+            if i >= 0 { // Nobody, if it is not due
+                for c in 0..nc {
+                    held.plane(i as usize).row(c).fill(0.0);
+                }
+            }
+        }
         if !sh.due.b(k, ti) {
             continue;
         }
+        let mult = sh.mult.row(sh.row.u(k, ti));
         let land = sh.land.plane(k);
         let mut sum = 0.0;
         for c in 0..land.n0() {
@@ -96,7 +110,7 @@ pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, t
         let moves = sum > 0.0;
         let capped = sh.cap.at(k, ti) < f64::INFINITY;
         if capped {
-            serve(rng, y, sh, k, sh.cap.at(k, ti), whole, tally.plane(k), drawn);
+            serve(rng, if src >= 0 { held.plane(src as usize) } else { y }, sh, k, mult, sh.cap.at(k, ti), whole, tally.plane(k), drawn);
         }
         arrived.fill(0.0);
         for c in 0..nc {
@@ -113,11 +127,11 @@ pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, t
                     b = drawn.at(1, c, g);
                 } else {
                     let e = sh.sel.at(k, c, g);
-                    let n = before.at(g);
+                    let n = if src < 0 { before.at(g) } else { held.at(src as usize, c, g) };
                     if e <= 0.0 || n <= 0.0 {
                         continue;
                     }
-                    let p = sh.cov.at(k, c, g);
+                    let p = sh.cov.at(k, c, g)*mult.at(g);
                     tally.add(k, 1, g, n*e);
                     if whole {
                         a = binomial(rng, n, e*p);
@@ -151,6 +165,13 @@ pub fn apply_shifts(rng: Rng, y: A2<f64>, sh: &Shifts, ti: usize, whole: bool, t
                 if b > 0.0 && rest != g {
                     y.set(c, g, y.at(c, g) - b);
                     y.add(c, rest, b);
+                }
+                if keep >= 0 { // Where they now are (a move between states keeps nobody)
+                    held.add(keep as usize, c, to, a);
+                    held.add(keep as usize, c, miss, m);
+                }
+                if left >= 0 {
+                    held.add(left as usize, c, rest, b);
                 }
                 if let Some(mk) = marks {
                     move_marks(mk, marked, c, g, before.at(g), a, m, b, to, miss, rest, moves);
@@ -191,9 +212,9 @@ fn move_marks(marks: A3<f64>, marked: A2<f64>, c: usize, g: usize, n: f64, a: f6
     }
 }
 
-/// A delivery with a capacity: those it reaches and those eligible but not reached, the first held to the capacity (`serve()`)
+/// A delivery with a capacity: those it reaches and those eligible but not reached, the first held to the capacity (`serve()`); y is the people it is offered to
 #[allow(clippy::too_many_arguments)]
-pub fn serve(rng: Rng, y: A2<f64>, sh: &Shifts, k: usize, cap: f64, whole: bool, tally: A2<f64>, drawn: A3<f64>) {
+pub fn serve(rng: Rng, y: A2<f64>, sh: &Shifts, k: usize, mult: A1<f64>, cap: f64, whole: bool, tally: A2<f64>, drawn: A3<f64>) {
     let (nc, ng) = (y.n0(), y.n1());
     let mut total = 0.0;
     for c in 0..nc {
@@ -205,7 +226,7 @@ pub fn serve(rng: Rng, y: A2<f64>, sh: &Shifts, k: usize, cap: f64, whole: bool,
             if e <= 0.0 || n <= 0.0 {
                 continue;
             }
-            let p = sh.cov.at(k, c, g);
+            let p = sh.cov.at(k, c, g)*mult.at(g);
             tally.add(1, g, n*e);
             if whole {
                 let a = binomial(rng, n, e*p);

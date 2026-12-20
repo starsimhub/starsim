@@ -618,9 +618,10 @@ class JointStates:
         if any(getattr(engine, 'deliveries', None) for engine in self.engines):
             errormsg = 'The deliveries of diseases tracked jointly are not taken in a whole compiled run'
             raise RuntimeError(errormsg)
-        return ss.solvers.numba.compartmental.Shifts(due=np.zeros((0, npts), dtype=np.bool_), sel=np.zeros((0, self.n_rows, self.n_cols)), cov=np.zeros((0, self.n_rows, self.n_cols)),
+        return ss.solvers.numba.compartmental.Shifts(due=np.zeros((0, npts), dtype=np.bool_), sel=np.zeros((0, self.n_rows, self.n_cols)), cov=np.zeros((0, self.n_rows, self.n_cols)), mult=np.ones((1, self.n_cols)), row=np.zeros((0, npts), dtype=np.int64),
                                  to=np.zeros((0, self.n_cols), dtype=np.int64), rest=np.zeros((0, self.n_cols), dtype=np.int64), take=np.zeros((0, self.n_cols)),
-                                 miss=np.zeros((0, self.n_cols), dtype=np.int64), land=np.zeros((0, self.n_rows, self.n_cols)), cap=np.zeros((0, npts)), credit=np.zeros(0, dtype=np.int64))
+                                 miss=np.zeros((0, self.n_cols), dtype=np.int64), land=np.zeros((0, self.n_rows, self.n_cols)), cap=np.zeros((0, npts)), credit=np.zeros(0, dtype=np.int64),
+                                 **{key:np.zeros(0, dtype=np.int64) for key in ['src', 'keep', 'left']})
 
     def numbers(self, Xs, xp=np, keys=None):
         """
@@ -677,7 +678,8 @@ class JointStates:
             elif key.startswith('sh_'): # No deliveries: see no_shifts()
                 R = self.n_cols
                 out[key] = xp.zeros(dict(sh_due=(0, Xs[0]['sh_due'].shape[1]), sh_sel=(0, self.n_rows, R), sh_cov=(0, self.n_rows, R), sh_to=(0, R, R), sh_rest=(0, R, R), sh_land=(0, self.n_rows, R), sh_moves=(0,), sh_take=(0, R), sh_miss=(0, R, R),
-                                        sh_cap=(0, Xs[0]['sh_due'].shape[1]), sh_credit=(self.program.n_trans + self.program.n_movers, 0))[key])
+                                        sh_cap=(0, Xs[0]['sh_due'].shape[1]), sh_credit=(self.program.n_trans + self.program.n_movers, 0),
+                                        sh_mult=(1, R), sh_row=(0, Xs[0]['sh_due'].shape[1]), sh_src=(0, 0), sh_all=(0,), sh_keep=(0, 0), sh_left=(0, 0))[key])
             else:
                 errormsg = f'numbers() does not know how to join "{key}" of the diseases\' programs'
                 raise KeyError(errormsg)

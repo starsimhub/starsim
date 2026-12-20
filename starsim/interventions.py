@@ -1270,9 +1270,9 @@ class Event(ss.products.EventSource, Intervention):
     def tabulated(self):
         """
         Whether a compartmental run can apply this delivery in the compiled kernels, for the whole run at once (fast), rather than step by
-        step in Python (see `ss.solvers.numba.compartmental.apply_shifts()`): in a compartmental run of one disease, a product that people hold, a transfer, a move between states within each group (e.g. a seed, `move=S >> I`),
-        or a treatment that cures along one transition with a fixed chance (see `ss.solvers.CompartmentalDelivery.cure_reason()`), given on a schedule (routine or in rounds) to people chosen by states and stratifications only,
-        with a coverage that is a number or `ss.by`, a capacity that is a number or a rate (with no priority or queue), and no `when=` or follow-ups (see `ss.solvers.CompartmentalDelivery.shifts()`)
+        step in Python (see `ss.solvers.numba.compartmental.apply_shifts()`): in a compartmental run of one disease, a product that people hold, a test, a transfer, a move between states within each group (e.g. a seed, `move=S >> I`),
+        or a treatment that cures along one transition with a fixed chance (see `ss.solvers.CompartmentalDelivery.cure_reason()`), given on a schedule (routine or in rounds), or on an event of another such delivery (`when=screening.positive`), to people chosen by states and stratifications only,
+        with a coverage or rate that is fixed or varies with time alone, and a capacity that is a number or a rate (with no priority or queue): see `ss.solvers.CompartmentalDelivery.stepped_by()` and `shifts()`
         """
         return self.in_compartments is not None and self.in_compartments.tabulated()
 
