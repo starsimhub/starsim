@@ -277,13 +277,13 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         self.program = None # The flows as arrays, for the kernels: see init_program()
         self.latch_on = None # The value of each latch in the rates (a modifier's until=), by group, which the run remembers from step to step as it does y (see ss.solvers.numba.compartmental.step())
         self.whole = None # Why the kernels cannot take the whole run in one call, as far as it is fixed when the sim is initialized (False if nothing stops them): see kernel_reason()
-        self.given = None # The output of a run taken elsewhere, for run_all() to use: see ss.internals.gradients
+        self.given = None # The output of a run taken elsewhere, for run_all() to use: see ss.solvers.backends.jax
         self.warned_free = False # Whether equilibrium() has warned that the equilibrium is disease-free (see there)
         self.warm_start = False # See restart()
         self.warm = None # With sim.restart(warm_start=True), the shares at the last equilibrium, from which the next is solved for (see equilibrium())
-        self.seed_y = None # With init='equilibrium', the compartments it is solved for from, for JAX (see ss.internals.gradients.Equilibrium)
+        self.seed_y = None # With init='equilibrium', the compartments it is solved for from, for JAX (see ss.solvers.backends.jax.Equilibrium)
         self.paused = None # The time point a whole run paused at, taken by the kernels up to sim.run(until=), and what it has added up so far: see run_parts() and store_parts()
-        self.jax_run = None # The run in JAX, if one has been made: see ss.internals.gradients
+        self.jax_run = None # The run in JAX, if one has been made: see ss.solvers.backends.jax
         self.jax_only = None # The name of a function of your own (@ss.jit) in a rate, which only the run in JAX takes (see kernels())
         self.joint = next((c for c in sim.joint_states if module.name in c.names), None)
         self.rated = None # The time point it last worked out its rates for: see step_rates()
@@ -976,7 +976,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             self.y = self.given_start(self.y)
         if self.graph.equilibrium: # Its people split among the compartments as at the model's equilibrium, from where they start
             self.seed_y = self.y
-            if self.checking: # Traced, it is solved for in JAX instead (see ss.internals.gradients.Equilibrium)
+            if self.checking: # Traced, it is solved for in JAX instead (see ss.solvers.backends.jax.Equilibrium)
                 self.y = self.equilibrium(warm_start=self.warm_start)
         if self.integer: # People are whole; a count that is not people (a reservoir) need not be. Each state keeps its total, so that one index case spread over many groups is not rounded away
             states = [state.name for state in self.graph.people_states]
@@ -3451,12 +3451,12 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         for at in ([0, 1] if self.staged else []): # The values at the start and end of the step too, for the ODE to take at each stage, as in a whole run (see tables())
             self.at_middle(at)
             self.refresh_program()
-            ends.append([np.array(getattr(self.program, name))[None] for name in ss.internals.gradients.table_fields])
+            ends.append([np.array(getattr(self.program, name))[None] for name in ss.solvers.backends.jax.table_fields])
         self.at_middle()
         self.refresh_program()
         self.year = None
         if ends:
-            mids = [np.array(getattr(self.program, name))[None] for name in ss.internals.gradients.table_fields]
+            mids = [np.array(getattr(self.program, name))[None] for name in ss.solvers.backends.jax.table_fields]
             return tuple(np.concatenate([mid, *parabola(mid, *edge)], axis=1) for mid,*edge in zip(mids, *ends)), 0
         return no_tables, 0 if self.smooth else -1 # Not the same as in the last step
 
@@ -3677,7 +3677,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             ti -= ti > 0 and not ss.connectors.reached(tl.tvec[ti], time) # The step the time is in, not the next
             year = tl.yearvec[ti] + (time - tl.tvec[ti]).years
         p = self.program
-        fields = ss.internals.gradients.diff_fields + ss.internals.gradients.table_fields
+        fields = ss.solvers.backends.jax.diff_fields + ss.solvers.backends.jax.table_fields
         saved = None if p is None else (p, [getattr(p, f).copy() for f in fields])
         try:
             sim.t.ti = tl.ti = ti
@@ -3962,7 +3962,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             return list(self.kept_tables[1])
         series = self.time_series()
         ends = [self.time_series(at=at) for at in (0, 1)] if self.staged else [] # At the start and end of each step too, for the ODE to take at each stage (see parabola())
-        grouped = [] # Whether any value of each table differs by group (otherwise ss.internals.gradients.capture() keeps it once for all of them)
+        grouped = [] # Whether any value of each table differs by group (otherwise ss.solvers.backends.jax.capture() keeps it once for all of them)
 
         def table(vals):
             """ The values by group, at each step if any of them varies in time (a series over the steps), and otherwise once """
@@ -4263,16 +4263,16 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
 
     def run_all(self, use_jax=False, stop=None):
         """
-        Take every step of the run in one call to the kernels (or to JAX: see `ss.internals.gradients`), and fill in the results from what comes back;
+        Take every step of the run in one call to the kernels (or to JAX: see `ss.solvers.backends.jax`), and fill in the results from what comes back;
         with `stop`, only the steps before that time point, from where the run paused (`sim.run(until=)`), a part at a time (see `run_parts()`)
         """
         tally = None
         if self.given is None and self.joint is not None: # Together with the other diseases in the joint states, by one program: the first to be asked takes the run, and gives each its part
             self.joint.run(use_jax=use_jax)
-        if self.given is not None: # The run has been taken already, by ss.internals.gradients or the joint states
+        if self.given is not None: # The run has been taken already, by ss.solvers.backends.jax or the joint states
             out, self.given = self.given, None
         elif use_jax:
-            out = ss.internals.gradients.run(self)
+            out = ss.solvers.backends.jax.run(self)
         elif self.rows is not None or self.keep_at is not None or stop is not None or self.paused is not None: # The results by group are kept every few steps, so the run is taken a part at a time, and only those are kept; or the compartments are kept at a time point, where a part ends; or the run pauses, or goes on from a pause
             self.store_parts(self.run_parts(stop))
             return

@@ -128,8 +128,8 @@ def type_str(obj):
 
 
 def numeric(val):
-    """ Whether a value is a number or an array, as a time value holds: also a JAX array, while the model is traced as a function of its parameters (see `ss.internals.gradients.traced()`) """
-    return sc.isnumber(val) or isinstance(val, np.ndarray) or ss.internals.gradients.is_jax(val)
+    """ Whether a value is a number or an array, as a time value holds: also a JAX array, while the model is traced as a function of its parameters (see `ss.fitting.gradients.traced()`) """
+    return sc.isnumber(val) or isinstance(val, np.ndarray) or ss.solvers.backends.jax.is_jax(val)
 
 
 def is_number(val):
@@ -318,7 +318,7 @@ Examples:
 
     @property
     def is_array(self):
-        return isinstance(self.value, np.ndarray) or (ss.internals.gradients.is_jax(self.value) and np.ndim(self.value) > 0)
+        return isinstance(self.value, np.ndarray) or (ss.solvers.backends.jax.is_jax(self.value) and np.ndim(self.value) > 0)
 
     @property
     def ndim(self):
@@ -533,7 +533,7 @@ class Duration(TimePar):
     def days(self):
         """ The duration in days: an int for a whole number of days (as for `pd.Timedelta.days`, e.g. for `pd.date_range(periods=...)`), otherwise a float """
         days = self.value*self.factors.days # Arrays stay float so matplotlib can plot them correctly
-        if self.is_scalar and not ss.internals.gradients.is_jax(days) and days % 1 == 0:
+        if self.is_scalar and not ss.solvers.backends.jax.is_jax(days) and days % 1 == 0:
             return int(days)
         return days
 

@@ -13,6 +13,7 @@ All notable changes to the codebase are documented in this file. Changes that ma
 - Two new fitting methods: `sim.fit(method='gauss-newton')`, a best fit, for deterministic sims with a likelihood; and `sim.fit(method='emulator')`, a posterior, for deterministic and stochastic compartmental sims with a likelihood and up to about 12 fitted parameters. Both use the model's value at every data point rather than only the score, so they cope with local optima and with parameters that trade off against each other. The [fitting methods](https://docs.starsim.org/user_guide/calibration_methods.html) guide now says which method to use for which kind of problem.
 - `'gauss-newton'` is now the default for fitting three or more parameters of a deterministic sim with a likelihood (it was `'l-bfgs-b'`): it finds the best fit more often, but takes more runs.
 - Fixed gradients in JAX of a power whose base is zero or negative, such as `((ss.now - 30)/40)**2`, were NaN, so `'l-bfgs-b'` and `'nuts'` could stop at the wrong values.
+- *Migration*: the data by place is `ss.data` (it was `ss.internals.data`), and fitting is a folder of its own, `starsim/fitting/`, still reached as `ss.fitting`; what was `ss.internals.gradients` is in `ss.fitting.gradients` (gradients and log-densities) and `ss.solvers.backends.jax` (the run in JAX).
 - *Migration*: `ss.date` now hashes as a `pd.Timestamp`, not a float year, so use `to_year()` to look it up in a dict of years.
 
 
@@ -20,7 +21,7 @@ All notable changes to the codebase are documented in this file. Changes that ma
 - A routine delivery with a capacity, or an `ss.Event` that moves everyone eligible, is 30–50 times faster in a compartmental run (closes issue [1684](https://github.com/starsimhub/starsim/issues/1684)).
 - A disease's `init=` can be a function of the sim, keyed by states, or set after the disease is made (issue [1685](https://github.com/starsimhub/starsim/issues/1685)).
 - *Regression*: `ss.population()` splits the UN's 5-year age groups smoothly into single years (`single_years=False` keeps them), interpolates between decades along birth cohorts, takes `extra_states=`, and no longer drops states added to its people.
-- *Migration*: `ppl.named` and `sim.named_people` are now `ppl.metadata` and `sim.people.metadata`; the tables behind `ss.population()`, `ss.contacts()`, and `ss.geo.geography()` are `ss.internals.data.population_table()`, `contacts_table()`, and `geography_table()`.
+- *Migration*: `ppl.named` and `sim.named_people` are now `ppl.metadata` and `sim.people.metadata`; the tables behind `ss.population()`, `ss.contacts()`, and `ss.geo.geography()` are `ss.data.population_table()`, `contacts_table()`, and `geography_table()`.
 
 ### Fitting
 - New checks of a fit: `fit.check_predictive()`, `fit.cross_validate()`, `fit.check_recovery()`, and `fit.refit(data)`.

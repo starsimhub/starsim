@@ -972,7 +972,7 @@ def describe_sim(sim):
     mods = list(sim.modules)
     desc = Description()
     add = desc.add
-    named = ss.internals.data.metadata_of(sim)
+    named = ss.data.metadata_of(sim)
     popguess = '' if ('total_pop' in sim.given or 'n_agents' in sim.given or getattr(sim, 'pop_from', None)) else ' [Default]'
     stopguess = '' if ('stop' in sim.given or 'dur' in sim.given) else ' [Default]' # The default length of a run
     when = ss.internals.progress.time_span(sim)

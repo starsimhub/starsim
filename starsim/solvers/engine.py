@@ -24,7 +24,7 @@ dwell_by_group = 'give the parameter by group instead, e.g. mean=ss.by(age=[ss.d
 
 def convert(val, unit, cache=None):
     """ Convert a typed quantity to a plain number in a unit: a duration to units, a rate to per unit; with a `cache` (a dict), each is converted once, unless its number is changed """
-    jax_value = isinstance(val, ss.TimePar) and ss.internals.gradients.is_jax(val.value) # While the model is traced (see Engine.xp)
+    jax_value = isinstance(val, ss.TimePar) and ss.solvers.backends.jax.is_jax(val.value) # While the model is traced (see Engine.xp)
     if cache is not None and isinstance(val, ss.TimePar) and not isinstance(val.value, np.ndarray) and not jax_value: # An array is as quick to convert as to compare, and a new one each step (a rate of a function) must not be kept
         known = cache.get(id(val))
         if known is None or known[0] is not val or changed(known[1], val.value):
@@ -37,7 +37,7 @@ def convert(val, unit, cache=None):
         if isinstance(val, ss.prob): # A probability per period becomes the hazard that gives it
             period = 1.0 if val.unit is None else val.unit.to(unit).value # With no unit, the probability is per unit of the sim's time
             if jax_value:
-                return -ss.internals.gradients.jax().numpy.log1p(-val.value)/period
+                return -ss.solvers.backends.jax.jax().numpy.log1p(-val.value)/period
             with np.errstate(divide='ignore'): # A probability of 1 is an infinite hazard: certain within the step
                 return -np.log1p(-np.asarray(val.value, dtype=float))[()]/period
         if isinstance(val, ss.Rate) and type(val.unit) is ss.internals.time.get_dur_class(unit) and val.unit.value == 1: # Already per unit (e.g. ss.perday() in a sim in days), as val.to(unit).value gives it, without making the objects (a function of the sim gives a new one each step)
@@ -311,7 +311,7 @@ def p_female_birth(sim, tr):
     people = sim.people
     if people is not None and people.female_by_age is not None:
         return people.p_female
-    named = ss.internals.data.metadata_of(sim) # A compartmental run takes the population's split, not its people
+    named = ss.data.metadata_of(sim) # A compartmental run takes the population's split, not its people
     if named is not None and getattr(named, 'female', None) is not None and named.counts[0] > 0:
         return float(named.female[0]/named.counts[0])
     return None
@@ -532,8 +532,8 @@ class Effects(sc.prettyobj):
         """ A modified rate, duration, or multiplier that has gone below 0 (e.g. by add=) is 0; the first time, a note says so, and sim.what_modifies() reports it """
         if isinstance(value, dict): # A value for each route, e.g. beta=dict(random=..., sexualnet=[...])
             return {k:[self.clip(x, path) for x in v] if isinstance(v, (list, tuple)) else self.clip(v, path) for k,v in value.items()}
-        if ss.internals.gradients.is_jax(value): # While the model is traced (see Engine.xp): clipped without the note
-            return ss.internals.gradients.jax().numpy.maximum(value, 0)
+        if ss.solvers.backends.jax.is_jax(value): # While the model is traced (see Engine.xp): clipped without the note
+            return ss.solvers.backends.jax.jax().numpy.maximum(value, 0)
         if np.any(np.asarray(value) < 0):
             if path not in self.sim.clipped:
                 self.sim.clipped.add(path)
@@ -641,7 +641,7 @@ class Engine(Effects):
         solver (str): the solver it is laid out for, if not the sim's (the ODE, when it is laid out to choose the solver: see `ss.solvers.choose.lay_out()`)
         graph (`ss.internals.graph.Graph`): the part of the module's graph it runs, if not all of it (the counts of an agent run: see `Compartmental._for_counts()`)
     """
-    xp = np # The array namespace the values are worked out in: NumPy, or JAX's while the model is traced as a function of its parameters (see ss.internals.gradients.traced())
+    xp = np # The array namespace the values are worked out in: NumPy, or JAX's while the model is traced as a function of its parameters (see ss.fitting.gradients.traced())
     max_map_bytes = 2e9 # The most memory a map between groups may take in a compartmental run (see dim_map())
     group_bytes = 100e6 # The most memory that a module's results may take by group in one run; above it, they are kept every few steps (see ss.solvers.group_rows())
 
@@ -1080,7 +1080,7 @@ class Engine(Effects):
     @staticmethod
     def traced(val):
         """ Whether a value is a JAX value being traced (see `xp`), whose size is not known now, so that it can't be checked or branched on """
-        return ss.internals.gradients.is_jax(val)
+        return ss.solvers.backends.jax.is_jax(val)
 
     def value(self, p):
         """ The value of a parameter, as a number in the sim's unit """

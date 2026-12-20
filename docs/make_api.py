@@ -289,6 +289,8 @@ def _modulekey(module, prefix):
         parts = module.split('.') # e.g. starsim.library.diseases.cholera
         sub = parts[2] if len(parts) > 2 else 'other'
         return f'library.{sub}'
+    if module.startswith('starsim.fitting.'): # Its files are one namespace, ss.fitting
+        return 'fitting'
     short = module.rsplit('.', 1)[-1] if module else 'other'
     if short not in module_titles:
         short = 'other'

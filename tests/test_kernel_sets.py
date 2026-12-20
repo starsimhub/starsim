@@ -2,7 +2,7 @@
 Test that every set of kernels gives the same numbers: Numba's, Rust's and plain Python's bit for bit, and JAX's ODE to rounding
 
 Numba's kernels are the reference: a change is made there first (plain Python is the same code, run uncompiled), then copied
-to Rust's in starsim/solvers/rust/src/ and, where it applies, to JAX's in ss.internals.gradients (see starsim/solvers/rust/README.md). These are
+to Rust's in starsim/solvers/rust/src/ and, where it applies, to JAX's in ss.solvers.backends.jax (see starsim/solvers/rust/README.md). These are
 quick checks of the main paths, plus one direct call of every kernel that Rust's replace (test_twins()), and a check that with Rust's on no kernel of Numba's runs (test_no_numba()), so a kernel written in Numba alone fails; tests/devtests/rust_twin.py compares every call to the compartmental kernels in any test.
 Rust's are skipped if they have not been built (cd starsim/solvers/rust && ./build), unless STARSIM_RUST_REQUIRED=1 (as in CI).
 """
@@ -20,7 +20,7 @@ import pandas as pd
 import scipy.special as spec
 import sciris as sc
 import starsim as ss
-import starsim.internals.fitting
+import starsim.fitting
 from corpus import kernel_models as models
 
 pytestmark = pytest.mark.numba # Compiles Numba's kernels, so CI runs it only in the jobs for Numba (see pytest.ini)

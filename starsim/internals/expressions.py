@@ -513,7 +513,7 @@ def changes(x):
     worst = lambda vals: max([changes(val) for val in vals], key=kinds.index, default='never')
     if isinstance(x, par):
         return changes(x.raw)
-    elif x is None or sc.isnumber(x) or ss.internals.gradients.is_jax(x) or (isinstance(x, ss.TimePar) and not isinstance(x, Expr)): # (A JAX value while the model is traced)
+    elif x is None or sc.isnumber(x) or ss.solvers.backends.jax.is_jax(x) or (isinstance(x, ss.TimePar) and not isinstance(x, Expr)): # (A JAX value while the model is traced)
         return 'never'
     elif isinstance(x, ss.by):
         return worst(x.items)
@@ -760,7 +760,7 @@ class Func(Expr):
         """ The function of this name in NumPy, or in another NumPy (`xp`, e.g. jax.numpy), for working it out; erf() is SciPy's """
         if name == 'erf':
             import scipy.special
-            return scipy.special.erf if xp is np else ss.internals.gradients.jax().scipy.special.erf
+            return scipy.special.erf if xp is np else ss.solvers.backends.jax.jax().scipy.special.erf
         return getattr(xp, name)
 
     @property
@@ -1337,7 +1337,7 @@ def power(a, b, xp=np):
     if xp is np:
         return a**b
     positive = a > 0
-    return xp.where(positive, xp.where(positive, a, 1.0)**b, a**ss.internals.gradients.jax().lax.stop_gradient(b))
+    return xp.where(positive, xp.where(positive, a, 1.0)**b, a**ss.solvers.backends.jax.jax().lax.stop_gradient(b))
 
 
 def evaluate(expr, ctx):

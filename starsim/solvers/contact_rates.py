@@ -442,7 +442,7 @@ class ContactRates:
         if sexual: # Among people who take part, after their debut (on ss.SexualNet)
             part = p.participation.pars.get('p', 1.0) if isinstance(p.get('participation'), ss.bernoulli) else 1.0
             debut = self.mean(p.debut, ss.years) if 'debut' in p else 0 # An age, in years
-            older = 1 - ss.internals.data.younger_than(*ss.internals.data.age_pyramid(sim))(debut)
+            older = 1 - ss.data.younger_than(*ss.data.age_pyramid(sim))(debut)
             k = float(part)*older*k
         stubs = n*k # Partners at a time in each cell, per person in the population
 
@@ -591,9 +591,9 @@ class ContactRates:
 
     def age_cdf(self, strat):
         """ The fraction of people younger than each age: from a named population (or, for a guessed age split, the world's), or from the age split, with ages uniform within each 5-year group or age group """
-        pyramid = ss.internals.data.age_pyramid(self.sim, strat)
+        pyramid = ss.data.age_pyramid(self.sim, strat)
         if pyramid is not None:
-            return ss.internals.data.younger_than(*pyramid)
+            return ss.data.younger_than(*pyramid)
         ends = np.append(strat.edges, max(100, strat.edges[-1] + 10)) # As in ss.internals.dimensions.Strat: the last group ends at 100
         below = np.append(0, np.cumsum(strat.fractions))
         return lambda x: np.interp(x, ends, below)

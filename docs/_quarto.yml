@@ -222,6 +222,7 @@ website:
             - api/demographics.qmd
             - api/diseases.qmd
             - api/distributions.qmd
+            - api/data.qmd
             - api/geo.qmd
             - api/interventions.qmd
             - api/mixing.qmd
@@ -234,6 +235,14 @@ website:
             - api/sim.qmd
             - api/strains.qmd
             - api/utils.qmd
+        - section: "**Fitting**"
+          contents:
+            - href: api/fitting.qmd
+              text: fitting
+            - href: api/fitting.gradients.qmd
+              text: gradients
+            - href: api/fitting.ridges.qmd
+              text: ridges
         - section: "**Converters**"
           contents:
             - api/converters.qmd
@@ -247,8 +256,6 @@ website:
               text: conditions
             - href: api/internals.dates.qmd
               text: dates
-            - href: api/internals.data.qmd
-              text: data
             - href: api/internals.debugtools.qmd
               text: debugtools
             - href: api/internals.dimensions.qmd
@@ -261,10 +268,6 @@ website:
               text: errors
             - href: api/internals.expressions.qmd
               text: expressions
-            - href: api/internals.fitting.qmd
-              text: fitting
-            - href: api/internals.gradients.qmd
-              text: gradients
             - href: api/internals.graph.qmd
               text: graph
             - href: api/internals.loop.qmd
@@ -317,6 +320,8 @@ website:
               text: particles
             - href: api/solvers.backends.compiling.qmd
               text: backends.compiling
+            - href: api/solvers.backends.jax.qmd
+              text: backends.jax
             - href: api/solvers.backends.jit.qmd
               text: backends.jit
     - id: main # The pages that aren't in a section of their own (e.g. Home and Tour): the same links as the navbar. Last, so the pages above keep their own sidebars
@@ -356,6 +361,7 @@ quartodoc:
         - demographics
         - diseases
         - distributions
+        - data
         - geo
         - interventions
         - mixing
@@ -368,6 +374,19 @@ quartodoc:
         - sim
         - strains
         - utils
+    - title: Fitting
+      desc: Fitting sims to data (`ss.fitting`, and what `sim.fit()` runs).
+      contents:
+        - kind: page
+          path: fitting
+          package: starsim
+          contents:
+            - kind: auto
+              name: fitting
+              include_imports: true
+              children: embedded
+        - fitting.gradients
+        - fitting.ridges
     - title: Converters
       desc: Importing models from other frameworks, and exporting sims to them.
       contents:
@@ -386,15 +405,12 @@ quartodoc:
         - internals.by
         - internals.conditions
         - internals.dates
-        - internals.data
         - internals.debugtools
         - internals.dimensions
         - internals.display
         - internals.dists
         - internals.errors
         - internals.expressions
-        - internals.fitting
-        - internals.gradients
         - internals.graph
         - internals.loop
         - internals.modules
@@ -469,6 +485,7 @@ quartodoc:
         - solvers.contact_rates
         - solvers.particles
         - solvers.backends.compiling
+        - solvers.backends.jax
         - solvers.backends.jit
 format:
   html:

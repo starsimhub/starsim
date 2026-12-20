@@ -246,7 +246,7 @@ class MultiSim:
                 errormsg = 'ss.parallel() takes pars= or priors=, not both; for draws at each value, make a sim for each, e.g. draws = ss.fitting.prior_draws(sim, 100); del draws["beta"]; ss.parallel(*[sim.new(pars=dict(beta=b)) for b in [0.3, 0.5]], priors=draws)'
                 raise ValueError(errormsg)
             if priors is True:
-                from .internals.fitting import prior_draws
+                from .fitting import prior_draws
                 pars = prior_draws(sims[0], sc.ifelse(n_runs, 100), rand_seed=sims[0].pars.rand_seed)
             else:
                 if n_runs is not None:
@@ -1320,7 +1320,7 @@ class RestartedSims(ByScenario, cabc.Sequence):
 
 def base_values(sim, keys):
     """ The values of the parameters named in `keys` that the sim was built with, which each set of values of `restart_runs()` starts from (a name the sim doesn't have is left to `sim.restart()` to refuse) """
-    found = ss.internals.gradients.declared_pars(sim, lambda mod, name, p: name in keys or f'{mod.name}.{name}' in keys)
+    found = ss.solvers.backends.jax.declared_pars(sim, lambda mod, name, p: name in keys or f'{mod.name}.{name}' in keys)
     return {key:sc.dcp(p.raw) for key,p in found.items()}
 
 
@@ -1392,7 +1392,7 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None, allow_rebuil
     asked for), the results of every run (`ss.run.MultiResults`), and a dataframe of the runs.
 
     With `pars=` (see `ss.parallel()`), each set of values is run `n_runs` times (as runs of their sim's scenario if they are `draws`). An ODE
-    with `ss.options.backend = 'jax'` (and JAX installed) takes them all in one call to JAX (see `ss.internals.gradients`), which is faster than
+    with `ss.options.backend = 'jax'` (and JAX installed) takes them all in one call to JAX (see `ss.solvers.backends.jax`), which is faster than
     the compiled backend for tens of thousands of runs, once JAX has started.
 
     With `starts`, one for each set of values: where its runs start, by the name of the module that runs the compartments (each a `start`
@@ -1441,7 +1441,7 @@ def restart_runs(sims, n_runs, pars=None, draws=False, starts=None, allow_rebuil
         if no_jax is not None:
             ss.warn(f'ss.options.backend="jax", but JAX cannot run these sets of values, since {no_jax}, so the compiled backend runs them; set ss.options.backend="auto" to use it without this warning')
         if jax and no_jax is None: # Every run in one call to JAX (an ODE run does not depend on the seed)
-            outs = list(ss.internals.gradients.run_sets(sim, [p for p in sets[r] for i in range(n_runs)]).items())
+            outs = list(ss.solvers.backends.jax.run_sets(sim, [p for p in sets[r] for i in range(n_runs)]).items())
         else:
             outs = run_restarts(sim, sets[r], seeds[first:first + len(sets[r])*n_runs], n_runs, starts=starts, allow_rebuild=allow_rebuild, workers=workers)
             if outs is None: # Built again for a set of values: each run is a sim of its own

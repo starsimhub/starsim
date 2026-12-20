@@ -23,7 +23,7 @@ backends = ['auto', 'rust', 'numba', 'python', 'jax'] # The values of ss.options
 approximations = ['note', 'allow', 'error'] # The values of ss.options.approximations: what a sim does with each approximation a solver makes
 warning_options = ['warn', 'print', 'error', 'errors', 'ignore'] # The values of ss.options.warnings: what ss.warn() does ('errors' is the same as 'error')
 choices = dict(backend=backends, approximations=approximations, warnings=warning_options, require_compiled=['default', True, False]) # The values that these options can take
-thread_limit = None # The fewest threads asked for in the environment when Starsim was imported (STARSIM_BLAS_THREADS, SCIRIS_NUM_THREADS, or OMP_NUM_THREADS), before it set its own (see ss.internals.gradients.jax()); None if none was
+thread_limit = None # The fewest threads asked for in the environment when Starsim was imported (STARSIM_BLAS_THREADS, SCIRIS_NUM_THREADS, or OMP_NUM_THREADS), before it set its own (see ss.solvers.backends.jax.jax()); None if none was
 
 
 def cache_numba():

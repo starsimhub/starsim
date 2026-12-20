@@ -59,7 +59,7 @@ sim.init()
 sim.people.plot_ages();
 ```
 
-The UN gives the population in 5-year age groups. `ss.population()` splits these into single years of age, smoothly, keeping each group's total, so that ages don't jump at the edges of the groups (in a growing population there are more babies than 4-year-olds); `describe()` says so, and `single_years=False` takes ages as uniform within each 5-year group instead. For a year between the UN's, which are every ten years, each birth cohort is followed: the people aged 30 in 2005 are between those aged 25 in 2000 and those aged 35 in 2010. `ss.internals.data.population_table('Kenya', year=2005, single_years=True)` gives the same counts as a table, by sex.
+The UN gives the population in 5-year age groups. `ss.population()` splits these into single years of age, smoothly, keeping each group's total, so that ages don't jump at the edges of the groups (in a growing population there are more babies than 4-year-olds); `describe()` says so, and `single_years=False` takes ages as uniform within each 5-year group instead. For a year between the UN's, which are every ten years, each birth cohort is followed: the people aged 30 in 2005 are between those aged 25 in 2000 and those aged 35 in 2010. `ss.data.population_table('Kenya', year=2005, single_years=True)` gives the same counts as a table, by sex.
 
 In a compartmental model, ages matter only once the model is split into age groups (`measles.stratify(age=[0, 15, 65])`; see [Stratification](building_stratification.qmd)), which then take their fractions from the named population.
 

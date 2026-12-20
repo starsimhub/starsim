@@ -397,7 +397,7 @@ def init_named_people(sim):
     sim.given_pyramid = None # People given to a compartmental solver: the ages their age groups are split by
     sim.pop_from = None # Where the population size came from, if it was not given: the people given, named people, or the populations of places
     if isinstance(pars.people, ss.People) and named is None and sim.declared and (pars.solver != 'auto' and not isinstance(pars.solver, ss.solvers.abm)): # Their ages and number, not their agents
-        sim.given_pyramid = ss.internals.data.pyramid_of(pars.people)
+        sim.given_pyramid = ss.data.pyramid_of(pars.people)
         if 'total_pop' not in sim.given:
             pars.total_pop = len(pars.people)
             sim.pop_from = 'people'
@@ -544,7 +544,7 @@ def init_lifetables(sim):
             if age is None:
                 raise ss.CapabilityError(f'"{name}" of "{mod.name}" is a death rate by age, from a life table, which needs each person\'s age; it cannot run with solver="{sim.solver}" unless the model is stratified by age.\n'
                                          f'     Stratify by age (e.g. sir.stratify(age=[0, 5, 15, 50, 65])), or run with solver="abm".')
-            named = ss.internals.data.metadata_of(sim) # The people's ages, if known, weight each group's rate (see ss.lifetable.hazards())
+            named = ss.data.metadata_of(sim) # The people's ages, if known, weight each group's rate (see ss.lifetable.hazards())
             ages, counts = (named.ages, named.counts) if named is not None else sim.given_pyramid if sim.given_pyramid is not None else (None, None)
             p.value = ss.by(**{age.name:[ss.peryear(h) for h in table.hazards(age.edges, ages, counts)]})
     return

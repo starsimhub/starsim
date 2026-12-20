@@ -54,7 +54,7 @@ def test_ode():
     if ss.fitting.no_jax() is None: # Its derivative, through the run, matches finite differences (it grew without bound)
         sim = endemic().init()
         read = lambda s: s.results.d.I.values.copy()
-        _, (deriv,) = ss.internals.gradients.gradient(sim, lambda x: sim.restart(pars=dict(r0=x[0])), [4.0], read)
+        _, (deriv,) = ss.fitting.gradients.gradient(sim, lambda x: sim.restart(pars=dict(r0=x[0])), [4.0], read)
         fd = (read(sim.restart(pars=dict(r0=4.004)).run()) - read(sim.restart(pars=dict(r0=3.996)).run()))/0.008
         assert np.allclose(deriv, fd, rtol=1e-3)
     return
@@ -171,7 +171,7 @@ def test_module_beside_kernels():
 
 @sc.timer()
 def test_threads():
-    sc.heading('Testing the BLAS threads, even with Starsim imported last, and that a limit on threads in the environment is kept for JAX (see ss.internals.gradients.jax())')
+    sc.heading('Testing the BLAS threads, even with Starsim imported last, and that a limit on threads in the environment is kept for JAX (see ss.solvers.backends.jax.jax())')
     env = {k:v for k,v in os.environ.items() if k not in ['SCIRIS_NUM_THREADS', 'STARSIM_BLAS_THREADS', 'OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS']}
     code = 'import numpy, scipy.linalg, sciris as sc, starsim as ss; print(ss.settings.thread_limit, ss.options.blas_threads, *(getter() for setter,getter in sc.limit_threads.find_libs()))'
     def threads(**extra):
@@ -286,7 +286,7 @@ def test_jit_sim():
             assert np.allclose(many[key][i], one[key], rtol=1e-9)
     only = ss.jit(sim, pars='beta', results='I')
     assert list(only()) == ['I']
-    jax = ss.internals.gradients.jax()
+    jax = ss.solvers.backends.jax.jax()
     with jax.enable_x64(True): # As a function within JAX, its derivative is that of the sim's own runs
         slope = jax.jacfwd(lambda x: only.fn(x)['I'][-1])(np.array([0.4]))[0]
     up, down = [sim.restart(pars=dict(beta=ss.perday(b))).run().results.sir.I.values[-1] for b in [0.401, 0.399]]

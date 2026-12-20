@@ -4,7 +4,7 @@ Test calibration
 
 #%% Imports and settings
 import starsim as ss
-import starsim.internals.fitting
+import starsim.fitting
 import numpy as np
 import pandas as pd
 import scipy.special as sps

@@ -466,8 +466,8 @@ class by:
                 vals = list(vals.values()) if isinstance(vals, dict) else list(vals) if isinstance(vals, (list, tuple)) else [vals]*n if np.ndim(vals) == 0 else list(sc.toarray(vals))
                 w = None if weights is None else weights[i]
                 vals = [convert(v) for v in vals]
-                if any(ss.internals.gradients.is_jax(v) for v in vals): # While the model is traced as a function of them (see ss.solvers.Engine.xp)
-                    jnp = ss.internals.gradients.jax().numpy
+                if any(ss.solvers.backends.jax.is_jax(v) for v in vals): # While the model is traced as a function of them (see ss.solvers.Engine.xp)
+                    jnp = ss.solvers.backends.jax.jax().numpy
                     vals = jnp.array(vals, dtype=float)
                     last = self.rest if self.rest is not None else jnp.average(vals, weights=w) if w is not None else jnp.nan
                     vals = jnp.append(vals, last)

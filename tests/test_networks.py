@@ -495,7 +495,7 @@ def test_matrix():
         ss.networks.MixingPools(source=groups, target=groups, n_contacts=np.vectorize(ss.poisson, otypes=[object])(matrix))
 
     # Through ss.contacts(), from a country's table of contacts a day, in a sim by week
-    sim = ss.Sim(ss.SIS(beta=ss.perday(0.02)), networks=ss.contacts(ss.poisson(ss.internals.data.contacts_table('Kenya'))), n_agents=2000, unit='week', stop=4, verbose=0).run()
+    sim = ss.Sim(ss.SIS(beta=ss.perday(0.02)), networks=ss.contacts(ss.poisson(ss.data.contacts_table('Kenya'))), n_agents=2000, unit='week', stop=4, verbose=0).run()
     assert sim.networks[0].contact_scale == 7
 
     # A matrix given by position alone is over the stratification with as many levels, as if given by name; with none or several, it is an error

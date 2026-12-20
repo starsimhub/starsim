@@ -4,7 +4,7 @@ Test calibration
 
 #%% Imports and settings
 import starsim as ss
-import starsim.internals.fitting
+import starsim.fitting
 import os
 import tempfile
 import numpy as np
@@ -53,7 +53,7 @@ def test_best_trial():
     normal = lambda observed, model: -0.5*((observed - model)/(0.1*model + 1))**2
     fit = ss.Sim(sir, data=data, **pars).fit(likelihood=dict(seen=normal), verbose=0)
     assert fit.method == 'gauss-newton' and np.isclose(fit.pars.beta, 0.5, rtol=0.05)
-    with mock.patch.object(ss.fitting, 'no_jax', lambda: 'JAX is not installed'): # Without JAX, gradients by finite differences
+    with mock.patch.object(ss.fitting.problem, 'no_jax', lambda: 'JAX is not installed'): # Without JAX, gradients by finite differences
         fit = ss.Sim(sir, data=data, **pars).fit(likelihood=ss.normal(std=1), verbose=0)
     assert fit.method == 'gauss-newton' and np.isclose(fit.pars.beta, 0.5, rtol=0.05)
     return fit
@@ -264,7 +264,7 @@ def test_pmcmc():
     loglik = np.array([ss.fitting.loglik(runner.restart(pars=dict(beta=b)).run()) for b in grid])
     cdf = np.cumsum(np.exp(loglik - loglik.max()))
     lo, hi = np.interp([0.025, 0.975], cdf/cdf[-1], grid) # The exact 95% interval
-    with mock.patch.object(ss.fitting, 'pmmh', wraps=ss.fitting.pmmh) as called:
+    with mock.patch.object(ss.fitting.problem, 'pmmh', wraps=ss.fitting.pmmh) as called:
         fit = sim.fit(method=ss.fitting.method('pmcmc', draws=300, warmup=300, chains=3, parallel=False))
     z0 = called.call_args.args[1]
     assert len(np.unique(z0.round(6), axis=0)) == 3 # Each chain from its own start

@@ -380,7 +380,7 @@ The priors that `ss.par(..., prior=)` takes. Without one, the prior is uniform o
 
 ### What a fit holds
 
-The attributes of the `ss.fitting.Fit` that `sim.fit()` returns (see [ss.fitting.Fit](../api/internals.fitting.qmd)):
+The attributes of the `ss.fitting.Fit` that `sim.fit()` returns (see [ss.fitting.Fit](../api/fitting.qmd)):
 
 | Attribute | What it is |
 |---|---|

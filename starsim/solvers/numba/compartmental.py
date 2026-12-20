@@ -38,7 +38,7 @@ GROUP = 25 # A count in the group each rate is for, not its place: a branching p
 NOISE = 26 # Gamma white noise on a rate (ss.Transition(noise=)): the chain binomial multiplies the top of the stack, in each group, by a gamma draw with mean 1 and variance sigma²/h, sigma being row arg of consts (see noise()); tau-leaping multiplies the flow's rate by one for each leap; the ODE leaves it out (its mean, 1)
 LATCH = 27 # A modifier's until= (see ss.solvers.Compartmental.inline_modifiers()): of the two values on top of the stack, 1 once the first holds (its when=) until the second does (its until=), kept in row arg of the run's latch (see step()); worked out at the start of each step, so it holds over the step's stages
 FLOOR, RINT, ATAN, ERF = range(28, 32) # Functions of one value, after the others so that every operation from EXP on (but the special ones before them) is one (see unary()); RINT rounds halves to even, and ATAN and ERF are the C library's
-CALL = 32 # Not for the kernels: a function of your own (@ss.jit), number arg of ss.internals.expressions.jax_funcs, which only the run in JAX takes (see ss.internals.gradients.Run.evaluate())
+CALL = 32 # Not for the kernels: a function of your own (@ss.jit), number arg of ss.internals.expressions.jax_funcs, which only the run in JAX takes (see ss.solvers.backends.jax.Run.evaluate())
 BIRTH = 33 # Not in a rate: births driven by a flow, under the stochastic solvers (their flow, the transition that drives them, and whether each has the same number of children; see add_births()), after the flows' operations as a conveyor is
 LAST = BIRTH # The last operation a program can have (the kernels refuse a program with CALL: see ss.solvers.Compartmental.kernels())
 opcodes = {'+':ADD, '-':SUB, '*':MUL, '/':DIV, '**':POW, 'minimum':MIN, 'maximum':MAX, 'exp':EXP, 'log':LOG, 'sqrt':SQRT, 'absolute':ABS, 'sin':SIN, 'cos':COS,
@@ -126,7 +126,7 @@ Program.__doc__ = """
 The flows of a compartmental model, as the kernels take them (see `fields`)
 
 A new field must reach every engine that takes a program, or be refused: the ODE (`step()`), the
-stochastic solvers (`draw()`, `place_rates()` and `sparse_events()`), the ODE in JAX (`ss.internals.gradients.Run`,
+stochastic solvers (`draw()`, `place_rates()` and `sparse_events()`), the ODE in JAX (`ss.solvers.backends.jax.Run`,
 and `ss.solvers.why_not()`), and the Rust copy (one line in `Program` in `starsim/solvers/rust/src/compartmental.rs`,
 which reads each field by its name, and refuses a program with a field it does not read).
 """

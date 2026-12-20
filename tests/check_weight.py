@@ -18,7 +18,7 @@ budget = dict(
     mb       = 700, # Their size on disk, in MB
     seconds  = 1.5, # The time to import Starsim, the best of several
 )
-lazy = ['scipy.optimize', 'scipy.sparse', 'scipy.special', 'scipy.stats', 'networkx', 'optuna', 'jax', 'starsim_data', 'matplotlib.pyplot', 'starsim.internals.fitting', 'starsim.library'] # Slow to import, and used only by some runs
+lazy = ['scipy.optimize', 'scipy.sparse', 'scipy.special', 'scipy.stats', 'networkx', 'optuna', 'jax', 'starsim_data', 'matplotlib.pyplot', 'starsim.fitting', 'starsim.library'] # Slow to import, and used only by some runs
 
 
 def main():

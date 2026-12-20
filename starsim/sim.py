@@ -430,7 +430,7 @@ class Sim(ss.internals.modules.Base):
         prints which and why:
 
         - 'gauss-newton' for a deterministic sim with a likelihood for every series: many searches, each using how every model value changes with every parameter, so it copes with local optima and with values that trade off against each other
-        - 'l-bfgs-b' for a deterministic sim fitted with a loss, with gradients from JAX (see `ss.internals.gradients`), or by finite differences for one that JAX cannot run
+        - 'l-bfgs-b' for a deterministic sim fitted with a loss, with gradients from JAX (see `ss.fitting.gradients`), or by finite differences for one that JAX cannot run
         - 'nelder-mead' for a deterministic sim with one or two fitted parameters (where it is faster)
         - 'optuna' for a stochastic sim, including an agent-based one
 
@@ -481,7 +481,7 @@ class Sim(ss.internals.modules.Base):
             fit.sim.plot()
             ```
         """
-        from .internals import fitting as fit
+        from . import fitting as fit
         if kwargs: # The settings of the method named
             if isinstance(method, str):
                 method = fit.method(method, **kwargs)
@@ -542,7 +542,7 @@ class Sim(ss.internals.modules.Base):
             least = sim.optimize(ss.fitting.maximize('all_vs', at=2030), start=2020, target=1.1*best.value) # The least money that reaches it
             ```
         """
-        from .internals import fitting as fit
+        from . import fitting as fit
         for key in ['maximize', 'minimize', 'at']:
             if key in kwargs:
                 errormsg = f'sim.optimize() takes the goal as goal=ss.fitting.{"maximize" if key == "at" else key}(...){", with at= in it" if key == "at" else ""}, e.g. goal=ss.fitting.{"maximize" if key == "at" else key}("all_vs", at=2030), not {key}='
@@ -558,7 +558,7 @@ class Sim(ss.internals.modules.Base):
         Args:
             kwargs (dict): passed to `ss.fitting.sensitivity()`
         """
-        from .internals import fitting as fit
+        from . import fitting as fit
         return fit.sensitivity(self, **kwargs)
 
     def check_dt(self, factor=2):
@@ -832,7 +832,7 @@ class Sim(ss.internals.modules.Base):
             kwargs  (dict): passed to ss.People()
         """
         # Handle inputs
-        metadata = ss.internals.data.metadata_of(self) # A population of a place, which a compartmental run keeps on the people it makes
+        metadata = ss.data.metadata_of(self) # A population of a place, which a compartmental run keeps on the people it makes
         people = self.pars.pop('people')
         if people is not None and not isinstance(people, ss.People):
             errormsg = (f'people= takes one ss.People, not {type(people).__name__}: a sim has one population of people; for another, such as vectors, '
@@ -849,19 +849,19 @@ class Sim(ss.internals.modules.Base):
                 extra = [strat.people_arr() for strat in self.groups.strats if strat.kind != 'age']
                 kwargs['extra_states'] = sc.mergelists(kwargs.get('extra_states'), extra)
                 for strat in self.groups.strats: # Ages follow the split of the age groups, so every solver starts from the same population
-                    if strat.kind == 'age' and strat.edges is not None and 'age_data' not in kwargs and (ss.internals.data.age_pyramid(self, strat) is None or strat.edges[0] > 0): # (Nobody is younger than the first group)
+                    if strat.kind == 'age' and strat.edges is not None and 'age_data' not in kwargs and (ss.data.age_pyramid(self, strat) is None or strat.edges[0] > 0): # (Nobody is younger than the first group)
                         top = max(100, strat.edges[-1] + 10)
                         kwargs['age_data'] = np.column_stack([np.append(strat.edges, top), np.append(strat.fractions, 0)])
                     elif strat.female is not None and 'p_female' not in kwargs: # A sex dimension is people.female, so its split is the fraction of women
                         kwargs['p_female'] = strat.fractions[strat.female]
             if 'age_data' not in kwargs: # Otherwise the ages are a named population's, or the world's, as a guess (as is the split of age groups that are not given one)
-                kwargs['age_data'] = ss.internals.data.to_age_data(*ss.internals.data.age_pyramid(self))
+                kwargs['age_data'] = ss.data.to_age_data(*ss.data.age_pyramid(self))
             people = ss.People(n_agents=n_agents, **kwargs)  # This just assigns UIDs and length
         elif agents:
             self.groups.kept = {strat.name for strat in self.groups.strats if strat.kind != 'age' and strat.female is None and strat.attr in people.states} # People who come with a property keep it: it is binned into the levels, not drawn from the split
             for strat in self.groups.strats:
                 if strat.kind == 'age' and strat.edges is not None and strat.fractions_given and 'fractions' not in strat.guessed: # The people's ages are kept, so a split of the age groups that differs from them would hold only in a compartmental run
-                    counts = ss.internals.data.pyramid_of(people, strat.edges)[1]
+                    counts = ss.data.pyramid_of(people, strat.edges)[1]
                     split = counts/counts.sum()
                     if not np.allclose(split, strat.fractions, atol=0.02):
                         raise ValueError(f'"{strat.name}" is given the split {np.round(strat.fractions, 2).tolist()}, but the ages of the people given (ss.People(age_data=...)) give {np.round(split, 2).tolist()}, and agents keep their ages. '
@@ -1419,7 +1419,7 @@ class Sim(ss.internals.modules.Base):
         """
         The derivative of results, or of a function of the run sim, with respect to parameters, at their current values
 
-        The ODE run is differentiated by JAX (see `ss.internals.gradients`), so this needs JAX, a sim
+        The ODE run is differentiated by JAX (see `ss.fitting.gradients`), so this needs JAX, a sim
         with `solver='ode'`, and one that runs whole, in one compiled call (see
         `sim.describe()`). The sim itself is not changed. A parameter with several values
         (a value for each level, `ss.by(patch=[...])`; an array; or a time series) has a
@@ -1444,11 +1444,11 @@ class Sim(ss.internals.modules.Base):
             ```
         """
         sim = self.new(verbose=0).init()
-        return ss.internals.gradients.of_results(sim, results=results, pars=pars)
+        return ss.fitting.gradients.of_results(sim, results=results, pars=pars)
 
     def log_density(self, pars=None, likelihood=None):
         """
-        The log of the posterior density of the fitted parameters, as a function in JAX of their values, with its gradient by reverse mode; see `ss.internals.gradients.LogDensity`
+        The log of the posterior density of the fitted parameters, as a function in JAX of their values, with its gradient by reverse mode; see `ss.fitting.gradients.LogDensity`
 
         Needs JAX, a sim with `solver='ode'` that runs whole, in one compiled call, data, and a likelihood for every data series.
 
@@ -1462,7 +1462,7 @@ class Sim(ss.internals.modules.Base):
             ld(ld.x0), ld.grad(ld.x0) # The value and its gradient at the current values
             ```
         """
-        return ss.internals.gradients.LogDensity(self.new(verbose=0).init(), pars=pars, likelihood=likelihood)
+        return ss.fitting.gradients.LogDensity(self.new(verbose=0).init(), pars=pars, likelihood=likelihood)
 
     def restart(self, pars=None, rand_seed=None, allow_rebuild=None, warm_start=False):
         """
@@ -1471,7 +1471,7 @@ class Sim(ss.internals.modules.Base):
         `sim.run()` does this itself for a finished sim; `restart()` is for running it again with other values or
         another seed (`sim.restart(pars=dict(beta=0.1), rand_seed=2).run()`), for running it in pieces from the start
         (`sim.restart().run(until=2010)`, which the kernels take for a sim that runs whole; to step it in Python instead,
-        `sim.restart().run_one_step()`), or for a function that sets the values to try (as for `ss.internals.gradients.Density`).
+        `sim.restart().run_one_step()`), or for a function that sets the values to try (as for `ss.fitting.gradients.Density`).
         The values given are kept for later runs, until changed again.
 
         For a sim that is nothing but compartments (one that runs whole, in one compiled call: see `sim.describe()`), this makes

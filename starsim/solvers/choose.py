@@ -511,7 +511,7 @@ def check_model(sim):
 
 def choose_backend(sim):
     """
-    Whether JAX takes the sim's whole run of the ODE, as `ss.internals.gradients` runs it, rather than the compiled backend (Rust or Numba), and why
+    Whether JAX takes the sim's whole run of the ODE, as `ss.solvers.backends.jax` runs it, rather than the compiled backend (Rust or Numba), and why
 
     By `ss.options.backend`: 'jax' for JAX, and otherwise the compiled backend. JAX is never chosen for a run by
     itself: it is chosen where it is needed, for gradients and the fits and log-densities that use them (`sim.gradient()`,

@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import sciris as sc
 import starsim as ss
-import starsim.internals.fitting
+import starsim.fitting
 import corpus
 
 start, stop = '2020-02-23', '2020-05-31' # As corpus.seasonal()
@@ -68,13 +68,13 @@ def fitted_pars(sim):
 
 def jax_loglik(sim, points, likelihood=None):
     """ The log-likelihood at each point from the log-density in JAX (less the priors), and from a run of the sim """
-    jax = ss.internals.gradients.jax()
+    jax = ss.solvers.backends.jax.jax()
     sim.init()
     fitted = fitted_pars(sim)
     names = list(fitted)
     x0 = np.array([p.raw for p in fitted.values()], dtype=float)
     set_pars = lambda x: sim.restart(pars=dict(zip(names, x)))
-    density = ss.internals.gradients.Density(sim, fitted, x0, set_pars, likelihood=likelihood)
+    density = ss.fitting.gradients.Density(sim, fitted, x0, set_pars, likelihood=likelihood)
     out = []
     for x in points:
         x = np.atleast_1d(np.array(x, dtype=float))
