@@ -141,10 +141,10 @@ def test_modify_fast_paths():
 
     # A comparison of counts is part of the rate: the same as writing it there; with until=, a latch in the rate, the same as applying it at each step
     sir = make_sir()
-    with ss.options.context(require_compiled=True):
-        sim = ss.Sim(sir, interventions=ss.modify(sir.pars.beta, multiply=0.75, when=sir.I.n >= 20_000), **kw).run()
-        held = lambda d: ss.Sim(d, interventions=ss.modify(d.pars.beta, multiply=0.75, when=d.I.n >= 20_000, until=d.I.n <= 10_000), **kw)
-        latched = held(make_sir()).run()
+    sim = ss.Sim(sir, interventions=ss.modify(sir.pars.beta, multiply=0.75, when=sir.I.n >= 20_000), **kw).run()
+    held = lambda d: ss.Sim(d, interventions=ss.modify(d.pars.beta, multiply=0.75, when=d.I.n >= 20_000, until=d.I.n <= 10_000), **kw)
+    latched = held(make_sir()).run()
+    assert sim._compiled_reason() is None and latched._compiled_reason() is None
     with mock.patch.object(ss.solvers.Compartmental, 'inline_modifiers', lambda *args: None):
         stepped = held(make_sir()).run()
     assert latched.interventions()[0].inlined and not stepped.interventions()[0].inlined
@@ -155,8 +155,7 @@ def test_modify_fast_paths():
     assert sim.interventions()[0].inlined and np.allclose(sim.results.sir.I.values, written.results.sir.I.values, rtol=1e-12)
 
     # A vaccine's coverage and efficacy given as parameters (e.g. to fit or sweep) are fixed for the run, as numbers are, so are tabulated, not worked out at each step
-    with ss.options.context(require_compiled=True):
-        vaxed = ss.Sim(make_sir(), interventions=ss.vaccinate(efficacy=ss.par(0.8), coverage=ss.par(0.5), when=ss.days(30)), **kw).run()
+    vaxed = ss.Sim(make_sir(), interventions=ss.vaccinate(efficacy=ss.par(0.8), coverage=ss.par(0.5), when=ss.days(30)), **kw).run()
     assert vaxed._compiled_reason() is None
     return sim
 

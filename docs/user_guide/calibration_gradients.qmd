@@ -124,7 +124,7 @@ Each of these is said when the fit is called, with what to do instead, but it he
 
 ### A best fit with gradients
 
-`'l-bfgs-b'` searches with the gradient. It is the default for most fits of an ODE (see [Fitting methods](calibration_methods.qmd#choosing-a-method)), and can be asked for by name:
+`'l-bfgs-b'` searches with the gradient. It is the default for an ODE fitted with a loss to three or more parameters (see [Fitting methods](calibration_methods.qmd#choosing-a-method)), and can be asked for by name:
 
 ```{python}
 fit = sim.fit(method='l-bfgs-b')

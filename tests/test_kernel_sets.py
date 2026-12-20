@@ -285,6 +285,11 @@ def test_compartmental():
     S, I, R = ss.states('S I R') # The rate of change (ss.solvers.numba.compartmental.deriv()), through the equilibrium a run starts at
     endemic = lambda: ss.Disease(S >> I @ 0.3*I, I >> R @ ss.days(10), births=ss.birth(S, rate=0.002), deaths=ss.death(rate=0.002), init='equilibrium', name='sir')
     same(lambda s: ss.Sim(endemic(), total_pop=2000, unit='day', stop=20, solver='binomial', rand_seed=s, **kw), compiled + ['python'], seeds=[2])
+    death = I >> ss.dead @ ss.days(10) # Births driven by a flow, into the youngest age group: the same number each time, and drawn
+    litters = lambda n: ss.Disease(S >> I @ 0.5*I, death=death, born=ss.birth(S, when=death, children=n), init_prev=0.05, name='sir').stratify(age=[0, 15])
+    for solver in solvers:
+        for n in [2, ss.poisson(1.5)]:
+            same(lambda s: ss.Sim(litters(n), total_pop=1000, unit='day', stop=20, rand_seed=s, **how(solver), **kw), compiled + ['python'], seeds=[2])
     x = I.frac # The functions of one value that the kernels have (floor, rint, arctan, erf), and some written with them
     funcs = lambda: ss.Disease(S >> I @ 0.3*I*(1 + 0.1*(np.floor(10*x) + np.round(10*x) + np.arctan(x) + spec.erf(x) + np.arcsin(x) + (10*x) % 3)), I >> R @ ss.days(10), init_prev=0.01, name='sir')
     for solver in ['rk4', 'binomial']:
@@ -367,6 +372,13 @@ def test_jax():
         with ss.options.context(backend='jax'):
             ode.run()
         assert np.allclose(ode.results.sir.I.values, ref.run().results.sir.I.values, rtol=1e-9, atol=0) # To rounding: XLA orders the arithmetic its own way
+    S, I = ss.states('S I')
+    death = I >> ss.dead @ ss.days(10)
+    births = lambda: ss.Sim(ss.Disease(S >> I @ 0.5*I, death=death, born=ss.birth(S, when=death), init_prev=0.05, name='sir').stratify(age=[0, 15]), solver='ode', unit='day', stop=40, total_pop=1000, **kw)
+    ref = births().run().results.sir.born
+    with ss.options.context(backend='jax'):
+        res = births().run().results.sir.born
+    assert np.allclose(np.asarray(res.strata), np.asarray(ref.strata), rtol=1e-9) and np.asarray(ref.strata)[:, 1].max() == 0 < ref.values.sum() # Births driven by a flow, counted in the groups they are born into
     for substeps in [1, 3]: # The discrete map, and with substeps (exponential Euler)
         ode, ref = [models.seir(solver=ss.solvers.ode(integrator='discrete', substeps=substeps)) for i in range(2)]
         with ss.options.context(backend='jax'):

@@ -30,13 +30,13 @@ for mod in [masks, late]:
     print(how[0].strip())
 ```
 
-The first runs in one call: a condition on a count is worked out in the compiled code, as part of the rate. The second looks back over the last week's infections, which are counted in Python, so it is taken a step at a time. To be told rather than slowed, set `ss.options.require_compiled = True` (here just for one sim): a run that would fall back to Python then raises `ss.CapabilityError`, with the reason.
+The first runs in one call: a condition on a count is worked out in the compiled code, as part of the rate. The second looks back over the last week's infections, which are counted in Python, so it is taken a step at a time. `ss.solvers.why_not(sim, 'compiled')` gives the reason, or `None` for a sim that runs in one call.
 
-For one run, or a few scenarios, a step at a time is usually fast enough. A fit takes hundreds or thousands of runs, so `sim.fit()` and `sim.optimize()` refuse a compartmental sim that would be taken a step at a time, saying everything that stops it and, where there is one, a compiled way to write it. If the model needs that code, `sim.fit(require_compiled=False)` accepts the slow runs. (Sims that run as agents are not checked, since they are always taken a step at a time.)
+For one run, or a few scenarios, a step at a time is usually fast enough. A fit takes hundreds or thousands of runs, so `sim.fit()` and `sim.optimize()` refuse a compartmental sim that would be taken a step at a time, saying everything that stops it and, where there is one, a compiled way to write it. If the model needs that code, `sim.fit(require_compiled=False)` accepts the slow runs. `ss.options.require_compiled` sets this for every run: `True` makes any that falls back to Python an error, including those of `ss.parallel()`, and `False` accepts them all. (Sims that run as agents are not checked, since they are always taken a step at a time.)
 
 ```{python}
-with ss.options.context(require_compiled=True):
-    sim = ss.Sim(sir, interventions=masks, **pars).run() # Fine: the whole run is one call
+sim = ss.Sim(sir, interventions=masks, **pars)
+print(ss.solvers.why_not(sim, 'compiled')) # None: the whole run is one call
 ```
 
 What can be taken in one call, and what can't:
@@ -47,7 +47,7 @@ What can be taken in one call, and what can't:
 | `ss.modify()` with `when=` (a window, `ss.schedule(start=, stop=)`, other times, or a function of the date), `who=` on a stratum (or on a state, for a transition), or `when=` (and `until=`) comparing the module's counts (`I.n >= 1000`) | `ss.modify()` with a function as its amount, `who=` as a function of the sim, or `when=` on incidence over a period (`infection.incidence(over=ss.days(7))`) |
 | Deliveries such as `ss.vaccinate()` at fixed times or on a schedule, including a rate (`rate=ss.peryear(0.5)`) and a coverage or rate that varies in time (`ss.timeseries`); screening, then treating those who test positive | Deliveries with `when=` on a count, or a coverage that is a function of the sim |
 | Outcomes, including those with a delay | Triggers (`ss.on(...)`) |
-| Births and deaths declared with `ss.birth()` and `ss.death()`, except births driven by a flow (`ss.birth(when=)`) | Interventions, analyzers, or connectors written as code with a `step()` of their own |
+| Births and deaths declared with `ss.birth()` and `ss.death()`, including births driven by a flow (`ss.birth(when=)`) | Interventions, analyzers, or connectors written as code with a `step()` of their own |
 | `verbose=0` or `1` | `verbose=2`, `until=` in `sim.run()`, `sim.perf_profile(kind='loop')`, and diagnostics |
 
 A module written as code is always taken a step at a time, since its `step()` is Python. If it only needs to act at a few times, or on a condition that one of the declared forms above can say, writing it that way keeps the run in one call.

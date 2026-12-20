@@ -402,7 +402,7 @@ class Sim(ss.internals.modules.Base):
         sim._par_values = sc.mergedicts(sim._par_values, pars or None)
         return sim
 
-    def fit(self, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, priors=True, method=None, rand_seed=None, die=False, require_compiled=True, verbose=None, **kwargs):
+    def fit(self, pars=None, data=None, weights=None, likelihood=None, loss=None, penalty=None, priors=True, method=None, rand_seed=None, die=False, require_compiled=None, verbose=None, **kwargs):
         """
         Fit every parameter that has bounds to every result that has data
 
@@ -429,18 +429,22 @@ class Sim(ss.internals.modules.Base):
         By default, the fit finds the best values (a point estimate), by the method that suits the sim, and
         prints which and why:
 
-        - 'l-bfgs-b' for a deterministic sim, with gradients from JAX (see `ss.internals.gradients`), or by finite differences for one that JAX cannot run
-        - 'nelder-mead' for one whose likelihood or priors JAX does not cover (e.g. a likelihood given as a function), or with one or two fitted parameters (where it is faster than gradients)
+        - 'gauss-newton' for a deterministic sim with a likelihood for every series: many searches, each using how every model value changes with every parameter, so it copes with local optima and with values that trade off against each other
+        - 'l-bfgs-b' for a deterministic sim fitted with a loss, with gradients from JAX (see `ss.internals.gradients`), or by finite differences for one that JAX cannot run
+        - 'nelder-mead' for a deterministic sim with one or two fitted parameters (where it is faster)
         - 'optuna' for a stochastic sim, including an agent-based one
 
-        Other methods for a best fit are 'powell' (no gradients), 'slsqp' (with gradients, like 'l-bfgs-b'),
-        and 'if2' (iterated filtering, for the sims that 'pmcmc' fits: the maximum-likelihood values, from passes
+        For a stochastic compartmental sim with a likelihood and three or more fitted parameters, it is usually better to fit its ODE first, `sim.new(solver='ode').fit()`. Which method suits which
+        problem, and how well each does, is in the user guide (https://docs.starsim.org/user_guide/calibration_methods.html).
+
+        Other methods for a best fit are 'powell' (no gradients), 'slsqp' (with gradients, like 'l-bfgs-b'), and 'if2' (iterated filtering, for the sims that 'pmcmc' fits: the maximum-likelihood values, from passes
         of a particle filter in which each particle's values are perturbed by a shrinking random walk; see
         `ss.fitting.Swarm`). For the uncertainty in the values (a posterior), ask for one by name:
 
         - 'nuts' (the No-U-Turn sampler), for a deterministic sim with gradients whose data series all have a likelihood; each chain starts from a draw near one of the best optima found from a scan over the bounds
         - 'pmcmc' (particle MCMC), for a sim whose data series all have a likelihood: a random-walk Metropolis sampler on the likelihood estimated by a particle filter for a stochastic compartmental sim (see `ss.fitting.ParticleFilter`), or on the exact likelihood for a deterministic sim (e.g. one JAX cannot run); each chain starts from a different one of the best points of a scan, and a run is kept with each draw, `fit.trajectories`, which `fit.project()` continues
         - 'smc' (likelihood-tempered sequential Monte Carlo), for any sim whose data series all have a likelihood that varies little between runs (an ODE, or a stochastic compartmental sim, by the particle filter; rarely agents): a population drawn from the prior, moved to the posterior as the likelihood is brought in, with its runs in parallel workers (`workers=`); it moves along ridges and between modes, copes with a noisy likelihood, and gives the log of the evidence (`fit.diagnostics.log_evidence`) for comparing models. Use it where incremental mixture importance sampling (IMIS) would be used: it targets the same posterior, also from batches of runs, and does better on ridges and with noise
+        - 'emulator' (sampling from an emulator of the sim), for a deterministic or stochastic compartmental sim with up to about 12 fitted parameters whose data series all have a likelihood: finds the best fits as 'gauss-newton' does, learns from runs around them what the sim gives at each data point, samples from that, and checks every draw with a run of the sim; for a stochastic sim, it does this with the sim's ODE, then moves the draws to the posterior of the stochastic sim, by a particle filter. It copes with ridges and needs no gradients
         - 'abc-smc' (approximate Bayesian computation by sequential Monte Carlo), for any stochastic sim, with no likelihood needed; its accuracy depends on the tolerance it reaches, and it gives no posterior for a deterministic sim
 
         The priors are the parameters' `prior=`, or uniform over their bounds; for a prior that is not a product of one
@@ -458,7 +462,7 @@ class Sim(ss.internals.modules.Base):
             method (str/`ss.fitting.method`/list): how to fit (see below), by name; a list of methods runs each from the best fit of the one before, each a name or `ss.fitting.method()` with its settings, e.g. `[ss.fitting.method('optuna', n_trials=200), 'nelder-mead']` (a stage that does not converge stops the list, unless a SciPy method follows it, which starts from its best point; see `ss.fitting.fit_stages()`)
             rand_seed (int): the random seed for the fitting method (default: the sim's, so a fit gives the same answer each time)
             die (bool): whether an error in a run stops the fit; by default, a point whose run raises (e.g. a model with no equilibrium there) is scored as impossible, and the fit goes on and warns at the end, with the first error and their number (`fit.diagnostics.raised`). An error at the starting values always stops it
-            require_compiled (bool): whether a compartmental sim that can't be run in one compiled call is an error (default True), which says why and what to write instead; False fits it anyway, with each run taken a step at a time in Python, which can be 100 times slower
+            require_compiled (bool): whether a compartmental sim that can't be run in one compiled call is an error, which says why and what to write instead (default: yes, unless `ss.options.require_compiled` is False); False fits it anyway, with each run taken a step at a time in Python, which can be 100 times slower
             verbose (bool): whether to print progress
             kwargs (dict): the settings of the method named by `method=`, e.g. `sim.fit(method='nuts', draws=1000, chains=2)`; those of each method, such as the number of runs per point for a stochastic sim, are listed in `ss.fitting.method()`, and a setting the method does not take is an error
 
@@ -490,22 +494,23 @@ class Sim(ss.internals.modules.Base):
                 else:
                     errormsg = f'The settings of {method!r} are given in it, not also as {keys} of sim.fit(); or give the method by name, sim.fit(method="{method.name}", {list(kwargs)[0]}=...)'
                 raise TypeError(errormsg)
-        common = dict(pars=pars, data=data, weights=weights, likelihood=likelihood, loss=loss, penalty=penalty, priors=priors, rand_seed=rand_seed, die=die, require_compiled=require_compiled, verbose=verbose)
-        if isinstance(method, (list, tuple)): # Staged fitting: each method starts from the best fit of the one before
-            result = fit.fit_stages(self, method, **common)
-            method = [fit.as_method(m) for m in method]
-        else:
-            method = fit.as_method(method)
-            problem = fit.Problem(self, **common, **(method.scoring if method is not None else {}))
-            name = problem.choose(method.name if method is not None else None)
-            problem.start()
-            out = fit.methods[name](problem, **(method.options if method is not None else {}))
-            result = problem.result(name, out)
-            method = method if method is not None else fit.method(name)
-        result._args = sc.objdict(sim=self.new(verbose=0), method=method, **common) # How it was made, so that fit.refit() can fit again the same way
+        common = dict(pars=pars, data=data, weights=weights, likelihood=likelihood, loss=loss, penalty=penalty, priors=priors, rand_seed=rand_seed, die=die, verbose=verbose)
+        with ss.solvers.compiled_runs(require_compiled):
+            if isinstance(method, (list, tuple)): # Staged fitting: each method starts from the best fit of the one before
+                result = fit.fit_stages(self, method, **common)
+                method = [fit.as_method(m) for m in method]
+            else:
+                method = fit.as_method(method)
+                problem = fit.Problem(self, **common, **(method.scoring if method is not None else {}))
+                name = problem.choose(method.name if method is not None else None)
+                problem.start()
+                out = fit.methods[name](problem, **(method.options if method is not None else {}))
+                result = problem.result(name, out)
+                method = method if method is not None else fit.method(name)
+        result._args = sc.objdict(sim=self.new(verbose=0), method=method, require_compiled=require_compiled, **common) # How it was made, so that fit.refit() can fit again the same way
         return result
 
-    def optimize(self, goal=None, total=None, start=None, spend=None, bounds=None, target=None, maxiter=50, require_compiled=True, verbose=None, **kwargs):
+    def optimize(self, goal=None, total=None, start=None, spend=None, bounds=None, target=None, maxiter=50, require_compiled=None, verbose=None, **kwargs):
         """
         Allocate spending between programs to reach a goal, keeping the total fixed; or find the least total that reaches a target
 
@@ -524,7 +529,7 @@ class Sim(ss.internals.modules.Base):
             bounds (tuple/dict): the least and most a program can have, as amounts (default: 0 and the total); a dict gives them by program, e.g. `dict(testing=(1e5, None))` (None for no limit), and a program not in it has the default
             target (float): the value of the result to reach (at least this with `ss.fitting.maximize()`, at most with `ss.fitting.minimize()`) with the least total
             maxiter (int): the most iterations of the search (of each total's, with `target=`)
-            require_compiled (bool): whether a compartmental sim that can't be run in one compiled call is an error (default True); see `sim.fit()`
+            require_compiled (bool): whether a compartmental sim that can't be run in one compiled call is an error (default: yes, unless `ss.options.require_compiled` is False); see `sim.fit()`
             verbose (bool): whether to print progress
 
         Returns an `ss.fitting.Optimization`.
@@ -544,7 +549,8 @@ class Sim(ss.internals.modules.Base):
                 raise TypeError(errormsg)
         if kwargs:
             raise TypeError(f'sim.optimize() got an unexpected keyword argument "{list(kwargs)[0]}"')
-        return fit.optimize(self, goal=goal, total=total, start=start, spend=spend, bounds=bounds, target=target, maxiter=maxiter, require_compiled=require_compiled, verbose=verbose)
+        with ss.solvers.compiled_runs(require_compiled):
+            return fit.optimize(self, goal=goal, total=total, start=start, spend=spend, bounds=bounds, target=target, maxiter=maxiter, verbose=verbose)
 
     def sensitivity_analysis(self, **kwargs):
         """ Which parameters matter: partial rank correlations of each parameter with bounds and each result, over samples within the bounds; see `ss.fitting.sensitivity()`
@@ -1326,11 +1332,10 @@ class Sim(ss.internals.modules.Base):
                 whole, reason = False, 'JAX takes only a whole run from the start, not one in pieces (sim.run(until=)), which the compiled backend takes (ss.options.backend="auto")'
             elif self.joint_states:
                 whole, reason = False, 'diseases in joint states take only a whole run from the start, not one in pieces (sim.run(until=))'
-        if not whole and (self._paused() or ss.options.require_compiled):
-            why = reason or ('it is being profiled' if profile else 'until= is a condition')
-            if self._paused():
-                raise self._paused_error(why)
-            raise ss.CapabilityError(f'ss.options.require_compiled is True, but this sim would be run a step at a time in Python, since {why}')
+        if not whole and self._paused():
+            raise self._paused_error(reason or ('it is being profiled' if profile else 'until= is a condition'))
+        if not whole and not self.solver.agents and self.declared:
+            ss.solvers.fall_back(self, reason or ('it is being profiled' if profile else 'until= is a condition'))
         if reason is not None and not self.solver.agents and self.declared: # Say once why a compartmental run is taken a step at a time (describe() says it too)
             ss.note(f'run a step at a time, which is much slower than all at once, since {reason}', sim=self, verbose=self.verbose)
         return whole

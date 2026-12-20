@@ -5,10 +5,14 @@ All notable changes to the codebase are documented in this file. Changes that ma
 
 ## Version 4.0.5 (2026-12-19)
 - Compartmental runs with e.g. screen-and-treat programs, or a `coverage=` or `rate=` that varies in time, are much faster and can be fitted with gradients.
-- *Migration*: `sim.fit()` and `sim.optimize()` refuse a compartmental sim that would run step by step in Python, and say how to compile it; `require_compiled=False` allows it.
+- *Migration*: `sim.fit()` and `sim.optimize()` refuse a compartmental sim that would run step by step in Python, and say how to compile it; `require_compiled=False` allows it. `ss.options.require_compiled` sets this for every run.
+- *Regression*: births driven by a flow (`ss.birth(when=)`) are compiled in compartmental runs, so are much faster, and `children=1` now holds a stochastic population exactly constant.
 - `sim.fit()` skips points where the sim raises an error, and warns at the end (`die=True` stops at the first).
 - `init='equilibrium'` works with vaccines that never wane, and finds more equilibria.
 - Diseases written as code record their infections, including strains, with `log_infections()`.
+- Two new fitting methods: `sim.fit(method='gauss-newton')`, a best fit, for deterministic sims with a likelihood; and `sim.fit(method='emulator')`, a posterior, for deterministic and stochastic compartmental sims with a likelihood and up to about 12 fitted parameters. Both use the model's value at every data point rather than only the score, so they cope with local optima and with parameters that trade off against each other. The [fitting methods](https://docs.starsim.org/user_guide/calibration_methods.html) guide now says which method to use for which kind of problem.
+- `'gauss-newton'` is now the default for fitting three or more parameters of a deterministic sim with a likelihood (it was `'l-bfgs-b'`): it finds the best fit more often, but takes more runs.
+- Fixed gradients in JAX of a power whose base is zero or negative, such as `((ss.now - 30)/40)**2`, were NaN, so `'l-bfgs-b'` and `'nuts'` could stop at the wrong values.
 - *Migration*: `ss.date` now hashes as a `pd.Timestamp`, not a float year, so use `to_year()` to look it up in a dict of years.
 
 

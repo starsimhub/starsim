@@ -22,7 +22,7 @@ __all__ = ['options', 'dtypes', 'style'] # The public names, shown in the API re
 backends = ['auto', 'rust', 'numba', 'python', 'jax'] # The values of ss.options.backend: how the solvers' numbers are computed
 approximations = ['note', 'allow', 'error'] # The values of ss.options.approximations: what a sim does with each approximation a solver makes
 warning_options = ['warn', 'print', 'error', 'errors', 'ignore'] # The values of ss.options.warnings: what ss.warn() does ('errors' is the same as 'error')
-choices = dict(backend=backends, approximations=approximations, warnings=warning_options) # The values that these options can take
+choices = dict(backend=backends, approximations=approximations, warnings=warning_options, require_compiled=['default', True, False]) # The values that these options can take
 thread_limit = None # The fewest threads asked for in the environment when Starsim was imported (STARSIM_BLAS_THREADS, SCIRIS_NUM_THREADS, or OMP_NUM_THREADS), before it set its own (see ss.internals.gradients.jax()); None if none was
 
 
@@ -134,7 +134,7 @@ class Options(sc.obj): # Not public (only ss.options is), to avoid confusion wit
         add('uncompiled_warning', True, 'Whether to say on import that Starsim has not been compiled yet (see ss.compile()); True by default. Since it is read on import, it only has an effect as the environment variable STARSIM_UNCOMPILED_WARNING.')
         add('crn', True, 'Whether to use common random numbers (default True): each agent gets the same random numbers in every scenario, so the difference between two scenarios is due to what changed rather than to chance. Set False for slightly faster draws (one plain random number per agent or edge), which are statistically valid but differ between scenarios.')
         add('approximations', 'note', 'What a sim does when a solver approximates part of the model (e.g. a dwell time run as stages), which it says with ss.note(..., approx=True): "note" (default) says so in one line (kept in sim.notes, and printed unless verbose=0); "allow" keeps the note without printing it; and "error" raises an ss.CapabilityError with the note\'s text, for when the results must be exact. For one sim: with ss.options.context(approximations="error"): sim.run()')
-        add('require_compiled', False, 'Whether to raise an error if a compartmental sim cannot be run whole, in one compiled call, and would instead run step by step in plain Python (which can be 100 times slower); False by default. Useful for keeping a fit or a large batch of runs fast')
+        add('require_compiled', 'default', 'Whether a run of a compartmental sim that cannot be taken in one compiled call, and so falls back to a step at a time in Python (which can be 100 times slower), is an error: "default" for an error in sim.fit() and sim.optimize() and a note in any other run; True for an error in every run; or False to accept them all. The require_compiled= of sim.fit() and sim.optimize() overrides it', kind=str if os.getenv('STARSIM_REQUIRE_COMPILED', 'default') == 'default' else bool)
         add('max_compartments', 10_000, 'The most compartments a compartmental run takes without saying so: its states times its groups (the product of the levels of every dimension, e.g. age, place, and those deliveries add, such as has_vaccine), or for diseases tracked jointly, their joint states times the groups of the other dimensions (see ss.solvers.JointStates). Above it, a run says so, with a note under solver="auto" and a warning for a compartmental solver that was asked for; diseases tracked jointly run as agents under "auto", and otherwise raise an error before anything is made, since so many joint compartments would take too much memory. 0 for no limit.') # 6,912 joint compartments (three diseases with Erlang stages, by four age groups) take about 2 GB over 400 steps; plain compartments take far less (161,600, 260 weekly steps: 4 s, 0.7 GB)
 
         return optdesc, options
@@ -291,6 +291,8 @@ class Options(sc.obj): # Not public (only ss.options is), to avoid confusion wit
         if key in choices and value not in choices[key]:
             errormsg = f'ss.options.{key} must be one of {sc.strjoin(map(repr, choices[key]))}, not {value!r}'
             raise ValueError(errormsg)
+        if key == 'require_compiled': # Also 1 or 0
+            value = bool(value)
         if key == 'jax_platform' and not (isinstance(value, str) and value):
             errormsg = f'ss.options.jax_platform must be the name of a JAX platform, e.g. "cpu", or "auto", not {value!r}'
             raise ValueError(errormsg)

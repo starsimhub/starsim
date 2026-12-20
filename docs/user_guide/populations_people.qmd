@@ -416,7 +416,7 @@ In a compartmental run there are no agents: `sim.people` has one row for each gr
 
 ## Limits and your own code
 
-- **Some demography needs agents**: pregnancy with links between mother and child, births at another module's transitions (`ss.birth(when=)`), and death rates by year, age, and sex from a table. As compartments, give a [life table](#life-tables) with the model stratified by age, or rates by age group (`ss.death(rate=ss.peryear(1)*ss.by(age=[0.005, 0.001, 0.02]))` in the disease).
+- **Some demography needs agents**: pregnancy with links between mother and child, births that link each child to its parent (`ss.birth(when=)`), and death rates by year, age, and sex from a table. As compartments, give a [life table](#life-tables) with the model stratified by age, or rates by age group (`ss.death(rate=ss.peryear(1)*ss.by(age=[0.005, 0.001, 0.02]))` in the disease).
 - **People added or removed by a rule of your own**: `ss.move()` from `ss.outside` adds people, and to `ss.dead` (or `ss.outside`) removes them, under every solver. Here 500 susceptible pupils arrive each September:
 
 ```{python}
@@ -450,7 +450,7 @@ Births and deaths of the whole population are given with `ss.birth()` and `ss.de
 | Building block | What it does | Data by place | Runs under | Results |
 |---|---|---|---|---|
 | `ss.birth(rate=)` | Births at a crude rate (a number, a typed rate, a time series, or a table by year), into each disease's first state; as agents, with `mothers=True`, each child has a mother aged `min_age` to `max_age` | `rate='Kenya'` | Every solver | `birth` |
-| `ss.birth(when=, children=)` | `children` for each person who goes through a transition (e.g. a delivery) | No | Agents (for now) | The transition's |
+| `ss.birth(when=, children=)` | `children` for each person who goes through a transition (e.g. a delivery) | No | Every solver (each child is linked to its parent as agents) | The transition's |
 | `ss.death(rate=)` | Deaths at a rate (a number, a typed rate, or a time series) from every state (or, in a disease, from one state) | No | Every solver | `death` |
 | `ss.death(rate=df)` | Deaths at rates by year, age, and sex (`Time`, `Sex`, `AgeGrpStart`, `mx`), as `ss.Deaths` | `rate='Kenya'` | Agents | `death` (and `deaths.death`, `deaths.cmr`) |
 | `ss.death(lifetable=)` | Deaths at a rate for each age band of a life table (`ss.lifetable`); one for each sex or year is `ss.Deaths` | No | Every solver (by age group, in a compartmental model stratified by age); agents, for a table by sex or year | `death`, `cmr` (and `deaths.death`, as `ss.Deaths`) |

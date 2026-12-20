@@ -58,6 +58,7 @@ pub const SIN: i64 = 19;
 pub const COS: i64 = 20;
 pub const TOTAL: i64 = 21;
 pub const CONVEY: i64 = 22;
+pub const BIRTH: i64 = 33; // Births driven by a flow, under the stochastic solvers (compartmental.py's BIRTH)
 pub const LOAD: i64 = 23;
 pub const STORE: i64 = 24;
 pub const GROUP: i64 = 25; // A count in the group each rate is for (compartmental.py's GROUP)
@@ -953,6 +954,7 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Progra
     }
     if extra > 0 {
         convey(rng, y, p, w, flows, false);
+        add_births(rng, y, p, w, flows);
     }
     for c in 0..nc {
         for g in 0..ng {

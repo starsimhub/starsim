@@ -1186,7 +1186,7 @@ def birth(state=None, rate=None, when=None, children=1, p_female=None, rate_per=
 
     With `when=`, as agents the children are made by the module that owns the transition, with `parent` set to the
     person who went through it, and placed in each declared module's state given by its own `ss.birth(when=...)` of
-    the same transition, or else its first state. Agents only, for now.
+    the same transition, or else its first state. As compartments, the children are born in their parents' place, into the youngest age group.
 
     Args:
         state (State): the state people are born into (default: the disease's first state; in `demographics=`, each disease's)

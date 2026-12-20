@@ -392,7 +392,7 @@ class Run(sc.prettyobj):
                 elif op == kn.SUB: stack.append(x - y)
                 elif op == kn.MUL: stack.append(x * y)
                 elif op == kn.DIV: stack.append(jnp.where(x == 0, 0.0, x/jnp.where(x == 0, 1.0, y))) # As in the kernels: nothing divided by anything is nothing
-                elif op == kn.POW: stack.append(x ** y)
+                elif op == kn.POW: stack.append(ss.internals.expressions.power(x, y, jnp))
                 elif op == kn.MIN: stack.append(jnp.minimum(x, y))
                 elif op == kn.MAX: stack.append(jnp.maximum(x, y))
                 elif op == kn.LT:  stack.append(jnp.where(x < y, 1.0, 0.0))
@@ -1382,6 +1382,10 @@ def with_deaths(engine, flows):
     for tr in engine.graph.transitions.values():
         if tr.may_die and tr._ends and not tr.stays:
             flows = flows.at[:, ind[f'{tr.name}.dead']].set(flows[:, ind[tr.name]] - sum(flows[:, ind[f'{tr.name}.{dst.name}']] for dst in tr.dest))
+    if flows.ndim == 3: # By group: births driven by a flow, in the groups they are born into (see ss.solvers.Compartmental.place_births())
+        for tr in engine.flow_births(kernels=True):
+            if engine.birth_map(tr) is not None:
+                flows = flows.at[:, ind[tr.name]].set(flows[:, ind[tr.name]] @ engine.birth_map(tr))
     return flows
 
 

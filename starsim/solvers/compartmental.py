@@ -272,6 +272,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         self.steady = self.last_values = self.step_rows = self.watched = self.splits = self.state_matrix = None
         self.start_deps = self.start_held = self.start_y = self.kept_tables = None # See start_key() and tables() # See settled(), count_deaths(), and count_stocks()
         self.fresh = False
+        self.born_of = dict() # For each birth driven by a flow that the kernels add, the flow whose children they added in the last step
         self.forced = dict() # People moved along a transition by an intervention (see force()) this step, by group, until the step is recorded
         self.program = None # The flows as arrays, for the kernels: see init_program()
         self.latch_on = None # The value of each latch in the rates (a modifier's until=), by group, which the run remembers from step to step as it does y (see ss.solvers.numba.compartmental.step())
@@ -2194,6 +2195,11 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                 flow.record = self.dim_map(src, src, flow.strain, record=True)
             elif self.enters(flow.tr, flow.state): # Recorded at the level people arrive at, e.g. E -> I where only I has a clinical status
                 flow.record = self.dim_map(src, flow.tr.dest[0].name)
+            if isinstance(self.solver, ss.solvers.ode):
+                for tr in self.flow_births(kernels=True):
+                    self.birth_targets(flow, tr)
+            elif flow.kind == 'inflow' and flow.tr in self.flow_births(kernels=True): # The groups that the parents' children are born into: see ss.solvers.numba.compartmental.add_births()
+                flow.record = self.birth_map(flow.tr)
         return
 
     def init_cures(self):
@@ -2270,24 +2276,86 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         active[0] += active.sum(axis=0) == 0 # Those with none of them stay in the first, where nothing moves them
         return list(active)
 
+    def flow_births(self, kernels=None):
+        """ This module's births driven by a flow (`ss.birth(when=)`); with `kernels`, only those that the kernels add (True), or only those added in Python after each step (False): see `births_taken()` """
+        own = [tr for tr in self.graph.inflows if getattr(tr, 'birth_on', None) is not None and ss.internals.conditions.modname(tr.birth_on.module) in [None, self.mod.name]] # Not another module's children, placed here by the joint states (see ss.solvers.init_joint_states())
+        return own if kernels is None else [tr for tr in own if self.births_taken(tr) == kernels]
+
+    def births_taken(self, tr):
+        """
+        Whether the kernels add the births driven by a flow: under the ODE, as one more place that the flow's people go to (see `birth_targets()`), and under the
+        stochastic solvers, at the end of each step (see `ss.solvers.numba.compartmental.add_births()`). Not for diseases tracked jointly, counts that are not
+        people, a flow with a capacity (some of which is given back), or newborns who pass straight through the state they are born into
+        """
+        on = tr.birth_on.tr
+        people = tr.people and on.people
+        return self.joint is None and people and on.name in self.tr_index and getattr(on, 'capacity', None) is None and not self.entry[tr.dest[0].name][1]
+
+    def n_children(self, tr):
+        """ The mean number of children at each birth driven by a flow, and whether it is the same whole number each time """
+        n = tr.n_born.raw if isinstance(tr.n_born, ss.par) else tr.n_born
+        if isinstance(n, ss.Dist):
+            return float(ss.internals.transitions.dwell_stats(n, self.convert)[0]), False
+        if callable(n):
+            raise ss.CapabilityError(f'children= of "{self.mod.name}.{tr.name}" is a function of the parents, which only agents have: run with solver="abm", or give a number or a distribution')
+        return float(n), float(n) == int(n)
+
+    def birth_targets(self, flow, tr):
+        """ Under the ODE: the children born as people move along a flow, as more targets of it, and a credit to the births (by the group of the parents: see `place_births()`) """
+        on = self.tr_index[tr.birth_on.name]
+        frac = sum([w for ind,w,par in flow.credits if ind == on], 1.0 if flow.named and flow.index == on else 0.0) # The fraction of the flow that is counted as the transition that drives them
+        if not np.any(frac):
+            return
+        n = self.n_children(tr)[0]*frac
+        into = self.birth_map(tr)
+        for ind,w in self.entry[tr.dest[0].name][0]:
+            if into is not None and np.ndim(w): # A branch fraction by the groups they are born into, as in flow_targets()
+                landed = into*w
+                total = landed.sum(axis=1)
+                flow.targets.append((ind, n*total, np.divide(landed, total[:, None], out=np.zeros_like(landed), where=total[:, None] > 0)))
+                self._landed = True
+            else:
+                flow.targets.append((ind, n*w, into))
+            flow.recs.append(-1)
+        flow.credits.append((self.tr_index[tr.name], n, -2))
+        return
+
+    def place_births(self, flows, kept=None):
+        """ The flows by group (see `count_deaths()`), with the births that the ODE took as part of another flow, which it counts in the parents' groups, in the groups the children are born into """
+        if flows.shape[-1] != self.n_groups or not isinstance(self.solver, ss.solvers.ode): # Totals, which are the same; or births the kernels counted where they are
+            return flows
+        for tr in self.flow_births(kernels=True):
+            ind, into = self.tr_index[tr.name], self.birth_map(tr)
+            if into is not None and (kept is None or ind in kept):
+                j = ind if kept is None else list(kept).index(ind)
+                flows = np.array(flows) # A copy, which can be written to
+                flows[..., j, :] = flows[..., j, :] @ into
+        return flows
+
     def add_per_births(self):
-        """ After a step: the children of those who went through a transition with births driven by its flow (`ss.birth(when=)`), `n` for each, in the youngest groups of their parents' place """
-        for tr in self.graph.inflows:
-            if getattr(tr, 'birth_on', None) is None or ss.internals.conditions.modname(tr.birth_on.module) not in [None, self.mod.name]: # Another module's children, placed here by the joint states (see ss.solvers.init_joint_states())
-                continue
-            flow = np.broadcast_to(self.last_flows.get(tr.birth_on.name, 0.0), (self.n_groups,))
+        """ After a step: the children of those who went through a transition with births driven by its flow (`ss.birth(when=)`), `children` for each; of everyone, or if the kernels have added those of their own flows, of those moved since in Python (e.g. by a delivery) """
+        for tr in self.flow_births():
+            flow = np.broadcast_to(self.last_flows.get(tr.birth_on.name, 0.0), (self.n_groups,)) - self.born_of.get(tr.name, 0.0)
             if not flow.any():
                 continue
-            n = tr.n_born.raw if isinstance(tr.n_born, ss.par) else tr.n_born
-            if isinstance(n, ss.Dist):
-                n = ss.internals.transitions.dwell_stats(n, self.convert)[0] # The mean number of children
-            born = float(n)*flow @ self.birth_map(tr)
-            if self.integer: # Whole children
-                born = self.rng.poisson(born).astype(float)
-            self.y = self.arrive(tr.dest[0].name, born, self.y)
+            born = self.bear(tr, flow)
             for engine,other in self.births_of(tr): # Counted as this module's births, and as the children other modules place (ss.birth(when=) of this transition)
                 engine.add_flow(other.name, born)
         return
+
+    def bear(self, tr, flow):
+        """ Add the children of the people who went through a transition, by their group; returns the children, by the group they are born into """
+        n, whole = self.n_children(tr)
+        into = self.birth_map(tr)
+        if not self.integer:
+            born = n*flow if into is None else n*flow @ into
+        elif whole: # Exactly as many for each parent, in groups drawn at random
+            k = np.round(n*flow).astype(int)
+            born = k.astype(float) if into is None else self.rng.multinomial(k, into).sum(axis=0).astype(float)
+        else:
+            born = self.rng.poisson(n*flow if into is None else n*flow @ into).astype(float)
+        self.y = self.arrive(tr.dest[0].name, born, self.y)
+        return born
 
     def births_of(self, tr):
         """ The engine and inflow of each declared module with an `ss.birth(when=)` of the same transition as `tr` (this module's own first) """
@@ -2300,7 +2368,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         return sorted(out, key=lambda pair: pair[0] is not self)
 
     def birth_map(self, tr):
-        """ Where the children of the people in each group are born (rows to columns): the youngest group of each dimension, by the split of the others, in their parents' place """
+        """ Where the children of the people in each group are born (rows to columns): the youngest group of each dimension, by the split of the others, in their parents' place; or None if that is their parents' group """
         key = ('birth', tr.name)
         if key not in self.maps:
             groups = self.sim.groups
@@ -2311,7 +2379,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                     out *= coords[:, d][:, None] == coords[:, d][None, :]
                 else:
                     out *= np.asarray(self.inflow_factor(tr, d))[None, :]
-            self.maps[key] = groups.fold_matrix(out)
+            out = groups.fold_matrix(out)
+            self.maps[key] = None if np.array_equal(out, np.eye(len(out))) else out
         return self.maps[key]
 
     def arrive(self, name, amount, y, before=False):
@@ -2332,7 +2401,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
 
     def flow_base(self, flow):
         """ The rate of a flow before its multipliers: the only part that can depend on the number in each compartment """
-        if flow.kind == 'inflow' and getattr(flow.tr, 'birth_on', None) is not None: # Births driven by a flow: added after each step (see add_per_births())
+        if flow.kind == 'inflow' and getattr(flow.tr, 'birth_on', None) is not None: # Births driven by a flow: added with it, or after each step (see births_taken())
             return 0.0
         elif flow.kind == 'conveyor': # The last slot of a conveyor has no rate: its people leave in the step after they reach it, as its inflow in the program (see ss.solvers.numba.compartmental.convey())
             return 1.0
@@ -2882,6 +2951,10 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             ops += [kn.CONVEY]*(len(cv.slots) + 1)
             args += [next(i for i,flow in enumerate(self.flows) if flow is cv.flow)] + cv.slots
             starts.append(len(ops))
+        for tr in (self.flow_births(kernels=True) if self.integer else []): # And each birth driven by a flow (its own flow, the transition that drives it, and whether each has the same number of children): see ss.solvers.numba.compartmental.add_births()
+            ops += [kn.BIRTH]*3
+            args += [next(i for i,flow in enumerate(self.flows) if flow.tr is tr), self.tr_index[tr.birth_on.name], int(self.n_children(tr)[1])]
+            starts.append(len(ops))
 
         mover_pars = [] # The row of consts of each mover's rate, if it is a parameter that a whole run takes at each step (see par_transfer()), or -1
         moving = self.sim.contact_rates.varying_amount() # The amount of movement between places, if it changes during the run, as a row of consts too
@@ -2994,7 +3067,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             named      = np.array([flow.named for flow in self.flows], dtype=bool),
             index      = np.array([flow.index for flow in self.flows], dtype=int),
             record     = np.full(nf, -1),
-            inflow     = np.array([self.inflow_split(flow.tr) if flow.src is None else np.ones(ng) if flow.held else np.zeros(ng) for flow in self.flows], dtype=float).reshape(nf, ng), # For the flow out of a conveyor, set by the ODE each step (see ss.solvers.numba.compartmental.convey())
+            inflow     = np.array([np.full(ng, self.n_children(flow.tr)[0]) if flow.src is None and getattr(flow.tr, 'birth_on', None) is not None else self.inflow_split(flow.tr) if flow.src is None else np.ones(ng) if flow.held else np.zeros(ng) for flow in self.flows], dtype=float).reshape(nf, ng), # For the flow out of a conveyor, set by the ODE each step (see ss.solvers.numba.compartmental.convey()); for births driven by a flow, whose own rate is 0, the children each time
             fixed      = np.zeros((nf, ng)),
             mult       = np.ones((nf, ng)),
             depth      = rates.depth,
@@ -3945,8 +4018,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             tables = [self.xp.concatenate(parts) for parts in zip(*spans)]
             grouped = [True]*4
         else: # Modifiers that could change at any step: work out every part of the program at each step (and stage), with them applied
-            if ss.options.require_compiled:
-                raise ss.CapabilityError(f'ss.options.require_compiled is True, but the modifiers of "{mod.name}" are worked out in Python at each step before the run, since they change on steps that cannot be told in advance')
+            ss.solvers.fall_back(sim, f'the modifiers of "{mod.name}" are worked out in Python at each step before the run, since they change on steps that cannot be told in advance')
             rows = {at:[] for at in ([0.5, 0, 1] if ends else [0.5])} # At the middle of each step, and its start and end for the ODE to take at each stage (see parabola())
             for ti in range(start, stop):
                 sim.t.ti = mod.t.ti = min(ti, npts - 1) # The step from ti, which is step ti (see ss.internals.loop.Loop)
@@ -4263,6 +4335,10 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             self.kernel_rng = self.make_rng(stream=1)
         else:
             start = self.paused.ti
+        for tr in self.flow_births(kernels=True): # The children of those moved since the pause
+            if tr.birth_on.name in self.forced:
+                self.forced[tr.name] = self.forced.get(tr.name, 0) + self.bear(tr, self.forced[tr.birth_on.name])
+                y = self.y
         rng = self.kernel_rng
         per_point = (self.n_comps + program.n_trans + program.n_movers + len(program.consts))*self.n_groups*8 # The compartments and flows, and the tables of values that vary in time
         length = max(int(part_bytes//per_point), 1) # Steps per part, which can end within a row of the results by group: store_parts() adds each part's flows into its rows
@@ -4717,7 +4793,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
     def count_deaths(self, flows, kept=None):
         """
         For a split between states and ss.dead (with no ss.stay): those who died are its flow less those who went to a state, so the two agree in each run; flows
-        are by flow along the axis before the last (the groups), every flow, or only those `kept` (their indices), as `run_many()` keeps them by group
+        are by flow along the axis before the last (the groups), every flow, or only those `kept` (their indices), as `run_many()` keeps them by group. Births are then put in the groups they are in (see `place_births()`)
         """
         if self.splits is None:
             self.splits = [tr for tr in self.graph.transitions.values() if tr.may_die and tr._ends and not tr.stays]
@@ -4734,7 +4810,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
                 copied = True
             whole, dead, *dests = inds
             flows[..., dead, :] = flows[..., whole, :] - sum(flows[..., j, :] for j in dests)
-        return flows
+        return self.place_births(flows, kept)
 
     def count_stocks(self):
         """ As `ss.solvers.Engine.count_stocks()`, for every state at once """
@@ -4760,6 +4836,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
     def take_flows(self, flows):
         """ After a step: the flow along each transition and mover over it, by group, and the people at its end """
         flows = self.count_deaths(flows)
+        self.born_of = {tr.name:flows[self.tr_index[tr.birth_on.name]].copy() for tr in self.flow_births(kernels=True)} # Whose children the kernels have added
         for cu in self.cures: # Those a treatment cured as they arrived, counted in its transition's flow (see init_cures())
             cu.last = flows[cu.rows].copy()
             flows[self.tr_index[cu.cure.tr.name]] += cu.last[0]

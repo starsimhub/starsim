@@ -168,9 +168,9 @@ def sbc_fit(method, truth=0.35, seed=1):
 
 # How close an optimizer must come: the likelihood of 20 weeks of 10,000 or more cases is sharp (its 95% interval is about 0.2% of beta wide); the tolerances
 # allow for the stopping rule of each method: Optuna samples rather than converges, and IF2 fits a stochastic sim (of 10,000 people), whose best value is further from the truth
-rtols = {'nelder-mead':0.02, 'l-bfgs-b':0.02, 'optuna':0.05, 'if2':0.05}
+rtols = {'nelder-mead':0.02, 'l-bfgs-b':0.02, 'optuna':0.05, 'if2':0.05, 'gauss-newton':0.02}
 
-@pytest.mark.parametrize('method', ['nelder-mead', 'l-bfgs-b', 'optuna', 'nuts', 'pmcmc', 'smc', 'abc-smc', 'if2'])
+@pytest.mark.parametrize('method', ['nelder-mead', 'l-bfgs-b', 'optuna', 'nuts', 'pmcmc', 'smc', 'abc-smc', 'if2', 'gauss-newton', 'emulator'])
 def test_sbc(method):
     """ Each method recovers a known value from simulated data, and says whether it converged """
     truth = 0.35
@@ -181,7 +181,7 @@ def test_sbc(method):
         assert abs(table.best.beta - truth) < rtols[method]*truth and fit.converged # The optimizer recovers the value that made the data
     else:
         assert table.lower.beta < truth < table.upper.beta # The posterior covers the value that made the data
-        assert method == 'abc-smc' or table.rhat.beta < (1.3 if method == 'pmcmc' else 1.1) # The chains agree (two chains of 100 draws of particle MCMC are short and sticky, so their R-hat is noisy)
+        assert method in ['abc-smc', 'emulator'] or table.rhat.beta < (1.3 if method == 'pmcmc' else 1.1) # The chains agree (two chains of 100 draws of particle MCMC are short and sticky, so their R-hat is noisy)
         assert (fit.converged is None) == (method == 'abc-smc') # Chains this short are not converged by the rule of an R-hat of at most 1.01, and say so; ABC-SMC makes no claim
         assert method != 'smc' or (fit.diagnostics.beta == 1 and np.isfinite(fit.diagnostics.log_evidence)) # SMC brought the likelihood wholly in (its 4 chains of 25 are too few to meet the R-hat rule, which it says)
     if method == 'if2': # And a rate that varies in time (the summer2 pattern), whose values each particle's rates are worked out from, a data point at a time

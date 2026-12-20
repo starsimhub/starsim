@@ -189,6 +189,29 @@ def test_stays_and_offspring():
     res = ss.Sim(herd, unit='day', stop=60, solver='ode', verbose=0).run().results.herd
     assert np.isclose(res.NB[-1], 3*res.farrowing.values[:-1].sum())
 
+    # Replacing each death holds the population constant under every solver, in one compiled run, the same as a step at a time
+    S, I, R = ss.states('S I R')
+    death = R >> ss.dead @ ss.days(20)
+    sir = ss.Disease(S >> I @ 0.4*I, I >> R @ ss.days(10), death=death, replace=ss.birth(S, when=death), init_prev=0.01, name='sir')
+    for solver in ['ode', 'binomial', 'tau', 'gillespie']:
+        sim, stepped = [ss.Sim(sir, unit='day', stop=60, total_pop=2000, solver=solver, verbose=0).init() for i in range(2)]
+        assert sim._compiled_reason() is None
+        for i in range(stepped.t.npts):
+            stepped.run_one_step()
+        r, r2 = sim.run().results.sir, stepped.run().results.sir
+        assert np.allclose(r.S.values + r.I.values + r.R.values, 2000) and np.allclose(r.replace.values, r.death.values)
+        assert np.array_equal(r.S.values, r2.S.values) and r.death.values.sum() > 100
+    move = ss.Disease(S >> I @ 0.4*I, I >> R @ ss.days(10), death=R >> S @ ss.days(20), init_prev=0.01, name='sir') # And the same ODE as the death and birth written as one move
+    res = [ss.Sim(d, unit='day', stop=60, total_pop=2000, solver='ode', verbose=0).run().results.sir.I.values for d in [sir, move]]
+    assert np.allclose(*res)
+
+    # Also of those a treatment moves along the transition, which is a step at a time
+    recovery = I >> R @ ss.days(50)
+    sir = ss.Disease(S >> I @ 0.2*I, recovery=recovery, kids=ss.birth(S, when=recovery, children=2), init_prev=0.1, name='sir')
+    sim = ss.Sim(sir, interventions=ss.treat(cure=0.8, coverage=0.3, when=[20, 40]), unit='day', stop=60, total_pop=2000, solver='binomial', verbose=0).run()
+    assert 'a treatment' in sim._compiled_reason()
+    assert sim.results.sir.kids.values.sum() == 2*sim.results.sir.recovery.values.sum()
+
 
 def test_branches():
     sc.heading('Testing branches by level, and over 1')

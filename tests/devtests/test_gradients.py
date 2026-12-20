@@ -62,6 +62,13 @@ def test_gradient():
     assert np.all(grad.beta.sir.I[1:20] > 0) # A higher beta means more infectious people early on (after the start, which it does not change)
     with pytest.raises(ValueError): # Gradients are for the ODE only
         sim.new(solver='gillespie').gradient()
+
+    def wave(mid): # A power whose base is negative before `mid` and positive after it (the gradient was NaN)
+        S, I, R = ss.states(3)
+        rate = ss.par(0.2, name='beta')*(1 + ((ss.now - ss.par(mid, name='mid'))/40)**2)
+        return ss.Sim(ss.Disease(S >> I @ rate*I, I >> R @ 0.1, init=dict(I=0.01), name='sir'), unit='day', stop=60, **kw)
+    fd = (wave(30 + 1e-4).run().results.sir.I.values - wave(30 - 1e-4).run().results.sir.I.values)/2e-4
+    assert np.allclose(wave(30).gradient('I', pars='mid').mid.sir.I, fd, atol=1e-5*np.abs(fd).max())
     return grad
 
 
@@ -74,7 +81,7 @@ def test_fit():
     assert fit.method == 'l-bfgs-b'
     assert np.allclose(fit.table.best, [0.5, 6, 0.002], rtol=1e-2)
     assert ss.fitting.default_method(fit.sim, False, n_pars=2)[0] == 'nelder-mead' # Faster than gradients for one or two parameters
-    assert ss.fitting.default_method(fit.sim, True)[0] == 'l-bfgs-b' # A best fit, with a likelihood too: a posterior is asked for by name
+    assert ss.fitting.default_method(fit.sim, True)[0] == 'gauss-newton' # A best fit, with a likelihood too: a posterior is asked for by name
     return fit
 
 
@@ -204,7 +211,7 @@ def test_several_values():
     truth = in_time(true).run().results.sir.infection
     df = pd.DataFrame(dict(infection=[np.asarray(truth)[t:t+5].sum() for t in range(0, 76, 5)]), index=range(0, 76, 5))
     fit = in_time([0.3]*4, data=ss.SimData(df)).fit(likelihood=dict(infection=ss.poisson()), verbose=0)
-    assert fit.method == 'l-bfgs-b' and list(fit.table.par) == ['beta[0]', 'beta[20]', 'beta[40]', 'beta[60]']
+    assert fit.method == 'gauss-newton' and list(fit.table.par) == ['beta[0]', 'beta[20]', 'beta[40]', 'beta[60]']
     assert isinstance(fit.pars.beta, ss.timeseries) and np.allclose(fit.pars.beta.values, true, rtol=1e-3)
 
     return fit

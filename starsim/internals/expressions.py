@@ -1332,6 +1332,14 @@ def divide(a, b, xp=np):
     return xp.where(a == 0, 0.0, a / xp.where(a == 0, 1.0, b))
 
 
+def power(a, b, xp=np):
+    """ A power in an expression; in JAX, with no gradient by the exponent where a <= 0: it includes log(a), so would be NaN even for a constant exponent, e.g. (ss.now - 30)**2 """
+    if xp is np:
+        return a**b
+    positive = a > 0
+    return xp.where(positive, xp.where(positive, a, 1.0)**b, a**ss.internals.gradients.jax().lax.stop_gradient(b))
+
+
 def evaluate(expr, ctx):
     """
     Evaluate an expression
@@ -1342,7 +1350,8 @@ def evaluate(expr, ctx):
     """
     if isinstance(expr, BinOp):
         a, b = evaluate(expr.a, ctx), evaluate(expr.b, ctx)
-        return divide(a, b, getattr(ctx, 'xp', np)) if expr.op == '/' else arith[expr.op](a, b)
+        safe = {'/':divide, '**':power}.get(expr.op)
+        return safe(a, b, getattr(ctx, 'xp', np)) if safe else arith[expr.op](a, b)
     elif isinstance(expr, Func) and expr.fn is None and expr.name in Func.lowered: # E.g. expit(x), as 1/(1 + exp(-x)), as every backend works it out
         return evaluate(expr.lower(), ctx)
     elif isinstance(expr, Func):

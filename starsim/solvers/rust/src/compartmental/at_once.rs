@@ -45,6 +45,37 @@ pub fn convey(rng: Rng, y: A2<f64>, p: &Program, w: &Work, flows: A2<f64>, relea
     }
 }
 
+/// At the end of a step of a stochastic solver: the children of the people who went through a transition in it (`add_births()`)
+pub fn add_births(rng: Rng, y: A2<f64>, p: &Program, w: &Work, flows: A2<f64>) {
+    let ng = y.n1();
+    let nf = p.src.len();
+    for i in 0..p.starts.len() - nf - 1 {
+        let a = p.starts.u(nf + i);
+        if p.ops.at(a) != BIRTH {
+            continue;
+        }
+        let (f, on, same) = (p.args.u(a), p.args.u(a + 1), p.args.u(a + 2));
+        let (_o1, mean) = own1(ng, 0.0);
+        let (_o2, n) = own1(ng, 0.0);
+        let (_o3, born) = own1(ng, 0.0);
+        for g in 0..ng {
+            mean.set(g, flows.at(on, g)*p.inflow.at(f, g));
+            n.set(g, mean.at(g));
+        }
+        if same == 0 {
+            poissons(rng, mean, n, w.rows);
+        }
+        land(rng, n, p.record.at(f), p.maps, born);
+        for g in 0..ng {
+            flows.set(p.index.u(f), g, flows.at(p.index.u(f), g) + born.at(g));
+            if born.at(g) > 0.0 { // A place with someone new in it is stepped again
+                w.cells.row(5).set(p.places.u(g), 0.0);
+            }
+        }
+        split(rng, born, p.tgt_starts.u(f), p.tgt_starts.u(f + 1), p.tgt_w, false, y, p.tgt_comp, p.tgt_map, p.maps, w.groups, p.tgt_rec, flows, w.rows);
+    }
+}
+
 /// When a flow has an infinite rate: everyone in its compartment leaves by it, at the start of each substep (`certain()`)
 #[allow(clippy::too_many_arguments)]
 pub fn certain(rng: Rng, y: A2<f64>, p: &Program, w: &Work, rates: A2<f64>, flows: A2<f64>, mv: bool, solver: i64) {

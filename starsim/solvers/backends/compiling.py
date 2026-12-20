@@ -203,7 +203,7 @@ def choose():
     auto = ss.options.backend in ['auto', 'jax'] # With 'jax', what JAX does not run is run as under 'auto'
     if auto and on_disk is None:
         on_disk = cached(K.step, in_session=False) # Once, since reading the cache's index takes 0.1 ms
-    pays = ss.options.require_compiled or on_disk or K.step.signatures or plain_seconds > slow[f'{K.__name__}.run'].low # Compiled already, or about to pay
+    pays = ss.options.require_compiled is True or on_disk or K.step.signatures or plain_seconds > slow[f'{K.__name__}.run'].low # Compiled already, or about to pay
     if ss.options.backend == 'python' or (auto and not pays):
         return uncompiled()
     return K

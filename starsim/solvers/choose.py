@@ -20,7 +20,7 @@ from .agents_events import Events
 from .engine import convert
 from .build import init_model, init_lifetables, check_routes, flows_of
 
-__all__ = ['Solver', 'ode', 'binomial', 'gillespie', 'tau', 'abm', 'solver_names', 'as_solver', 'Undeclared', 'make_engine', 'choose_solver', 'choose_backend', 'init_joint_states', 'init_capabilities', 'auto_reasons', 'why_not', 'check_compiled', 'solver_table', 'rules', 'as_ode', 'in_proportions']
+__all__ = ['Solver', 'ode', 'binomial', 'gillespie', 'tau', 'abm', 'solver_names', 'as_solver', 'Undeclared', 'make_engine', 'choose_solver', 'choose_backend', 'init_joint_states', 'init_capabilities', 'auto_reasons', 'why_not', 'fall_back', 'compiled_runs', 'solver_table', 'rules', 'as_ode', 'in_proportions']
 
 
 solver_names = ['auto', 'ode', 'binomial', 'gillespie', 'tau', 'abm'] # The solvers that can be asked for by name: see ss.Sim(solver=)
@@ -823,23 +823,19 @@ def stepped_reasons(sim):
     return out
 
 
-def check_compiled(sim, what, allow):
-    """
-    Raise an error if a compartmental sim that is about to be run many times would be run a step at a time in Python, with every reason and what to write instead
+def fall_back(sim, why):
+    """ Called where a run of a compartmental sim falls back to a step at a time in Python, for the reason `why`: if `ss.options.require_compiled` is True, an error with every reason, and what to write instead """
+    if ss.options.require_compiled is True: # As it is within a fit: see compiled_runs()
+        lines = [f'- {reason}' + (f'\n  Instead: {instead}' if instead else '') for reason,instead in (stepped_reasons(sim) or {why:None}).items()]
+        errormsg = ('this sim would be run a step at a time in Python, which can be 100 times slower than in one compiled call, since:\n' + '\n'.join(lines)
+                    + '\nThe user guide\'s page "Speed and scale" lists what can be compiled. To accept the slow runs: ss.options.require_compiled=False, or for a fit, sim.fit(require_compiled=False)')
+        raise ss.CapabilityError(errormsg)
+    return
 
-    Args:
-        sim (`ss.Sim`): the sim (initialized if it is not); one that runs as agents, or has no declared model, is always stepped, so is not checked
-        what (str): what runs it, e.g. 'sim.fit()'
-        allow (str): how to run it anyway, e.g. 'sim.fit(require_compiled=False)'
-    """
-    reason = why_not(sim, 'compiled')
-    if reason is None or sim.solver.agents or not sim.declared:
-        return
-    reasons = stepped_reasons(sim) or {reason:None}
-    lines = [f'- {why}' + (f'\n  Instead: {instead}' if instead else '') for why,instead in reasons.items()]
-    errormsg = (f'{what} runs the sim many times, but each run would be taken a step at a time in Python, which can be 100 times slower than in one compiled call, since:\n' + '\n'.join(lines)
-                + f'\nThe user guide\'s page "Speed and scale" lists what can be compiled. To accept the slow runs: {allow}')
-    raise ss.CapabilityError(errormsg)
+
+def compiled_runs(require_compiled=None):
+    """ For `sim.fit()` and `sim.optimize()`: a "with" block in which a run that falls back to a step at a time is an error, or not, as given, or else by `ss.options.require_compiled` (an error, unless it is False) """
+    return ss.options.context(require_compiled=bool(sc.ifelse(require_compiled, ss.options.require_compiled)))
 
 
 def solver_table():
@@ -1234,8 +1230,16 @@ def own_steps(sim):
 
 
 def flow_births(sim, mod):
-    """ A birth driven by a flow (`ss.birth(when=)`), added in Python after each step """
-    return next((dict(tr=tr) for tr in mod.graph.inflows if getattr(tr, 'birth_on', None) is not None), None)
+    """ A birth driven by a flow (`ss.birth(when=)`) that is added in Python after each step: see `ss.solvers.Compartmental.births_taken()` """
+    eng = mod.engine
+    for tr in eng.flow_births():
+        on = tr.birth_on.tr
+        if not eng.births_taken(tr):
+            why = ('the flow of diseases tracked jointly' if eng.joint is not None else 'a flow with a capacity' if getattr(on, 'capacity', None) is not None
+                   else 'a flow into a state whose people pass straight through it' if eng.entry[tr.dest[0].name][1] else 'a flow of counts that are not people')
+            yield dict(tr=tr, why=why)
+        elif any(getattr(edge, 'tr', None) is on for d in sim.interventions() for edge in getattr(d, 'edges', None) or []):
+            yield dict(tr=tr, why='a flow that a treatment also moves people along')
 
 
 def stepped_modifier(sim, mod):
@@ -1296,7 +1300,7 @@ compiled = [ # What stops the compiled backend taking a whole run in one call: s
     Rule('sim', lambda sim: sim.verbose >= 2, STEPPED, 'it prints each step (verbose=2)'),
     Rule('sim', own_steps, STEPPED, '{names} {has} a step of {its} own ({kinds})', instead='{instead}'),
     Rule('sim', lambda sim: [dict(mod=mod) for mod in sim.interventions() if mod.t.npts != sim.t.npts][:1], STEPPED, '"{mod.name}" has a timestep of its own', instead='leave out its dt=, so it takes the sim\'s'), # Whatever the kernels could otherwise take of it
-    Rule('declared', flow_births, STEPPED, '"{tr.name}" is a birth driven by a flow (ss.birth(when=)), added at each step', instead='if each death is replaced by one birth, write the two as one move, e.g. L >> S @ ss.years(5) in place of L >> ss.dead @ ss.years(5) and the birth (the deaths are then the flow of that move)'),
+    Rule('declared', flow_births, STEPPED, '"{tr.name}" is a birth driven by {why} (ss.birth(when=)), added at each step', instead='if each death is replaced by one birth, write the two as one move, e.g. L >> S @ ss.years(5) in place of L >> ss.dead @ ss.years(5) and the birth (the deaths are then the flow of that move)'),
     Rule('declared', lambda sim, mod: dict(sync=mod.engine.syncs[0]) if mod.engine.syncs else None, STEPPED, '"{sync.mod.name}.{sync.otr.name}" is a synchronized flow of "{mod.name}.{sync.tr.name}"'), # Recorded in the other module after each step
     Rule('declared', lambda sim, mod: dict(tr=mod.engine.triggers[0]) if mod.engine.triggers else None, STEPPED, '"{tr.name}" is triggered by {tr._trigger}, which is applied at each step'), # In Python, for those who come to meet them other than by a transition
     Rule('declared', lambda sim, mod: dict(tr=mod.engine.event_triggers[0]) if mod.engine.event_triggers else None, STEPPED, '"{tr.name}" is triggered by {tr._trigger}, which is applied at each step'), # Moved in Python at the end of each step

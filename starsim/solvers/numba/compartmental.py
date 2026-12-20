@@ -39,7 +39,8 @@ NOISE = 26 # Gamma white noise on a rate (ss.Transition(noise=)): the chain bino
 LATCH = 27 # A modifier's until= (see ss.solvers.Compartmental.inline_modifiers()): of the two values on top of the stack, 1 once the first holds (its when=) until the second does (its until=), kept in row arg of the run's latch (see step()); worked out at the start of each step, so it holds over the step's stages
 FLOOR, RINT, ATAN, ERF = range(28, 32) # Functions of one value, after the others so that every operation from EXP on (but the special ones before them) is one (see unary()); RINT rounds halves to even, and ATAN and ERF are the C library's
 CALL = 32 # Not for the kernels: a function of your own (@ss.jit), number arg of ss.internals.expressions.jax_funcs, which only the run in JAX takes (see ss.internals.gradients.Run.evaluate())
-LAST = CALL # The last operation a program can have (the kernels refuse a program with CALL: see ss.solvers.Compartmental.kernels())
+BIRTH = 33 # Not in a rate: births driven by a flow, under the stochastic solvers (their flow, the transition that drives them, and whether each has the same number of children; see add_births()), after the flows' operations as a conveyor is
+LAST = BIRTH # The last operation a program can have (the kernels refuse a program with CALL: see ss.solvers.Compartmental.kernels())
 opcodes = {'+':ADD, '-':SUB, '*':MUL, '/':DIV, '**':POW, 'minimum':MIN, 'maximum':MAX, 'exp':EXP, 'log':LOG, 'sqrt':SQRT, 'absolute':ABS, 'sin':SIN, 'cos':COS,
            'less':LT, 'less_equal':LE, 'greater':GT, 'greater_equal':GE, 'floor':FLOOR, 'rint':RINT, 'arctan':ATAN, 'erf':ERF}
 
@@ -50,7 +51,7 @@ fields = [
     'named',      # Whether each flow is counted as its transition
     'index',      # The transition each flow belongs to
     'record',     # The map (in maps) to the groups each flow is recorded in, or -1
-    'inflow',     # For an inflow, the fraction that arrives in each group
+    'inflow',     # For an inflow, the fraction that arrives in each group; or for births driven by a flow (see BIRTH), the mean number of children each time
     'fixed',      # The rate of each flow that does not change within a step, by group
     'mult',       # The multiplier on each flow whose rate does, by group
     # The rates that change within a step
@@ -1756,8 +1757,39 @@ def release_rates(y, p, rates, dt):
 
 @jit
 def step_end(rng, y, p, w, flows):
-    """ For `step()`, in a program with conveyors: everyone in a conveyor moves along one slot (see `step_start()`) """
+    """ For `step()`, in a program with conveyors, or births driven by a flow: everyone in a conveyor moves along one slot (see `step_start()`), and the children are born """
     convey(rng, y, p, w, flows, False)
+    add_births(rng, y, p, w, flows)
+    return
+
+
+@jit
+def add_births(rng, y, p, w, flows):
+    """
+    At the end of a step of a stochastic solver: the children of the people who went through a transition in it (`ss.birth(when=)`), as agents have
+    them: the same whole number for each, or otherwise a Poisson number around the mean, in the groups they are born into (the map the births are
+    recorded by). Each is a set of operations after the flows' (see BIRTH). The ODE has none, since there they are targets of the flow itself (see
+    `ss.solvers.Compartmental.birth_targets()`).
+    """
+    ng = y.shape[1]
+    nf = len(p.src)
+    for i in range(len(p.starts) - nf - 1):
+        a = p.starts[nf+i]
+        if p.ops[a] != BIRTH:
+            continue
+        f, on, same = p.args[a], p.args[a+1], p.args[a+2]
+        mean, n, born = np.empty(ng), np.empty(ng), np.zeros(ng)
+        for g in range(ng):
+            mean[g] = flows[on, g]*p.inflow[f, g]
+            n[g] = mean[g]
+        if not same:
+            poissons(rng, mean, n, w.rows)
+        land(rng, n, p.record[f], p.maps, born)
+        for g in range(ng):
+            flows[p.index[f], g] += born[g]
+            if born[g] > 0: # A place with someone new in it is stepped again
+                w.cells[IDLE][p.places[g]] = 0
+        split(rng, born, p.tgt_starts[f], p.tgt_starts[f+1], p.tgt_w, False, y, p.tgt_comp, p.tgt_map, p.maps, w.groups, p.tgt_rec, flows, w.rows)
     return
 
 
