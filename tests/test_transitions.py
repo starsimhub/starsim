@@ -250,6 +250,12 @@ def test_describe():
     C = np.array([[10, 3], [3, 5]])
     assert np.isclose(ss.Sim(make_sir(beta=0.03), networks=ss.contacts(C, ages=[0, 20]), **kw).init().diseases[0].R0(), 0.3*np.linalg.eigvals(C).max())
     assert np.isclose(corpus.cholera().init().diseases[0].R0(), 0.5/1e5*10_000*10*5*30) # Infection × shedding × time infectious × time in the water
+    def bites(contact): # Mosquitoes with a latent state, infected by a rate on contact or by the same rate on a count
+        S, I, R = ss.states('S I R')
+        Sv, Ev, Iv = [ss.State(name=name, people=False) for name in ['Sv', 'Ev', 'Iv']]
+        d = ss.Disease(S >> I @ 0.3*Iv.n/(S + I + R).n, I >> R @ 0.1, Sv >> Ev @ (0.2*I if contact else 0.2*I.n/(S + I + R).n), Ev >> Iv @ 0.1, Sv + Ev + Iv >> ss.outside @ 0.1, ss.outside >> Sv @ 100, init_n=dict(I=1, Sv=1000), name='bites')
+        return ss.Sim(d, total_pop=1000, unit='day', verbose=0).init().diseases.bites.R0()
+    assert np.isclose(bites(True), np.sqrt(0.3/0.1*0.2/0.1*0.5)) and np.isclose(bites(False), bites(True)) # Half of the mosquitoes infected live to be infectious
 
 
 def test_load():

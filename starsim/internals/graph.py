@@ -1293,7 +1293,8 @@ class Graph:
     def marked(self):
         """ The states the model says are infected: marked (`ss.State(infected=True)`), or in its own result `infected` if that is a sum or set of its states (`infected = E + I`, or `E | I`) """
         out = {id(s):s for s in self.states.values() if s.infected_given}
-        out.update({id(s):s for s in summed_states(self.exprs.get('infected')) or []})
+        if 'infected' not in self.marked_results: # Not the result worked out from the transitions, which leaves out states that are not people (see `resolve_derived()`)
+            out.update({id(s):s for s in summed_states(self.exprs.get('infected')) or []})
         return list(out.values())
 
     @property
