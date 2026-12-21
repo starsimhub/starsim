@@ -380,7 +380,7 @@ def load_epimodel(source, unit='day', verbose=None, **kwargs):
         cfg.n_agents = r['networks'][0]['n']
         cfg.solver = 'abm'
     elif kind == 'icm':
-        cfg.solver = ss.solvers.binomial(substeps=1) # EpiModel's stochastic models take whole steps
+        cfg.solver = ss.solvers.binomial(discrete=True) # EpiModel's stochastic models take whole steps
     else:
         cfg.solver = 'ode'
         if control.get('dt') not in (None, 1):

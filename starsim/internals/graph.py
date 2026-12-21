@@ -11,7 +11,7 @@ import itertools
 import numpy as np
 import sciris as sc
 import starsim as ss
-from .expressions import as_expr, as_frac, BinOp, Count, dependence, did_you_mean, factors, is_total, Expr, Func, is_one, linear, par, per_person, total, unheld
+from .expressions import as_expr, as_frac, BinOp, Count, dependence, did_you_mean, factors, Expr, Func, is_one, linear, par, per_person, total, unheld
 from .parameters import by, TimeValue
 from .transitions import FlowSum, outcome, State, Transition
 
@@ -443,6 +443,7 @@ class Graph:
                 named[name] = val
             setattr(self, key, named)
         for state in self.states.values():
+            state.init, state.init_n = [as_expr(v) if isinstance(v, ss.internals.conditions.Cond) else v for v in [state.init, state.init_n]] # A value for each person, e.g. 0.01*(ss.person.age >= 15), as an expression (as ss.par(0.01)*(...) is)
             if state.init is not None and state.init_n is not None:
                 raise ValueError(f'"{state.name}" of "{self.module.name}" is given both init= (a fraction of people) and init_n= (a number of people); give one or the other')
             if state.people and sc.isnumber(state.init) and state.init > 1 + 1e-12: # A share of people given as a plain number is checked now; any other value, once it is worked out (see Engine.check_frac()); a count (people=False) is an amount
@@ -545,9 +546,11 @@ class Graph:
         return list(out.values())
 
     def counts_in(self, tr):
-        """ The counts (`I.n`, `I.frac`) in the rate of a transition, other than the total of the people it is divided by, e.g. `I.n` and not `N.n` in `beta*I.n/N.n` """
-        total = {id(leaf) for f in factors(tr.rate)[1] if is_total(f, self.people_states) for leaf in f.leaves}
-        return [leaf for leaf in tr.rate.leaves if isinstance(leaf, Count) and id(leaf) not in total]
+        """ The counts (`I.n`, `I.frac`) in the rate of a transition, other than those it is divided by, e.g. `I.n` and not `N.n` in `beta*I.n/N.n`: a rate falls with what it is divided by (the living, say, `S + I + R` beside a state of the dead), so it is no source of infection """
+        num, den = factors(tr.rate)
+        multiplied = {id(leaf) for f in num for leaf in f.leaves} # A count can be in both, e.g. x in x/(1 + k*sqrt(x)), which rises with x
+        divisor = {id(leaf) for f in den for leaf in f.leaves} - multiplied
+        return [leaf for leaf in tr.rate.leaves if isinstance(leaf, Count) and id(leaf) not in divisor]
 
     def dependence(self, tr):
         """ How the rate of a transition grows with the people in other states it counts: 'density' (`beta*I.n`), 'frequency' (`beta*I.frac`, or `beta*I.n/N.n`), or None (see `ss.internals.expressions.dependence()`) """
@@ -876,21 +879,21 @@ class Graph:
                         if leaf.name is None:
                             leaf.name = self.names.get(id(leaf))
                         if leaf.name is None:
-                            errormsg = f'Could not find a name for the parameter {leaf.value} used in "{name}"; give it one, e.g. ss.par({leaf.value}, name="{name}_{leaf.slot or "p"}")'
+                            errormsg = f'Could not find a name for the parameter {leaf.value} used in "{name}"; give it one, e.g. ss.par({leaf.value}, name="{name.replace(' ', '_')}_{leaf.slot or "p"}")'
                             raise ValueError(errormsg)
                         self._add_par(leaf, name=leaf.name)
         return
 
     def exprs_with_pars(self):
         """ Each expression of the module that a parameter can be written in, as (where, expression): for `resolve_pars()` """
-        attr_dists = lambda value: [val for p in ss.internals.expressions.dists_in(value) for val in p.value.pars.values() if isinstance(val, par)] # The parameters of a distribution, e.g. ss.bernoulli(ss.par(0.6, name='sero'))
+        attr_dists = lambda value: [val for p in ss.internals.expressions.dists_in(value) for val in p.value.pars.values() if isinstance(val, Expr)] # The parameters of a distribution, e.g. ss.bernoulli(ss.par(0.6, name='sero')), or expressions of them, e.g. ss.gamma(shape=k, scale=1/k)
         used = []
         for tr in self.transitions.values(): # Including the fractions of ss.dead and ss.stay among the destinations
             used += [(tr.name, expr) for expr in tr.exprs() + [tr.p_die, tr.p_stay]]
         for oc in self.outcomes.values(): # The weights and likelihoods of the outcomes
             used += [(oc.name, weight) for weight in oc.weights]
         for oc in self.outcomes.values():
-            used += [(oc.name, val) for val in list(oc.likelihood_pars.values()) + [oc.delay] + list(delay_pars(oc).values()) if isinstance(val, par)]
+            used += [(oc.name, val) for val in list(oc.likelihood_pars.values()) + [oc.delay] + list(delay_pars(oc).values()) if isinstance(val, Expr)]
         for state in self.states.values(): # An initial value, so it can be fitted
             used += [(f'init of {state.name}', init) for init in [state.init, state.init_n] if isinstance(init, Expr)]
             used += [(f'init of {state.name}', q) for init in [state.init, state.init_n] if isinstance(init, ss.by) for q in inner_pars(init)] # Inside a value by level, e.g. init=dict(I=ss.by(patch=[I0, 0, 0]))
@@ -1231,8 +1234,8 @@ class Graph:
         out = {}
         for tr in self.acquisitions:
             if tr.rate is not None and not tr.contact:
-                out.update({id(leaf.states[0]):leaf.states[0] for leaf in self.counts_in(tr) if len(leaf.states) == 1
-                            and leaf.states[0].people and leaf.states[0].module is self.module and not any(leaf.states[0] is src for src in tr.source or [])})
+                out.update({id(st):st for leaf in self.counts_in(tr) for st in leaf.states # Each of several counted together, e.g. I1 and I2 in beta*(I1 + I2)/N
+                            if st.people and st.module is self.module and not any(st is src for src in tr.source or [])})
         return list(out.values())
 
     @property
@@ -1296,31 +1299,39 @@ class Graph:
     @property
     def infected(self):
         """
-        The states people carry an infection in, for what needs them (e.g. the states strains are carried in, or the number infected at the start): those
-        the model says are infected (see `marked`), if any, with the sources of infection (a state that infects others carries it, said or not).
-        Otherwise, as worked out from the transitions: the states people are infected into, and the sources of infection (see `infection_sources`).
-        The results `infected` and `prevalence`, and each state's `infected`, are these without a source the model left out (see `resolve_derived()`)
+        The states people carry an infection in, for what needs them (e.g. the states strains are carried in, or the number infected at the start): exactly
+        those the model says are infected (see `marked`), if any. Otherwise, as worked out from the transitions: the states people are infected into, the
+        sources of infection (see `infection_sources`), and the states on the way from the first to the second (`E2` in `E1 -> E2 -> I`), but not those
+        reached only from a source (`R`, even if people can relapse from it; a latent state between bouts has to be marked). The results `infected` and `prevalence`, and each state's `infected`, are these (see `resolve_derived()`)
 
         In a model where nobody is a source of infection (a staged condition such as a cancer), also every state that people reach
         from those without passing through a state they can be in without having been infected; these are not infected for the results,
         which such a model does not have unless it says which states are infected
         """
-        sources = {id(s):s for s in self.infection_sources}
         marked = self.marked
         if marked:
-            return sorted({**{id(s):s for s in marked}, **sources}.values(), key=lambda s: s.order)
+            return sorted(marked, key=lambda s: s.order)
+        sources = {id(s):s for s in self.infection_sources}
         out = {id(s):s for tr in self.acquisitions for s in tr.dest}
-        if not sources:
-            stop = set(self.uninfected)
-            todo = list(out.values())
+        within = [(tr.source or [], tr.dest or []) for tr in self.transitions.values() if tr.people and not tr.acquisition]
+        def reached(starts, back=False, stop=(), ends=()): # The states of people reached from some, along the transitions that are not an acquisition (or back along them), leaving out the states in stop, and going no further than those in ends
+            seen = {id(s):s for s in starts}
+            todo = [s for s in seen.values() if id(s) not in ends]
             while todo:
                 state = todo.pop()
-                for tr in self.transitions.values():
-                    if state in (tr.source or []) and tr.people and not tr.acquisition:
-                        for dst in tr.dest or []:
-                            if dst.people and dst.name not in stop and id(dst) not in out:
-                                out[id(dst)] = dst
-                                todo.append(dst)
+                for src,dst in within:
+                    frm, to = (dst, src) if back else (src, dst)
+                    for st in (to if any(state is s for s in frm) else []):
+                        if st.people and st.name not in stop and id(st) not in seen:
+                            seen[id(st)] = st
+                            if id(st) not in ends:
+                                todo.append(st)
+            return seen
+        if sources: # The states on the way from infection to infecting others, e.g. E2 in E1 -> E2 -> I, but not those after (R), even if some of them relapse (R >> I)
+            before = reached(sources.values(), back=True)
+            out.update({key:st for key,st in reached(out.values(), ends=sources).items() if key in before})
+        else:
+            out.update(reached(out.values(), stop=set(self.uninfected)))
         out.update(sources)
         return sorted(out.values(), key=lambda s: s.order)
 

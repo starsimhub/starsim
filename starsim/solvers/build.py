@@ -39,8 +39,8 @@ def init_model(sim):
         mod.graph.resolve_starting()
     init_named_people(sim)
     sim.groups.init()
-    sim.contact_rates = ss.solvers.ContactRates(sim)
     init_unit(sim)
+    sim.contact_rates = ss.solvers.ContactRates(sim) # After the unit, which rates given with their own (e.g. of migration) are converted to
     check_par_values(sim) # Not on a restart, so a fit can probe values at its bounds; after the unit, which a bare value is in
     return
 
@@ -398,7 +398,7 @@ def init_named_people(sim):
     sim.pop_from = None # Where the population size came from, if it was not given: the people given, named people, or the populations of places
     if isinstance(pars.people, ss.People) and named is None and sim.declared and (pars.solver != 'auto' and not isinstance(pars.solver, ss.solvers.abm)): # Their ages and number, not their agents
         sim.given_pyramid = ss.data.pyramid_of(pars.people)
-        if 'total_pop' not in sim.given:
+        if 'total_pop' not in sim.given and not pars.people.unsized:
             pars.total_pop = len(pars.people)
             sim.pop_from = 'people'
     sim.named_unsized = False # A named population with no number of agents of its own does not make the model agent-based
@@ -706,12 +706,15 @@ def adopt_built_pars(sim):
     own = {id(tr) for mod in sim.declared for tr in mod.graph.transitions.values()} # A transition elsewhere, e.g. read by a trigger, is found with its own module
     found, seen = {}, set()
     def walk(obj, owner, slot, holder, key, depth):
+        if isinstance(obj, ss.par) and id(obj) in found: # Held in another place too, e.g. an event's when= and its rounds: each holds its value
+            found[id(obj)][3].append((holder, key))
+            return
         if depth > 8 or id(obj) in seen or obj is None or isinstance(obj, (str, bytes, int, float, np.ndarray, np.generic, type)):
             return
         seen.add(id(obj))
         if isinstance(obj, ss.par):
             if id(obj) not in known and not obj.literal:
-                found.setdefault(id(obj), (obj, owner, slot, holder, key))
+                found[id(obj)] = (obj, owner, slot, [(holder, key)])
             return walk(obj.value, owner, slot, None, None, depth + 1)
         if depth and (isinstance(obj, ss.Module) and not isinstance(obj, ss.Product) or isinstance(obj, ss.Transition) and id(obj) not in own):
             return
@@ -734,18 +737,19 @@ def adopt_built_pars(sim):
             walk(mod, mod.name, mod.name, None, None, 0)
     sim.built_pars = sc.objdict()
     taken = {k for mod in sim.declared for k in mod.pars} | set(sim.pars.keys())
-    slots = [p.name or slot for p,_,slot,_,_ in found.values()]
+    slots = [p.name or slot for p,_,slot,_ in found.values()]
     given = sim._par_values or {}
-    for p,owner,slot,holder,key in found.values():
+    for p,owner,slot,places in found.values():
         name = p.name or (slot if slots.count(slot) == 1 and slot not in taken else f'{slot}_{owner}')
         p.name = name
         sim.built_pars[name] = p
         if name in given:
             p.value = p.in_own_unit(given[name])
-        if isinstance(holder, (dict, list)): # Its value, as the code that reads it expects
-            holder[key] = p.value
-        elif holder is not None:
-            object.__setattr__(holder, key, p.value)
+        for holder,key in places:
+            if isinstance(holder, (dict, list)): # Its value, as the code that reads it expects
+                holder[key] = p.value
+            elif holder is not None:
+                object.__setattr__(holder, key, p.value)
     return
 
 

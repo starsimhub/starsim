@@ -270,13 +270,13 @@ class Result(ss.internals.arrays.BaseArr):
 
         Args:
             run (int/list): for a result across runs, the position of a run (or a list of them)
-            dims (dict): the dimension and the level (or list of levels) to keep, by label or by position, e.g. `age=0` or `risk='high'`; or a scenario or parameter value, for a result across runs
+            dims (dict): the dimension and the level (or list of levels) to keep, by label (`risk='high'`), or by number: a level's lower edge where the levels are numbers (`age=15`), else its position; or a scenario or parameter value, for a result across runs
 
         Examples:
             ```python
             res = sim.results.sir
             res.I.select(age=0) # The youngest age group
-            res.I.select(age=[0, 1]) # The first two age groups, added up (e.g. under 15, with stratify(age=[0, 10, 15]))
+            res.I.select(age=[0, 10]) # Those from 0 and from 10, added up (under 15, with stratify(age=[0, 10, 15]))
             res.I.select(strain=['A', 'A+B']) # Those who carry strain A, with ss.Strains(['A', 'B'], max_strains=2), each counted once
             res.I.select(sex='female', risk='high')
             msim.results.sir.I.select(beta=0.3).quantiles() # The runs with beta = 0.3
@@ -2155,7 +2155,7 @@ def validate_sim_data(data=None):
             dated = [col for col in data.cols if is_dates(data[col])]
             timecols = dated if len(dated) == 1 else []
         if timecols:
-            data.set_index(timecols[0], inplace=True)
+            data = data.set_index(timecols[0])
     except Exception as E: # Whatever went wrong, said as what was expected
         errormsg = f'Failed to add data "{data}": expecting a dataframe-compatible object. Error:\n{E}'
         raise ValueError(errormsg) from E
@@ -2239,12 +2239,12 @@ def parse_column(col):
 
 
 def column_levels(sim, dims):
-    """ The levels of a stratum as `ss.Result.select()` takes them: by label, or by position if no label matches """
+    """ The levels of a stratum as `ss.Result.select()` takes them: by label, or as a number if no label matches """
     out = {}
     for dim,level in dims.items():
         strat = sim.groups.strats[sim.groups.dim_index(dim)]
         labels = [str(label) for label in strat.labels]
-        out[dim] = strat.labels[labels.index(level)] if level in labels else int(level)
+        out[dim] = strat.labels[labels.index(level)] if level in labels else float(level)
     return out
 
 
@@ -2272,7 +2272,7 @@ def check_data(sim, df, die=False):
     """
     Check that every data column matches a result, and that the data overlaps the simulated period
 
-    A column that matches no result is noted (data on a sim can be just for plotting, or read by a fit's own `loss=`); with
+    A column that matches no result gives a warning (data on a sim can be just for plotting, or read by a fit's own `loss=`); with
     `die=True`, as when a fit compares every column with its result, it is an error, as is data on a flow spaced more closely than the sim's step.
 
     Args:
@@ -2296,7 +2296,9 @@ def check_columns(sim, df, matched, die=False):
         if dims and base is not None:
             for dim,level in dims.items():
                 strat = sim.groups.strats[sim.groups.dim_index(dim)]
-                if level not in [str(label) for label in strat.labels] and not (level.isdigit() and int(level) < strat.n):
+                try:
+                    strat.index(column_levels(sim, {dim:level})[dim])
+                except (ValueError, IndexError):
                     raise sc.KeyNotFoundError(f'the data for {name} has {dim}={level}, which is not a level of "{dim}"; its levels are {sc.strjoin(strat.labels)}.')
             if base.strata is None:
                 raise sc.KeyNotFoundError(f'the data for {name} is by {sc.strjoin(dims.keys())}, but the result {name} is not kept by group, so it cannot be split by them; keep it by group, e.g. ss.Sim(..., group_results=["{base.module + "." if base.module else ""}{base.name}"])')
@@ -2310,7 +2312,7 @@ def check_columns(sim, df, matched, die=False):
                 msg += f' Data with a row per series is made one column per series first: df.pivot(index="time", columns="{col}", values="{values[0]}").reset_index()'
             if die:
                 raise sc.KeyNotFoundError(msg)
-            ss.note(f'{msg[0].upper()}{msg[1:]} It is not compared with the results.', sim=sim)
+            once(f'{msg} It is not compared with the results.')
     return
 
 
@@ -2331,14 +2333,17 @@ def unmatched_msg(sim, col, name):
 
 
 def check_times(sim, df, matched, die=False):
-    """ Note data partly outside the run; refuse in a fit (else warn about) data spaced more widely than a step on a result with no kind; and warn about data on a flow that looks labeled by the end of each period, or spaced oddly (see `check_data()`) """
+    """ Refuse in a fit (else warn about) data partly outside the run, and data spaced more widely than a step on a result with no kind; and warn about data on a flow that looks labeled by the end of each period, or spaced oddly (see `check_data()`) """
     sim_t, data_t = data_times(sim, df)
     if len(sim_t) < 2 or not len(data_t): # Data entirely outside is an error when it is compared; partly outside, the rest is left out of the comparison
         return
     step, eps = step_eps(sim_t)
     outside = (data_t < sim_t.min() - eps) | (data_t > sim_t.max() + eps)
     if outside.any() and not outside.all():
-        ss.note(f'{outside.sum()} of the {len(data_t)} times in the data are outside the simulated period ({sim.t.start} to {sim.t.stop}), so are not compared with the results', sim=sim)
+        msg = (f'{outside.sum()} of the {len(data_t)} times in the data are outside the simulated period ({sim.t.start} to {sim.t.stop}), so are not compared with the results; run the sim over the whole data, or leave those rows out of it')
+        if die: # A likelihood over fewer points looks better than it is
+            raise ValueError(msg)
+        once(msg)
 
     # Data rows further apart than a step, on a result with no kind: whether a row is a sum over its period (a flow) or a value at its time (a stock) changes the comparison, so it must be said
     spacing = np.median(np.diff(data_t)) if len(data_t) > 1 else 0

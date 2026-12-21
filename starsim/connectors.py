@@ -131,7 +131,7 @@ def combine(mods, value, engine):
     sets = [mod.name for mod in active if mod.op == 'set']
     if len(sets) > 1 and (sets[0], sets[1]) not in engine.sim.overlaps: # Said once
         engine.sim.overlaps.append((sets[0], sets[1]))
-        ss.note(f'the modifiers {sc.strjoin(sets)} both set the same quantity at the same time; the last one wins', sim=engine.sim)
+        ss.warn(f'the modifiers {sc.strjoin(sets)} both set the same quantity at the same time; the last one wins')
     for op in ['set', 'multiply', 'add']:
         for mod in active:
             if mod.op == op:
@@ -584,7 +584,7 @@ class modify(Connector):
         ss.internals.conditions.check_clocks(self.amount, self._who_now, f'the modifier "{self.name}"')
         self.start_ti = 0 if self.start is None else to_ti(sim, self.start, name=f'the start of "{self.name}"', after=True)
         if self.start_ti >= sim.t.npts: # A start after the end never starts it, e.g. in a sim run to an earlier stop
-            ss.note(f'the modifier "{self.name}" starts after the end of the sim, so it never applies', sim=sim)
+            ss.warn(f'the modifier "{self.name}" starts after the end of the sim, so it never applies')
         self.stop_ti = None if self.stop is None else to_ti(sim, self.stop, name=f'the stop of "{self.name}"', after=True) # A stop after the end never stops it
         self.hold_steps = None if self.hold is None else to_steps(sim, self.hold)
         self._when_date = None if self._schedule is None else Due(self._schedule, sim) # The steps it applies on
@@ -726,7 +726,7 @@ class modify(Connector):
             stay = 1 - np.divide(left, sizes + left, out=np.zeros(mask.shape), where=sizes + left > 0) # The share of those held who are still there, as of everyone there (who leave at the same rate)
             if not self.held.get('noted'):
                 self.held['noted'] = True
-                ss.note(f'the modifier "{self.name}" holds people after an event, which compartments count as a share of each state (approximate); for an exact hold, declare it as a stratification the event moves people into (see the user guide\'s Interventions, "Limits and your own code")', sim=self.sim)
+                ss.note(f'the modifier "{self.name}" holds people after an event, which compartments count as a share of each state (approximate); for an exact hold, declare it as a stratification the event moves people into (see the user guide\'s Interventions, "Limits and your own code")', sim=self.sim, approx=True)
             last, recent = self.held.get(('recent', id(engine)), (None, []))
             if last != ti: # Once a step, however often it is asked for
                 recent = [n*stay for n in (recent[-(self.hold_steps - 1):] if self.hold_steps > 1 else [])] + [mask*sizes]

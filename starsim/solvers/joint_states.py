@@ -465,7 +465,7 @@ class JointStates:
                 d = p.src_chain[s]
                 for o in range(O):
                     groups.append(n_flows + flows*O + o)
-                    chain.append((d, n_flows + p.src_stage[s]*O + o, n_flows + p.src_last[s]*O + o) if d > 1 else (0, -1, -1))
+                    chain.append((d, n_flows + p.src_stage[s]*O + o, n_flows + p.src_last[s]*O + o) if d > 0 else (0, -1, -1))
             if groups and len(groups[-1]): # Followed by the next disease's (an empty set is never last, so the kernels can read the next one's first flow)
                 groups.append([])
                 chain.append((0, -1, -1))

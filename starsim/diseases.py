@@ -586,7 +586,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         infected = {id(st) for st in dis.graph.infected}
         missed = dict.fromkeys(dst.name for tr in dis.graph.acquisitions for dst in tr.dest if isinstance(dst, ss.State) and id(dst) not in infected)
         if R0 == 0 and missed: # E.g. S >> E @ beta*I with E not marked infected, so no new infection is counted until it reaches I
-            ss.note(f'R0 of "{self.name}" is 0, since infection moves people into {sc.strjoin(missed)}, which {"is" if len(missed) == 1 else "are"} not marked infected; mark {"it" if len(missed) == 1 else "them"} so, e.g. ss.State("{next(iter(missed))}", infected=True)', sim=self.sim)
+            ss.warn(f'R0 of "{self.name}" is 0, since infection moves people into {sc.strjoin(missed)}, which {"is" if len(missed) == 1 else "are"} not marked infected; mark {"it" if len(missed) == 1 else "them"} so, e.g. ss.State("{next(iter(missed))}", infected=True)')
         return R0
 
     def set_R0(self, R0, par='beta', rtol=1e-6, max_iter=20):
@@ -651,7 +651,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
     def _ngm(self, engine, what, y=None, note=True):
         """
         The next-generation matrix of `R0()` or `Rt()` (see `ss.solvers.Compartmental.next_generation()`): from the declared rates of infection, so
-        a `transmit()` of the disease's own is left out (with a note); an error for a disease that infects nobody, or whose rate of infection is a function
+        a `transmit()` of the disease's own is left out (with a warning); an error for a disease that infects nobody, or whose rate of infection is a function
         """
         is_func = lambda leaf: isinstance(leaf, ss.par) and callable(leaf.raw) and not isinstance(leaf.raw, (ss.Dist, ss.internals.parameters.TimeValue, ss.TimePar))
         funcs = [(flow.tr.name, leaf) for flow in engine.flows if getattr(flow.tr, 'acquisition', False) and flow.expr is not None for leaf in flow.expr.leaves if is_func(leaf)]
@@ -660,7 +660,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
             errormsg = f'{what} of "{self.name}" cannot be worked out, since its rate of {trname} reads "{leaf.name or leaf}", a function; write the rate as an expression of the states, e.g. beta*I'
             raise ss.CapabilityError(errormsg)
         if self.custom_transmit and note and not self._transmit_noted: # Once for the module
-            ss.note(f'{what} of "{self.name}" is from its declared rates of infection; its own transmit() is left out', sim=self.sim)
+            ss.warn(f'{what} of "{self.name}" is from its declared rates of infection; its own transmit() is left out')
             self._transmit_noted = True
         engine._own_rates = True # The declared rates, which its own transmit() replaces in a run
         try:
@@ -1093,7 +1093,7 @@ class Disease(ss.Module, metaclass=BuiltAfterInit):
         counted in its flow. A disease with one transmission can leave out the argument (`def transmit(self):`); with several, `transition`
         says which (e.g. `if transition.name == 'infection':`). As agents, it gives the new cases' UIDs (those not in one of the transition's
         source states are not moved); as compartments, the number infected in each group (or one number), taken from the source states in
-        proportion. Under every compartmental solver, it is taken once a step, at the start, as a move of that many (as `ss.move()` from code is), so
+        proportion, and moved as given, as the UIDs are: under the stochastic solvers, `super().transmit()` is a random draw, and a number that is not whole is rounded at random. Under every compartmental solver, it is taken once a step, at the start, as a move of that many (as `ss.move()` from code is), so
         that transition is no longer worked out within the step, even if the override only returns `super().transmit()`: the ODE is first order
         in dt, and binomial, Gillespie, and tau runs depend on the step (a note says so). A rate of the states (`S >> I @ beta*I`) keeps it within the step. Anything that
         needs individuals (UIDs) raises an error in a compartmental run; `if isinstance(self.sim.solver, ss.solvers.ode):` can give each its own.

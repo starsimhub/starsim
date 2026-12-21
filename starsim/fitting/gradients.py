@@ -7,6 +7,7 @@ differences along the direction the run is differentiated in. They are cheap and
 
 Used with: compartments; declared modules
 """
+import types
 import itertools
 import contextlib
 import numpy as np
@@ -425,11 +426,13 @@ class Density(sc.prettyobj):
         return out
 
     def loglik(self, dist, observed, model, x):
-        """ As `ss.fitting.logpdf()`, in JAX, with the fitted parameters of the likelihood at their values in x """
-        def par(val):
-            i = self.index.get(id(val)) if isinstance(val, ss.par) else None
-            return x[i] if i is not None else (val.raw if isinstance(val, ss.par) else val)
-        return ss.fitting.logpdf(dist, observed, model, xp=jax().numpy, pars={key:par(val) for key,val in ss.fitting.lik_pars(dist).items()})
+        """ As `ss.fitting.logpdf()`, in JAX, with the fitted parameters of the likelihood (or in an expression of them, e.g. `ss.nbinom(n=1/k)`) at their values in x """
+        def value(p):
+            i = self.index.get(id(p))
+            return x[i] if i is not None else p.raw
+        ctx = types.SimpleNamespace(value=value, xp=jax().numpy)
+        Expr = ss.internals.expressions.Expr
+        return ss.fitting.logpdf(dist, observed, model, xp=jax().numpy, pars={key:ss.internals.expressions.evaluate(val, ctx) if isinstance(val, Expr) else val for key,val in ss.fitting.lik_pars(dist).items()})
 
     #%% The whole of it
 
@@ -586,7 +589,7 @@ class Compiled(sc.prettyobj):
                 except Unsupported as E:
                     if pars is not None or not E.pars or len(E.pars) >= len(self.pars):
                         raise
-                    ss.note(f'ss.jit() keeps {sc.strjoin(E.pars)} at the value{"s" if len(E.pars) > 1 else ""} given, since it does not cover {E} yet')
+                    ss.warn(f'ss.jit() keeps {sc.strjoin(E.pars)} at the value{"s" if len(E.pars) > 1 else ""} given, since it does not cover {E} yet')
                     names = [name for name in self.pars if name not in E.pars]
             self.func = results if callable(results) else None
             self.find_results(None if self.func else results)
@@ -638,7 +641,7 @@ class Compiled(sc.prettyobj):
                 return False
         kept = [item for item in found if covered(item)]
         if len(kept) < len(found):
-            ss.note(f'ss.jit() leaves out the results {sc.strjoin([item.col for item in found if item not in kept])}, which it does not cover yet')
+            ss.warn(f'ss.jit() leaves out the results {sc.strjoin([item.col for item in found if item not in kept])}, which it does not cover yet')
         density.series = kept
         self.results = [item.col for item in kept]
         return

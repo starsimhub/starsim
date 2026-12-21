@@ -53,10 +53,6 @@ class NullNet(ss.Network):
         self.append(dict(p1=indices, p2=indices, weight=np.zeros_like(indices)))
         return
 
-    def step(self):
-        """ Not used for NullNet """
-        pass
-
 
 class StaticNet(ss.Network):
     """
@@ -184,9 +180,6 @@ class StaticNet(ss.Network):
         if not len(edges.p1):
             errmsg = f'The graph of "{self.name}" has no edges'
             raise ValueError(errmsg)
-
-    def step(self):
-        pass
 
 
 def graph_edges(graph):

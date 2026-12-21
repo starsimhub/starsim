@@ -563,20 +563,31 @@ class Run(sc.prettyobj):
                 fastest = jnp.max(rates0[self.leaves]) if len(self.leaves) else 0.0
                 if len(self.p.mov_rate):
                     fastest = jnp.maximum(fastest, jnp.max(now['mov_rate']))
-                dy0 = self.derivs(y, rates0, Xs, dt/jnp.maximum(jnp.ceil(fastest*dt/0.25), 1))[0]
+                moved_in = jnp.zeros_like(y)
                 for m in range(self.p.n_movers): # Not through people moving in from other groups, which the movers' rates allow for already (see ss.solvers.numba.compartmental.step())
                     comps, frm, to, moved = self.mover(y, now, m)
-                    dy0 = dy0.at[comps].add(-jnp.zeros((len(comps), self.ng)).at[:, to].add(moved))
+                    moved_in = moved_in.at[comps].add(jnp.zeros((len(comps), self.ng)).at[:, to].add(moved))
                 least = 1e-9*y.sum() # Not a compartment that is only starting to fill: of everyone, not of its group (see ss.solvers.numba.compartmental.step())
-                filling = (dy0 > 0) & (y > least)
-                growing = jnp.max(jnp.where(filling, dy0/jnp.where(filling, y, 1.0), 0.0))
-                for comps in self.sets: # Nor a count that a rate reads, over all its compartments (see ss.solvers.numba.compartmental.step())
-                    tot, grow = y[comps].sum(axis=0), dy0[comps].sum(axis=0)
-                    rising = (grow > 0) & (tot > least)
-                    growing = jnp.maximum(growing, jnp.max(jnp.where(rising, grow/jnp.where(rising, tot, 1.0), 0.0)))
-                speed = lax.stop_gradient(jnp.maximum(fastest, growing))
+                def growth(ys, dy):
+                    """ The fastest that a compartment, or a count that a rate reads, grows through its inflows (see ss.solvers.numba.compartmental.growth()) """
+                    dy = dy - moved_in
+                    filling = (dy > 0) & (ys > least)
+                    growing = jnp.max(jnp.where(filling, dy/jnp.where(filling, ys, 1.0), 0.0))
+                    for comps in self.sets: # Nor a count that a rate reads, over all its compartments
+                        tot, grow = ys[comps].sum(axis=0), dy[comps].sum(axis=0)
+                        rising = (grow > 0) & (tot > least)
+                        growing = jnp.maximum(growing, jnp.max(jnp.where(rising, grow/jnp.where(rising, tot, 1.0), 0.0)))
+                    return lax.stop_gradient(growing)
+                dy0 = self.derivs(y, rates0, Xs, dt/jnp.maximum(jnp.ceil(fastest*dt/0.25), 1))[0]
+                speed = lax.stop_gradient(jnp.maximum(fastest, growth(y, dy0)))
                 n = need = jnp.maximum(jnp.ceil(speed*dt/0.25), 1)
                 fast = speed*dt/n > K.FAST # Too fast for RK4: by Dormand-Prince, from a substep of the quarter rule's length (see ss.solvers.numba.compartmental.FAST)
+                if rk4: # ... and at the middle of the first substep, where a compartment empty at the start already shows how fast a loop through it grows (see ss.solvers.numba.compartmental.step())
+                    mid = y + dt/n/2*dy0
+                    growing = growth(mid, self.derivs(mid, self.rates(mid, vals(ti, 1/n - 1), latch), numbers(dt/n/2), dt/n)[0])
+                    late = ~fast & (growing*dt/n > K.FAST)
+                    n = need = jnp.where(late, jnp.maximum(n, jnp.ceil(growing*dt/0.25)), n)
+                    fast = fast | late
                 h_fast = dt/n
                 if clamp:
                     n = jnp.minimum(n, n_max)

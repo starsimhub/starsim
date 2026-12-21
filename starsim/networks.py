@@ -802,6 +802,10 @@ class Network(Route):
         partners = ss.solvers.numba.passes.partners(inds, s1, o1, s2, o2, len(s1) - 1)
         return partners if as_array else set(partners.tolist())
 
+    def step(self):
+        """ Nothing: the edges of this base class are given, and stay as they are; subclasses that change them over time define their own (e.g. `ss.DynamicNetwork`) """
+        pass
+
     def add_pairs(self):
         """ Add new edges: nothing in this base class, whose edges are given; subclasses say how pairs are formed """
         pass

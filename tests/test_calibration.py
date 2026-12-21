@@ -56,6 +56,17 @@ def test_best_trial():
     with mock.patch.object(ss.fitting.problem, 'no_jax', lambda: 'JAX is not installed'): # Without JAX, gradients by finite differences
         fit = ss.Sim(sir, data=data, **pars).fit(likelihood=ss.normal(std=1), verbose=0)
     assert fit.method == 'gauss-newton' and np.isclose(fit.pars.beta, 0.5, rtol=0.05)
+
+    # A likelihood of the whole sim, with data of its own, for the methods that need only its value
+    I_true = ss.Sim(sir, pars=dict(beta=0.5), **pars).run().results.sir.I.values
+    whole = lambda sim: -0.5*np.sum(((sim.results.sir.I.values - I_true)/50)**2)
+    sim = ss.Sim(sir, **pars)
+    assert np.isclose(sim.fit(pars=['beta', 'dur'], likelihood=whole, verbose=0).pars.beta, 0.5, rtol=0.02)
+    posterior = sim.fit(pars=['beta'], likelihood=whole, method='smc', samples=40, chains=1, workers=1, verbose=0)
+    assert np.isclose(posterior.samples.beta.mean(), 0.5, rtol=0.02)
+    for method in ['gauss-newton', 'nuts', 'abc-smc']:
+        with pytest.raises(ValueError, match='the likelihood is a function of the sim'):
+            sim.fit(likelihood=whole, method=method, verbose=0)
     return fit
 
 
@@ -89,6 +100,7 @@ def test_fit_keywords():
     disp = sim.fit(likelihood=ss.nbinom(n=ss.par(10, bounds=[1, 500], name='dispersion')), method='nelder-mead', scan=0) # A likelihood's own parameter is not the sim's, so a projection leaves it out
     assert 'dispersion' not in disp.pars and 'dispersion' in disp.scoring.lik_pars and 'dispersion' in list(disp.table['par']) and disp.project(stop=50).results.sir.cases.values.shape[-1] == 51
     assert disp.refit(data).table.initial.tolist() == disp.table.initial.tolist() # A refit starts the dispersion where the fit did, not at its best value
+    assert ss.fitting.loglik(fit.sim, likelihood=ss.nbinom(n=1/ss.par(0.1, name='k'))) == ss.fitting.loglik(fit.sim, likelihood=ss.nbinom(n=10)) # An expression of a parameter is worked out
     with pytest.raises(RuntimeError, match='run it first'): # Restarted but not run: no results to score, rather than the last run's
         ss.fitting.loglik(ss.Sim(sir, data=data, **pars).run().restart(pars=dict(beta=0.6)), likelihood=ss.poisson())
     # A fitted seasonal amplitude, traced by JAX (as NUTS traces it): the log-density's gradient matches finite differences
@@ -144,11 +156,18 @@ def test_fit_start():
     fit = sim.fit(pars=['start'], method='nelder-mead', scan=0)
     assert isinstance(fit.pars.start, ss.date) and isinstance(fit.table.best[0], ss.date)
     assert abs(fit.pars.start.years - ss.date('2024-01-15').years)*365 <= 3, fit.pars.start # The true start
+    with pytest.raises(ValueError, match='outside the simulated period'): # Not a fit to only some of the data
+        ss.Sim(sir, data=data, start='2024-01-15', **sc.mergedicts(pars, dict(stop='2024-03-01'))).fit(pars=['beta'], verbose=0)
+    seed = ss.Event(S >> I, n=5, when=ss.par('2024-01-20', bounds=['2024-01-16', '2024-01-30'], name='beta')) # A name the model has too
+    with pytest.raises(ValueError, match='both called "beta"'):
+        ss.Sim(sir, interventions=seed, data=data, start='2024-01-15', **pars).fit(verbose=0)
     assert list(sim.sensitivity_analysis(n=8, verbose=False).index) == ['beta', 'start']
     lagged = lambda delay: ss.Disease(infection, I >> R @ ss.days(8), ss.outcome(0.5*infection, name='cases', delay=delay, likelihood=ss.poisson()), init_n=dict(I=10), name='sir') # An outcome's delay, exponential as a duration is, fitted
     lag_data = ss.Sim(lagged(ss.days(8)), pars=dict(beta=0.5), start='2024-01-15', **pars).run().to_synthetic_data('cases', resample='week', rand_seed=1)
     lag = ss.Sim(lagged(ss.par(ss.days(3), bounds=[ss.days(1), ss.days(15)], name='delay')), data=lag_data, pars=dict(beta=0.5), start='2024-01-15', **pars).fit(pars=['delay'], method='nelder-mead', scan=0)
     assert abs(lag.pars.delay.days - 8) < 1.5, lag.pars.delay
+    engine = lag.sim.diseases.sir.engine # A delay between whole days is split between them, as events spread over a day would be, not rounded, so the fit is smooth in it
+    assert np.allclose(engine.delay_kernel(ss.constant(ss.days(2.3))), [0, 0, 0.7, 0.3]) and np.allclose(engine.delay_kernel(ss.uniform(ss.days(2), ss.days(3))), [0, 0, 0.5, 0.5])
     gamma = lambda mean: ss.gamma(mean=mean, std=ss.days(2)) # A parameter inside a distribution: of a dwell time, which a compartmental run lays out as stages when the sim is built, so each value is a new sim; and of a delay
     staged = lambda dur, delay: ss.Disease(infection, I >> R @ gamma(dur), ss.outcome(0.5*infection, name='cases', delay=gamma(delay), likelihood=ss.poisson()), init_n=dict(I=10), name='sir')
     stage_data = ss.Sim(staged(ss.days(8), ss.days(8)), pars=dict(beta=0.5), start='2024-01-15', **pars).run().to_synthetic_data('cases', resample='week', rand_seed=1)

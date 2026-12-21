@@ -115,14 +115,14 @@ class DateArray(np.ndarray):
         return len(self) > 0 and isinstance(self[0], numbers.Number)
 
     @property
-    def subdaily(self):
-        """ Check if the array has sub-daily timesteps """
+    def whole_days(self):
+        """ Whether the array's times are a whole number of days, months, or years apart, by its first step (see `ss.date.whole_days()`) """
         try:
             delta = self[1] - self[0]
-            years = getattr(delta, 'years', delta) # A date or duration difference must be converted to years, since that is what ss.date.subdaily() expects; a plain float is already in years
-            return ss.date.subdaily(years)
+            years = getattr(delta, 'years', delta) # A date or duration difference must be converted to years, since that is what ss.date.whole_days() expects; a plain float is already in years
+            return ss.date.whole_days(years)
         except Exception:
-            return False
+            return True
 
     @property
     def years(self):
@@ -138,10 +138,10 @@ class DateArray(np.ndarray):
 
         Args:
             inplace (bool): whether to modify in place
-            day_round (bool): whether to round dates to the nearest day (otherwise, keep timestamp); if None, round if and only if the span of the first timestep is at least one day
+            day_round (bool): whether to round dates to the nearest day (otherwise, keep timestamp); if None, round if and only if the first timestep is a whole number of days, months, or years
             die (bool): if False, then fall back to float if conversion to date fails (e.g. year 0)
         """
-        day_round = sc.ifelse(day_round, not(self.subdaily))
+        day_round = sc.ifelse(day_round, self.whole_days)
         if day_round and self.unit is ss.years and len(self) and not inplace: # All at once
             years = self.to_float(to_numpy=True)
             if np.all(years >= 1):
@@ -372,7 +372,7 @@ class date(pd.Timestamp):
             else:
                 year_start = pd.Timestamp(year=int(year), month=1, day=1)
                 year_end = pd.Timestamp(year=int(year) + 1, month=1, day=1)
-                timestamp = year_start + year % 1 * (year_end - year_start)
+                timestamp = (year_start + year % 1 * (year_end - year_start)).round('s') # As decimal years are kept
             return cls._reset_class(timestamp)
 
     def to_year(self):
@@ -408,9 +408,9 @@ class date(pd.Timestamp):
         return self.to_year()
 
     @staticmethod
-    def subdaily(years): # TODO: add to dur as well? Could define a DateTime class that both inherit from, with this and any other duplicate methods
+    def whole_days(years): # TODO: add to dur as well? Could define a DateTime class that both inherit from, with this and any other duplicate methods
         """
-        Check if a subdaily timestep is used
+        Check if a timestep is a whole number of days, months, or years, so that its dates are labelled by the day; the dates of any other step (e.g. 0.1 years, or half a day) have a time of day
 
         A date has no concept of a timestep, but add this as a convenience method since
         this is required by other methods (e.g. `ss.date.arange()`).
@@ -418,8 +418,8 @@ class date(pd.Timestamp):
         Args:
             years (float): the timestep, in years
         """
-        days = years*factors.years.days
-        return days < 1.0 - 1e-6 # A step of one day, read from decimal years, can be a little under
+        steps = np.array([years*factors.years.days, years*(factors.years.days + 1), years*12]) # In days (also of a leap year, for a step read from dates as decimal years) and in months
+        return bool(np.any((steps > 0.5) & np.isclose(steps, np.round(steps), rtol=0, atol=1e-4))) # Decimal years are kept to 9 places
 
     def round(self, to='d'):
         """
@@ -571,7 +571,7 @@ class date(pd.Timestamp):
             stop (float/ss.date/ss.Duration): Upper bound - can be a date or a numerical year
             step (float/ss.Duration): Assumes 1 calendar year steps by default
             inclusive (bool): Whether to include "stop" in the output
-            day_round (bool): Whether to round to the nearest day (by default, True if step > 1 day)
+            day_round (bool): Whether to round to the nearest day (by default, True if the step is a whole number of days, months, or years)
             allow_zero (bool): if True, allow a year 0 by creating a duration (ss.years) instead; if False, raise an exception; if None, give a warning
 
         Returns:
@@ -623,7 +623,7 @@ class date(pd.Timestamp):
 
         # We're converting them from float years, do it approximately
         elif sc.isnumber(step):
-            day_round = sc.ifelse(day_round, not(cls.subdaily(step)))
+            day_round = sc.ifelse(day_round, cls.whole_days(step))
             start = start.years if isinstance(start, (date, ss.Duration)) else start
             stop = stop.years if isinstance(stop, (date, ss.Duration)) else stop
             n_steps = (stop - start) / step

@@ -208,7 +208,7 @@ def test_econ():
     assert base.results.dalys.yll.sum()/base.results.sis.deaths.sum() < 89, 'Expected the years of life lost to leave out the deaths from other causes'
     again = ss.Sim(sis, analyzers=make(ssl.ICER(dict(Base=base))), label='Again', **kw).run()
     assert np.isclose(again.analyzers.icer.df.outcome['Again'], base.results.dalys.dalys.sum()), 'Expected ssl.ICER in a sim to compare people, not agents'
-    make = lambda *extra: ss.Sim(diseases=ssl.AgentSIS(), networks='random', analyzers=[ssl.Costs(), ssl.DALYs(weights={'agentsis.infected': 0.1}), *extra], **kw) # Written as code, so its results are agents until the end
+    make = lambda *extra: ss.Sim(diseases=ssl.AgentSIS(beta=ss.peryear(0.05), dur_inf=ss.lognormal(mean=ss.years(10)), waning=ss.peryear(0.05)), networks='random', analyzers=[ssl.Costs(), ssl.DALYs(weights={'agentsis.infected': 0.1}), *extra], **kw) # Written as code, so its results are agents until the end
     base = make().run()
     assert np.isclose(make(ssl.ICER(dict(Base=base))).run().analyzers.icer.df.outcome['This sim'], base.results.dalys.dalys.sum()), 'Expected ssl.ICER in a sim to compare people for a disease written as code too'
     nodeaths = ss.Disease(infection, recovery, init_prev=0.1, name='nodeaths')

@@ -721,7 +721,7 @@ class Rate(TimePar):
         elif isinstance(value, list):
             value = np.array(value)
 
-        if not numeric(value) and value is not None:
+        if not numeric(value) and value is not None and not isinstance(value, pd.DataFrame): # A dataframe for a labelled matrix, e.g. ss.geo.Mobility(ss.peryear(df), kind='migrate')
             if isinstance(value, (ss.internals.expressions.Expr, ss.by, ss.internals.parameters.TimeValue, ss.Dist)): # E.g. ss.perday(ss.par(2.4)), ss.days(ss.by(age=[...])), or ss.perday(ss.poisson(2))
                 cls = type(self).__name__
                 errormsg = f'ss.{cls}() takes a number or an array, not {type(value).__name__}; put the type inside instead, e.g. ss.par(ss.{cls}(2.4), bounds=[ss.{cls}(1), ss.{cls}(5)]) or ss.by(age=[ss.{cls}(1), ss.{cls}(2)]), or multiply by it, e.g. ss.{cls}(1) * trend for a trend in time'

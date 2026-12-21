@@ -11,7 +11,7 @@ import scipy.special as spsp
 import sciris as sc
 import starsim as ss
 from ..results import match_column
-from .scoring import likelihoods, loglik, mismatch, no_lik
+from .scoring import likelihoods, loglik, mismatch, no_lik, of_sim
 from .problem import Problem, as_method, bound_value, bounded_pars, check_likelihoods, log_scale, plot_times, split_data, type_of, typed, vector_labels
 
 class Goal(sc.prettyobj):
@@ -582,6 +582,8 @@ def compare_models(sims, data=None, holdout=0.25, folds=None, n_runs=None, **kwa
     desc = f'{what}{f", in {folds} folds" if folds else ""} ({"; ".join(spans)})'
 
     # Fit and predict
+    if of_sim(kwargs.get('likelihood')):
+        raise ValueError('compare_models() scores each model on data left out of its fit, which a likelihood that is a function of the sim cannot take; give a likelihood for each data series, e.g. likelihood=ss.poisson()')
     liks = [check_likelihoods(likelihoods(probe, likelihood=kwargs.get('likelihood')), likelihood=kwargs.get('likelihood'), loss=kwargs.get('loss'), verbose=kwargs.get('verbose', False)) for probe in probes] # With loss=, none (as for one fit)
     has = [any(lik is not None for lik in lk.values()) for lk in liks]
     if any(has) and not all(has): # One measure for every model

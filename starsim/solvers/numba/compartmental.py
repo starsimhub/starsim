@@ -747,8 +747,9 @@ def draw(rng, y, p, w, dt, flows, tau, whole):
 
     For each compartment, the number who leave it (binomial for the chain-binomial solver;
     for tau-leaping, Poisson, and no more than are there), then one multinomial draw of
-    which flow each leaves by. Called by `step()`, which has worked out the rates. The chance of leaving a source of
-    infection is the rate times dt, unless `whole` (the chain binomial in whole steps, as discrete-time models are written).
+    which flow each leaves by. Called by `step()`, which has worked out the rates. The chance of leaving is a dwell's rate
+    times dt, as in Euler's step, and 1 − exp(−rate·dt) for a rate that depends on the compartments, unless `whole` (the discrete-time
+    chain binomial, with the exponential for every rate).
     """
     ng = y.shape[1]
     rates, groups, new, rows = w.rates, w.groups, w.yt, w.rows
@@ -762,25 +763,24 @@ def draw(rng, y, p, w, dt, flows, tau, whole):
         src = p.src[p.src_flows[a]]
         if src >= 0 and p.det[p.src_flows[a]]: # A state that is not people: see settle()
             continue
-        if not tau and p.src_chain[s] > 1:
+        if not tau and p.src_chain[s] > 0:
             draw_chain(rng, y, p, w, s, dt, new, flows)
             continue
         if src >= 0:
-            transmits = False # Whether people here are a source of infection (a member of an exposure set)
-            for k in range(len(p.set_comps)):
-                if p.set_comps[k] == src:
-                    transmits = True
-                    break
             for g in range(ng):
                 total[g] = 0
+                held = 0.0 # The rates that depend on the compartments (e.g. the force of infection), held over the substep
                 for k in range(a, b):
-                    total[g] += max(rates[p.src_flows[k], g], 0.0)
+                    f = p.src_flows[k]
+                    total[g] += max(rates[f, g], 0.0)
+                    if p.starts[f+1] > p.starts[f]:
+                        held += max(rates[f, g], 0.0)
                 if tau:
                     prob[g] = total[g]*y[src, g]*dt
-                elif transmits and not whole: # The rate times the substep's length, so each stay counts in transmission (from the substep after it starts) for 1/rate in time on average, as in the ODE; 1 - exp(-rate*dt) would keep people half a substep longer, as if R0 were R0*(1 + rate*dt/2)
-                    prob[g] = min(total[g]*dt, 1.0)
-                else: # Exact for a rate held over the substep (e.g. the force of infection)
+                elif whole: # The discrete-time model as written
                     prob[g] = -math.expm1(-total[g]*dt)
+                else: # A held rate by the exponential, which is exact for it; the rest (a dwell's) times the substep's length, as in Euler's step, so that people who arrive within a substep and leave from the next stay 1/rate on average, as in the ODE (with the exponential, half a substep longer in every state, which delays each generation: half the epidemic in 39 weeks of an SEIR with three latent states, at a tenth of a week)
+                    prob[g] = 1 - (1 - min((total[g] - held)*dt, 1.0))*math.exp(-held*dt)
             if tau:
                 poissons(rng, prob, left, rows)
             else:
@@ -1830,6 +1830,27 @@ def dp_stage(y, yt, dy, h, s):
 
 
 @jit
+def growth(y, d, p, moved_in, least):
+    """ The fastest that a compartment, or a count that a rate reads, grows through its inflows, at `y` with the derivative `d`: see `step()` """
+    nc, ng = y.shape
+    growing = 0.0
+    for g in range(ng): # Not through people moving in from other groups (a cohort moving through the stages of a boxcar), which are linear and as fast as the movers' rates, which the substeps allow for already
+        for c in range(nc):
+            gain = d[c, g] - (moved_in[c, g] if len(moved_in) else 0.0)
+            if gain > 0 and y[c, g] > least:
+                growing = max(growing, gain/y[c, g])
+        for e in range(len(p.set_starts) - 1): # Nor a count that a rate reads, over all its compartments (the first slot of a conveyor fills from empty in each step, so the people infectious, I.n, can grow tenfold in a step taken whole)
+            tot = 0.0
+            grow = 0.0
+            for k in range(p.set_starts[e], p.set_starts[e+1]):
+                tot += y[p.set_comps[k], g]
+                grow += d[p.set_comps[k], g] - (moved_in[p.set_comps[k], g] if len(moved_in) else 0.0)
+            if grow > 0 and tot > least:
+                growing = max(growing, grow/tot)
+    return growing
+
+
+@jit
 def dp_substep(y, yt, dy, df, flows, h, dt, least, elapsed, h_most):
     """ The end of a substep of Dormand-Prince: kept if its error is within the tolerance (y, flows and the first stage of the next changed), and the length of the next, whose first stage is worked out; returns it and how much of the step has been taken """
     nc, ng = y.shape
@@ -2204,30 +2225,28 @@ def step(rng, y, latch, p, w, dt, n_sub, solver, flows, varying, tables, row):
                         df[stage, i, g] += vals[g]*p.crd_w[k, g]
 
             if auto and sub == 0 and stage == 0: # ... nor grows by more than a quarter in one, through its inflows (an epidemic's infected, growing much faster than they recover)
-                growing = 0.0
                 everyone = 0.0
                 for c in range(nc):
                     for g in range(ng):
                         everyone += y[c, g]
                 least = 1e-9*everyone # Not a compartment that is only starting to fill, whose growth follows another's: of everyone, not of its group (a group of 1e-13 people, of a strain only starting to emerge, would take millions of substeps a step)
-                for g in range(ng): # Not through people moving in from other groups (a cohort moving through the stages of a boxcar), which are linear and as fast as the movers' rates, which the substeps allow for already
-                    for c in range(nc):
-                        gain = dy[0, c, g] - (moved_in[c, g] if len(moved_in) else 0.0)
-                        if gain > 0 and y[c, g] > least:
-                            growing = max(growing, gain/y[c, g])
-                    for e in range(len(p.set_starts) - 1): # Nor a count that a rate reads, over all its compartments (the first slot of a conveyor fills from empty in each step, so the people infectious, I.n, can grow tenfold in a step taken whole)
-                        tot = 0.0
-                        grow = 0.0
-                        for k in range(p.set_starts[e], p.set_starts[e+1]):
-                            tot += y[p.set_comps[k], g]
-                            grow += dy[0, p.set_comps[k], g] - (moved_in[p.set_comps[k], g] if len(moved_in) else 0.0)
-                        if grow > 0 and tot > least:
-                            growing = max(growing, grow/tot)
+                growing = growth(y, dy[0], p, moved_in, least)
                 more = int(np.ceil(growing*dt/0.25))
                 if more > n_sub:
                     n_sub = more
                     h = dt/n_sub
                 if solver == RK4 and not sure and max(fastest, growing)*dt/n_sub > FAST: # Too fast for RK4: by Dormand-Prince, from a substep of the quarter rule's length, whose first stage is this one
+                    dp = True
+                    stages = 7
+                    first = 1
+                    h_most = DP_MOST*h
+                    dp_stage(y, yt, dy, h, 1)
+                    break
+            elif auto and sub == 0 and stage == 1 and solver == RK4 and not dp and not sure: # ... and at the middle of the first substep, where a compartment empty at the start (W, in a loop such as I shedding into W, which infects S) already shows how fast the loop grows
+                growing = growth(yt, dy[1], p, moved_in, least)
+                if growing*h > FAST: # By Dormand-Prince, as above, from the first stage, which is still that at the start
+                    n_sub = max(n_sub, int(np.ceil(growing*dt/0.25)))
+                    h = dt/n_sub
                     dp = True
                     stages = 7
                     first = 1
@@ -2244,7 +2263,7 @@ def step(rng, y, latch, p, w, dt, n_sub, solver, flows, varying, tables, row):
                         for g in range(ng):
                             yt[c, g] = y[c, g] + ahead*dy[stage, c, g]
 
-        if dp and stage == 0: # Only the first stage was taken, before Dormand-Prince was chosen: its substeps start now
+        if dp and stage < stages - 1: # Only the first stage or two were taken, before Dormand-Prince was chosen: its substeps start now
             continue
         if solver >= BINOMIAL:
             pass
@@ -2604,7 +2623,7 @@ def enter_state(rng, y, w, arrived, whole):
 
 #%% Run: the entry points, which the engines call: a whole run, many runs, the particles of a filter, or one step
 
-solvers = dict(rk4=RK4, euler=EULER, discrete=MAP, binomial=BINOMIAL, tau=TAU, gillespie=GILLESPIE, whole=WHOLE) # whole: the chain binomial in whole steps (substeps=1), with 1 - exp(-r*dt) for every exit, as discrete-time chain-binomial models are written (see draw())
+solvers = dict(rk4=RK4, euler=EULER, discrete=MAP, binomial=BINOMIAL, tau=TAU, gillespie=GILLESPIE, whole=WHOLE) # whole: the discrete-time chain binomial (discrete=True), with 1 - exp(-r*dt) for every exit, as discrete-time chain-binomial models are written (see draw())
 
 @jit
 def set_step(parts, ti, tables):

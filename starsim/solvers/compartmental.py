@@ -67,11 +67,11 @@ def fingerprint(raw):
 
 
 def solver_code(sim):
-    """ The kernels' number for the sim's solver (see `ss.solvers.numba.compartmental.solvers`): for the ODE, its integrator; the chain binomial in whole steps (`ss.solvers.binomial(substeps=1)`) is the discrete-time model as written, for which the kernels' `draw()` keeps the exponential for every exit """
+    """ The kernels' number for the sim's solver (see `ss.solvers.numba.compartmental.solvers`): for the ODE, its integrator; the chain binomial with `discrete=True` is the discrete-time model as written, for which the kernels' `draw()` keeps the exponential for every exit """
     kn = ss.solvers.numba.compartmental
     if isinstance(sim.solver, ss.solvers.ode):
         return kn.solvers[sim.solver.integrator]
-    if isinstance(sim.solver, ss.solvers.binomial) and sim.solver.substeps == 1:
+    if isinstance(sim.solver, ss.solvers.binomial) and sim.solver.discrete:
         return kn.solvers['whole']
     return kn.solvers[str(sim.solver)]
 
@@ -255,7 +255,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
     compartmental = True
     max_binomial = 100 # The most substeps the chain-binomial solver chooses in a step (see substeps())
     max_ngm = 1000 # The most compartments by groups for which binomial_substeps() works out R0 (the next-generation matrix takes two evaluations of the model for each)
-    binomial_bias = 0.05 # The most rate × substep (x) the chain-binomial solver takes by default: people who arrive in a compartment within a substep leave from the next, so it holds about x/2 too many (see binomial_substeps())
+    binomial_bias = 0.05 # The most rate × substep (x) the chain-binomial solver takes by default: each substep is Euler's step, drawn, off the ODE by an amount of order x (see binomial_substeps())
     max_bytes = 500e6 # The most memory that run_many() may use for the values of each group, over all its runs; above it, they are kept every few steps (see ss.solvers.group_rows())
 
     def own_dists(self):
@@ -294,7 +294,6 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         self._landed = False # Whether a target's map depends on the branch fractions, so the program is packed again whenever they change: see flow_targets()
         self._counts_key = self._counts_mat = None # Which compartments each state sums, as a matrix, and the layout it is for: see state_counts()
         self._noted_transmit = False # Whether the note on a custom transmit() run as an ODE has been said: see step_transmit()
-        self._smooth = None # Whether any value varies smoothly in time, once worked out: see smooth
         self.syncs = [] # Flows synchronized with another module's transitions: see init_syncs()
         self.cures = [] # Treatments that cure people as a transition moves them, with rows of their own: see init_cures()
         self.cohort = None # Aging by cohort: see init_cohort()
@@ -429,7 +428,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             comps = [ind for state in graph.people_states if self.applies[state.name][d] for ind in self.state_comps[state.name]]
             if strat.kind == 'age' and strat.edges is not None and comps and sim.pars.aging is not False and shared:
                 if sim.unit is None:
-                    ss.note('nobody ages, since time is in timesteps and age is in years; give the sim a unit to turn aging on', sim=sim)
+                    ss.warn('nobody ages, since time is in timesteps and age is in years; give the sim a unit to turn aging on')
                     continue
                 width = self.cohort_width(strat)
                 if width is not None:
@@ -788,14 +787,14 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         self.chains = dict() # For the chain-binomial solver: for each compartment of a dwell time in stages, the number of stages left, its flow to the next, and the flow out of the last (see ss.solvers.numba.compartmental.draw_chain())
         for c,flow in stage_flows.items():
             d = flow.stages - self.comps[c].stage
-            if d > 1 and self.comps[c].state.people:
+            if flow.stages > 1 and self.comps[c].state.people: # The last stage too, so that a dwell is drawn whole, however fast its stages are
                 self.chains[c] = (d, flow, stage_flows[c + d - 1])
         return
 
     def note_counter(self, strat, what):
         """ In a compartmental run, a note when a counter's levels are not one apart, so people within a wider level are taken to be at its lower edge when it goes up """
         if strat.edges is not None and np.any(np.diff(strat.edges) != 1):
-            ss.note(f'{what} adds to "{strat.name}", whose levels ({sc.strjoin(strat.labels)}) are not one apart, so a compartmental run takes the people in each level to be at its lower edge; agents add to each person\'s own value', sim=self.sim)
+            ss.note(f'{what} adds to "{strat.name}", whose levels ({sc.strjoin(strat.labels)}) are not one apart, so a compartmental run takes the people in each level to be at its lower edge; agents add to each person\'s own value', sim=self.sim, approx=True)
         return
 
     def varying_dwell(self, name, tr, raw, dw, to_unit):
@@ -1382,14 +1381,14 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         return self.cache[key]
 
     def reduce(self, value, state=None, what=None):
-        """ A modified value is a scalar or one value per group; if it differs by state, the row for the state it is used for """
-        if np.ndim(value) == 2:
-            if value.shape[0] == 1 or np.all(value == value[0]):
-                return value[0]
+        """ A modified value is a scalar or one value per group (and per step, for a series over the steps); if it differs by state (the second-last axis), the value for the state it is used for """
+        if np.ndim(value) >= 2:
+            if value.shape[-2] == 1 or np.all(value == value[..., :1, :]):
+                return value[..., 0, :]
             elif state is None or not state.people:
                 raise ss.CapabilityError(f'a modifier of "{what}" has a condition on the state people are in, which cannot run with solver="{self.solver}" for a quantity that is not tied to one state.\n'
                                          f'     Run with solver="abm".')
-            return value[self.selector.states.index(state.name)]
+            return value[..., self.selector.states.index(state.name), :]
         return value
 
     def state_counts(self):
@@ -2556,7 +2555,8 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             return 0.0
         mods = self.sim.modifiers.get((self.mod.name, 'transition', tr.name))
         if mods and flow.src is not None and any(m.active and getattr(m, '_who_now', None) is not None for m in mods): # Applied to a share of each group: mixed by the chance of leaving in the step (see ss.modify.apply()), so by the rate, flow by flow
-            self.rate_dt = np.asarray(self.flow_base(flow)*mult, dtype=float)*self.dt
+            rate = np.asarray(self.flow_base(flow)*mult, dtype=float)
+            self.rate_dt = (rate[:, None, :] if self.cache.get('series') and rate.ndim == 2 else rate)*self.dt # A series over the steps (rows) gets an axis for the states the modifier's selection is by (see reduce())
             try:
                 return mult*self.clip(self.reduce(ss.connectors.combine(mods, 1.0, self), state=flow.state, what=tr.name), f'{self.mod.name}.{tr.name}')
             finally:
@@ -2565,20 +2565,23 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
 
     def transmitted(self, tr, by_strain=False):
         """
-        The number infected in the step in each group by a transmission, as the solver works it out at the start of the step: the
-        people in each of its source compartments times the chance of the flow in the step, 1 − exp(−rate·dt) (the default of a declared
-        disease's `transmit()`, see `ss.Disease.transmit()`); with `by_strain=True`, a dict of it by the strain acquired (None without strains)
+        The number infected in the step in each group by a transmission, as the solver works it out at the start of the step (the default of a
+        declared disease's `transmit()`, see `ss.Disease.transmit()`): each person in its source compartments has a chance of 1 − exp(−rate·dt), so
+        it is that fraction of them, or, where the solver keeps whole people, a random draw; with `by_strain=True`, a dict of the
+        expected number by the strain acquired (None without strains)
         """
         total = dict() # By strain (None without strains)
+        rates = dict() # By source compartment
         with self.evaluating(own_rates=True):
             for flow in self.flows:
                 if flow.tr is tr and flow.kind == 'contact':
                     rate = np.broadcast_to(np.asarray(self.flow_base(flow)*self.flow_mult(flow), dtype=float), self.n_groups)
                     total[flow.strain] = total.get(flow.strain, 0) + self.y[flow.src]*-np.expm1(-np.maximum(rate, 0)*self.dt)
-        return total if by_strain else sum(total.values(), np.zeros(self.n_groups))
+                    rates[flow.src] = rates.get(flow.src, 0) + np.maximum(rate, 0)
+        return total if by_strain else sum((self.take(self.y[src], -np.expm1(-rate*self.dt)) for src,rate in rates.items()), np.zeros(self.n_groups))
 
     def step_transmit(self):
-        """ Move those a declared disease's own `transmit()` gives for each of its transmissions, at the start of the step (see `ss.Disease.transmit()`): from its source states in proportion, in each group, counted in its flow """
+        """ Move those a declared disease's own `transmit()` gives for each of its transmissions, at the start of the step (see `ss.Disease.transmit()`): from its source states in proportion, in each group, counted in its flow; exactly that many, as whole people where the solver keeps them """
         mod = self.mod
         if not self._noted_transmit: # Under every compartmental solver: even one that only returns super().transmit() changes the run
             self._noted_transmit = True
@@ -2594,6 +2597,9 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             comps = sorted({flow.src for flow in self.flows if flow.tr is tr and flow.kind == 'contact'})
             states = list({id(self.comps[c].state):self.comps[c].state for c in comps}.values())
             have = sum(self.y[c] for c in comps) if comps else np.zeros(self.n_groups)
+            if self.integer: # Whole people: a count that is not whole (e.g. half the cases) is rounded at random, so its mean is kept
+                count = np.minimum(np.floor(count + self.rng.random(self.n_groups)), have)
+                left, there = count.copy(), {c:self.y[c].copy() for state in states for c in self.state_comps[state.name]} # Those still to be moved, and those they are chosen from
             ratio = frac_of(count, have)
             expected = self.transmitted(tr, by_strain=True) if self.strain is not None else {None:1.0} # With strains, the count is split between them in proportion to the solver's own flows
             total = sum(expected.values())
@@ -2606,10 +2612,19 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
             for strain,e in expected.items():
                 for dst,p in zip(tr.dest, self.branch_probs(tr)): # And between the destinations, by their probabilities
                     share = ratio*frac_of(e, total)*p
+                    given = None
+                    if self.integer: # Their share of those not moved yet, chosen at random from the people there at the start
+                        n = self.rng.binomial(left.astype(np.int64), np.clip(frac_of(share, ratio - taken), 0, 1))
+                        left -= n
+                        given = {c:np.zeros(self.n_groups) for c in there}
+                        for g in np.flatnonzero(n):
+                            for c,k in zip(comps, self.rng.multivariate_hypergeometric([int(there[c][g]) for c in comps], n[g])):
+                                given[c][g] = k
+                                there[c][g] -= k
                     frac = np.zeros(self.selector.shape)
                     for state in states:
                         frac[self.selector.states.index(state.name)] = frac_of(share, 1 - taken)
-                    self.force(frac, tr, dst, srcs=states, strain=strain)
+                    self.force(frac, tr, dst, srcs=states, strain=strain, given=given)
                     taken = taken + share
         return
 
@@ -3381,26 +3396,19 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         return self.program
 
     @property
-    def smooth(self):
-        """ Whether any parameter varies smoothly in time (not as a step function), so is taken at the middle of each step (and by the ODE, within it: see `staged`) """
-        if self._smooth is None:
-            raws = [p.raw for p in self.graph.all_pars()]
-            raws += [leaf.raw for raw in raws if isinstance(raw, ss.internals.expressions.Expr) for leaf in raw.leaves if isinstance(leaf, ss.par)] # In a parameter given as an expression
-            self._smooth = any(isinstance(raw, (ss.internals.parameters.TimeValue, ss.by)) and not is_step_function(raw) for raw in raws)
-        return self._smooth
-
-    @property
-    def euler(self):
-        return isinstance(self.sim.solver, ss.solvers.ode) and self.sim.solver.integrator in ('euler', 'discrete') # Values at the start of the step
+    def at_start(self):
+        """ Whether values that vary in time are taken at the start of the step: by Euler's method and the discrete-time models, which read everything there, as models written in those forms do """
+        solver = self.sim.solver
+        return (isinstance(solver, ss.solvers.ode) and solver.integrator in ('euler', 'discrete')) or (isinstance(solver, ss.solvers.binomial) and solver.discrete)
 
     @property
     def staged(self):
         """ Whether values vary smoothly in time under the ODE by RK4, which takes them at the time of each stage, from their values at the start, middle, and end of each step (see `parabola()`) """
-        return self.smooth and isinstance(self.sim.solver, ss.solvers.ode) and not self.euler
+        return self.smooth and isinstance(self.sim.solver, ss.solvers.ode) and not self.at_start
 
     def at_middle(self, at=0.5):
         """ Take values that vary smoothly in time at the middle of the step, which runs from time point `ti` to the next (or with `at`, at its start or end), as `tables()` does, so that a stepped run takes the same values as a whole one """
-        if self.smooth and not self.euler:
+        if self.smooth and not self.at_start:
             years, ti = self.mod.t.yearvec, self.mod.t.ti
             end = years[ti+1] if ti + 1 < len(years) else years[-1] + (years[-1] - years[-2] if len(years) > 1 else 0) # As table_years() has it, to the last bit
             self.year = step_point(years[ti], end, at)
@@ -4124,11 +4132,11 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         return steps
 
     def table_years(self, raw, at=0.5):
-        """ The year of each row of the tables, one a step, for a value that varies in time: the middle of the step (or with `at`, its start (0) or end (1)), or its start for a step function, which is held from there, and for Euler's method, which reads everything there """
+        """ The year of each row of the tables, one a step, for a value that varies in time: the middle of the step (or with `at`, its start (0) or end (1)), or its start for a step function, which is held from there, and for the solvers that read everything there (see `at_start`) """
         t = self.mod.t
         years = np.array(t.yearvec, dtype=float)
         ends = np.append(years[1:], years[-1] + (years[-1] - years[-2] if len(years) > 1 else 0))
-        return years if is_step_function(raw) or self.euler else step_point(years, ends, at)
+        return years if is_step_function(raw) or self.at_start else step_point(years, ends, at)
 
     def run_args(self, tables=True):
         """ What the kernels need for a whole run, apart from the seed (and the tables, unless `tables=False`) """
@@ -4691,7 +4699,7 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         Each substep is off the ODE by an amount of order rate × dt (an acute stage of 1.7
         months at monthly steps can take everyone infected from 9% to 51%). It moves people through as many stages of a dwell time as
         they pass in a substep (see `ss.solvers.numba.compartmental.draw_chain()`), so it is the dwell's mean
-        that counts, not its stages; a fixed delay is a conveyor of whole steps, so its length doesn't count. `ss.solvers.binomial(substeps=1)`
+        that counts, not its stages; a fixed delay is a conveyor of whole steps, so its length doesn't count. `ss.solvers.binomial(discrete=True)`
         takes whole steps, as most chain-binomial models (and frameworks' discrete-time
         models) do.
         """
@@ -4706,12 +4714,10 @@ class Compartmental(Engine): # Never searched for distributions (see ss.internal
         """
         The substeps the chain-binomial solver takes in each step, from the fastest total rate out of a compartment of people at the start (see `substeps()`)
 
-        People who arrive in a compartment within a substep leave it from the next, so a compartment holds about x/2 too
-        many, with x its total rate out times the substep, and R is that much too high. So x is kept to
-        `binomial_bias` (5%), which bounds the bias in each compartment to about 2.5%; and near the epidemic threshold,
-        where the prevalence moves by the bias in R over R0 - 1 (an SIS's endemic prevalence is 1 - 1/R0), to
-        0.1 × |R0 - 1|, for a bias of about 5% (a model of TB resistance, +12% at 3 substeps a month, is +3% at
-        12; an SIS with R0 = 1.05 gave 0.083 for 0.048 at whole steps). A fixed delay doesn't count, since its people
+        Each substep is Euler's step, drawn (rate × substep of a compartment leaves by a dwell's rate, so each stay keeps its mean; 1 − exp(−rate × substep) by a rate that depends on the compartments, such as the force of infection; a dwell in stages is passed exactly), so it is off the ODE by an
+        amount of order x, with x its total rate out times the substep. So x is kept to `binomial_bias` (5%); and near the
+        epidemic threshold, where the prevalence moves by the bias in R over R0 - 1 (an SIS's endemic prevalence is 1 - 1/R0), to
+        0.1 × |R0 - 1| (an SIS with R0 = 1.05 gave 0.083 for 0.048 at whole steps). A fixed delay doesn't count, since its people
         don't leave at a rate: a model whose only exits are fixed delays takes whole steps, which keeps its final size
         but lowers its peak (by about 15% for an SIR at a fifth of the delay a step); `ss.solvers.binomial(substeps=3)` gives about 5%, for
         about twice the time.

@@ -154,7 +154,7 @@ def sbc_fit(method, truth=0.35, seed=1):
         sim = corpus.outcomes(beta=0.25, data=simulate(model, truth, seed=seed, **kw), **kw)
         return sim.fit(method=ss.fitting.method(method, particles=200, iterations=30, chains=2), likelihood=dict(cases=ss.poisson()), rand_seed=seed, verbose=False)
     elif method in ['pmcmc', 'smc', 'abc-smc']: # Steps taken whole, and data on infections; ABC-SMC gives no posterior for a deterministic sim
-        kw = dict(solver=ss.solvers.binomial(substeps=1), **stochastic)
+        kw = dict(solver=ss.solvers.binomial(discrete=True), **stochastic)
         sim = corpus.outcomes(beta=0.25, data=simulate(model, truth, seed=seed, col='infection', **kw), **kw)
         if method == 'abc-smc':
             return sim.fit(method=ss.fitting.method(method, samples=60, generations=5), rand_seed=seed, verbose=False)

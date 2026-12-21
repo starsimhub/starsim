@@ -1182,6 +1182,8 @@ class Dist:
 
         # Check each parameter
         for key,val in self._pars.items():
+            if isinstance(val, ss.internals.expressions.Expr) and all(isinstance(leaf, ss.par) for leaf in val.leaves): # An ss.par, or an expression of them (e.g. scale=1/k): its current value, which a fit or sim.restart(pars=) sets
+                val = self._pars[key] = ss.internals.parameters.const_value(val)
             if callable(val) and not isinstance(val, type): # A function of the agents, called to be turned into an array (types can appear as callable)
                 val = self.convert_callable(key, val, size, uids)
 

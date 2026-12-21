@@ -98,7 +98,7 @@ class People:
     rather than an agent.
 
     Args:
-        n_agents (int): the initial number of agents in the model
+        n_agents (int): the initial number of agents in the model (default: the sim's `n_agents`)
         age_data (dataframe/series/array/str/`ss.Dist`): the age distribution: a dataframe with columns `age` (the lower edge of each age bin) and `value` (the number or fraction of people in it), a series of values indexed by age, a two-column array, a CSV file with the dataframe's columns, or a distribution of ages (default: the world's ages). This gives agents ages; for age groups in a compartmental model, use `disease.stratify(age={0: 0.3, 15: 0.6, 65: 0.1})` instead, which also gives agents their ages when no people are given (with people given, their ages are kept, and a split of the age groups that disagrees with them is an error)
         extra_states (list): more properties of each person, e.g. `[ss.FloatArr('income')]` (modules can also add them, with `people.add_state()`)
         p_female (float/series/array): the fraction of agents who are female: one number, or by age, as a series indexed by the lower edge of each age group (or a two-column array of the edges and the fractions), e.g. a named population's (`ss.population()`); by age, it is drawn from each agent's age, and a child is born female at its value at age 0 unless the birth says otherwise (e.g. `ss.birth(p_female=)`)
@@ -126,7 +126,7 @@ class People:
     slot   = MadeOnUse()
     parent = MadeOnUse()
 
-    def __init__(self, n_agents, age_data=None, extra_states=None, p_female=0.5, mock=False):
+    def __init__(self, n_agents=None, age_data=None, extra_states=None, p_female=0.5, mock=False):
         # We internally store states in a dict keyed by the memory ID of the state, so that we can have colliding names
         # e.g., across modules, but we will never change the size of a state multiple times in the same iteration over
         # _states. This is a hidden variable because it is internally used to synchronize the size of all states contained
@@ -139,7 +139,8 @@ class People:
         self._births = 0 # Those born in the current step: see count_births()
         self.has_unborn = False # Whether a module makes agents before they are born, with a negative age (e.g. ss.Pregnancy's fetuses), who are not counted among the people: see unborn_uids()
         self.initialized = False
-        self.n_agents_init = round(n_agents) # The nearest whole number, as ss.SimPars takes it (e.g. a number a fit chose)
+        self.unsized = n_agents is None # Whether to take the sim's number of agents: see ss.SimPars.validate_agents()
+        self.n_agents_init = round(sc.ifelse(n_agents, ss.SimPars().n_agents)) # The nearest whole number, as ss.SimPars takes it (e.g. a number a fit chose)
         self.metadata = None # For a population of a place (ss.population('Kenya')), where it came from and its data: see ss.population()
         self.p_female, self.female_by_age = self.female_split(p_female) # One fraction, or by age (the lower edges of the age groups, and the fraction in each)
 

@@ -34,7 +34,7 @@ networks = lambda: [ss.PrenatalNet(), ss.RandomNet()]
 
 ```{python}
 def congenital(beta):
-    congenital = ssl.mnch.CongenitalDisease(beta=beta, init_prev=0.2)
+    congenital = ssl.mnch.CongenitalDisease(beta=beta, init_prev=0.2, name='congenital')
     return ss.Sim(diseases=congenital, demographics=demographics(), networks=networks(), **mnch_pars)
 
 for label, beta in {'No transmission': 0, 'Transmission': ss.peryear(20)}.items():
@@ -80,7 +80,7 @@ The `fetal_infection` connector pulls those levers when a pregnant woman is infe
 def fetal(beta, treat=False):
     treatment = ssl.mnch.treat_pregnant(disease='sir', start=2001) if treat else None
     return ss.Sim(
-        diseases      = ssl.AgentSIR(beta=beta, name='sir'),
+        diseases      = ssl.AgentSIR(beta=beta, dur_inf=ss.lognormal(mean=ss.years(6)), name='sir'), # A chronic infection
         demographics  = demographics(),
         connectors    = ssl.mnch.fetal_infection(),
         interventions = treatment,

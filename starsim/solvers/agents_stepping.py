@@ -54,6 +54,7 @@ class Stepping:
         self.step_per(ti)
         self.step_births(births)
         self.step_transfers(dt)
+        self.at_middle(False)
         return
 
     def renew_events(self):
@@ -642,10 +643,21 @@ class Stepping:
         """ The start of the step's first part (see `step_state()`): its first round of draws, and the people made, or moved by code, since the last step """
         self._moved = []
         self.check_kept()
+        self.at_middle()
         self.new_round()
         self.start_phase(0)
         self.place_newcomers()
         self.renew_events()
+        return
+
+    def at_middle(self, on=True):
+        """ While the step's transitions are taken, take values that vary smoothly in time at the middle of the step, as the compartmental solvers do; not by whole steps, a discrete-time model, which reads everything at the start. Then (`on=False`) at the start again, as what other modules read """
+        if self.smooth and self.sim.solver.stepping != 'wholestep':
+            t = self.mod.t
+            years, ti = t.yearvec, t.ti
+            end = years[ti+1] if ti + 1 < len(years) else years[-1] + (years[-1] - years[-2] if len(years) > 1 else 0)
+            self.year = (years[ti] + end)/2 if on else None
+            self.cache.clear()
         return
 
     def begin_contact_step(self):
@@ -654,6 +666,7 @@ class Stepping:
         self.new_round()
         self.start_phase(2)
         self.cache.clear() # The interventions have run since the step started
+        self.at_middle()
         self.check_kept()
         for tr in self.graph.transmissions:
             self.events.pop(tr.name, None)
@@ -684,6 +697,7 @@ class Stepping:
     def end_contact_step(self):
         """ The end of the step's contact-mediated part: derived attributes and results, and the movement register's events at the step's end (the counts are taken at the next `record_states()`) """
         mod = self.mod
+        self.at_middle(False)
         self.write_derived(self.sim.people.auids)
         for kind in ['rel_trans', 'rel_sus']: # A modifier held after an event (who=sir.infection, until=...) learns who had it now, while the step's infections are its events; they are read only before, while transmitting
             mods = self.sim.modifiers.get((mod.name, kind, None)) or []

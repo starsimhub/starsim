@@ -59,6 +59,12 @@ def test_random():
     deg4 = degree(ss.Sim(n_agents=n, networks=ss.RandomNet(n_contacts=ss.poisson(20), method='uniform'), rand_seed=1).init().networks[0], n)
     assert np.isclose(deg4.mean(), 20, rtol=0.05) and np.isclose(deg4.var(), 15, rtol=0.1), (deg4.mean(), deg4.var())
 
+    # The mean of a distribution given as ss.par is a parameter of the network, which sim.restart(pars=) (and a fit) sets by its place
+    sim = ss.Sim(n_agents=small, networks=ss.RandomNet(n_contacts=ss.poisson(ss.par(4.0, bounds=[2, 10]))), diseases='sis', stop=2, verbose=0).run()
+    n_edges = len(sim.networks[0])
+    assert list(ss.fitting.bounded_pars(sim)[0]) == ['n_contacts.mean']
+    assert np.isclose(len(sim.restart(pars={'n_contacts.mean': 8.0}).run().networks[0]), 2*n_edges, rtol=0.2)
+
 
 def test_randomsafe():
     sc.heading('Testing the RandomSafe network')

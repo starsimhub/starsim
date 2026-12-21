@@ -457,7 +457,7 @@ measles = ss.Disease(
     init_n    = dict(S=round(pars.s0*pop[0]), E=round(pars.e0*pop[0]), I=round(pars.i0*pop[0])),
     name      = 'measles',
 )
-declared = ss.Sim(measles, solver=ss.solvers.binomial(substeps=1), total_pop=pop[0], start=start, stop=stop, dt=ss.days(1), data=data, verbose=0)
+declared = ss.Sim(measles, solver=ss.solvers.binomial(discrete=True), total_pop=pop[0], start=start, stop=stop, dt=ss.days(1), data=data, verbose=0)
 declared.init()
 ss.fitting.ParticleFilter.reason(declared) # Why the filter can't run the sim: None, since it runs whole, in one compiled call
 ```
@@ -482,13 +482,13 @@ measles <- Disease(
   init_n    = list(S = round(pars$s0*pop[1]), E = round(pars$e0*pop[1]), I = round(pars$i0*pop[1])),
   name      = "measles"
 )
-declared <- Sim(measles, solver = ss$solvers$binomial(substeps = 1), total_pop = pop[1], start = start, stop = end, dt = days(1), data = data, verbose = 0)
+declared <- Sim(measles, solver = ss$solvers$binomial(discrete = TRUE), total_pop = pop[1], start = start, stop = end, dt = days(1), data = data, verbose = 0)
 declared$init()
 ss$fitting$ParticleFilter$reason(declared) # Why the filter can't run the sim: NULL, since it runs whole, in one compiled call
 ```
 :::
 
-`substeps=1` takes each day whole, with a chance of `1 − exp(−rate·dt)` on every exit, as He et al.'s Euler-multinomial step does. `declared.describe()` shows the noise under the transition of infection. Starsim's particle filter, `ss.fitting.ParticleFilter`, takes the sim and the likelihood, and gives an estimate of the log-likelihood for a number of particles and a seed:
+`discrete=True` takes each day whole, with a chance of `1 − exp(−rate·dt)` on every exit, as He et al.'s Euler-multinomial step does. `declared.describe()` shows the noise under the transition of infection. Starsim's particle filter, `ss.fitting.ParticleFilter`, takes the sim and the likelihood, and gives an estimate of the log-likelihood for a number of particles and a seed:
 
 ::: {.panel-tabset group="language"}
 ## Python

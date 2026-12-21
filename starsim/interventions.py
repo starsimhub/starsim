@@ -336,6 +336,9 @@ def parse_when(when, name, start=None, stop=None):
     if isinstance(when, ss.on) or (isinstance(when, ss.internals.conditions.Cond) and ss.internals.conditions.has_event(when)): # An event, or one joined with | to a condition on the population
         out.update(parse_either(when, name))
         return out
+    if isinstance(when, ss.internals.expressions.Expr) and all(isinstance(leaf, ss.par) for leaf in when.leaves): # A time given as ss.par (e.g. to fit it), or an expression of them: as its value is
+        out['at'] = when
+        return out
     if isinstance(when, (ss.internals.conditions.Cond, ss.internals.expressions.Expr)) and ss.internals.conditions.on_population(when): # A condition on the population (e.g. sir.I.n > 1000): while it holds, decided for everyone at once
         out['gate'] = when
         return out
@@ -803,7 +806,7 @@ class Event(ss.products.EventSource, Intervention):
         if self._in_rounds:
             self.round_tis, self.round_span = self._round_steps(sim)
         if self.ti_start >= npts or self.round_tis == set():
-            ss.note(f'"{self.name}" starts after the end of the sim, so it never runs', sim=sim)
+            ss.warn(f'"{self.name}" starts after the end of the sim, so it never runs')
         if self.move_states is not None:
             states = self._dis.graph.states
             for name in self._move_names:
@@ -868,7 +871,7 @@ class Event(ss.products.EventSource, Intervention):
             every = max(1, int(round(steps)))
             last = min(self.ti_stop, npts) # The step after the last that can have a round
             if steps < 0.5: # E.g. every 30 days with yearly steps: a round once a year
-                ss.note(f'The interval in when= of "{self.name}" is {steps:.2g} of a step, so it has one round per step; use a smaller dt to deliver it as often as that', sim=sim)
+                ss.warn(f'The interval in when= of "{self.name}" is {steps:.2g} of a step, so it has one round per step; use a smaller dt to deliver it as often as that')
             interval = self._every if isinstance(self._every, ss.Duration) else ss.internals.time.get_dur_class(sim.unit_base)(self._convert(self._every))
             if steps < 0.5 or (abs(steps - every) < 1e-9 and interval.base in ['days', 'weeks']): # A whole number of steps of fixed length (e.g. weekly rounds on daily steps), or less than one step
                 tis += list(range(self.ti_start, last, every))

@@ -50,18 +50,19 @@ class AgentSIR(ss.AgentDisease):
     example, showing in code what the declared `ss.SIR` does as agents, and a starting point for a disease
     written as code (e.g. `ssl.HIV`).
 
-    Its defaults are Starsim v3's: a lognormal `dur_inf` (a mean of 6 years, std 1 year)
-    and `p_death=0.01`, where the declared `ss.SIR` is the textbook SIR, with an
-    exponential `dur_inf` and no deaths. Use it to keep a Starsim v3 model's parameters;
-    its timing is the agent engine's (see above), so each case is infectious for half a
-    step longer on average than in Starsim v3.
+    Its defaults are in days, where Starsim v3's were in years. Its mean `dur_inf` is that of the
+    declared `ss.SIR`, and its `beta` is per contact, for an R0 of about 3 on `networks='random'`
+    (10 contacts each), as the declared one's is without a network; as in Starsim v3, `dur_inf` is lognormal (std 1 day) and `p_death=0.01`, where
+    the declared `ss.SIR` is the textbook SIR, with an exponential `dur_inf` and no deaths. Its
+    timing is the agent engine's (see above), so each case is infectious for half a step longer on
+    average than in Starsim v3.
 
     Note: CRN safe.
 
     Args:
         beta (float/`ss.prob`): the infectiousness
         init_prev (float/`ss.bernoulli`): the fraction of people to start off being infected
-        dur_inf (float/`ss.Duration`/`ss.Dist`): how long (in years) people are infected for
+        dur_inf (float/`ss.Duration`/`ss.Dist`): how long people are infected for
         p_death (float/`ss.bernoulli`): the probability of death from infection
     """
     plot_states = ['susceptible', 'infected', 'recovered'] # Which results to show in plot()
@@ -69,9 +70,9 @@ class AgentSIR(ss.AgentDisease):
     def __init__(self, pars=None, beta=_, init_prev=_, dur_inf=_, p_death=_, **kwargs):
         super().__init__()
         self.define_pars(
-            beta = ss.peryear(0.1),
+            beta = ss.perday(0.03), # Per contact: R0 is about 3 on ss.RandomNet, with its 10 contacts
             init_prev = ss.bernoulli(p=0.01),
-            dur_inf = ss.lognormal(mean=ss.years(6)),
+            dur_inf = ss.lognormal(mean=ss.days(10)),
             p_death = ss.bernoulli(p=0.01),
         )
         self.update_pars(pars, **kwargs)
@@ -144,7 +145,9 @@ class AgentSIR(ss.AgentDisease):
 class AgentSEIR(AgentSIR):
     """
     An SEIR model written as agent-based code rather than declared: Starsim v3's `ss.SEIR` 
-    (see `ssl.AgentSIR`), with its lognormal `dur_exp` and `dur_inf` and `p_death=0.01`.
+    (see `ssl.AgentSIR`), with its lognormal `dur_exp` and `dur_inf` and `p_death=0.01`, and the
+    declared `ss.SEIR`'s mean durations (in days, where Starsim v3's were in years); its `beta` is
+    `ssl.AgentSIR`'s, per contact.
 
     This class extends `AgentSIR` with an exposed state: agents who are infected but not
     yet infectious. `exposed` and `infectious` are the literal E and I compartments, and
@@ -170,7 +173,7 @@ class AgentSEIR(AgentSIR):
     def __init__(self, pars=None, dur_exp=_, **kwargs):
         super().__init__()
         self.define_pars(
-            dur_exp = ss.lognormal(mean=ss.years(0.5)),
+            dur_exp = ss.lognormal(mean=ss.days(3)),
         )
         self.update_pars(pars, **kwargs)
 
@@ -218,7 +221,9 @@ class AgentSEIR(AgentSIR):
 
 class AgentSIS(ss.AgentDisease):
     """
-    An SIS model with waning immunity, written as code: Starsim v3's `ss.SIS` (see `ssl.AgentSIR`), with its lognormal `dur_inf`
+    An SIS model with waning immunity, written as code: Starsim v3's `ss.SIS` (see `ssl.AgentSIR`), with its lognormal `dur_inf`,
+    and the declared `ss.SIS`'s mean `dur_inf` (in days, where Starsim v3's were in years); its `beta` is per contact,
+    for an R0 of about 2 on `networks='random'` (10 contacts each)
 
     This class implements a basic SIS model with states for susceptible,
     infected/infectious, and back to susceptible, with a per-agent immunity level
@@ -231,17 +236,17 @@ class AgentSIS(ss.AgentDisease):
     Args:
         beta (float/`ss.prob`): the infectiousness
         init_prev (float/`ss.bernoulli`): the fraction of people to start off being infected
-        dur_inf (float/`ss.Duration`/`ss.Dist`): how long (in years) people are infected for
+        dur_inf (float/`ss.Duration`/`ss.Dist`): how long people are infected for
         waning (float/`ss.per`): how quickly immunity wanes
         imm_boost (float): how much an infection boosts immunity
     """
     def __init__(self, pars=None, beta=_, init_prev=_, dur_inf=_, waning=_, imm_boost=_, **kwargs):
         super().__init__()
         self.define_pars(
-            beta = ss.peryear(0.05),
+            beta = ss.perday(0.02), # Per contact: R0 is about 2 on ss.RandomNet, with its 10 contacts
             init_prev = ss.bernoulli(p=0.01),
-            dur_inf = ss.lognormal(mean=ss.years(10)),
-            waning = ss.peryear(0.05),
+            dur_inf = ss.lognormal(mean=ss.days(10)),
+            waning = ss.perday(0.05),
             imm_boost = 1.0,
         )
         self.update_pars(pars, **kwargs)

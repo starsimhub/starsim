@@ -190,7 +190,7 @@ The theory is for continuous time. A chain binomial model moves people between s
 |---|---|
 | `'gillespie'` | 0.49 |
 | `'binomial'` (by default, with substeps as needed) | 0.52 |
-| `ss.solvers.binomial(substeps=1)` (each day taken whole) | 0.55 |
+| `ss.solvers.binomial(discrete=True)` (each day taken whole) | 0.55 |
 | `'binomial'` with `dt=ss.days(0.1)` | 0.50 |
 
 Each is uncertain by about ±0.01. So the default chain binomial is close to the theory here, and taking each day whole, as discrete-time models do, overstates the chance by about a tenth. Agents also take steps of a day, but draw each person's infectious period from the exponential distribution itself, and come close to the theory too (0.53 ± 0.03 in 1,000 runs).

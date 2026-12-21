@@ -131,17 +131,19 @@ def test_python_script(tmp_path):
     sir = ss.Disease(S >> I @ beta*I, I >> R @ ss.days(7), init_prev=0.01, name='sir')
     check(ss.Sim(seirv, total_pop=1e5, unit='day', stop=120, solver=ss.solvers.ode(substeps=2), verbose=0)) # RK4
     check(ss.Sim(sir, total_pop=1e3, unit='day', stop=100, solver=ss.solvers.ode(integrator='euler', substeps=1), verbose=0), rtol=1e-8) # Euler, with a time-varying parameter
+    check(ss.Sim(sir, total_pop=1e3, unit='day', stop=100, solver=ss.solvers.ode(integrator='discrete'), verbose=0), rtol=1e-8) # The discrete-time model
     with pytest.warns(ss.errors.LossyExport, match='7 exponential stages'):
         check(corpus.seird(), rtol=1e-5) # Births and deaths, and substeps that Starsim chooses (solved by SciPy)
 
-    # The chain binomial in whole steps: the same mean
-    sim = ss.Sim(seirv, total_pop=1e5, unit='day', stop=120, solver=ss.solvers.binomial(substeps=1), verbose=0)
-    ss.export_to(sim, 'python', filename=tmp_path/'binomial.py', verbose=False)
-    run = runpy.run_path(tmp_path/'binomial.py')['run']
-    for key in ['I', 'infection']:
-        a = np.mean([run()[key] for i in range(10)], axis=0)
-        b = np.mean([sim.new(rand_seed=i).run().results.seirv[key].values for i in range(10)], axis=0)
-        assert np.allclose(a, b, rtol=0.03, atol=0.03*b.max()), f'The script\'s chain binomial should have the sim\'s mean "{key}"'
+    # The chain binomial, as the discrete-time model and with one substep of a day: the same mean
+    for solver in [ss.solvers.binomial(discrete=True), ss.solvers.binomial(substeps=1)]:
+        sim = ss.Sim(seirv, total_pop=1e5, unit='day', stop=120, solver=solver, verbose=0)
+        ss.export_to(sim, 'python', filename=tmp_path/'binomial.py', verbose=False)
+        run = runpy.run_path(tmp_path/'binomial.py')['run']
+        for key in ['I', 'infection']:
+            a = np.mean([run()[key] for i in range(10)], axis=0)
+            b = np.mean([sim.new(rand_seed=i).run().results.seirv[key].values for i in range(10)], axis=0)
+            assert np.allclose(a, b, rtol=0.03, atol=0.03*b.max()), f'The script\'s chain binomial should have the sim\'s mean "{key}"'
 
     # What the script cannot run as the sim does is an error
     vsim = ss.Sim(seirv, interventions=ss.vaccinate(efficacy=0.9, when=20, coverage=0.5), total_pop=1e3, unit='day', stop=50, verbose=0)

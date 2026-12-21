@@ -53,7 +53,7 @@ ssd.plot('Kenya');
 
 ### Data of your own
 
-Data of your own takes the same forms. Ages are a table of counts or fractions by age group, for `ss.People(n_agents, age_data=...)`, and `ss.data.age()` gives a country's in that form, to change before use:
+Data of your own takes the same forms. Ages are a table of counts or fractions by age group, for `ss.People(age_data=...)`, and `ss.data.age()` gives a country's in that form, to change before use:
 
 ```{python}
 ppl = ss.People(10_000, age_data=ss.data.age('Kenya', year=2000))

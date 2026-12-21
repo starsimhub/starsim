@@ -151,7 +151,7 @@ def make_counts(n_agents=10_000):
 
 def make_coded(n_agents=20_000):
     """ A disease written as code (ssl.AgentSIS: per-agent waning immunity) over a random network, with births and deaths, 20 years monthly """
-    return ss.Sim(diseases=ssl.AgentSIS(beta=ss.peryear(0.1), init_prev=0.05), networks='random', demographics=True,
+    return ss.Sim(diseases=ssl.AgentSIS(beta=ss.peryear(0.1), dur_inf=ss.lognormal(mean=ss.years(10)), waning=ss.peryear(0.05), init_prev=0.05), networks='random', demographics=True,
                   n_agents=n_agents, start=2000, stop=2020, dt=ss.months(1), rand_seed=1, verbose=0)
 
 

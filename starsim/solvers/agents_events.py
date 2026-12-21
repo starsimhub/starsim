@@ -170,6 +170,7 @@ class Events(Agents):
     def step_state(self):
         """ At the start of the step: the newborn, and the moves interventions made in the last step, which are news now; the declared transitions are all taken in step() """
         self.begin_state_step()
+        self.at_middle(False) # Until step(), as the interventions run between
         return
 
     def resize(self, n):

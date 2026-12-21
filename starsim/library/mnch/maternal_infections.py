@@ -45,6 +45,8 @@ class CongenitalDisease(AgentSIR):
     Note: CRN safe.
 
     Args:
+        beta (`ss.per`): as in `ssl.AgentSIR`, but per year, for a chronic infection (by default 0.1 a year)
+        dur_inf (`ss.Dist`): as in `ssl.AgentSIR`, but in years (by default a lognormal with a mean of 6 years)
         birth_outcome_keys (list): outcome names — each needs a `ti_<key>` state
         birth_outcomes (objdict):  `ss.choice` distributions keyed by category;
             use 'default' for a single distribution applied to all infections
@@ -61,6 +63,8 @@ class CongenitalDisease(AgentSIR):
     def __init__(self, pars=None, **kwargs):
         super().__init__()
         self.define_pars(
+            beta = ss.peryear(0.1), # A chronic infection, so in years, where ssl.AgentSIR's are in days
+            dur_inf = ss.lognormal(mean=ss.years(6)),
             # Keys define the possible outcomes; probabilities sum to 1
             birth_outcome_keys = ['stillborn', 'congenital', 'normal'],
             birth_outcomes     = sc.obj(

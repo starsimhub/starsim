@@ -100,9 +100,9 @@ def test_creation_syntax():
 
 def test_new():
     """ sim.new() builds the sim again, with what was set before init(), for a coded module or a subclass too; what init() took is kept """
-    agentsim = ss.Sim(n_agents=n_agents, diseases=ssl.AgentSIS(name='sis'), networks='random', start=2000, stop=2010, verbose=0)
+    agentsim = ss.Sim(n_agents=n_agents, diseases=ssl.AgentSIS(name='sis'), networks='random', verbose=0)
     again = agentsim.new(rand_seed=2).run()
-    assert again.summarize().value.sis.infection == ss.Sim(n_agents=n_agents, diseases=ssl.AgentSIS(name='sis'), networks='random', start=2000, stop=2010, rand_seed=2, verbose=0).run().summarize().value.sis.infection
+    assert again.summarize().value.sis.infection == ss.Sim(n_agents=n_agents, diseases=ssl.AgentSIS(name='sis'), networks='random', rand_seed=2, verbose=0).run().summarize().value.sis.infection
 
     class MySim(ss.Sim): # Adds its modules after Sim.__init__(), as FPsim's does
         def __init__(self, beta=0.1, **kwargs):
@@ -174,7 +174,7 @@ def test_pars():
     with pytest.warns(RuntimeWarning): # Keeps the std, but says so
         sir = ssl.AgentSIR(init_prev=0.05, dur_inf=6, p_death=0)
     assert isinstance(sir.pars.init_prev, ss.bernoulli) and sir.pars.init_prev.pars.p == 0.05
-    assert isinstance(sir.pars.dur_inf, ss.lognormal) and sir.pars.dur_inf.pars.mean == ss.years(6) # In the unit of the default
+    assert isinstance(sir.pars.dur_inf, ss.lognormal) and sir.pars.dur_inf.pars.mean == ss.days(6) # In the unit of the default
     sir.pars.init_prev = 0.01 # Set directly, as by update(): its probability
     assert isinstance(sir.pars.init_prev, ss.bernoulli) and sir.pars.init_prev.pars.p == 0.01
     net = ss.SexualNet(dur=ss.days(15)) # A single duration replaces the default's, as set directly
@@ -182,7 +182,7 @@ def test_pars():
     assert net.pars.dur == ss.days(20) and isinstance(ss.SexualNet(dur=ss.lognormal(mean=ss.years(2), std=ss.years(1))).pars.dur, ss.lognormal)
     assert isinstance(ss.RandomNet(n_contacts=dict(type='poisson', mean=4)).pars.n_contacts, ss.poisson)
     sir.pars.dur_inf.set(mean=8) # Keeps the standard deviation, and the unit
-    assert sir.pars.dur_inf.pars.mean == ss.years(8)
+    assert sir.pars.dur_inf.pars.mean == ss.days(8)
 
     class Months(ss.Intervention): # A tuple is set as it is, with no warning
         def __init__(self, **kw): super().__init__(); self.define_pars(months=()); self.update_pars(**kw)
@@ -524,7 +524,7 @@ def test_notes():
     S, I, R = ss.states('S I R')
     kw = dict(unit='day', dur=ss.days(70), verbose=0)
     sims = [ss.Sim(ss.Disease(S >> I @ ss.perday(0.1)*I.n, I >> R @ ss.perday(1), init_n=dict(I=1)), total_pop=20, solver='gillespie', **kw), # Density dependence
-            ss.Sim(ss.Disease(S >> I @ ss.perday(0.2)*I, I >> R @ ss.perday(0.1), init_n=dict(S=1000, I=10)), total_pop=1010, solver=ss.solvers.binomial(substeps=1), **kw), # A chain binomial in whole steps
+            ss.Sim(ss.Disease(S >> I @ ss.perday(0.2)*I, I >> R @ ss.perday(0.1), init_n=dict(S=1000, I=10)), total_pop=1010, solver=ss.solvers.binomial(discrete=True), **kw), # A chain binomial in whole steps
             ss.Sim(ss.Disease(ss.birth(S, rate=ss.peryear(1.4)), ss.death(rate=ss.peryear(1.05), rate_per=1000), init_n=dict(S=100)), total_pop=100, unit='year', stop=1, verbose=0)] # Typed rates
     for sim in sims:
         with warnings.catch_warnings():

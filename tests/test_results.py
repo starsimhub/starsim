@@ -19,8 +19,9 @@ medium = 1000
 
 def test_export(monkeypatch):
     """ Results exported and resampled: a flow summed over each period, a stock at its start; across modules with steps of their own """
-    d1 = ssl.AgentSIS(dt=ss.years(1/12), name='sis1') # Written as code, since a declared disease cannot yet have a timestep of its own
-    d2 = ssl.AgentSIS(dt=ss.years(0.5), name='sis2')
+    chronic = dict(beta=ss.peryear(0.05), dur_inf=ss.lognormal(mean=ss.years(10)), waning=ss.peryear(0.05)) # A chronic SIS, in years, so that the run is 50 years
+    d1 = ssl.AgentSIS(dt=ss.years(1/12), name='sis1', **chronic) # Written as code, since a declared disease cannot yet have a timestep of its own
+    d2 = ssl.AgentSIS(dt=ss.years(0.5), name='sis2', **chronic)
     sim = ss.Sim(n_agents=medium, diseases=[d1, d2], networks='random', verbose=0).run()
     rs1, rs2 = sim.results.sis1, sim.results.sis2
     res = rs1.infection
@@ -170,7 +171,7 @@ def test_results_by_group():
     assert np.allclose(res.prevalence.select(sex='female', age='15-24')[1:], sis.prevalence.select(sex='female', age='15-24')[1:]) # Summed over the groups, then divided
     assert np.allclose(res.prevalence.by('age')[1:], sis.prevalence.by('age')[1:])
 
-    sim = ss.Sim(ssl.AgentSIS(beta=ss.peryear(0.3), init_prev=0.1), stratify=dict(sex=['female', 'male']), total_pop=10*medium, **kw).init() # With only modules written as code, standing for more people
+    sim = ss.Sim(ssl.AgentSIS(beta=ss.peryear(0.3), dur_inf=ss.lognormal(mean=ss.years(10)), waning=ss.peryear(0.05), init_prev=0.1), stratify=dict(sex=['female', 'male']), total_pop=10*medium, **kw).init() # With only modules written as code, standing for more people
     sim.people.scale[sim.people.auids[::3]] = 3
     sim.run()
     res, dis = sim.results.bygroup, sim.results.agentsis
@@ -242,8 +243,8 @@ def test_compare_data():
     assert np.allclose(compared['sis.infection'][1][1:], [res.infection.values[(sim.t.yearvec > y-1) & (sim.t.yearvec <= y)].sum() for y in years[1:]])
     for col,(W,expected,rows) in ss.results.lineup(sim, df).items(): # The same matrix as calibration uses
         assert np.allclose(W @ ss.results.match_column(sim, col).values, compared[col][1])
-    typo = ss.Sim(diseases=sis(), networks='random', n_agents=small, start=2000, stop=2010, data=df.rename(columns={'sis.infection': 'infectoin'}), verbose=0).init()
-    assert any('aliases=' in note for note in typo.notes) # The code to rename it, with the closest result
+    with pytest.warns(RuntimeWarning, match='aliases='): # The code to rename it, with the closest result
+        ss.Sim(diseases=sis(), networks='random', n_agents=small, start=2000, stop=2010, data=df.rename(columns={'sis.infection': 'infectoin'}), verbose=0).init()
 
     def kill(sim): # Deaths requested during a step of a declared model are counted in it
         sim.people.request_death(sim.people.auids[:2])

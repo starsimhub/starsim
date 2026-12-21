@@ -77,14 +77,25 @@ def likelihoods(sim, data=None, likelihood=None):
     return out
 
 
+def of_sim(likelihood):
+    """ Whether a likelihood given for a fit is a function of the sim, `fn(sim)`, returning the log-likelihood of the run; not a distribution, or a function of the observed and the model's values, `fn(observed, model)`, for each series """
+    if isinstance(likelihood, ss.Dist) or not callable(likelihood):
+        return False
+    try:
+        pars = inspect.signature(likelihood).parameters.values()
+    except (TypeError, ValueError): # A builtin, whose arguments are not known
+        return False
+    return len([p for p in pars if p.default is p.empty and p.kind in [p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD]]) == 1
+
+
 def lik_pars(lik):
     """ The parameters of a likelihood: a distribution's, or none for a function """
     return lik.pars if isinstance(lik, ss.Dist) else {}
 
 
 def par_values(dist):
-    """ The current values of a distribution's parameters (an `ss.par` as its value) """
-    return {key:(val.raw if isinstance(val, ss.par) else val) for key,val in dist.pars.items()}
+    """ The current values of a distribution's parameters (an `ss.par` as its value, and an expression of them, e.g. `ss.nbinom(n=1/k)`, worked out from them) """
+    return {key:ss.internals.parameters.const_value(val) for key,val in dist.pars.items()}
 
 
 lik_choices = 'ss.poisson(), ss.nbinom(n=...), ss.binom(n=...), ss.bernoulli(), ss.normal(std=...), or ss.lognormal(std=...)' # The distributions that can be likelihoods
@@ -219,10 +230,14 @@ def loglik(sim, data=None, likelihood=None, weights=None, by_series=False):
     Args:
         sim (`ss.Sim`): a sim that has been run
         data (df): the data, if not the sim's
-        likelihood (`ss.Dist`/dict): the likelihood of every series (e.g. `ss.poisson()`), or of each by name (e.g. `dict(cases=ss.poisson())`), if not declared on its outcome
+        likelihood (`ss.Dist`/dict/func): the likelihood of every series (e.g. `ss.poisson()`), or of each by name (e.g. `dict(cases=ss.poisson())`), if not declared on its outcome; or a function of the sim that returns its log-likelihood
         weights (dict): a multiplier on each series' log-likelihood (default 1)
         by_series (bool): return a dict of the log-likelihood of each series instead of the total
     """
+    if of_sim(likelihood):
+        if data is not None or weights or by_series:
+            raise ValueError('The likelihood is a function of the sim, which reads its own data and gives one number, so data=, weights=, and by_series= do not apply to it')
+        return float(likelihood(sim))
     liks = likelihoods(sim, data, likelihood)
     out = sc.obj()
     for col,(expected,model) in compare(sim, data).items():

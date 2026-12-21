@@ -348,8 +348,8 @@ net = sim.networks.randomnet
 print('Edges:', len(net))
 print('Contacts of person 0:', net.find_contacts([0]))
 
-custom = ss.Network(name='custom').from_df(dict(p1=[0, 1, 2], p2=[1, 2, 3]))
-custom.to_df()
+edges = ss.Network(name='edges').from_df(dict(p1=[0, 1, 2], p2=[1, 2, 3]))
+edges.to_df()
 ```
 
 `net.remove_edges()` removes edges by a condition on them (e.g. `net['p1'] < 100`), `net.to_graph()` gives the network as a NetworkX graph, and `net.plot()` draws it. For a network of partnerships, `net.degrees(uids)` gives the number of partners each person has now, and `memory=` (e.g. `ss.SexualNet(memory=ss.years(1))`) keeps partnerships that ended within that time, so that contact tracing (the `trace=` of a delivery: see [Interventions](interventions_interventions.qmd)) also reaches recent past partners.

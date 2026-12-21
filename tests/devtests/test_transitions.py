@@ -167,7 +167,7 @@ def test_time_values():
         assert res.H[0] == 0 and np.isclose(res.severe.cum[-1], res.H[-1], rtol=1e-3), solver
 
     fast = make_sir(beta=0.6, dur=4, name='fast') # check_dt() says how much the step matters: for whole steps, and not for an ODE
-    df = ss.Sim(fast, solver=ss.solvers.binomial(substeps=1), unit='day', stop=60, total_pop=1e6, **kw).check_dt().table
+    df = ss.Sim(fast, solver=ss.solvers.binomial(discrete=True), unit='day', stop=60, total_pop=1e6, **kw).check_dt().table
     assert 0.05 < df.change[df.result == 'I'].iloc[0] < 0.2
     assert ss.Sim(fast, solver='ode', unit='day', stop=60, total_pop=1e6, **kw).check_dt().table.change.max() < 1e-3
 

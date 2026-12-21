@@ -698,7 +698,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                 if len(empty):
                     labels = ['(' + ', '.join(f'{strat.name}={strat.labels[lev]}' for strat,lev in zip(groups_.strats, groups_.group_levels[g]) if lev >= 0) + ')' for g in empty[:3]]
                     need = np.max(1/(split[empty]*np.where(F[:, empty] > 0, F[:, empty], np.inf).min(axis=0))) # For an agent in each group, and in each state asked for
-                    ss.note(f'"{mod.name}" starts people at {sc.strjoin(labels)}{f" and {len(empty)-3} more" if len(empty) > 3 else ""}, which {"has" if len(empty) == 1 else "have"} no agents, so nobody starts there; for that, give more agents (about n_agents={sc.sigfig(need, 2, sep=True)})', sim=self.sim)
+                    ss.warn(f'"{mod.name}" starts people at {sc.strjoin(labels)}{f" and {len(empty)-3} more" if len(empty) > 3 else ""}, which {"has" if len(empty) == 1 else "have"} no agents, so nobody starts there; for that, give more agents (about n_agents={sc.sigfig(need, 2, sep=True)})')
             for i in np.flatnonzero((wanted > 0) & (placed == 0)): # Rounded to whole agents, a small seed would be nobody at all: one agent instead, in the group that wanted the most, taken from its largest state
                 g = max(plan, key=lambda g: plan[g][1][i])
                 n = plan[g][2]
@@ -760,7 +760,7 @@ class Agents(Expressions, Moving, Stepping, Branching, Transmitting, Engine, Tra
                 if want > 0 and got == 0 and now != round(want): # The state's total, not each group's: e.g. 0.1 in each of 10 groups is the 1 placed
                     start = f'starts with one agent in {name} ({self.scale:n} {"person" if self.scale == 1 else "people"})' if now else f'starts with nobody in {name}'
                     where = '' if round(want) == 0 else ' in each of its groups'
-                    ss.note(f'"{mod.name}" {start}: its initial number is {want:.2g} agents at {self.scale:n} people per agent, which rounds to 0{where}. For the number given, give more agents (n_agents=), or rescale=True', sim=self.sim)
+                    ss.warn(f'"{mod.name}" {start}: its initial number is {want:.2g} agents at {self.scale:n} people per agent, which rounds to 0{where}. For the number given, give more agents (n_agents=), or rescale=True')
         self.draw_traits(self.sim.people.auids)
         if self.sim.contact_rates.register is not None and mod is self.sim.declared[-1]: # The events dated at the start, once every module has its people
             self.step_register(0)

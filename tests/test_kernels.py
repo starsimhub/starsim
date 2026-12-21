@@ -41,6 +41,15 @@ def test_ode():
     sim = ss.Sim(ss.Disease(infection=S >> I @ 0.1*I, recovery=I >> R @ 1.0, init=dict(I=0.01), name='sir'), stop=1000, solver='ode', **kw).run()
     I = sim.results.sir.I.values
     assert I[-1] == 0 and not ((I > 0) & (I < 1e-300)).any()
+    f = lambda t, y: [-5e-4*y[3]*y[0], 5e-4*y[3]*y[0] - 52*y[1], 52*y[1], 1000*y[1] - 17*y[3]] # An epidemic driven by a count that is not people, empty at the start: how fast the loop through it grows is seen within the first step
+    for dt in [ss.weeks(1), ss.days(1)]:
+        S, I, R = ss.states('S I R')
+        W = ss.State(name='W', people=False)
+        d = ss.Disease(infection=S >> I @ ss.peryear(5e-4)*W.n, recovery=I >> R @ ss.peryear(52), shedding=ss.outside >> W @ ss.peryear(1000)*I.n, decay=W >> ss.dead @ ss.peryear(17), init_n=dict(I=100), name='d')
+        sim = ss.Sim(d, total_pop=1e6, solver='ode', unit='year', start=0, dur=ss.years(0.2), dt=dt, **kw).run()
+        t = np.asarray(sim.timevec, float)
+        exact = spi.solve_ivp(f, (0, t[-1]), [1e6 - 100, 100, 0, 0], t_eval=t, method='DOP853', rtol=1e-11, atol=1e-9).y[1]
+        assert np.abs(sim.results.d.I.values - exact).max() < 1e-5*exact.max(), f'dt={dt}' # 1e-2 at daily steps when only the start of the step was looked at
 
     def endemic(**kwargs): # At its equilibrium, with a branch fast enough for Dormand-Prince, whose error estimate there is 0: its substeps stay short enough to be stable
         S, I, R, F = ss.states('S I R F', infected='I')
@@ -96,6 +105,12 @@ def test_stages():
         return sim.run().results.d
     ode, res = cohort('ode'), cohort('binomial')
     assert np.allclose([res.I[6], res.I[8], res.D[10]], [ode.I[6], ode.I[8], ode.D[10]], rtol=0.01)
+
+    def latent(solver): # Three latent states, written out: a substep of the chain binomial is Euler's step, drawn, so a stay in each isn't half a substep longer (which halved this epidemic)
+        S, E1, E2, E3, I, R = ss.states('S E1 E2 E3 I R')
+        d = ss.Disease(infection=S >> E1 @ 2*I, l2=E1 >> E2 @ 2, l3=E2 >> E3 @ 2, onset=E3 >> I @ 2, recovery=I >> R @ 1, init_n=dict(I=1e4), name='d')
+        return ss.Sim(d, total_pop=1e9, unit='week', stop=20, solver=solver, **kw).run().results.d.I[-1]
+    assert np.isclose(latent(ss.solvers.binomial(substeps=5)), latent(ss.solvers.ode(integrator='euler', substeps=5)), rtol=0.03)
     return
 
 

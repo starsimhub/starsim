@@ -63,11 +63,11 @@ The UN gives the population in 5-year age groups. `ss.population()` splits these
 
 In a compartmental model, ages matter only once the model is split into age groups (`measles.stratify(age=[0, 15, 65])`; see [Stratification](building_stratification.qmd)), which then take their fractions from the named population.
 
-Ages can also come from data of your own, with `ss.People(n_agents, age_data=...)`: a table (or CSV file) with a column `age` (the lower edge of each age group) and a column `value` (the number or fraction of people in it):
+Ages can also come from data of your own, with `ss.People(age_data=...)`: a table (or CSV file) with a column `age` (the lower edge of each age group) and a column `value` (the number or fraction of people in it). The number of agents is the sim's, unless given (`ss.People(5000, age_data=...)`):
 
 ```{python}
-ppl = ss.People(5000, age_data='test_data/nigeria_age.csv')
-sim = ss.Sim(measles, people=ppl, stop=ss.days(50))
+ppl = ss.People(age_data='test_data/nigeria_age.csv')
+sim = ss.Sim(measles, people=ppl, n_agents=5000, stop=ss.days(50))
 sim.init()
 sim.people.plot_ages();
 ```
