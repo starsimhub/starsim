@@ -212,8 +212,8 @@ def _getpars(obj):
 
 
 def _docnames():
-    """ The names that the tutorials, user guide, and examples use as attributes (`.name`) or define as methods (`def name(self`), which are what is public """
-    text = '\n'.join(path.read_text() for folder in ['tutorials', 'user_guide', 'examples'] for path in (thisdir/folder).rglob('*.qmd'))
+    """ The names that the tutorials and user guide use as attributes (`.name`) or define as methods (`def name(self`), which are what is public """
+    text = '\n'.join(path.read_text() for folder in ['tutorials', 'user_guide'] for path in (thisdir/folder).rglob('*.qmd'))
     return set(re.findall(r'\.(\w+)', text)) | set(re.findall(r'def (\w+)\(self', text))
 
 

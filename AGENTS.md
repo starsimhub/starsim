@@ -121,7 +121,6 @@ Core disease classes (Disease, AgentDisease, SIR, SIS, SEIR) live in `starsim/di
 ### Documentation (`docs/`)
 - `tutorials/`: Quarto tutorial notebooks (`.qmd`)
 - `user_guide/`: Quarto user guide notebooks (`.qmd`)
-- `examples/`: Worked examples
 - `migration/`: Migration guides between versions
 - `api/`: API documentation source files (`.qmd`)
 - `make_api.py`: Generates the machine-readable index of the docs and API (`api.json`, `llms.txt`, `llms-full.txt`)
