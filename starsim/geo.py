@@ -103,8 +103,8 @@ class geography:
         return
 
     def from_country(self, data, level, year, places):
-        """ The names, populations, positions, and borders of a country's administrative units (see `ss.internals.data.geography_table()`), and where they came from """
-        found = ss.internals.data.geography_table(data, level=level, year=year, places=places)
+        """ The names, populations, positions, and borders of a country's administrative units (see `ss.data.geography_table()`), and where they came from """
+        found = ss.data.geography_table(data, level=level, year=year, places=places)
         self.area, self.codes, self.ref = found['area'], found['codes'], found['ref']
         return dict(names=found['names'], populations=found['pop'], lat=found['lat'], lon=found['lon'], adjacency=found['adjacency'])
 
@@ -187,7 +187,7 @@ class geography:
             if self.ref is None:
                 errormsg = 'shapes=True needs a geography of a country (e.g. ss.geo.geography("Kenya")) or one made from shapes (a .shp, .geojson, or .gpkg file, or a GeoDataFrame)'
                 raise ValueError(errormsg)
-            ssd = ss.internals.data.starsim_data()
+            ssd = ss.data.starsim_data()
             found = pd.concat([ssd.download_shapes(place, level=self.ref['level']) for place in sc.tolist(self.ref['place'])]) # Keeps them a GeoDataFrame
             found = found.drop_duplicates('pcode').set_index('pcode')
             missing = [name for name,code in zip(self.names, self.codes) if code not in found.index]

@@ -125,7 +125,7 @@ The performance guard is timing-sensitive, so run it on its own on a quiet machi
 | Solver choice (`solvers/choose.py`) | What `'auto'` picks, the notes, and `describe()` | `test_transitions.py::test_solvers`, `test_sim.py::test_solver_options`, `devtests/test_contracts.py` |
 | Interventions and modifiers (`interventions.py`, `products.py`, `connectors.py`, `solvers/deliveries.py`) | Both engines, the loop order, and whether a whole compartmental run is possible | `test_deliveries.py`, `test_interventions.py` |
 | The loop or module lifecycle (`loop.py`, `modules.py`, `sim.py`) | Every sim, including modules written as code | `test_sim.py`, `test_baselines.py` |
-| Fitting (`internals/fitting.py`, `internals/gradients.py`) | `sim.fit()` and every fitting method | `devtests/test_contracts_inference.py`, `test_calibration.py`, `devtests/test_gradients.py` |
+| Fitting (`fitting/`) | `sim.fit()` and every fitting method | `devtests/test_contracts_inference.py`, `test_calibration.py`, `devtests/test_gradients.py` |
 | The importers' code writer or the exporters (`converters/core.py`, `converters/export.py`) | Every import, and every export | `devtests/io/`, and the switching demos in lingua_franca |
 | An importer or exporter (`converters/`) | That framework's users, and its switching demo | its file in `devtests/io/`, and its switching demo in lingua_franca |
 | An error, warning or note | Its message | `devtests/test_errors.py` |
@@ -176,9 +176,9 @@ The inner loops of Starsim are *kernels*: small compiled functions that step com
 | Numba | `solvers/numba/` (`compartmental.py`, `passes.py`, `agent_events.py`, `draws.py`), and small kernels in `internals/arrays.py`, `networks.py`, `internals/dists.py`, `distributions.py` and `people.py` | On first use, then cached on disk | The reference: every change starts here |
 | Rust | `solvers/rust/src/`, each file named after the Numba file (or section of `compartmental.py`) it copies, and loaded by `solvers/backends/rust.py` | Ahead of time, by `./build` or in the wheels | The default when it has been built; the same numbers as Numba's, bit for bit |
 | Plain Python | Numba's compartmental kernels, run without compiling them (chosen by `solvers/backends/compiling.py`) | Never | For runs too short to be worth compiling; the same numbers, bit for bit |
-| JAX | `internals/gradients.py` (`ss.internals.gradients`) | Traced on first use in a session | Gradients, many ODE runs at once, and long ODE runs; the ODE only, and the same numbers up to rounding |
+| JAX | `solvers/backends/jax.py` (`ss.solvers.backends.jax`) | Traced on first use in a session | Gradients, many ODE runs at once, and long ODE runs; the ODE only, and the same numbers up to rounding |
 
-`ss.options.backend` (or the environment variable `STARSIM_BACKEND`) chooses the backend: `'auto'` (the default), `'rust'`, `'numba'`, `'python'`, or `'jax'`. The first four are sets of kernels; `'jax'` runs a whole ODE through `ss.internals.gradients` (and everything else as `'auto'`). Its platform is set by `ss.options.jax_platform` (or `STARSIM_JAX_PLATFORM`): `'cpu'` by default, or `'auto'` for JAX's own choice. `ss.jit`, which compiles users' own code, has no Rust copy: it is Numba or JAX.
+`ss.options.backend` (or the environment variable `STARSIM_BACKEND`) chooses the backend: `'auto'` (the default), `'rust'`, `'numba'`, `'python'`, or `'jax'`. The first four are sets of kernels; `'jax'` runs a whole ODE through `ss.solvers.backends.jax` (and everything else as `'auto'`). Its platform is set by `ss.options.jax_platform` (or `STARSIM_JAX_PLATFORM`): `'cpu'` by default, or `'auto'` for JAX's own choice. `ss.jit`, which compiles users' own code, has no Rust copy: it is Numba or JAX.
 
 ### Which changes touch the kernels
 
@@ -215,7 +215,7 @@ Numba's kernels are the reference, since they are the easiest to read and the pl
 
 1. Change the Numba code.
 2. Make the same change in the Rust copy, in `starsim/solvers/rust/src/`. Each Rust function is named after the Numba one, and its docstring names it. Rust follows Numba's arithmetic where the two differ, for example how a maximum treats a NaN: `starsim/solvers/rust/README.md` has the details.
-3. If the kernel is part of the ODE, make the same change in JAX (`ss.internals.gradients`).
+3. If the kernel is part of the ODE, make the same change in JAX (`ss.solvers.backends.jax`).
 4. Rebuild with `./build` in `starsim/solvers/rust`, and run the comparison:
 
 ```bash

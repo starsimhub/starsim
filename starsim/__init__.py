@@ -22,7 +22,7 @@ subpackages' classes, so that `ssl.Cholera` works as `ss.SIR` does.
 def _thread_env():
     """
     Ask for one BLAS thread (see ss.options.blas_threads) before Sciris imports NumPy, which starts them (if something else already has, the options limit them);
-    returns the fewest threads asked for in the environment before Starsim sets its own, which JAX keeps to too (see ss.internals.gradients.jax()), or None
+    returns the fewest threads asked for in the environment before Starsim sets its own, which JAX keeps to too (see ss.solvers.backends.jax.jax()), or None
     """
     import os
     asked = {key:os.getenv(key, '') for key in ['STARSIM_BLAS_THREADS', 'SCIRIS_NUM_THREADS', 'OMP_NUM_THREADS']}
@@ -111,8 +111,7 @@ from .demographics import Demographics, Births, Deaths, Pregnancy, preterm # Aft
 
 #%% Running: the loop, the sim, and many sims
 from .internals import loop
-from .internals import data # starsim_data is imported only when this is used
-from .internals import gradients # JAX is imported only when this is used
+from . import data # starsim_data is imported only when this is used
 from .solvers.backends import jit
 from .solvers.numba import draws # Draws, for ss.draws.uniform() and ss.draws.next_u() in compiled code (see ss.Dist.key() and ss.Dist.streams())
 from . import sim
@@ -124,12 +123,12 @@ from .run import MultiSim, parallel
 from . import converters
 from .converters import import_from, export_to
 
-fitting = sc.lazyimport('starsim.internals.fitting') # Imported when first used, so that import starsim stays fast
+fitting = sc.lazyimport('starsim.fitting') # Imported when first used, so that import starsim stays fast
 library = sc.lazyimport('starsim.library')
 
 # The machinery is reached as ss.internals.X (e.g. ss.internals.loop.Loop), so that the top level is what users work with
 _internals = ['debugtools', 'v3_deprecations', 'arrays', 'dists', 'time', 'dates', 'timeline', 'parameters', 'modules', 'conditions',
-              'expressions', 'transitions', 'graph', 'display', 'progress', 'dimensions', 'loop', 'data', 'gradients']
+              'expressions', 'transitions', 'graph', 'display', 'progress', 'dimensions', 'loop']
 for _name in _internals:
     del globals()[_name]
 del _name, _internals

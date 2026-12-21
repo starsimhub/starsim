@@ -504,6 +504,26 @@ class Stock(Expr):
         return self.state.name
 
 
+def changes(x):
+    """
+    How a value (e.g. a coverage, or an efficacy) can change during a run: `'never'` (a number, a typed value, an `ss.by` of them, or an expression of parameters that are, e.g.
+    `ss.peryear(1)*uptake`), `'in time'` alone, so it can be worked out for every step before the run (`ss.timeseries`, `ss.seasonal`, `ss.now`, or an `ss.by` or expression of them), or `'in the run'` (anything else, e.g. a function of the sim)
+    """
+    kinds = ['never', 'in time', 'in the run']
+    worst = lambda vals: max([changes(val) for val in vals], key=kinds.index, default='never')
+    if isinstance(x, par):
+        return changes(x.raw)
+    elif x is None or sc.isnumber(x) or ss.solvers.backends.jax.is_jax(x) or (isinstance(x, ss.TimePar) and not isinstance(x, Expr)): # (A JAX value while the model is traced)
+        return 'never'
+    elif isinstance(x, ss.by):
+        return worst(x.items)
+    elif isinstance(x, ss.internals.parameters.TimeValue):
+        return 'in time'
+    elif isinstance(x, Expr) and all(isinstance(leaf, par) for leaf in x.leaves):
+        return worst(x.leaves)
+    return 'in the run'
+
+
 def transform(obj, fn):
     """
     An expression or a condition with `fn` applied to each part, from the top: where it gives something else, that is the
@@ -740,7 +760,7 @@ class Func(Expr):
         """ The function of this name in NumPy, or in another NumPy (`xp`, e.g. jax.numpy), for working it out; erf() is SciPy's """
         if name == 'erf':
             import scipy.special
-            return scipy.special.erf if xp is np else ss.internals.gradients.jax().scipy.special.erf
+            return scipy.special.erf if xp is np else ss.solvers.backends.jax.jax().scipy.special.erf
         return getattr(xp, name)
 
     @property
@@ -1312,6 +1332,14 @@ def divide(a, b, xp=np):
     return xp.where(a == 0, 0.0, a / xp.where(a == 0, 1.0, b))
 
 
+def power(a, b, xp=np):
+    """ A power in an expression; in JAX, with no gradient by the exponent where a <= 0: it includes log(a), so would be NaN even for a constant exponent, e.g. (ss.now - 30)**2 """
+    if xp is np:
+        return a**b
+    positive = a > 0
+    return xp.where(positive, xp.where(positive, a, 1.0)**b, a**ss.solvers.backends.jax.jax().lax.stop_gradient(b))
+
+
 def evaluate(expr, ctx):
     """
     Evaluate an expression
@@ -1322,7 +1350,8 @@ def evaluate(expr, ctx):
     """
     if isinstance(expr, BinOp):
         a, b = evaluate(expr.a, ctx), evaluate(expr.b, ctx)
-        return divide(a, b, getattr(ctx, 'xp', np)) if expr.op == '/' else arith[expr.op](a, b)
+        safe = {'/':divide, '**':power}.get(expr.op)
+        return safe(a, b, getattr(ctx, 'xp', np)) if safe else arith[expr.op](a, b)
     elif isinstance(expr, Func) and expr.fn is None and expr.name in Func.lowered: # E.g. expit(x), as 1/(1 + exp(-x)), as every backend works it out
         return evaluate(expr.lower(), ctx)
     elif isinstance(expr, Func):

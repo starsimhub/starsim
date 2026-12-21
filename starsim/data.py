@@ -113,7 +113,7 @@ def age(place='world', year=None):
 
     Examples:
         ```python
-        ppl = ss.People(10_000, age_data=ss.internals.data.age('Kenya', year=2020))
+        ppl = ss.People(10_000, age_data=ss.data.age('Kenya', year=2020))
         ```
     """
     if place == 'world':
@@ -148,7 +148,7 @@ def younger_than(ages, counts):
 
     Example:
         ```python
-        frac = ss.internals.data.younger_than(ss.internals.data.world.ages, ss.internals.data.world.counts)
+        frac = ss.data.younger_than(ss.data.world.ages, ss.data.world.counts)
         frac(15) # The fraction of the world's people under 15
         ```
     """
@@ -162,7 +162,7 @@ def starsim_data():
     try:
         import starsim_data as ssd
     except ImportError as E:
-        errormsg = 'Data by place (ss.internals.data, ss.population("Kenya"), ss.contacts("Kenya")) comes from the starsim_data package: pip install starsim_data'
+        errormsg = 'Data by place (ss.data, ss.population("Kenya"), ss.contacts("Kenya")) comes from the starsim_data package: pip install starsim_data'
         raise ImportError(errormsg) from E
     return ssd
 
@@ -322,10 +322,10 @@ def population_table(place, year=None, revision=None, single_years=False):
 
     Examples:
         ```python
-        pop = ss.internals.data.population_table('Kenya', year=2024)
+        pop = ss.data.population_table('Kenya', year=2024)
         pop.loc['0-4'].sum() # Children under 5
         pop.attrs['ref']['study'] # The source
-        ss.internals.data.population_table('Kenya', year=2024, single_years=True).loc['15'] # Women and men aged 15
+        ss.data.population_table('Kenya', year=2024, single_years=True).loc['15'] # Women and men aged 15
         ```
     """
     ssd = starsim_data()
@@ -434,7 +434,7 @@ def contacts_table(place, study=None, layer='all'):
 
     Examples:
         ```python
-        school = ss.internals.data.contacts_table('Kenya', layer='school')
+        school = ss.data.contacts_table('Kenya', layer='school')
         school.loc['10-14', '10-14'] # Contacts a day of a child aged 10-14 at school with children aged 10-14
         mixing = ss.contacts(school) # The same as ss.contacts('Kenya', layer='school')
         ```

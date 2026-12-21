@@ -126,6 +126,27 @@ def test_surveillance():
     years = sim.t.yearvec
     expected = {genomes.label(s.infection):years[s.ti] - years[0] for s in cases.samples.drop_duplicates('infection').itertuples()}
     assert set(tips) == set(expected) and all(np.isclose(tips[k], v, atol=1e-4) for k,v in expected.items())
+
+    # A disease written as code, with strains of its own, records them in its infection log: each strain starts from its founder, and the samples have the strains
+    class TwoStrains(ssl.AgentSIS):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.define_states(ss.IntArr('variant', default=0))
+
+        def log_infections(self, uids, sources=-1, **data):
+            sources = np.broadcast_to(sources, len(uids)).astype(int)
+            self.variant[uids] = np.where(sources >= 0, self.variant.raw[np.maximum(sources, 0)], uids % 2) # The source's, or for seeds, either
+            super().log_infections(uids, sources, strain=np.array(['A', 'B'], dtype=object)[self.variant.raw[uids]], **data)
+
+    genomes = ssl.Genomes(reference='A'*100, founders=dict(B='C'*100), rate=0.1)
+    sim = ss.Sim(n_agents=1000, diseases=TwoStrains(beta=ss.perday(0.1)), networks='random', connectors=genomes, analyzers=ssl.CaseSampler(times=[ss.days(20)], n=10), unit='day', dur=ss.days(30), verbose=0).run()
+    genomes, cases = sim.connectors.genomes, sim.analyzers.casesampler
+    df = genomes.to_df()
+    seeds = df[df.parent < 0]
+    assert all(genomes.sequence(i) == ('A' if strain == 'A' else 'C')*100 for i,strain in seeds.strain.items()) and set(seeds.strain) == {'A', 'B'}
+    child = df[df.parent >= 0]
+    assert len(child) > 100 and (child.strain.values == df.strain[child.parent].values).all() # Passed on
+    assert (cases.samples.strain.values == df.strain[cases.samples.infection].values).all() and set(cases.samples.strain) <= {'A', 'B'}
     return sim
 
 

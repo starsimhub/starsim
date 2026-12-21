@@ -44,9 +44,9 @@ def modules_of(sim, key):
     return [m for m in sim.pars[key].values() if isinstance(m, ss.Module)]
 
 
-def _conds_in(sim):
+def _conds_in(sim, triggers=True):
     """
-    Every condition that something in the sim reads, e.g. `who=`, each once
+    Every condition that something in the sim reads, e.g. `who=`, each once (leaving out the `when=` of deliveries, unless `triggers`)
 
     Found by walking every expression of the interventions, connectors, diseases, and demographics: conditions, rates, `p=`, `dur=`, attributes, results, and modifier amounts.
     """
@@ -60,7 +60,7 @@ def _conds_in(sim):
     vals = []
     for mod in modules_of(sim, 'interventions') + modules_of(sim, 'connectors'):
         for holder in [mod, getattr(mod, 'product', None)]:
-            vals.append(list(vars(holder).values()) if holder is not None else [])
+            vals.append([val for key,val in vars(holder).items() if triggers or key not in ['when', '_trigger']] if holder is not None else [])
     for mod in modules_of(sim, 'diseases') + modules_of(sim, 'demographics'):
         graph = getattr(mod, 'graph', None)
         if graph is not None:
@@ -99,6 +99,44 @@ def memory_needs(sim):
             if isinstance(event, ss.internals.conditions.Event) and event.args[0] != 'tr':
                 events[key] = event
     sim.__dict__['_memory_needs'] = out
+    return out
+
+
+def events_read(sim):
+    """ The events that something in the sim reads, as an event (e.g. `when=screening.positive`) or from its memory (e.g. `screening.positive.ever`), by (module name, outcome): the only ones a move later in the step must carry along (see `CompartmentalDelivery.carry_events()`) """
+    out = sim.__dict__.get('_events_read')
+    if out is None:
+        out = {(ss.internals.conditions.modname(c.args[0]), c.args[1]) for c in _conds_in(sim) if c.op == 'event'} | set(memory_needs(sim))
+        sim.__dict__['_events_read'] = out
+    return out
+
+
+def event_links(sim):
+    """
+    Who reads the events of each delivery on the step they happen (its own, or its product's), as an `sc.obj` with `follows`, the delivery and the outcome that each delivery triggered by
+    just one such event follows, as {name: (name, outcome)}, and `others`, the names of the deliveries whose events anything else reads (a transition, a modifier, a `who=`, or a `when=` of several events)
+    """
+    out = sim.__dict__.get('_event_links')
+    if out is not None:
+        return out
+    out = sim.__dict__['_event_links'] = sc.objdict(follows={}, others=set())
+    cd = ss.internals.conditions
+    steps = [m for m in sim.interventions() if isinstance(m, ss.Event)]
+    def sources(leaf):
+        """ The deliveries that an event is of: itself, or each that gives the product """
+        name = cd.modname(leaf.args[0])
+        own = ss.utils.own_name(sim.modules, name)
+        return [m.name for m in steps if m.name in [name, own] or getattr(m.product, 'name', None) in [name, own]]
+    conds = _conds_in(sim, triggers=False)
+    remembered = {id(cond.args[0]) for cond in conds if cond.op == 'memory'} # Read from its memory, on later steps
+    for leaf in [cond for cond in conds if cond.op == 'event' and id(cond) not in remembered]:
+        out.others |= set(sources(leaf))
+    for m in steps:
+        leaves = [leaf for leaf in cd.event_leaves(m._trigger, memory=False) if leaf.op == 'event']
+        if len(leaves) == 1 and leaves[0] is m._trigger and len(sources(leaves[0])) == 1 and m._delay is None:
+            out.follows[m.name] = (sources(leaves[0])[0], leaves[0].args[1])
+        else:
+            out.others |= {name for leaf in leaves for name in sources(leaf)}
     return out
 
 
@@ -497,8 +535,11 @@ class CompartmentalDelivery(sc.prettyobj):
         after = eng.state_counts()
         frac = np.clip(frac, 0, 1)
         moved = frac*before
+        read = events_read(sim)
         for owner in [m for m in list(sim.interventions()) + list(sim.products()) if m.__dict__.get('_live')]:
             for outcome,entries in owner._live.items():
+                if (owner.name, outcome) not in read: # Nothing reads it later (its results are counted as it fires)
+                    continue
                 for i,(t,sel,b,e) in enumerate(entries):
                     if t != sim.ti or e is not eng:
                         continue
@@ -788,7 +829,23 @@ class CompartmentalDelivery(sc.prettyobj):
         return self.stepped_by() is None
 
     def stepped_by(self):
-        """ Why the kernels cannot take the delivery in a whole run, as words after "a delivery that" (for `sim.describe()`), or None if they can """
+        """ Why the kernels cannot take the delivery in a whole run, as words after "a delivery that" (for `sim.describe()`), or None if they can: they take those linked by events all together or not at all, since the events of one step are read where they happened, in the kernels or here """
+        why = self.own_reason()
+        if why:
+            return why
+        follows = event_links(self.sim).follows
+        linked, new = {self.delivery.name}, True
+        while new: # Those it follows and those that follow it, and so on
+            new = {name for pair in [(name, src) for name,(src,_) in follows.items()] if linked & set(pair) for name in pair} - linked
+            linked |= new
+        for name in [m.name for m in self.sim.interventions() if m.name in linked - {self.delivery.name}]:
+            why = self.sim.interventions[name].in_compartments.own_reason()
+            if why:
+                return f'is linked by an event to "{name}", a delivery that {why}'
+        return None
+
+    def own_reason(self):
+        """ Why the kernels cannot take the delivery itself, as `stepped_by()`, apart from those it is linked to """
         d = self.delivery
         sim = self.sim
         if len(sim.declared) != 1 or self.eng.joint is not None:
@@ -797,17 +854,17 @@ class CompartmentalDelivery(sc.prettyobj):
             return 'has a timestep of its own'
         product = d.product
         cures = product is not None and not product.holds and bool(d.edges) # A treatment that cures, and is not held
-        moves = (product is None and (d.move_states is None or self.plain_move())) or (product is not None and product.holds and not d.edges) or cures # A move between states only within each group, a product that is held (all or nothing too), or a cure; not a treatment that is held and cures
-        coverage = d.coverage.raw if isinstance(d.coverage, ss.par) else d.coverage # A parameter (e.g. to fit or sweep) is fixed for the run if its value is
-        of_pars = isinstance(coverage, ss.internals.expressions.Expr) and all(isinstance(leaf, ss.par) and not callable(leaf.raw) for leaf in coverage.leaves) # An expression of parameters, e.g. 0.9*(1 - np.exp(-k*budget))
-        fixed = coverage is None or sc.isnumber(coverage) or isinstance(coverage, ss.by) or of_pars or ss.internals.gradients.is_jax(coverage) # (A JAX value while the model is traced)
-        typed = d.rate is None or (isinstance(d.rate, ss.TimePar) and not d._in_rounds) # A rate among those eligible, the same fraction at each step
+        tests = isinstance(product, ss.Diagnostic)
+        moves = (product is None and (d.move_states is None or self.plain_move())) or (product is not None and product.holds and not d.edges) or cures or tests # A move between states only within each group, a product that is held (all or nothing too), a cure, or a test; not a treatment that is held and cures
+        changes = ss.internals.expressions.changes
         if not moves:
-            return 'moves people to other groups or with a strain, or gives a product that is neither held nor cures, or is held and cures'
-        if not (d._routine or (d._in_rounds and d._trigger is None)) or d._when_date is not None or d._or_when is not None:
-            return 'is triggered by an event, a condition, or a function'
-        if not (ss.internals.conditions.is_static(d._who_now, sim) and fixed and typed):
-            return 'reaches people by a condition or a coverage that changes during the run'
+            return 'moves people to other groups or with a strain, or gives a product that is neither held, nor cures, nor a test, or is held and cures'
+        if d._when_date is not None or d._or_when is not None or (d._trigger is not None and (d._in_rounds or d.name not in event_links(sim).follows)):
+            return 'is triggered by a condition, a function, an event of a disease, an event with a delay, or several events'
+        if not ss.internals.conditions.is_static(d._who_now, sim) or 'in the run' in [changes(d.coverage), changes(d.rate)]:
+            return 'reaches people by a condition, coverage, or rate that depends on the run, not on time alone'
+        if tests and not (ss.internals.conditions.is_static(product.detects, sim) and all(changes(v) == 'never' for table in product.tables() for v in table.values()) and changes(product.specificity) == 'never'):
+            return 'gives a test whose results have probabilities that change during the run'
         capped = d.capacity is not None and (getattr(d, 'priority', None) is not None or ss.interventions.is_fn(d.capacity) or isinstance(d.capacity, ss.by) or d._remembers) # A capacity the kernels do not take: with a priority, a function, by stratum, or for a delivery that records who was offered it
         if capped or d.queue is not None or getattr(product, 'doses', None) or getattr(product, 'during', None) is not None: # Served in an order, given in doses, or held only in some states, which the kernels do not take
             return 'has a capacity with a priority or that is a function, a queue, doses, or a product held only in some states'
@@ -815,14 +872,39 @@ class CompartmentalDelivery(sc.prettyobj):
         if why:
             return why
         if self.watched():
-            return 'has events that other modules read'
+            return 'has events that something other than the when= of a delivery reads, or the memory of its outcomes'
+        return self.follow_reason() if d._trigger is not None else None
+
+    def watched(self, follows=False):
+        """ Whether its events are read in a way the kernels do not keep: by anything but a delivery that follows it (or with `follows`, by that too), or the memory of an outcome (whether it happened at all, .ever, is a level they move people to: see shifts()) """
+        d = self.delivery
+        links = event_links(self.sim)
+        needs = list(d._needs) + (list(d.product._needs) if d.product is not None else [])
+        return d.name in links.others or any(o is not None for o in needs) or (follows and d.name in [src for src,_ in links.follows.values()])
+
+    def stays(self):
+        """ Whether it leaves everyone in their state and group: a test, or a visit, with no record of who was offered it or whether it happened """
+        d = self.delivery
+        return (isinstance(d.product, ss.Diagnostic) or (d.product is None and d.move_states is None and not d.changes)) and not d._remembers and not self.ever_levels()
+
+    def follow_reason(self):
+        """ Why the kernels cannot find the people it follows (those of the event it is triggered by), as `stepped_by()`, or None if they can: they are kept where that delivery left them, so it cannot move them between states, and no delivery between the two can move anyone """
+        src, outcome = event_links(self.sim).follows[self.delivery.name]
+        mods = list(self.sim.interventions())
+        names = [m.name for m in mods]
+        source = mods[names.index(src)]
+        if source.move_states is not None or getattr(source, 'edges', None) or (outcome is not None and not isinstance(source.product, ss.Diagnostic)):
+            return f'follows people whom "{src}" moves between states'
+        between = [m for m in mods[names.index(src) + 1:names.index(self.delivery.name)] if not (isinstance(m, ss.Event) and m.in_compartments.stays())]
+        if between or (source.product is None and source.changes and source._remembers): # (A transfer ends the spell of those it moves: see ss.solvers.Compartmental.init_shifts())
+            return f'follows an event of "{src}", after "{between[0].name if between else src}" has moved people'
         return None
 
-    def watched(self):
-        """ Whether its events are read, which the kernels do not keep (whether it happened, .ever, is a level they move people to: see shifts()) """
+    def ever_levels(self):
+        """ The levels that record that it happened, and that its product was given, if read (see `remember_levels()`), as changes of group """
         d = self.delivery
-        sim = self.sim
-        return d.name in [ss.utils.own_name(sim.modules, ss.internals.conditions.modname(leaf.args[0])) for mod in sim.interventions() if isinstance(mod, ss.Event) for leaf in ss.internals.conditions.event_leaves(mod._trigger)] or any(o is not None for o in d._needs)
+        keys = [(d.name, None)] + ([(d.product.name, None)] if d.product is not None else [])
+        return {self.sim.groups.dim_index(strat.name):1 for key in keys if (strat := memory_layout(self.sim, key)) is not None}
 
     def in_flow(self):
         """
@@ -845,7 +927,7 @@ class CompartmentalDelivery(sc.prettyobj):
         if tr is None or len(tr.dest) != 1 or tr.stays or tr.may_die or not tr.dest[0].people or cure.tr is None or cure.tr._ends or tr.dest[0].name not in [s.name for s in cure.srcs]: # Into one state, and cured along a transition into one
             return None
         windowed = d.ti_start > 0 or d.ti_stop < self.sim.t.npts or d._in_rounds or d._when_date is not None or d._or_when is not None or d._delay is not None
-        if windowed or not sc.isnumber(d.coverage) or d.rate is not None or d._who_now is not None or d.capacity is not None or d.queue is not None or d._remembers or self.cure_reason(arrivals=True) or self.watched():
+        if windowed or not sc.isnumber(d.coverage) or d.rate is not None or d._who_now is not None or d.capacity is not None or d.queue is not None or d._remembers or self.cure_reason() or self.watched(follows=True):
             return None
         x = tr.dest[0].name
         p = np.broadcast_to(d._edge_prob(cure, eng), self.selector.shape)[self.selector.states.index(x)]
@@ -856,19 +938,19 @@ class CompartmentalDelivery(sc.prettyobj):
         """ For a treatment the flow takes (see `in_flow()`): its results this step, from the people the transition moved in the last step and the rows its flow recorded them in, as a delivery triggered by it records them """
         eng = self.eng
         cured, failed = cu.last
-        tally = np.zeros((1, ss.solvers.numba.compartmental.N_TALLY, eng.n_groups))
-        tally[0, 0], tally[0, 1], tally[0, 2] = cured + failed, eng.last_flows.get(cu.tr.name, 0.0), cured # Reached, eligible, cured
+        tally = np.zeros((1, 2, ss.solvers.numba.compartmental.N_TALLY, eng.n_groups)) # As its rows in the kernels: see shifts()
+        tally[0, 0, 0], tally[0, 0, 1] = cured + failed, eng.last_flows.get(cu.tr.name, 0.0) # Reached, and eligible
+        tally[0, 1, 1], tally[0, 1, 2] = cured + failed, cured
         self.store_shifts(tally, start=self.sim.ti)
         return
 
-    def cure_reason(self, arrivals=False):
+    def cure_reason(self):
         """
         Why the kernels cannot take a treatment that cures, as words after "a delivery that", or None if they can: as a move between states (see `shifts()`), of one
-        disease along one transition within each group, with a fixed chance that is the same in each of its sources, to people who are all in them (as are those
-        a transition moves into one, with `arrivals`: see `in_flow()`)
+        disease along one transition within each group, with a fixed chance
         """
         d = self.delivery
-        eng, selector = self.eng, self.selector
+        eng = self.eng
         if len(d.edges) != 1 or d.edges[0].dis != d._dis.name:
             return 'cures along several transitions'
         e = d.edges[0]
@@ -876,15 +958,8 @@ class CompartmentalDelivery(sc.prettyobj):
         mods = [key for key in self.sim.modifiers if key[:3] == (d._dis.name, 'transition', getattr(e.tr, 'name', None))]
         if not e.dst.people or not all(src.people for src in e.srcs) or any(eng.dim_map(src, e.dst.name, move=eng.moves(e.tr) if e.tr else None) is not None for src in srcs) or (e.tr is not None and eng.syncs_of(e.tr, e.dst.name)):
             return 'cures into another group, or along a synchronized flow'
-        if any(ss.interventions.is_fn(v) for v in (e.eff.values() if isinstance(e.eff, dict) else [e.eff])) or (e.tr is not None and e.tr.undriven and mods):
+        if any(ss.internals.expressions.changes(v) != 'never' for v in (e.eff.values() if isinstance(e.eff, dict) else [e.eff])) or (e.tr is not None and e.tr.undriven and mods):
             return 'cures with a chance that changes during the run'
-        p = np.broadcast_to(d._edge_prob(e, eng), selector.shape)
-        rows = [selector.states.index(name) for name in srcs]
-        if not np.all(p[rows] == p[rows[0]]):
-            return 'cures with a chance that differs between the states it cures'
-        sel = d._default_eligible() if d._who_now is None else selector.select(d._who_now)
-        if not arrivals and np.any(sel*(1 - selector.in_states(srcs)) > 0):
-            return 'treats people outside the states it cures'
         return None
 
     def step_whole(self):
@@ -907,47 +982,105 @@ class CompartmentalDelivery(sc.prettyobj):
         srcs = [states[name] for name in d.move_states[0]]
         return d.strain_move is None and not d._remembers and dst.people and all(self.eng.dim_map(src.name, dst.name) is None for src in srcs if src.people)
 
+    def chances(self, due):
+        """
+        The chance that each person eligible is reached (see `ss.Event._chance()`), as the kernels take it: by state and group; and if it changes in time (or is a rate
+        over rounds that differ), what that is multiplied by, by group, at each of the steps it is `due`, worked out at the start of each, as a run taken a step at a time does (otherwise None)
+        """
+        d = self.delivery
+        sim, eng, selector = self.sim, self.eng, self.selector
+        xp = eng.xp if getattr(eng, 'compartmental', False) else np # JAX's while the model is traced (see ss.solvers.Engine.xp)
+        now = lambda: xp.broadcast_to(xp.clip(d._chance(selector), 0, 1), selector.shape)
+        changes = ss.internals.expressions.changes
+        if 'in time' not in [changes(d.coverage), changes(d.rate)] and (d.rate is None or not d._in_rounds):
+            return now(), None
+        val = d.rate if d.rate is not None else d.coverage
+        val = val.raw if isinstance(val, ss.par) else val
+        tis = np.flatnonzero(due)
+        if isinstance(val, (ss.internals.parameters.TimeValue, ss.by)): # Every step at once
+            convert = d._not_rate if d.rate is None else d._convert
+            vals = val.series(sim.t.yearvec[tis], sim, lambda v: convert(v) if isinstance(v, ss.TimePar) else v).reshape(len(tis), -1)
+            if d.rate is not None:
+                vals = -xp.expm1(-vals*np.array([d.round_span.get(ti, d._dt_sim) if d._in_rounds else d._dt_sim for ti in tis])[:, None])
+            return np.ones(selector.shape), xp.broadcast_to(xp.clip(vals, 0, 1), (len(tis), eng.n_groups))
+        before = sim.t.ti, d.t.ti
+        vals = []
+        try:
+            for ti in tis:
+                sim.t.ti = d.t.ti = int(ti)
+                eng.cache.clear()
+                vals.append(now()[0]) # The same in every state, since it depends on time and the group alone
+        finally:
+            sim.t.ti, d.t.ti = before
+            eng.cache.clear()
+        return np.ones(selector.shape), xp.array(vals, dtype=float).reshape(-1, eng.n_groups)
+
     def shifts(self):
         """
-        The delivery as the kernels take it (see `ss.solvers.numba.compartmental.Shifts`): the steps it happens on; the fraction of the people in each state and group
+        The delivery as the kernels take it (see `ss.solvers.numba.compartmental.Shifts`), as a list of rows, each a dict of the fields that are not those of a delivery that does nothing
+        (see `ss.solvers.Compartmental.init_shifts()`), by state rather than compartment. The first is the delivery: the steps it happens on; the fraction of the people in each state and group
         who are eligible, and of those, who are reached; the group that each group's people move to if reached, and if not; of those reached, the
         fraction who go there (an all-or-nothing product's take), and the group the rest go to; and for a move between states, the fraction of
-        those reached who land in each compartment (by compartment and group; otherwise all zero)
+        those reached who land in each compartment (by compartment and group). Then what becomes of those it reached: for a test, a row for each result but the
+        least severe, for those of the people with at least the one before who have at least it; and for a treatment that cures, one for those of them it cures.
+        Each row says whose people it is offered to (`src`: none for everyone) and who it keeps, reached (`keep`) or not (`left`), as keys: (delivery, None) for those it reached, and (delivery, k) and (delivery, (k,)) for those with at least its kth result, and just that one (see `held_key()`)
         """
         d = self.delivery
         sim = self.sim
         eng = self.eng
         selector = self.selector
         npts = sim.t.npts
+        xp = eng.xp if getattr(eng, 'compartmental', False) else np # JAX's while the model is traced (see ss.solvers.Engine.xp)
         due = np.zeros(npts, dtype=np.bool_) # By the step, which is the time point it starts from (see ss.internals.loop.Loop)
         for ti in range(npts):
             due[ti] = d.ti_start <= ti < d.ti_stop and (d.round_tis is None or ti in d.round_tis)
         sel = d._offer(d._default_eligible() if d._who_now is None else selector.select(d._who_now))
-        xp = eng.xp if getattr(eng, 'compartmental', False) else np # JAX's while the model is traced (see ss.solvers.Engine.xp)
-        cov = xp.broadcast_to(xp.clip(d._chance(selector), 0, 1), selector.shape)
+        cov, mult = self.chances(due)
         cure = d.edges[0] if getattr(d, 'edges', None) else None # A treatment that cures (see cure_reason())
-        changes = dict(d.changes) if d.product is None else {} if cure is not None else {sim.groups.dim_index(d.product.dim):1}
+        test = isinstance(d.product, ss.Diagnostic)
+        changes = dict(d.changes) if d.product is None else {} if cure is not None or test else {sim.groups.dim_index(d.product.dim):1}
         offered = {sim.groups.dim_index(d._offered):1} if d._remembers else {}
-        rest = eng.targets(offered) if offered else np.arange(eng.n_groups)
-        ever = {sim.groups.dim_index(strat.name):1 for key in [(d.name, None)] + ([(d.product.name, None)] if d.product is not None else []) if (strat := memory_layout(sim, key)) is not None} # Whether it happened, if read (see remember_levels())
-        to = eng.targets(changes | offered | ever)
-        miss = eng.targets(offered | ever) # Received, but not protected by an all-or-nothing product
+        ever = self.ever_levels() # Whether it happened, if read
         take = getattr(d.product, 'p_take', None)
-        take = (1.0 if take is None else take)*np.ones(eng.n_groups) # (A JAX value while the model is traced)
-        if cure is not None: # Of those reached, those cured; the rest stay, having failed
-            take = np.clip(np.broadcast_to(d._edge_prob(cure, eng), selector.shape)[selector.states.index(cure.srcs[0].name)], 0, 1)
-        land = np.zeros((len(eng.comps), eng.n_groups))
-        dst = d.move_states[1] if d.move_states is not None else cure.dst.name if cure is not None else None
-        if dst is not None: # Into the compartments the state is entered by (see ss.solvers.Compartmental.arrive())
+        def landing(dst):
+            """ Into the compartments a state is entered by (see ss.solvers.Compartmental.arrive()) """
+            out = np.zeros((len(eng.comps), eng.n_groups))
             for ind,w in eng.entry[dst][0]:
-                land[ind] += w
-        cap = np.full(npts, np.inf)
+                out[ind] += w
+            return out
+        main = dict(due=due, sel=sel, cov=cov, mult=mult, to=eng.targets(changes | offered | ever), keep=(d.name, None))
+        main.update(miss=eng.targets(offered | ever)) # Received, but not protected by an all-or-nothing product
+        main.update(take=(1.0 if take is None else take)*np.ones(eng.n_groups)) # (A JAX value while the model is traced)
+        if offered:
+            main.update(rest=eng.targets(offered))
+        if d.move_states is not None:
+            main.update(land=landing(d.move_states[1]))
         if d.capacity is not None: # The most it can reach at each step, as ss.Event._limit() works it out
             rate = isinstance(d.capacity, ss.TimePar)
-            for ti in range(npts):
-                cap[ti] = d._convert(d.capacity)*(d.round_span.get(ti, d._dt_sim) if d._in_rounds else d._dt_sim) if rate else d.capacity
-        credit = eng.tr_index[cure.tr.name] if cure is not None and cure.tr is not None else -1
-        return due, np.broadcast_to(sel, selector.shape), cov, to, rest, take, miss, land, cap, credit
+            main.update(cap=np.array([d._convert(d.capacity)*(d.round_span.get(ti, d._dt_sim) if d._in_rounds else d._dt_sim) if rate else d.capacity for ti in range(npts)], dtype=float))
+        if d._trigger is not None: # Those of the event it follows
+            main.update(src=self.held_key())
+        rows = [main]
+        if test:
+            prob = 1.0
+            for k,tail in enumerate(d.product.tails(selector, d._dis.name, d._infected_states), start=1): # Of at least the kth result
+                tail = xp.broadcast_to(xp.clip(tail, 0, 1), selector.shape)
+                some = tail > 0 # Where nobody has it, nobody does given the one before
+                rows.append(dict(due=due, sel=selector.everyone(), cov=xp.clip(xp.where(some, tail/xp.where(some, prob, 1.0), 0.0), 0, 1), src=(d.name, k - 1 or None), keep=(d.name, k), left=(d.name, (k - 1,))))
+                prob = tail
+        if cure is not None: # The chance of a cure as the fraction reached, so those eligible and not reached have failed
+            rows.append(dict(due=due, sel=selector.in_states([src.name for src in cure.srcs])*selector.everyone(), cov=xp.broadcast_to(xp.clip(d._edge_prob(cure, eng), 0, 1), selector.shape),
+                             land=landing(cure.dst.name), src=(d.name, None), credit=eng.tr_index[cure.tr.name] if cure.tr is not None else -1))
+        return rows
+
+    def held_key(self):
+        """ For a delivery that follows another's event: whom the kernels keep for it, as the rows of that delivery name them (see `shifts()`) """
+        src, outcome = event_links(self.sim).follows[self.delivery.name]
+        if outcome is None:
+            return (src, None)
+        names = self.sim.interventions[src].product.result_names # From the least severe
+        k = dict(positive=1, negative=0).get(outcome) if outcome not in names else names.index(outcome)
+        return (src, k) if outcome == 'positive' or k == len(names) - 1 else (src, (k,)) # Positive is any but the least severe
 
     def respell(self):
         """
@@ -965,16 +1098,22 @@ class CompartmentalDelivery(sc.prettyobj):
         return np.broadcast_to(np.clip(gone, 0, 1), selector.shape), back
 
     def tallied(self, tally):
-        """ The results the kernels count, from their tally (see `ss.solvers.numba.compartmental.N_TALLY`, whose axis is the one before the groups): those reached, eligible, cured (landed in the state, for a treatment that cures) and not, and not reached for lack of capacity """
+        """ The results the kernels count, from their tally of the delivery's rows (see `shifts()`, and `ss.solvers.numba.compartmental.N_TALLY`, the axes before the groups): those reached, eligible, and not reached for lack of capacity, and the outcomes of a test or a cure """
         d = self.delivery
-        delivered, eligible, landed, lost = [tally[..., j, :] for j in range(4)]
+        delivered, eligible, _, lost = [tally[..., 0, j, :] for j in range(ss.solvers.numba.compartmental.N_TALLY)]
         out = dict(delivered=delivered, eligible=eligible)
         if 'cost' in d.results:
             out['cost'] = delivered*d.product.cost
         if 'lost_capacity' in d.results:
             out['lost_capacity'] = lost
-        if getattr(d, 'edges', None): # Every one treated is in a state it cures (see cure_reason())
-            out.update(cured=landed, failed=delivered - landed, unneeded=0*landed)
+        if isinstance(d.product, ss.Diagnostic): # Those with each result: with at least it, less those with at least the next
+            names = d.product.result_names
+            least = [delivered] + [tally[..., k, 0, :] for k in range(1, len(names))]
+            out.update({name:n - (least[k + 1] if k + 1 < len(names) else 0) for k,(name,n) in enumerate(zip(names, least))})
+            out.update(positive=least[1], negative=delivered - least[1])
+        if getattr(d, 'edges', None): # Those in a state it cures, cured or not, and the rest
+            treated, cured = tally[..., 1, 1, :], tally[..., 1, 2, :]
+            out.update(cured=cured, failed=treated - cured, unneeded=delivered - treated)
         return out
 
     def store_shifts(self, tally, start=0, done=True):
@@ -982,7 +1121,7 @@ class CompartmentalDelivery(sc.prettyobj):
         The results of a whole run, from what the kernels counted in each group at each time point
 
         Args:
-            tally (array): time points by N_TALLY by groups
+            tally (array): time points by its rows by N_TALLY by groups
             start (int): the time point of its first row, for a run stored a part at a time (see `ss.solvers.Compartmental.run_parts()`)
             done (bool): whether this is the last part
         """
@@ -1012,8 +1151,8 @@ class CompartmentalDelivery(sc.prettyobj):
         The results of many runs, as `store_shifts()` but with runs first: each series as runs by time points, and (as `out.groups`) by group too, if kept
 
         Args:
-            tally (array): runs by time points by N_TALLY by groups (or by one group, the total)
-            tally_g (array): the same by group, as runs by rows by N_TALLY by groups, if they are kept apart from the totals
+            tally (array): runs by time points by its rows (see `shifts()`) by N_TALLY by groups (or by one group, the total)
+            tally_g (array): the same by group, as runs by rows of time points by its rows by N_TALLY by groups, if they are kept apart from the totals
             group_ti (array): the time point of each row of `tally_g`, if they are not every time point (see `ss.solvers.group_rows()`)
         """
         d = self.delivery

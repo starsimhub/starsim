@@ -203,7 +203,7 @@ def choose():
     auto = ss.options.backend in ['auto', 'jax'] # With 'jax', what JAX does not run is run as under 'auto'
     if auto and on_disk is None:
         on_disk = cached(K.step, in_session=False) # Once, since reading the cache's index takes 0.1 ms
-    pays = ss.options.require_compiled or on_disk or K.step.signatures or plain_seconds > slow[f'{K.__name__}.run'].low # Compiled already, or about to pay
+    pays = ss.options.require_compiled is True or on_disk or K.step.signatures or plain_seconds > slow[f'{K.__name__}.run'].low # Compiled already, or about to pay
     if ss.options.backend == 'python' or (auto and not pays):
         return uncompiled()
     return K
@@ -271,8 +271,8 @@ def compile(check=False, verbose=True):
                     ss.solvers.Particles(engine, n, np.random.default_rng()).advance(2)
             y, p = engine.y.copy(), engine.program # And those called on their own
             K.apply_events(engine.make_rng(), y, engine.register, 0, True)
-            K.apply_shifts(engine.make_rng(), y, engine.shifts, 0, True, np.zeros((0, K.N_TALLY, y.shape[1])))
-            K.apply_shifts(engine.make_rng(), y, engine.shifts, 0, True, np.zeros((0, K.N_TALLY, y.shape[1])), np.zeros((1, *y.shape))) # With the people events happened to (see Compartmental.marks)
+            K.apply_shifts(engine.make_rng(), y, engine.shifts, 0, True, np.zeros((0, K.N_TALLY, y.shape[1])), np.zeros((0, *y.shape)))
+            K.apply_shifts(engine.make_rng(), y, engine.shifts, 0, True, np.zeros((0, K.N_TALLY, y.shape[1])), np.zeros((0, *y.shape)), np.zeros((1, *y.shape))) # With the people events happened to (see Compartmental.marks)
             K.settle_places(y, p, K.workspace(y, p), engine.dt, np.zeros((p.n_trans + p.n_movers, y.shape[1])))
     finally:
         if batch is not None:

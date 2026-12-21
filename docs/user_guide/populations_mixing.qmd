@@ -255,14 +255,14 @@ msim = ss.parallel(scenarios)
 msim.plot('flu.I')
 ```
 
-Each layer's matrix is also a table by age group (`ss.internals.data.contacts_table('Kenya', layer='school')`), which `ss.contacts()` also takes, e.g. after changing it.
+Each layer's matrix is also a table by age group (`ss.data.contacts_table('Kenya', layer='school')`), which `ss.contacts()` also takes, e.g. after changing it.
 
 ### Contact matrices as agents
 
 Everything above runs as agents too: given `n_agents`, the matrix works as a set of mixing pools, one for each pair of groups (`ss.networks.MixingPools`), not as a network of particular contacts. Everyone in an age group then has the mean number of contacts; for contacts that differ between people, give a distribution whose parameters are the matrix, here a lognormal with a standard deviation of half the mean:
 
 ```{python}
-C = ss.internals.data.contacts_table('Kenya') # The mean contacts a day, by 5-year age group
+C = ss.data.contacts_table('Kenya') # The mean contacts a day, by 5-year age group
 mixing = ss.contacts(ss.lognormal(mean=C, std=C*0.5))
 
 S, I, R = ss.states('S I R')

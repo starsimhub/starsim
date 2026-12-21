@@ -14,6 +14,9 @@ class Malaria(ss.Disease):
     """
     Malaria as the Ross-Macdonald model of humans and mosquitoes
 
+    **For real analyses of malaria, use malariasim (https://github.com/starsimhub/starsim-malaria), not this.** This is
+    a short example to learn from and adapt; that is the full, maintained model of malaria, built on Starsim.
+
     People are susceptible, infectious, or recovered, and are born and die; mosquitoes are susceptible or
     infectious, and stay infectious until they die. Mosquitoes are a count, not people (`Sv`, `Iv`), and start
     at their density of `m` per person, all susceptible.
@@ -78,6 +81,9 @@ class Malaria(ss.Disease):
 class MalariaImmunity(ss.Disease):
     """
     Malaria with immunity, as the Garki model
+
+    **For real analyses of malaria, use malariasim (https://github.com/starsimhub/starsim-malaria), not this.** This is
+    a short example to learn from and adapt; that is the full, maintained model of malaria, built on Starsim.
 
     The states keep the source's names: `x1` (nonimmune and negative), `x2` (nonimmune, incubating), `y1`
     (positive and infectious), `y2` (positive, not infectious, recovering slowly), `y3` (immune positive,

@@ -13,33 +13,38 @@ The Starsim library (`import starsim.library as ssl`; see [Library](library_inde
 These diseases are examples, meant to be copied and adapted, not validated models for any setting. Each docstring says where its structure and default values came from, but the values are starting points, not reviewed estimates to cite. Their names, structure, and values may change between releases. For a real scenario, copy the model and give it values from the literature for that setting.
 :::
 
+::: {.callout-warning}
+## Use the full model where there is one
+Some of these diseases have a full, maintained model built on Starsim. For real analyses of these diseases, use that, not the library's example: COVID-19: [Covasim](https://docs.covasim.org); HIV, syphilis, and gonorrhea: [STIsim](https://docs.stisim.org); TB: [TBsim](https://github.com/starsimhub/tbsim); malaria: [malariasim](https://github.com/starsimhub/starsim-malaria); typhoid: [Typhoidsim](https://github.com/starsimhub/typhoidsim). These are also in the *Full model* column of the table below.
+:::
+
 ## All the diseases
 
 Every disease in the library, with the section of this page about it. Each class links to its entry in the [API reference](../api/library.diseases.qmd), which gives its parameters and defaults, and links to its source code. *Declared* diseases run as compartments or as agents; those written as code run as agents.
 
-| Class | Disease | Written as | Section |
-| --- | --- | --- | --- |
-| `ssl.Cholera` | Cholera, with transmission from person to person and through the water | Declared | [Outbreak diseases](#outbreak-diseases-measles-ebola-and-cholera) |
-| `ssl.COVID` | COVID-19, as a chain of increasingly severe states, by age | Declared | [Declared diseases](#declared-diseases) |
-| `ssl.Dengue` | Dengue, with several serotypes (each an `ssl.DengueSerotype`) and a mosquito vector | Declared | [Declared diseases](#declared-diseases) |
-| `ssl.Depression` | Major depression, as episodes that recur (needs agents) | Declared | [Non-communicable diseases](#non-communicable-diseases) |
-| `ssl.Diabetes` | Type 2 diabetes by age, with prediabetes, which can be reversed, and a stage before diagnosis | Declared | [Non-communicable diseases](#non-communicable-diseases) |
-| `ssl.Ebola` | Ebola, with severe disease and transmission from unburied bodies | Declared | [Outbreak diseases](#outbreak-diseases-measles-ebola-and-cholera) |
-| `ssl.Gonorrhea` | Gonorrhea, as an SIS infection on a sexual network | Declared | [Declared diseases](#declared-diseases) |
-| `ssl.HIV` | HIV, with CD4 counts, with the treatment `ssl.ART` and the analyzer `ssl.CD4_analyzer` | Code | [HIV](#hiv-treatment-and-cd4-counts) |
-| `ssl.Influenza` | Seasonal influenza by age, with waning immunity and a yearly vaccination campaign | Declared | [Declared diseases](#declared-diseases) |
-| `ssl.Malaria` | Malaria, as the Ross-Macdonald model of people and mosquitoes | Declared | [Declared diseases](#declared-diseases) |
-| `ssl.MalariaImmunity` | Malaria with immunity that builds with exposure, as the Garki model | Declared | [Declared diseases](#declared-diseases) |
-| `ssl.Measles` | Measles by age, with maternal immunity, deaths by age, and two routine doses of vaccine (after DynaMICE) | Declared | [Outbreak diseases](#outbreak-diseases-measles-ebola-and-cholera) |
-| `ssl.NCD` | A non-communicable disease: a risk factor, the condition, and death from it | Code | [Non-communicable diseases](#non-communicable-diseases) |
-| `ssl.Pertussis` | Pertussis (whooping cough), with immunity that wanes and is boosted by exposure, by age, and the DTP series | Declared | [Declared diseases](#declared-diseases) |
-| `ssl.Polio` | Polio, with lasting protection from paralysis, gut immunity that wanes, and routine OPV and IPV, by age | Declared | [Declared diseases](#declared-diseases) |
-| `ssl.RSV` | RSV, by age: maternal protection, then repeated infections, each milder than the last, with hospitalization, a maternal vaccine, and nirsevimab | Declared | [Declared diseases](#declared-diseases) |
-| `ssl.Stroke` | Stroke, as events whose risk depends on each person's blood pressure and age (needs agents) | Declared | [Non-communicable diseases](#non-communicable-diseases) |
-| `ssl.Syphilis` | Syphilis, with stages (needs agents) | Declared | [Declared diseases](#declared-diseases) |
-| `ssl.TB` | Tuberculosis, as a spectrum of disease | Declared | [Declared diseases](#declared-diseases) |
-| `ssl.Typhoid` | Typhoid, with chronic carriers, water-borne spread, and conjugate vaccine | Declared | [Declared diseases](#declared-diseases) |
-| `ssl.AgentSIR`, `ssl.AgentSIS`, `ssl.AgentSEIR` | SIR, SIS, and SEIR written as code: teaching examples and starting points for a disease of your own | Code | [Other diseases written as code](#other-diseases-written-as-code) |
+| Class | Disease | Written as | Section | Full model |
+| --- | --- | --- | --- | --- |
+| `ssl.Cholera` | Cholera, with transmission from person to person and through the water | Declared | [Outbreak diseases](#outbreak-diseases-measles-ebola-and-cholera) | |
+| `ssl.COVID` | COVID-19, as a chain of increasingly severe states, by age | Declared | [Declared diseases](#declared-diseases) | [Covasim](https://docs.covasim.org) |
+| `ssl.Dengue` | Dengue, with several serotypes (each an `ssl.DengueSerotype`) and a mosquito vector | Declared | [Declared diseases](#declared-diseases) | |
+| `ssl.Depression` | Major depression, as episodes that recur (needs agents) | Declared | [Non-communicable diseases](#non-communicable-diseases) | |
+| `ssl.Diabetes` | Type 2 diabetes by age, with prediabetes, which can be reversed, and a stage before diagnosis | Declared | [Non-communicable diseases](#non-communicable-diseases) | |
+| `ssl.Ebola` | Ebola, with severe disease and transmission from unburied bodies | Declared | [Outbreak diseases](#outbreak-diseases-measles-ebola-and-cholera) | |
+| `ssl.Gonorrhea` | Gonorrhea, as an SIS infection on a sexual network | Declared | [Declared diseases](#declared-diseases) | [STIsim](https://docs.stisim.org) |
+| `ssl.HIV` | HIV, with CD4 counts, with the treatment `ssl.ART` and the analyzer `ssl.CD4_analyzer` | Code | [HIV](#hiv-treatment-and-cd4-counts) | [STIsim](https://docs.stisim.org) |
+| `ssl.Influenza` | Seasonal influenza by age, with waning immunity and a yearly vaccination campaign | Declared | [Declared diseases](#declared-diseases) | |
+| `ssl.Malaria` | Malaria, as the Ross-Macdonald model of people and mosquitoes | Declared | [Declared diseases](#declared-diseases) | [malariasim](https://github.com/starsimhub/starsim-malaria) |
+| `ssl.MalariaImmunity` | Malaria with immunity that builds with exposure, as the Garki model | Declared | [Declared diseases](#declared-diseases) | [malariasim](https://github.com/starsimhub/starsim-malaria) |
+| `ssl.Measles` | Measles by age, with maternal immunity, deaths by age, and two routine doses of vaccine (after DynaMICE) | Declared | [Outbreak diseases](#outbreak-diseases-measles-ebola-and-cholera) | |
+| `ssl.NCD` | A non-communicable disease: a risk factor, the condition, and death from it | Code | [Non-communicable diseases](#non-communicable-diseases) | |
+| `ssl.Pertussis` | Pertussis (whooping cough), with immunity that wanes and is boosted by exposure, by age, and the DTP series | Declared | [Declared diseases](#declared-diseases) | |
+| `ssl.Polio` | Polio, with lasting protection from paralysis, gut immunity that wanes, and routine OPV and IPV, by age | Declared | [Declared diseases](#declared-diseases) | |
+| `ssl.RSV` | RSV, by age: maternal protection, then repeated infections, each milder than the last, with hospitalization, a maternal vaccine, and nirsevimab | Declared | [Declared diseases](#declared-diseases) | |
+| `ssl.Stroke` | Stroke, as events whose risk depends on each person's blood pressure and age (needs agents) | Declared | [Non-communicable diseases](#non-communicable-diseases) | |
+| `ssl.Syphilis` | Syphilis, with stages (needs agents) | Declared | [Declared diseases](#declared-diseases) | [STIsim](https://docs.stisim.org) |
+| `ssl.TB` | Tuberculosis, as a spectrum of disease | Declared | [Declared diseases](#declared-diseases) | [TBsim](https://github.com/starsimhub/tbsim) |
+| `ssl.Typhoid` | Typhoid, with chronic carriers, water-borne spread, and conjugate vaccine | Declared | [Declared diseases](#declared-diseases) | [Typhoidsim](https://github.com/starsimhub/typhoidsim) |
+| `ssl.AgentSIR`, `ssl.AgentSIS`, `ssl.AgentSEIR` | SIR, SIS, and SEIR written as code: teaching examples and starting points for a disease of your own | Code | [Other diseases written as code](#other-diseases-written-as-code) | |
 
 ## Using a library disease
 

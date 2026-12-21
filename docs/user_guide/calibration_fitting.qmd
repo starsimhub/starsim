@@ -95,7 +95,7 @@ fit <- sim$fit(method = "nelder-mead")
 ```
 :::
 
-Nelder-Mead is named here because, for a model this small, it is several times quicker than the default for an ODE with three or more parameters, `'l-bfgs-b'`, which uses gradients and pays off as parameters are added (see [Fitting methods](calibration_methods.qmd#choosing-a-method)). The fit prints whether it converged, and (if not given a method) which method it chose and why. `fit.summarize()` shows the values found, with the loss before and after:
+Nelder-Mead is named here because, for a model this small, it is several times quicker than the defaults for an ODE with three or more parameters (`'gauss-newton'`, or `'l-bfgs-b'` without a likelihood), which pay off as parameters are added (see [Fitting methods](calibration_methods.qmd#choosing-a-method)). The fit prints whether it converged, and (if not given a method) which method it chose and why. `fit.summarize()` shows the values found, with the loss before and after:
 
 ::: {.panel-tabset group="language"}
 ## Python
@@ -220,13 +220,19 @@ To score any other run that has data, e.g. a scenario, `ss.fitting.mismatch(sim)
 
 ## How the fit is found
 
-By default a fit is a best fit, by a method that suits the model (an optimizer for an ODE, Optuna for a stochastic model), which `sim.fit()` prints with its reason. A posterior is always asked for by name: `'nuts'` for an ODE, `'pmcmc'` for a stochastic compartmental model, and `'abc-smc'` for agents. `'smc'` suits an ODE without gradients or a stochastic compartmental model, especially a slow one, and is where to look for IMIS. [Fitting methods](calibration_methods.qmd#choosing-a-method) has the default for each kind of model, and compares all the methods.
+By default a fit is a best fit, by a method that suits the model, which `sim.fit()` prints with its reason. A posterior is always asked for by name. In short:
+
+- **An ODE with a likelihood:** the default for a best fit, and `'emulator'` for a posterior (`'nuts'` for one or two parameters, or more than about 12).
+- **A stochastic compartmental model with a likelihood:** with three or more parameters, fit its ODE first for a best fit, and use `'emulator'` for a posterior.
+- **Agents:** the default (`'optuna'`) for a best fit, and `'abc-smc'` for a posterior.
+
+[Choosing a method](calibration_methods.qmd#choosing-a-method) has the full table, what to do about particular problems (ridges, local optima, a fit that won't converge), and the tests behind the advice.
 
 A method's settings are keywords of `sim.fit()`, e.g. `sim.fit(method='nuts', draws=1000, chains=2)`, and a setting the method does not take is an error. A list, such as `method=['optuna', 'nelder-mead']`, runs each method in turn from the best values of the one before.
 
 ### A stochastic model
 
-A stochastic model gives a different result on each run, so each set of values gets a noisy score. Starsim fits it with [Optuna](https://optuna.org), which tries values, scores them by running the model, and uses the scores to choose where to try next. Here is the same model as a chain binomial:
+A stochastic model gives a different result on each run, so each set of values gets a noisy score. With a likelihood and three or more parameters, it is usually best to [fit the ODE first](calibration_methods.qmd#stochastic-models-fit-the-ode-first). Otherwise, and by default, Starsim fits it with [Optuna](https://optuna.org), which tries values, scores them by running the model, and uses the scores to choose where to try next. Here is the same model as a chain binomial:
 
 ```{python}
 sim = ss.Sim(measles, data=data, solver='binomial', **pars)
@@ -288,7 +294,7 @@ Strictly speaking, this is not the right thing to do: these runs all use the bes
 
 `fit.project()` from a posterior runs once for each of `n_runs` draws (100 by default), with the same draws and seeds in every scenario:
 
-- **With `'pmcmc'`, `'smc'`, or `'abc-smc'` on a stochastic compartmental model**, each draw comes with a run (`fit.trajectories`) that follows the data, and by default the projection continues it from the last data point, so the scenarios differ only after it. Continued runs are kept as results only (`msim.results`).
+- **With `'emulator'`, `'pmcmc'`, `'smc'`, or `'abc-smc'` on a stochastic compartmental model**, each draw comes with a run (`fit.trajectories`) that follows the data, and by default the projection continues it from the last data point, so the scenarios differ only after it. Continued runs are kept as results only (`msim.results`).
 - **`restart=True`** runs each draw from the start instead, for a scenario that changes something before the last data point. A scenario that can't be continued (e.g. an intervention with a capacity, or a delivery before the last data point) is run from the start with a warning; `restart=False` makes that an error.
 - **For an ODE**, a run at the same values is always the same, so the two are the same; [Gradients](calibration_gradients.qmd#projecting-from-a-posterior) has an example, from a NUTS posterior.
 
@@ -374,7 +380,7 @@ The priors that `ss.par(..., prior=)` takes. Without one, the prior is uniform o
 
 ### What a fit holds
 
-The attributes of the `ss.fitting.Fit` that `sim.fit()` returns (see [ss.fitting.Fit](../api/internals.fitting.qmd)):
+The attributes of the `ss.fitting.Fit` that `sim.fit()` returns (see [ss.fitting.Fit](../api/fitting.qmd)):
 
 | Attribute | What it is |
 |---|---|
@@ -389,7 +395,7 @@ The attributes of the `ss.fitting.Fit` that `sim.fit()` returns (see [ss.fitting
 | `fit.trials`, `fit.to_df()` | Every evaluation: the values tried, and the objective at each. A method that gives a posterior does not record what its sampler evaluates; see `fit.samples` |
 | `fit.samples` | With a posterior, the draws: one row each, with its chain and number, the value of each parameter, and (but for `'abc-smc'`) its log-likelihood (`loglik`) and the log of its posterior density (`logpost`, not normalized) |
 | `fit.stages` | With a list of methods, the fit of each stage, in order |
-| `fit.trajectories` | With `'pmcmc'`, `'smc'`, or `'abc-smc'` on a stochastic compartmental model, the run that goes with each draw, which `fit.project()` continues; None otherwise |
+| `fit.trajectories` | With `'emulator'`, `'pmcmc'`, `'smc'`, or `'abc-smc'` on a stochastic compartmental model, the run that goes with each draw, which `fit.project()` continues; None otherwise |
 | `fit.diagnostics` | `divergences` (NUTS), `acceptance` (particle MCMC, SMC, and ABC-SMC), `tolerance` and `generations` (ABC-SMC), `log_evidence`, `log_evidence_chains`, `beta`, and `loglik_sd` (SMC: the log of the marginal likelihood of the data, for comparing models, and that of each chain; the final temperature; and how much the estimate of the log-likelihood varies between runs), `runs` (every method: the evaluations it made, each a run of the model, or for a stochastic model the runs or particle filter that score a point; for NUTS, the evaluations of the log-density and its gradient), and `band` (95% of the model's values over draws from a posterior, which `fit.plot()` draws) |
 | `fit.study` | With Optuna, Optuna's study, for its plots |
 | `fit.refit(data)` | The same fit (the model, the method and its settings, and the scoring) to other data, as the checks that fit again make it; a method's `storage=` is left out, so it starts afresh |

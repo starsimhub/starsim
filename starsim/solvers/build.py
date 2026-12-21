@@ -397,7 +397,7 @@ def init_named_people(sim):
     sim.given_pyramid = None # People given to a compartmental solver: the ages their age groups are split by
     sim.pop_from = None # Where the population size came from, if it was not given: the people given, named people, or the populations of places
     if isinstance(pars.people, ss.People) and named is None and sim.declared and (pars.solver != 'auto' and not isinstance(pars.solver, ss.solvers.abm)): # Their ages and number, not their agents
-        sim.given_pyramid = ss.internals.data.pyramid_of(pars.people)
+        sim.given_pyramid = ss.data.pyramid_of(pars.people)
         if 'total_pop' not in sim.given:
             pars.total_pop = len(pars.people)
             sim.pop_from = 'people'
@@ -544,7 +544,7 @@ def init_lifetables(sim):
             if age is None:
                 raise ss.CapabilityError(f'"{name}" of "{mod.name}" is a death rate by age, from a life table, which needs each person\'s age; it cannot run with solver="{sim.solver}" unless the model is stratified by age.\n'
                                          f'     Stratify by age (e.g. sir.stratify(age=[0, 5, 15, 50, 65])), or run with solver="abm".')
-            named = ss.internals.data.metadata_of(sim) # The people's ages, if known, weight each group's rate (see ss.lifetable.hazards())
+            named = ss.data.metadata_of(sim) # The people's ages, if known, weight each group's rate (see ss.lifetable.hazards())
             ages, counts = (named.ages, named.counts) if named is not None else sim.given_pyramid if sim.given_pyramid is not None else (None, None)
             p.value = ss.by(**{age.name:[ss.peryear(h) for h in table.hazards(age.edges, ages, counts)]})
     return
@@ -645,22 +645,28 @@ def add_who_modifiers(sim):
 def adopt_modifier_pars(sim):
     """
     A parameter used only by a modifier (its amount, e.g. ss.par(0.6, bounds=[0.1, 1])) belongs to the module it modifies, and one used only by a
-    delivery (its coverage, or a parameter in an expression for it) or by the product it delivers (its efficacy) to the disease it names (or the
+    delivery (its coverage or rate, or a parameter in an expression for it) or by the product it delivers (its efficacy, the chance of a cure, or the sensitivity and specificity of a test) to the disease it names (or the
     first), so it can be set by name and fitted. One without a name is named after its keyword (`multiply`, `coverage`, `efficacy`), or after
     its keyword and its module where that is taken (`coverage_campaign`)
     """
     found = [] # (parameter, its keyword, the name of its module, the disease it belongs to)
+    def pars_of(val):
+        """ The parameters of a value: itself, those with names in an expression, or those of each value of a dict """
+        if isinstance(val, dict):
+            return [p for v in val.values() for p in pars_of(v)]
+        return [val] if isinstance(val, ss.par) else [leaf for leaf in val.leaves if isinstance(leaf, ss.par) and leaf.name] if isinstance(val, ss.internals.expressions.Expr) else []
     declared = {mod.name:mod for mod in sim.declared}
     for m in list(sim.pars.interventions.values()) + list(sim.pars.connectors.values()):
         if isinstance(m, ss.modify) and isinstance(m.amount, ss.par):
             found.append((m.amount, m.op, m.name, ss.internals.conditions.modname(m.target_module)))
         elif isinstance(m, ss.Event) and sim.declared:
             name = m._disease if isinstance(m._disease, str) else getattr(m._disease, 'name', None) or sim.declared[0].name
-            cov = getattr(m, 'coverage', None)
-            if isinstance(cov, ss.internals.expressions.Expr):
-                pars = [cov] if isinstance(cov, ss.par) else [leaf for leaf in cov.leaves if isinstance(leaf, ss.par) and leaf.name]
-                found += [(p, 'coverage', m.name, name) for p in pars]
+            found += [(p, key, m.name, name) for key in ['coverage', 'rate'] for p in pars_of(getattr(m, key, None))]
             product = getattr(m, 'product', None)
+            if isinstance(product, ss.Treatment):
+                found += [(p, 'cure', product.name, name) for val in [product.cure, product.moves] for p in pars_of(val)]
+            elif isinstance(product, ss.Diagnostic):
+                found += [(p, key, product.name, name) for key in ['sensitivity', 'specificity', 'outcomes'] for p in pars_of(getattr(product, key))]
             if isinstance(product, ss.products.Held):
                 if isinstance(product.take, ss.par): # All or nothing: the fraction fully protected
                     found.append((product.take, 'efficacy', product.name, name))

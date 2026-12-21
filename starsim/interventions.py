@@ -1212,6 +1212,8 @@ class Event(ss.products.EventSource, Intervention):
                         errormsg = f'rate= of "{self.name}" is a rate, which needs a unit of time, but its function returned {val!r}; return e.g. ss.peryear(...) (a rate), or ss.probperyear(...) (a probability per year); for a fraction of those eligible in each round, give {self._keys["coverage"]}='
                         raise TypeError(errormsg)
                     return val
+            elif isinstance(rate, ss.internals.expressions.Expr): # A parameter or an expression of them (e.g. ss.peryear(4)*uptake), worked out as a rate in the sim's unit, then converted as a whole
+                return -np.expm1(-selector.per_person(rate, owner=self)*self._span)
             return selector.per_person(rate, convert=lambda val: -np.expm1(-self._convert(val)*self._span), owner=self)
         return selector.per_person(1.0 if self.coverage is None else self.coverage, convert=self._not_rate, owner=self)
 
@@ -1268,9 +1270,9 @@ class Event(ss.products.EventSource, Intervention):
     def tabulated(self):
         """
         Whether a compartmental run can apply this delivery in the compiled kernels, for the whole run at once (fast), rather than step by
-        step in Python (see `ss.solvers.numba.compartmental.apply_shifts()`): in a compartmental run of one disease, a product that people hold, a transfer, a move between states within each group (e.g. a seed, `move=S >> I`),
-        or a treatment that cures along one transition with a fixed chance (see `ss.solvers.CompartmentalDelivery.cure_reason()`), given on a schedule (routine or in rounds) to people chosen by states and stratifications only,
-        with a coverage that is a number or `ss.by`, a capacity that is a number or a rate (with no priority or queue), and no `when=` or follow-ups (see `ss.solvers.CompartmentalDelivery.shifts()`)
+        step in Python (see `ss.solvers.numba.compartmental.apply_shifts()`): in a compartmental run of one disease, a product that people hold, a test, a transfer, a move between states within each group (e.g. a seed, `move=S >> I`),
+        or a treatment that cures along one transition with a fixed chance (see `ss.solvers.CompartmentalDelivery.cure_reason()`), given on a schedule (routine or in rounds), or on an event of another such delivery (`when=screening.positive`), to people chosen by states and stratifications only,
+        with a coverage or rate that is fixed or varies with time alone, and a capacity that is a number or a rate (with no priority or queue): see `ss.solvers.CompartmentalDelivery.stepped_by()` and `shifts()`
         """
         return self.in_compartments is not None and self.in_compartments.tabulated()
 

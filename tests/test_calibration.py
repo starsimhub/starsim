@@ -4,7 +4,7 @@ Test calibration
 
 #%% Imports and settings
 import starsim as ss
-import starsim.internals.fitting
+import starsim.fitting
 import os
 import tempfile
 import numpy as np
@@ -44,7 +44,7 @@ def test_best_trial():
     fit = ss.Sim(sir, data=data, **pars).fit(method=[nm, nm], verbose=0)
     assert len(fit.stages) == 2 and fit.stages[1] is fit and fit.objective <= fit.stages[0].objective
 
-    # By default, a likelihood that JAX does not cover (a function) is fitted without gradients, rather than raising
+    # By default, a fit with likelihoods is by Gauss-Newton, which needs no JAX, and takes any likelihood (e.g. a function)
     dur = ss.par(ss.days(8), bounds=[3, 15])
     k = ss.par(0.5, bounds=[0.1, 1])
     infection = S >> I @ beta*I
@@ -52,10 +52,10 @@ def test_best_trial():
     data = ss.Sim(sir, pars=dict(beta=0.5), **pars).run().to_synthetic_data('seen')
     normal = lambda observed, model: -0.5*((observed - model)/(0.1*model + 1))**2
     fit = ss.Sim(sir, data=data, **pars).fit(likelihood=dict(seen=normal), verbose=0)
-    assert fit.method == 'nelder-mead' and np.isclose(fit.pars.beta, 0.5, rtol=0.05)
-    with mock.patch.object(ss.fitting, 'no_jax', lambda: 'JAX is not installed'): # Without JAX, gradients by finite differences
+    assert fit.method == 'gauss-newton' and np.isclose(fit.pars.beta, 0.5, rtol=0.05)
+    with mock.patch.object(ss.fitting.problem, 'no_jax', lambda: 'JAX is not installed'): # Without JAX, gradients by finite differences
         fit = ss.Sim(sir, data=data, **pars).fit(likelihood=ss.normal(std=1), verbose=0)
-    assert fit.method == 'l-bfgs-b' and np.isclose(fit.pars.beta, 0.5, rtol=0.05)
+    assert fit.method == 'gauss-newton' and np.isclose(fit.pars.beta, 0.5, rtol=0.05)
     return fit
 
 
@@ -160,6 +160,36 @@ def test_fit_start():
     bad.loc[3, 'cases'] = -2
     with pytest.raises(ValueError, match=f'cases at {bad.date[3].date()} is -2, which ss.poisson'):
         ss.Sim(sir, data=bad, start='2024-01-15', **pars).fit(verbose=0)
+
+    # An ODE that would be stepped in Python for every run is refused, with every reason and what to write instead, unless asked for
+    def look(sim):
+        return
+    S, I, R = ss.states(3)
+    death = R >> ss.dead @ ss.days(50)
+    stepped = ss.Disease(S >> I @ beta*I, I >> R @ ss.days(8), death=death, replace=ss.birth(S, when=death, children=1), wane=ss.Transition(R, S, when=R.n > 1e6), init_n=dict(I=10), name='sir')
+    stepped = ss.Sim(stepped, data=data.rename(columns=dict(cases='I')), interventions=look, start='2024-01-15', solver='ode', **pars)
+    with pytest.raises(ss.CapabilityError, match='(?s)look has a step.*ss.modify.*"wane" is triggered by.*require_compiled=False'):
+        stepped.fit()
+    stepped.run() # A run on its own is not refused
+    quick = dict(method='nelder-mead', scan=0, maxiter=1, verbose=0)
+    with ss.options.context(require_compiled=False): # The option decides, unless the fit says
+        stepped.fit(**quick)
+        with pytest.raises(ss.CapabilityError):
+            stepped.fit(require_compiled=True, **quick)
+    with ss.options.context(require_compiled=True): # An error in any run, also in another process
+        stepped.fit(require_compiled=False, **quick)
+        for run in [stepped.copy().run, lambda: ss.parallel(stepped, n_runs=2, workers=2)]:
+            with pytest.raises(ss.CapabilityError, match='look has a step'):
+                run()
+
+    def blowup(sim): # A run that raises at some points (e.g. a model with no equilibrium there) is scored as impossible, unless die=True
+        if sim.diseases.sir.results.I[sim.ti] > 5_000:
+            raise ValueError('no equilibrium here')
+    with pytest.warns(RuntimeWarning, match='raised an error at'):
+        raised = ss.Sim(sir, data=data, interventions=blowup, start='2024-01-15', **pars).fit(pars=['beta'], method='nelder-mead', scan=0, require_compiled=False) # Since blowup() is called at each step
+    assert raised.diagnostics.raised > 0 and abs(raised.pars.beta - 0.5) < 0.05
+    with pytest.raises(ValueError, match='no equilibrium'):
+        ss.Sim(sir, data=data, interventions=blowup, start='2024-01-15', **pars).fit(pars=['beta'], method='nelder-mead', scan=0, die=True, require_compiled=False)
     return fit
 
 
@@ -212,7 +242,7 @@ def test_posterior_choices():
     sir = ss.Disease(infection, I >> R @ dur, ss.outcome(k*infection, name='cases', likelihood=ss.poisson()), init=dict(I=0.01), name='sir')
     pars = dict(total_pop=10_000, unit='day', stop=60, verbose=0, interventions=lambda sim: None)
     data = ss.Sim(sir, pars=dict(beta=0.5, k=0.3), **pars).run().to_synthetic_data('cases', resample='week', rand_seed=1)
-    fit = ss.Sim(sir, data=data, **pars).fit(method=ss.fitting.method('l-bfgs-b', scan=0, maxiter=5), verbose=0) # A few steps, by SciPy's finite differences
+    fit = ss.Sim(sir, data=data, **pars).fit(method=ss.fitting.method('l-bfgs-b', scan=0, maxiter=5), require_compiled=False, verbose=0) # A few steps, by SciPy's finite differences
     assert fit.objective < fit.objective_before
     return fit
 
@@ -234,7 +264,7 @@ def test_pmcmc():
     loglik = np.array([ss.fitting.loglik(runner.restart(pars=dict(beta=b)).run()) for b in grid])
     cdf = np.cumsum(np.exp(loglik - loglik.max()))
     lo, hi = np.interp([0.025, 0.975], cdf/cdf[-1], grid) # The exact 95% interval
-    with mock.patch.object(ss.fitting, 'pmmh', wraps=ss.fitting.pmmh) as called:
+    with mock.patch.object(ss.fitting.problem, 'pmmh', wraps=ss.fitting.pmmh) as called:
         fit = sim.fit(method=ss.fitting.method('pmcmc', draws=300, warmup=300, chains=3, parallel=False))
     z0 = called.call_args.args[1]
     assert len(np.unique(z0.round(6), axis=0)) == 3 # Each chain from its own start
@@ -288,6 +318,45 @@ def test_pmcmc():
         proj = fit.project(dict(vx=vaccination), n_runs=3, rand_seed=1, stop=100)
     assert proj.sims[0].results_ready
     return fit
+
+
+@sc.timer()
+def test_ridge():
+    sc.heading('Testing Gauss-Newton and the emulator on the start of an outbreak, which hardly separates transmission from recovery: against the exact posterior on a grid')
+    beta, gamma = ss.par(0.5, bounds=[0.05, 1.5]), ss.par(0.3, bounds=[0.01, 1.2])
+    S, I, R = ss.states(3)
+    infection = S >> I @ beta*I
+    sir = ss.Disease(infection, I >> R @ gamma*I, ss.outcome(infection, name='cases', likelihood=ss.poisson()), init=dict(I=1e-4), name='sir')
+    pars = dict(total_pop=1e5, unit='day', stop=42, verbose=0)
+    data = ss.Sim(sir, pars=dict(beta=0.3, gamma=0.2), **pars).run().to_synthetic_data('cases', resample='week', rand_seed=1)
+    sim = ss.Sim(sir, data=data, **pars)
+
+    runner = sim.new().init()
+    diffs, gammas = np.linspace(0.087, 0.108, 25), np.linspace(0.06, 0.36, 25) # Across the ridge, which is narrow, and along it
+    logpost = np.array([[ss.fitting.loglik(runner.restart(pars=dict(beta=g + d, gamma=g)).run()) for g in gammas] for d in diffs])
+    cdf = np.cumsum(np.exp(logpost - logpost.max()).sum(axis=0))
+    exact = np.interp([0.025, 0.5, 0.975], cdf/cdf[-1], gammas + (gammas[1] - gammas[0])/2) # Each sum is up to the far edge of its cell
+
+    fit = sim.fit(method='gauss-newton')
+    assert fit.converged and -fit.objective >= logpost.max()
+    post = sim.fit(method='emulator', samples=300)
+    t = post.table.set_index('par').loc['gamma']
+    assert post.converged and len(post.samples) == 300
+    assert np.allclose([t.lower, t['median'], t.upper], exact, atol=0.1*(exact[2] - exact[0])), (t, exact)
+    disp = sim.fit(method='gauss-newton', likelihood=ss.nbinom(n=ss.par(5, bounds=[1, 1e4], name='dispersion'))) # A value of the likelihood itself changes no model value
+    assert disp.converged and abs(disp.objective - fit.objective) < 0.1 # The data are Poisson, which a negative binomial nears as its dispersion grows
+    with pytest.raises(ss.CapabilityError): # Agents have no particle filter
+        sim.new(solver='abm', n_agents=1000).fit(method='emulator')
+
+    run = ss.fitting.Problem.run
+    def fails(self, x, **kwargs): # Away from the best values, a run raises an error: skipped, as with the other methods
+        if x[0] > 0.6:
+            raise RuntimeError('no such epidemic')
+        return run(self, x, **kwargs)
+    with mock.patch.object(ss.fitting.Problem, 'run', fails), pytest.warns(match='raised an error'):
+        for method,kw in [('gauss-newton', {}), ('emulator', dict(samples=100))]:
+            assert abs(sim.fit(method=method, verbose=0, **kw).objective - fit.objective) < 0.1, method
+    return post
 
 
 @sc.timer()

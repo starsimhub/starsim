@@ -40,10 +40,13 @@ def test_par_names():
         sim.interventions.scaling.seen = scale
     sim = ss.Sim(make_sir(), interventions=scaling, solver='ode', stop=5, verbose=0).init()
     assert sim.restart(pars=dict(scale=0.5)).run().interventions.scaling.seen == 0.5
-    treated = lambda cure, **kw: ss.Sim(make_sir(), interventions=ss.treat(ss.Treatment(cure=cure), when=[5]), solver='ode', stop=40, verbose=0, **kw).init()
-    sim = treated(ss.par(0.9)) # One read only when the sim is built, such as a treatment's cure, is set by building it again
+    treated = lambda cure=0.9, n=2000: ss.Sim(make_sir(), interventions=ss.treat(ss.Treatment(cure=cure), when=[20], capacity=n), solver='ode', stop=40, total_pop=50_000, verbose=0).init()
     I = lambda sim: sim.run().results.sir.I.values.sum()
-    assert list(sim.built_pars) == ['cure'] and np.isclose(I(sim.restart(pars=dict(cure=0.1))), I(treated(0.1))) and not np.isclose(I(treated(0.1)), I(treated(0.9)))
+    for key,low,kwargs in [('cure', 0.1, dict(cure=ss.par(0.9))), ('capacity', 100, dict(n=ss.par(2000)))]: # A treatment's cure is the disease's; one read only when the sim is built, such as a capacity, is set by building it again
+        sim = treated(**kwargs)
+        assert list(sim.built_pars) == (['capacity'] if key == 'capacity' else [])
+        fresh = treated(**{'n' if key == 'capacity' else key: low})
+        assert np.isclose(I(sim.restart(pars={key: low})), I(fresh)) and not np.isclose(I(fresh), I(treated()))
     return
 
 
@@ -359,6 +362,58 @@ def test_treat_in_kernels():
     return whole
 
 
+def test_programs_in_kernels():
+    sc.heading('Testing programs of deliveries that follow each other (screen, triage, treat), with rates that vary in time, taken in a whole run: the same as a run a step at a time')
+    from unittest import mock
+    def make(program, solver='ode'):
+        S, I, C, R = ss.states('S I C R', infected='I C')
+        d = ss.Disease(S >> I @ ss.peryear(3)*(I + C), I >> C @ ss.years(2), C >> R @ ss.years(3), R >> S @ ss.years(2), init=dict(I=0.05, C=0.02), name='d').stratify(age=[0, 15, 50])
+        return ss.Sim(d, interventions=program(S, I, C), start=2000, stop=2006, dt=ss.months(1), solver=solver, total_pop=1e5, aging=False, verbose=0)
+    scaleup = ss.timeseries({2000: 0, 2004: 0.8}, interpolation='linear')
+    def triage(S, I, C): # False positives are treated too
+        scr = ss.screen(sensitivity=0.9, specificity=0.9, rate=ss.peryear(scaleup)*ss.par(1.2, name='uptake'), name='scr')
+        tri = ss.screen(sensitivity={I: 0.5, C: 0.95}, specificity=0.97, when=scr.positive, coverage=0.8, name='tri')
+        return [scr, tri, ss.treat(cure={I: 0.9, C: 0.6}, when=tri.positive, capacity=100, name='tx')]
+    def several(S, I, C): # Several results, and a vaccine for some of those who test negative
+        scr = ss.screen(outcomes=dict(high={C: 0.7, I: 0.1}, low={C: 0.2, I: 0.5}, clear=None), when=ss.schedule(every=ss.years(1)), coverage=ss.by(age=[0.1, scaleup, 0.3]), name='scr')
+        return [scr, ss.Event(when=scr.low, name='visit'), ss.vaccinate(efficacy=0.8, leaky=False, when=scr.clear, who=S, coverage=0.5, name='tx')]
+    values = lambda sim: {f'{mod.name}.{key}':res.values for mod in [*sim.interventions(), sim.diseases.d] for key,res in mod.results.items() if isinstance(res, ss.Result)}
+    for program in [triage, several]:
+        whole = make(program).run()
+        assert whole._runs_whole() and whole.results.tx.delivered.sum() > 0
+        with mock.patch.object(ss.solvers.deliveries.CompartmentalDelivery, 'stepped_by', lambda self: 'is stepped for this test'):
+            stepped = make(program).run()
+        with ss.options.context(backend='jax'):
+            traced = make(program).run()
+        for key,vals in values(whole).items():
+            assert np.allclose(vals, values(stepped)[key], rtol=1e-8, atol=1e-5) and np.allclose(vals, values(traced)[key], rtol=1e-8, atol=1e-5), key
+        whole = make(program, solver='binomial').run()
+        split = make(program, solver='binomial')
+        split.run_one_step()
+        split.run()
+        for key,vals in values(whole).items():
+            assert np.array_equal(vals, values(split)[key]), key
+        assert all(np.array_equal(whole.results.tx[key].values, np.round(whole.results.tx[key].values)) for key in ['delivered', 'eligible']) # Whole people, who are those the delivery before it found
+
+    def refused(program): # What the kernels can't follow is stepped, all together
+        sim = make(program).init()
+        assert not any(iv.tabulated for iv in sim.interventions())
+        return sim.run().results
+    def after(S, I, C): # People the treatment failed
+        tx = ss.treat(cure=0.5, rate=ss.peryear(1), name='tx')
+        return [tx, ss.Event(when=tx.failed, name='again')]
+    res = refused(after)
+    assert np.allclose(res.again.delivered.values, res.tx.failed.values) and res.tx.failed.sum() > 0
+
+    # A transition triggered by a delivery moves people whether or not the kernels could take the delivery itself
+    S, I, V = ss.states('S I V', infected='I')
+    visit = ss.Event(who=S, p=0.5, when=ss.schedule(every=10), name='visit')
+    d = ss.Disease(S >> I @ 0.1*I, protect=ss.Transition(S, V, when=visit, p=0.5), init=dict(I=0.01), name='d')
+    res = ss.Sim(d, interventions=visit, solver='ode', stop=30, **kw).run().results
+    assert np.allclose(res.d.protect.values, 0.5*res.visit.delivered.values) and res.d.protect.sum() > 0
+    return whole
+
+
 def test_triggered_stages():
     sc.heading('Testing a treatment triggered by infection, with a staged infectious period: it cures those just infected (the first stages), as agents do')
     def infected(solver, dur):
@@ -451,6 +506,35 @@ def test_whole_and_stepped():
     for mod,key in [('sir', 'infection'), ('first', 'delivered'), ('second', 'delivered'), ('sia', 'delivered')]:
         vals = whole.results[mod][key].values
         assert np.array_equal(vals, split.results[mod][key].values) and np.array_equal(vals, np.round(vals)) and vals.sum() > 0, f'{mod}.{key}' # The same, in whole people
+
+    def severe(death=0.8, of_pars=False): # A product's efficacy on a branch (against dying, once infected) is the same at every step, so the kernels take it
+        S, I, R, F = ss.states('S I R F', infected='I')
+        recovery = ss.Transition(I, {F: 0.02, R: None}, dur=ss.days(10))
+        d = ss.Disease(S >> I @ ss.perday(0.3)*I, recovery, ss.outcome(recovery.to(F), name='deaths'), init=dict(I=0.01), name='d')
+        if of_pars: # So are a rate and efficacies that are expressions of parameters, e.g. to fit or sweep
+            scale = ss.par(1.0, name='scale')
+            vx = ss.vaccinate(efficacy={'acquisition': 0.5*scale, 'recovery.F': death*scale}, rate=ss.peryear(2)*ss.par(1.0, name='uptake'), start=ss.days(10), name='vx')
+        else:
+            vx = ss.vaccinate(efficacy={'acquisition': 0.5, 'recovery.F': death}, rate=ss.peryear(2), start=ss.days(10), name='vx')
+        return ss.Sim(d, interventions=vx, solver='ode', total_pop=10_000, dt=ss.days(1), dur=ss.days(100), verbose=0)
+    whole = severe().run()
+    split = severe()
+    split.run_one_step()
+    split.run()
+    assert whole._runs_whole() and np.allclose(whole.results.d.deaths.values, split.results.d.deaths.values)
+    assert whole.results.d.deaths.sum() < 0.95*severe(death=0).run().results.d.deaths.sum() # The efficacy against dying acts
+    expr = severe(of_pars=True).run()
+    split = severe(of_pars=True)
+    split.run_one_step()
+    split.run()
+    assert expr._runs_whole() and np.allclose(expr.results.d.deaths.values, split.results.d.deaths.values)
+    assert np.allclose(expr.results.d.deaths.values, whole.results.d.deaths.values) # The same as with numbers
+
+    def weekly(rate): # A rate written as an expression is converted to a chance over the step as a whole (it was used as a chance per step in the sim's unit, 7 times too low at a weekly step)
+        S, I, R = ss.states('S I R', infected='I')
+        d = ss.Disease(S >> I @ ss.perday(0.3)*I, I >> R @ ss.days(10), init=dict(I=0.01), name='d')
+        return ss.Sim(d, interventions=ss.vaccinate(efficacy=0.5, rate=rate, name='vx'), solver='ode', dt=ss.days(7), dur=ss.days(98), verbose=0).run().results.vx.delivered.values
+    assert np.allclose(weekly(ss.peryear(4)*ss.par(0.5, name='uptake')), weekly(ss.peryear(2)))
     return sim
 
 

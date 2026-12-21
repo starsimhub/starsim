@@ -385,13 +385,13 @@ class People:
         that age and a value of 0. Counts and fractions give the same distribution.
 
         Args:
-            age_data (array/series/dataframe/str/`ss.Dist`): the data, as above, or a distribution of ages, used as it is (default: the world's ages, `ss.internals.data.age('world')`, as for a sim with no named population)
+            age_data (array/series/dataframe/str/`ss.Dist`): the data, as above, or a distribution of ages, used as it is (default: the world's ages, `ss.data.age('world')`, as for a sim with no named population)
 
         Returns:
             An `ss.Dist` of ages
         """
         if age_data is None:
-            age_data = ss.internals.data.age('world')
+            age_data = ss.data.age('world')
         if isinstance(age_data, ss.Dist):
             return age_data
         if isinstance(age_data, (str, Path)):
@@ -1131,7 +1131,7 @@ def population(place, year=None, n_agents=None, revision=None, single_years=True
     """
     A named population: the size, age structure, and sex ratio of a country or a US state, as on 1 July of the year (the UN's mid-year population)
 
-    The data are the UN World Population Prospects, bundled with `starsim_data` (for a US state, the US Census for 2023, downloaded on first use: see `ss.internals.data.population_table()`). The
+    The data are the UN World Population Prospects, bundled with `starsim_data` (for a US state, the US Census for 2023, downloaded on first use: see `ss.data.population_table()`). The
     sim takes its population size (`total_pop`) from them, unless it is given one, and
     the split of an age stratification that is not given one, so a compartmental model
     can use a named population as well as agents can. Where the population came from is
@@ -1163,11 +1163,11 @@ def population(place, year=None, n_agents=None, revision=None, single_years=True
         ss.population('NG').metadata.total # The population of Nigeria in 2024
         ```
     """
-    pop = ss.internals.data.population_table(place, year=year, revision=revision, single_years=single_years)
-    ages = np.array(ss.internals.data.age_edges(pop.index))
+    pop = ss.data.population_table(place, year=year, revision=revision, single_years=single_years)
+    ages = np.array(ss.data.age_edges(pop.index))
     total = (pop.female + pop.male).values
     p_female = np.column_stack([ages, np.divide(pop.female.values, total, out=np.full(len(total), 0.5), where=total > 0)]) # By age (the lower edge of each group, and the fraction female in it), so agents and age groups split by sex take the population's split at each age
-    ppl = People(n_agents=sc.ifelse(n_agents, ss.SimPars().n_agents), age_data=ss.internals.data.to_age_data(ages, total), p_female=p_female, extra_states=extra_states)
+    ppl = People(n_agents=sc.ifelse(n_agents, ss.SimPars().n_agents), age_data=ss.data.to_age_data(ages, total), p_female=p_female, extra_states=extra_states)
     ppl.metadata = sc.obj(place=place, year=pop.attrs['ref']['year'], n_agents=ppl.n_agents_init, revision=revision, single_years=single_years, given=sc.obj(year=year, n_agents=n_agents), total=float(total.sum()), ages=ages, counts=total, female=pop.female.values, ref=pop.attrs['ref'])
     return ppl
 

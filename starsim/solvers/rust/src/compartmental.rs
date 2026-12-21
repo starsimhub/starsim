@@ -58,6 +58,7 @@ pub const SIN: i64 = 19;
 pub const COS: i64 = 20;
 pub const TOTAL: i64 = 21;
 pub const CONVEY: i64 = 22;
+pub const BIRTH: i64 = 33; // Births driven by a flow, under the stochastic solvers (compartmental.py's BIRTH)
 pub const LOAD: i64 = 23;
 pub const STORE: i64 = 24;
 pub const GROUP: i64 = 25; // A count in the group each rate is for (compartmental.py's GROUP)
@@ -132,7 +133,8 @@ namedtuple! {
 namedtuple! {
     /// The deliveries of a whole run (`kernels.Shifts`)
     Shifts {
-        due: A2<u8>, sel: A3<f64>, cov: A3<f64>, to: A2<i64>, rest: A2<i64>, take: A2<f64>, miss: A2<i64>, land: A3<f64>, cap: A2<f64>, credit: A1<i64>,
+        due: A2<u8>, sel: A3<f64>, cov: A3<f64>, mult: A2<f64>, row: A2<i64>, to: A2<i64>, rest: A2<i64>, take: A2<f64>, miss: A2<i64>, land: A3<f64>, cap: A2<f64>, credit: A1<i64>,
+        src: A1<i64>, keep: A1<i64>, left: A1<i64>,
     }
 }
 
@@ -331,6 +333,7 @@ avx2! {
 // Dormand-Prince, for a step of the ODE too fast for RK4 (see FAST in compartmental.py)
 const FAST: f64 = 0.15;
 const TOL: f64 = 1e-6;
+const DP_MOST: f64 = 8.0; // The longest substep, as a multiple of the first (see DP_MOST in compartmental.py)
 const DP_A: [[f64; 7]; 7] = [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
                              [1.0/5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
                              [3.0/40.0, 9.0/40.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -362,7 +365,7 @@ fn dp_stage(y: A2<f64>, yt: A2<f64>, dy: A3<f64>, h: f64, s: usize, nc: usize, n
 #[inline(never)]
 #[cold]
 #[allow(clippy::too_many_arguments)]
-fn dp_substep(y: A2<f64>, yt: A2<f64>, dy: A3<f64>, df: A3<f64>, flows: A2<f64>, mut h: f64, dt: f64, least: f64, elapsed: &mut f64, nc: usize, ng: usize, nflows: usize) -> f64 {
+fn dp_substep(y: A2<f64>, yt: A2<f64>, dy: A3<f64>, df: A3<f64>, flows: A2<f64>, mut h: f64, dt: f64, least: f64, elapsed: &mut f64, h_most: f64, nc: usize, ng: usize, nflows: usize) -> f64 {
     let mut worst = 0.0;
     for c in 0..nc {
         for g in 0..ng {
@@ -396,6 +399,9 @@ fn dp_substep(y: A2<f64>, yt: A2<f64>, dy: A3<f64>, df: A3<f64>, flows: A2<f64>,
         *elapsed += h;
     }
     h *= if worst == 0.0 { 5.0 } else { mn(5.0, mx(0.2, 0.9*worst.powf(-0.2))) };
+    if h > h_most { // (See DP_MOST)
+        h = h_most;
+    }
     let left = dt - *elapsed;
     if h > left || left - h < 1e-9*dt {
         h = left;
@@ -420,6 +426,7 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Progra
     let by_place = solver == GILLESPIE && p.local;
     let auto = solver < BINOMIAL && n_sub <= 0;
     let mut dp = false; // Whether the step is taken by Dormand-Prince
+    let mut h_most = dt; // Its longest substep (see DP_MOST)
     let mut first = 0; // The stage a substep starts at
     let mut chosen = false; // Whether Dormand-Prince has just been chosen, after the step's first stage
     let mut least = 0.0;
@@ -877,6 +884,7 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Progra
                     stages = 7;
                     first = 1;
                     chosen = true;
+                    h_most = DP_MOST*h;
                     dp_stage(y, yt, dy, h, 1, nc, ng);
                     break;
                 }
@@ -913,7 +921,7 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Progra
                 }
             }
         } else if dp { // The substep is kept if its error is within the tolerance, and the next is as long as that allows
-            h = dp_substep(y, yt, dy, df, flows, h, dt, least, &mut elapsed, nc, ng, nflows);
+            h = dp_substep(y, yt, dy, df, flows, h, dt, least, &mut elapsed, h_most, nc, ng, nflows);
             first = 1;
         } else {
             for c in 0..nc {
@@ -946,6 +954,7 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Progra
     }
     if extra > 0 {
         convey(rng, y, p, w, flows, false);
+        add_births(rng, y, p, w, flows);
     }
     for c in 0..nc {
         for g in 0..ng {
@@ -963,10 +972,10 @@ pub fn varies(tables: &Tables) -> bool {
 /// Step ti of a run, from time point ti to ti+1 (`time_point()`): the deliveries at its start, the values of the step, the step, the events of the register at its end (time point ti+1), and the places' fixed delays; returns the people the register could not find
 #[allow(clippy::too_many_arguments)]
 pub fn time_point(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, ti: usize, row: i64, dt: f64, n_sub: i64, solver: i64, flows: A2<f64>, tables: &Tables,
-                  reg: &Register, sh: &Shifts, tally: A3<f64>) -> f64 {
+                  reg: &Register, sh: &Shifts, tally: A3<f64>, held: A3<f64>) -> f64 {
     let whole = solver >= BINOMIAL;
     if sh.to.n0() > 0 {
-        apply_shifts(rng, y, sh, ti, whole, tally, None);
+        apply_shifts(rng, y, sh, ti, whole, tally, held, None);
         if (0..sh.due.n0()).any(|k| sh.due.b(k, ti)) {
             wake(w);
         }
@@ -996,11 +1005,12 @@ pub fn time_point(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, w: &Work, t
 pub fn run(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Program, dt: f64, npts: usize, solver: i64, n_sub: i64, tables: &Tables, reg: &Register, sh: &Shifts, tally: Nd<f64, 4>,
            start: usize, stocks: A3<f64>, flows: A3<f64>) -> f64 {
     let w = workspace(y.n0(), y.n1(), p);
+    let (_o1, held) = own3(n_held(sh), y.n0(), y.n1(), 0.0);
     let mut short = 0.0;
     for ti in start..npts {
         let k = ti - start;
         stocks.plane(k).copy_from(y);
-        short += time_point(rng, y, latch, p, &w, ti, k as i64, dt, n_sub, solver, flows.plane(k), tables, reg, sh, tally.sub(k));
+        short += time_point(rng, y, latch, p, &w, ti, k as i64, dt, n_sub, solver, flows.plane(k), tables, reg, sh, tally.sub(k), held);
     }
     short
 }
@@ -1026,6 +1036,7 @@ pub fn run_many(rngs: &[Rng], ys: A3<f64>, latches: A3<f64>, p: &Program, dt: f6
     let (_o1, now) = own2(nflows, ng, 0.0);
     let n_sh = sh.to.n0();
     let (_o2, now_sh) = own3(n_sh, N_TALLY, ng, 0.0);
+    let (_o3, held) = own3(n_held(sh), nc, ng, 0.0);
     for (r, &rng) in rngs.iter().enumerate() {
         let (y, latch) = (ys.plane(r), latches.plane(r));
         wake(&w);
@@ -1042,7 +1053,7 @@ pub fn run_many(rngs: &[Rng], ys: A3<f64>, latches: A3<f64>, p: &Program, dt: f6
             }
             let k = ti - start;
             for d in 0..n_sh { now_sh.plane(d).fill(0.0); }
-            time_point(rng, y, latch, p, &w, ti, k as i64, dt, n_sub, solver, now, tables, reg, sh, now_sh);
+            time_point(rng, y, latch, p, &w, ti, k as i64, dt, n_sub, solver, now, tables, reg, sh, now_sh, held);
             for d in 0..n_sh {
                 for j in 0..N_TALLY {
                     for g in 0..ng {
@@ -1091,6 +1102,7 @@ pub fn advance(rngs: &[Rng], p: &Program, ys: A3<f64>, latches: A3<f64>, first: 
     let (_o1, now) = own2(nflows, ng, 0.0);
     let n_sh = a.sh.to.n0();
     let (_o2, tally) = own3(n_sh, N_TALLY, ng, 0.0); // Not kept
+    let (_o4, held) = own3(n_held(a.sh), nc, ng, 0.0);
     let pt = parts(p);
     let (_o3, own) = own3(last - first, nc, ng, 0.0); // A copy of these runs, so threads do not write to the same lines of memory
     for r in first..last {
@@ -1119,7 +1131,7 @@ pub fn advance(rngs: &[Rng], p: &Program, ys: A3<f64>, latches: A3<f64>, first: 
             }
             if n_sh > 0 {
                 for d in 0..n_sh { tally.plane(d).fill(0.0); }
-                apply_shifts(rng, y, a.sh, ti, a.solver >= BINOMIAL, tally, None);
+                apply_shifts(rng, y, a.sh, ti, a.solver >= BINOMIAL, tally, held, None);
                 if (0..a.sh.due.n0()).any(|k| a.sh.due.b(k, ti)) {
                     wake(&w);
                 }

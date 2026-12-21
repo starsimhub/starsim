@@ -1186,7 +1186,7 @@ def birth(state=None, rate=None, when=None, children=1, p_female=None, rate_per=
 
     With `when=`, as agents the children are made by the module that owns the transition, with `parent` set to the
     person who went through it, and placed in each declared module's state given by its own `ss.birth(when=...)` of
-    the same transition, or else its first state. Agents only, for now.
+    the same transition, or else its first state. As compartments, the children are born in their parents' place, into the youngest age group.
 
     Args:
         state (State): the state people are born into (default: the disease's first state; in `demographics=`, each disease's)
@@ -1332,14 +1332,14 @@ class lifetable:
 
         Args:
             edges (array): the lower edge of each age group
-            ages (array): the lower edge of each group of `counts`, with people uniform within each (the last taken to end 5 years on; see `ss.internals.data.younger_than()`)
+            ages (array): the lower edge of each group of `counts`, with people uniform within each (the last taken to end 5 years on; see `ss.data.younger_than()`)
             counts (array): the number of people in each
         """
         edges = np.asarray(edges, dtype=float)
         if ages is not None:
             cuts = np.unique(np.r_[edges, self.edges, np.asarray(ages, dtype=float)]) # Within each piece, the table's rate is constant
             cuts = cuts[cuts >= edges[0]]
-            people = np.diff(ss.internals.data.younger_than(ages, counts)(np.append(cuts, np.inf)))
+            people = np.diff(ss.data.younger_than(ages, counts)(np.append(cuts, np.inf)))
             lo, band_rates, _ = self._cumulative # The rate of each band of the table, the last open, as agents die at (see draw())
             rates = band_rates[np.clip(np.searchsorted(lo, cuts, side='right') - 1, 0, None)]
             group = np.searchsorted(edges, cuts, side='right') - 1
@@ -1483,7 +1483,7 @@ def migration(rate=None, rate_per=None, name=None):
     """
     named = isinstance(rate, str)
     if named: # The UN's crude net migration rates, per 1,000 people a year
-        data = ss.internals.data.rates(rate, 'migration')
+        data = ss.data.rates(rate, 'migration')
         rate = ss.timeseries(dict(zip(data.Time.values.tolist(), data.CNMR.values.tolist())), interpolation='linear')
         rate_per = ss.demographics.named_rate_per(rate_per, 1000, 'The UN net migration rates of a place')
     per_year = lambda v: float(v) if sc.isnumber(v) else v.to('year').value if isinstance(v, ss.Rate) and np.ndim(v.value) == 0 else None # A bare number is per year

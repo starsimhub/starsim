@@ -753,8 +753,8 @@ class timeseries(TimeValue):
             if any(isinstance(v, ss.prob) for v in vals): # A probability is not converted in proportion to its value
                 return super().series(years, sim, convert)
             vals = [convert(v) for v in vals] # Converted once, rather than at each time
-            jax_values = any(ss.internals.gradients.is_jax(v) for v in vals) # While the model is traced (see ss.internals.gradients.tracing())
-            vals = (ss.internals.gradients.jax().numpy if jax_values else np).array(vals, dtype=float)
+            jax_values = any(ss.solvers.backends.jax.is_jax(v) for v in vals) # While the model is traced (see ss.solvers.backends.jax.tracing())
+            vals = (ss.solvers.backends.jax.jax().numpy if jax_values else np).array(vals, dtype=float)
         year, i, j, w = self.weights(np.asarray(years, dtype=float), sim)
         return vals[i]*(1 - w) + vals[j]*w
 
@@ -841,7 +841,7 @@ class seasonal(TimeValue):
             year (float/array): the year or years, as decimals
         """
         amplitude = const_value(self.amplitude)
-        xp = ss.internals.gradients.jax().numpy if ss.internals.gradients.is_jax(amplitude) else np # A fitted amplitude, traced by JAX (e.g. by NUTS)
+        xp = ss.solvers.backends.jax.jax().numpy if ss.solvers.backends.jax.is_jax(amplitude) else np # A fitted amplitude, traced by JAX (e.g. by NUTS)
         return xp.maximum(0.0, 1 + amplitude*xp.cos(2*np.pi*(year - self.peak_frac)/self.period_years))
 
     def at(self, year, sim=None):
@@ -853,7 +853,7 @@ class seasonal(TimeValue):
             sim (`ss.Sim`): not used; present to match `ss.timeseries`
         """
         factor = self.factor(year)
-        return const_value(self.mean)*(factor if ss.internals.gradients.is_jax(factor) else float(factor))
+        return const_value(self.mean)*(factor if ss.solvers.backends.jax.is_jax(factor) else float(factor))
 
     def series(self, years, sim, convert):
         """ As `TimeValue.series()`, converting the mean once rather than at each time """

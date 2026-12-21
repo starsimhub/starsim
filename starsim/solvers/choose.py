@@ -20,7 +20,7 @@ from .agents_events import Events
 from .engine import convert
 from .build import init_model, init_lifetables, check_routes, flows_of
 
-__all__ = ['Solver', 'ode', 'binomial', 'gillespie', 'tau', 'abm', 'solver_names', 'as_solver', 'Undeclared', 'make_engine', 'choose_solver', 'choose_backend', 'init_joint_states', 'init_capabilities', 'auto_reasons', 'why_not', 'solver_table', 'rules', 'as_ode', 'in_proportions']
+__all__ = ['Solver', 'ode', 'binomial', 'gillespie', 'tau', 'abm', 'solver_names', 'as_solver', 'Undeclared', 'make_engine', 'choose_solver', 'choose_backend', 'init_joint_states', 'init_capabilities', 'auto_reasons', 'why_not', 'fall_back', 'compiled_runs', 'solver_table', 'rules', 'as_ode', 'in_proportions']
 
 
 solver_names = ['auto', 'ode', 'binomial', 'gillespie', 'tau', 'abm'] # The solvers that can be asked for by name: see ss.Sim(solver=)
@@ -511,7 +511,7 @@ def check_model(sim):
 
 def choose_backend(sim):
     """
-    Whether JAX takes the sim's whole run of the ODE, as `ss.internals.gradients` runs it, rather than the compiled backend (Rust or Numba), and why
+    Whether JAX takes the sim's whole run of the ODE, as `ss.solvers.backends.jax` runs it, rather than the compiled backend (Rust or Numba), and why
 
     By `ss.options.backend`: 'jax' for JAX, and otherwise the compiled backend. JAX is never chosen for a run by
     itself: it is chosen where it is needed, for gradients and the fits and log-densities that use them (`sim.gradient()`,
@@ -808,6 +808,36 @@ def why_not(sim, kind, mods=None):
     return None
 
 
+def stepped_reasons(sim):
+    """ Everything that stops the compiled backend taking a whole run of an initialized sim in one call (`why_not()` gives the first), as a dict: each reason, and a compiled way to write the same thing (or None) """
+    for mod in sim.declared: # Which also finds the triggers that are known once the program is made, so later_trigger() is not needed below
+        fixed_reason(sim, mod)
+    rows = [rule for rule in compiled if rule.test is not fixed_reason] + [rule for rule in fixed if rule.test is not later_trigger]
+    out, seen = {}, []
+    for rule,item,values in findings(sim, rows):
+        if rule.test is own_steps:
+            seen = item['others']
+        elif rule.test is stepped_modifier and any(item['m'] is mod for mod in seen): # Said already
+            continue
+        out[rule.message.format(**values)] = rule.instead.format(**values) if rule.instead else None
+    return out
+
+
+def fall_back(sim, why):
+    """ Called where a run of a compartmental sim falls back to a step at a time in Python, for the reason `why`: if `ss.options.require_compiled` is True, an error with every reason, and what to write instead """
+    if ss.options.require_compiled is True: # As it is within a fit: see compiled_runs()
+        lines = [f'- {reason}' + (f'\n  Instead: {instead}' if instead else '') for reason,instead in (stepped_reasons(sim) or {why:None}).items()]
+        errormsg = ('this sim would be run a step at a time in Python, which can be 100 times slower than in one compiled call, since:\n' + '\n'.join(lines)
+                    + '\nThe user guide\'s page "Speed and scale" lists what can be compiled. To accept the slow runs: ss.options.require_compiled=False, or for a fit, sim.fit(require_compiled=False)')
+        raise ss.CapabilityError(errormsg)
+    return
+
+
+def compiled_runs(require_compiled=None):
+    """ For `sim.fit()` and `sim.optimize()`: a "with" block in which a run that falls back to a step at a time is an error, or not, as given, or else by `ss.options.require_compiled` (an error, unless it is False) """
+    return ss.options.context(require_compiled=bool(sc.ifelse(require_compiled, ss.options.require_compiled)))
+
+
 def solver_table():
     """
     What decides how a model can be run, as a dataframe: a row for each rule, in the order they are read, with a column for each
@@ -831,7 +861,7 @@ def solver_table():
 
 #%% The rules
 
-Rule = collections.namedtuple('Rule', ['scope', 'test', 'engines', 'message', 'ingredient'], defaults=[None]) # What it reads ('sim'; 'module', every module; 'graph', a module with a graph; 'transition', each of its transitions; 'declared', every declared module); what it looks for: truthy, or a dict of values for the message, or several; the engines that can run a model with it; why not; and for a capability record, the ingredient
+Rule = collections.namedtuple('Rule', ['scope', 'test', 'engines', 'message', 'ingredient', 'instead'], defaults=[None, None]) # What it reads ('sim'; 'module', every module; 'graph', a module with a graph; 'transition', each of its transitions; 'declared', every declared module); what it looks for: truthy, or a dict of values for the message, or several; the engines that can run a model with it; why not; and for a capability record, the ingredient
 
 engine_names = ['agents', 'compartments', 'compiled', 'jax'] # Each needs what the one before it does
 AGENTS = ('agents',) # A compartmental solver is refused, and solver='auto' runs as agents
@@ -1186,14 +1216,30 @@ def own_steps(sim):
     def kind(mod):
         why = mod.in_compartments.stepped_by() if isinstance(mod, ss.Event) and mod.in_compartments is not None else None
         return modifier_steps(mod) if isinstance(mod, ss.modify) else f'a delivery that {why}' if why else 'a module written as code'
+    def instead(mod):
+        if isinstance(mod, ss.modify):
+            return 'give a modifier\'s amount as a number, an ss.timeseries, or an expression of ss.now; and its when= as times, an ss.schedule(), or a condition on counts (e.g. I.n >= 1000)'
+        elif isinstance(mod, ss.Event) and mod.in_compartments is not None:
+            return 'give a delivery\'s coverage= or rate= as a number, an ss.par, or an ss.timeseries, and its when= as times or an ss.schedule(), on the timestep of the sim'
+        elif isinstance(mod, ss.Analyzer):
+            return 'leave an analyzer out of these runs, and add it to a sim with the final values; or declare what it records with ss.outcome()'
+        return 'if a declared form does the same as the code, use it, e.g. ss.modify(), ss.vaccinate(), ss.screen(), or ss.treat()'
     kinds = list(dict.fromkeys(kind(mod) for mod in others))
     one = len(others) == 1
-    return dict(names=sc.strjoin(mod.name for mod in others), has='has' if one else 'have', its='its' if one else 'their', kinds=' or '.join(kinds))
+    return dict(others=others, instead='; '.join(dict.fromkeys(instead(mod) for mod in others)), names=sc.strjoin(mod.name for mod in others), has='has' if one else 'have', its='its' if one else 'their', kinds=' or '.join(kinds))
 
 
 def flow_births(sim, mod):
-    """ A birth driven by a flow (`ss.birth(when=)`), added in Python after each step """
-    return next((dict(tr=tr) for tr in mod.graph.inflows if getattr(tr, 'birth_on', None) is not None), None)
+    """ A birth driven by a flow (`ss.birth(when=)`) that is added in Python after each step: see `ss.solvers.Compartmental.births_taken()` """
+    eng = mod.engine
+    for tr in eng.flow_births():
+        on = tr.birth_on.tr
+        if not eng.births_taken(tr):
+            why = ('the flow of diseases tracked jointly' if eng.joint is not None else 'a flow with a capacity' if getattr(on, 'capacity', None) is not None
+                   else 'a flow into a state whose people pass straight through it' if eng.entry[tr.dest[0].name][1] else 'a flow of counts that are not people')
+            yield dict(tr=tr, why=why)
+        elif any(getattr(edge, 'tr', None) is on for d in sim.interventions() for edge in getattr(d, 'edges', None) or []):
+            yield dict(tr=tr, why='a flow that a treatment also moves people along')
 
 
 def stepped_modifier(sim, mod):
@@ -1223,6 +1269,11 @@ def modified_key(sim, mod, kind):
     return any(key[:2] == (mod.name, kind) for key,mods in sim.modifiers.items() if mods)
 
 
+def changing_branch_mod(sim, mod):
+    """ A modifier of a branch probability that is not the same at every step (a product's efficacy that is a number by group is: see `ss.products.Effect.constant`) """
+    return next((dict(m=m) for key,mods in sim.modifiers.items() if key[:2] == (mod.name, 'branch') for m in mods if not getattr(m, 'constant', False)), None)
+
+
 def changed_branch(sim, mod):
     """ A modifier of a parameter that a branch probability reads, which is read once for a whole run, including one by a time series, which is otherwise tabulated """
     read = [leaf.name for tr in mod.graph.transitions.values() for p in sc.tolist(tr.p) if p is not None for leaf in p.leaves if isinstance(leaf, ss.par) and leaf.name and not leaf.literal]
@@ -1245,11 +1296,11 @@ def fixed_reason(sim, mod):
 compiled = [ # What stops the compiled backend taking a whole run in one call: something in Python needs to see the model between one step and the next (see why_not())
     Rule('sim', lambda sim: isinstance(sim.solver, ss.solvers.abm), STEPPED, 'it runs as agents'),
     Rule('sim', lambda sim: not getattr(sim, 'declared', None), STEPPED, 'it has no declared model'),
-    Rule('sim', lambda sim: sim.diagnostics, STEPPED, 'it records diagnostics'),
+    Rule('sim', lambda sim: sim.diagnostics, STEPPED, 'it records diagnostics', instead='leave out the diagnostics'),
     Rule('sim', lambda sim: sim.verbose >= 2, STEPPED, 'it prints each step (verbose=2)'),
-    Rule('sim', own_steps, STEPPED, '{names} {has} a step of {its} own ({kinds})'),
-    Rule('sim', lambda sim: [dict(mod=mod) for mod in sim.interventions() if mod.t.npts != sim.t.npts][:1], STEPPED, '"{mod.name}" has a timestep of its own'), # Whatever the kernels could otherwise take of it
-    Rule('declared', flow_births, STEPPED, '"{tr.name}" is a birth driven by a flow (ss.birth(when=)), added at each step'),
+    Rule('sim', own_steps, STEPPED, '{names} {has} a step of {its} own ({kinds})', instead='{instead}'),
+    Rule('sim', lambda sim: [dict(mod=mod) for mod in sim.interventions() if mod.t.npts != sim.t.npts][:1], STEPPED, '"{mod.name}" has a timestep of its own', instead='leave out its dt=, so it takes the sim\'s'), # Whatever the kernels could otherwise take of it
+    Rule('declared', flow_births, STEPPED, '"{tr.name}" is a birth driven by {why} (ss.birth(when=)), added at each step', instead='if each death is replaced by one birth, write the two as one move, e.g. L >> S @ ss.years(5) in place of L >> ss.dead @ ss.years(5) and the birth (the deaths are then the flow of that move)'),
     Rule('declared', lambda sim, mod: dict(sync=mod.engine.syncs[0]) if mod.engine.syncs else None, STEPPED, '"{sync.mod.name}.{sync.otr.name}" is a synchronized flow of "{mod.name}.{sync.tr.name}"'), # Recorded in the other module after each step
     Rule('declared', lambda sim, mod: dict(tr=mod.engine.triggers[0]) if mod.engine.triggers else None, STEPPED, '"{tr.name}" is triggered by {tr._trigger}, which is applied at each step'), # In Python, for those who come to meet them other than by a transition
     Rule('declared', lambda sim, mod: dict(tr=mod.engine.event_triggers[0]) if mod.engine.event_triggers else None, STEPPED, '"{tr.name}" is triggered by {tr._trigger}, which is applied at each step'), # Moved in Python at the end of each step
@@ -1258,7 +1309,7 @@ compiled = [ # What stops the compiled backend taking a whole run in one call: s
     Rule('declared', lambda sim, mod: bool(mod.engine.net_mods), STEPPED, 'a modifier changes the contacts of a network'), # The contacts are set once for a whole run
     Rule('declared', weighted_rate, STEPPED, '{leaf} is {what}, which is worked out in Python once a step and held through it (so an ODE run is only first order in dt)'),
     Rule('declared', lambda sim, mod: modified_key(sim, mod, 'route'), STEPPED, 'a modifier acts on a transmission of "{mod.name}" on one route'),
-    Rule('declared', lambda sim, mod: modified_key(sim, mod, 'branch'), STEPPED, 'a modifier changes a branch probability of "{mod.name}"'), # Where arrivals go is set once for a whole run
+    Rule('declared', changing_branch_mod, STEPPED, 'the modifier "{m.name}" changes a branch probability of "{mod.name}" during the run'), # Where arrivals go is set once for a whole run, so only a modifier that is the same at every step (a product's efficacy) is taken
     Rule('declared', changed_branch, STEPPED, 'a modifier changes "{name}", which a branch probability of "{mod.name}" reads'),
     Rule('declared', fixed_reason, STEPPED, '{reason}'),
     Rule('sim', lambda sim: bool(sim.loop.index or sim.loop.insertions), STEPPED, 'it has been stepped already, or has functions inserted into its loop'), # Last, since a sim that was stepped for one of the reasons above is still stepped for it

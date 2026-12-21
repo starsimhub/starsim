@@ -151,8 +151,8 @@ class Strat:
                 self.guessed['fractions'] = f'normalized, since it summed to {fractions.sum():n}'
                 fractions = fractions/fractions.sum()
         elif self.kind == 'age' and self.edges is not None: # As the people of a declared model, unless the sim has a named population
-            world = ss.internals.data.world
-            fractions = ss.internals.data.age_split(self.edges, world.ages, world.counts)
+            world = ss.data.world
+            fractions = ss.data.age_split(self.edges, world.ages, world.counts)
             self.guessed['fractions'] = world.guess
         elif all(isinstance(v, (bool, np.bool_)) for v in self.labels): # e.g. vaccinated=[False, True]
             fractions = self.first()
@@ -812,12 +812,12 @@ class Groups(sc.prettyobj):
     def split_from_people(self):
         """ For init(): age groups with no split of their own take that of a named population (or of the people given to a compartmental run), and places with populations give the population size """
         sim = self.sim
-        named = ss.internals.data.metadata_of(sim)
+        named = ss.data.metadata_of(sim)
         given = getattr(sim, 'given_pyramid', None)
         for strat in self.strats: # Age groups with no split of their own take that of a named population, or of the people given to a compartmental run
-            if (named is not None or given is not None) and strat.kind == 'age' and strat.edges is not None and strat.guessed.get('fractions') == ss.internals.data.world.guess:
+            if (named is not None or given is not None) and strat.kind == 'age' and strat.edges is not None and strat.guessed.get('fractions') == ss.data.world.guess:
                 ages, counts = (named.ages, named.counts) if named is not None else given
-                strat.fractions = ss.internals.data.age_split(strat.edges, ages, counts)
+                strat.fractions = ss.data.age_split(strat.edges, ages, counts)
                 strat.fractions_from = 'people'
                 strat.guessed.pop('fractions')
         pops = [strat for strat in self.strats if strat.geo is not None and strat.geo.populations is not None]
@@ -903,7 +903,7 @@ class Groups(sc.prettyobj):
         over age and sex (each age group's row summing to 1), for a sim split by both with no split of sex given, so that
         a compartmental run starts with the population's sexes at each age, as agents do; None otherwise
         """
-        named = ss.internals.data.metadata_of(self.sim)
+        named = ss.data.metadata_of(self.sim)
         if named is None or getattr(named, 'female', None) is None:
             return None
         plain = lambda strat: strat.states is None and strat.cond is None and strat.joint is None
@@ -912,7 +912,7 @@ class Groups(sc.prettyobj):
         if age is None or sex is None or (self.strats[sex].fractions_given and 'fractions' not in self.strats[sex].guessed):
             return None
         edges = np.append(self.strats[age].edges, np.inf)
-        count = lambda counts: np.diff(ss.internals.data.younger_than(named.ages, counts)(edges))*np.sum(counts)
+        count = lambda counts: np.diff(ss.data.younger_than(named.ages, counts)(edges))*np.sum(counts)
         female, total = count(named.female), count(named.counts)
         share = np.divide(female, total, out=np.full(len(total), 0.5), where=total > 0)
         grid = np.zeros((len(share), 2))

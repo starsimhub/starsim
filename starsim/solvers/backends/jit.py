@@ -58,7 +58,7 @@ def jit(func=None, *, nopython=True, parallel=False, pars=None, results=None):
     the function itself, to use within JAX (e.g. with `jax.jacfwd()`). A sim it can't take (a stochastic solver,
     a module written as code, a rate that is a function of the sim, ...) raises `ss.CapabilityError` saying why;
     `ss.solvers.why_not(sim, 'jax')` checks in advance, and the user guide's page on performance lists what is covered.
-    See `ss.internals.gradients.Compiled`.
+    See `ss.fitting.gradients.Compiled`.
 
     Args:
         func (function/`ss.Sim`): the function, or the sim
@@ -92,7 +92,7 @@ def jit(func=None, *, nopython=True, parallel=False, pars=None, results=None):
         ```
     """
     if isinstance(func, ss.Sim):
-        return ss.internals.gradients.Compiled(func, pars=pars, results=results)
+        return ss.fitting.gradients.Compiled(func, pars=pars, results=results)
     elif pars is not None or results is not None:
         raise TypeError('ss.jit() takes pars= and results= only for a sim')
     if func is None: # Called with options, as @ss.jit(nopython=False)
@@ -196,7 +196,7 @@ class Function:
         return self.py_func(*args, **kwargs)
 
     def call_jax(self, args, kwargs):
-        jax = ss.internals.gradients.jax()
+        jax = ss.solvers.backends.jax.jax()
         if self.jax_func is None:
             self.jax_func = compiling.timed_first(jax.jit(with_jnp(self.py_func)), f'{self.py_func.__qualname__}()', 'JAX', 0.2, 5)
         try:
@@ -224,7 +224,7 @@ def typeof_function(val, c):
 
 def with_jnp(func):
     """ A copy of the function in which the NumPy module it uses is jax.numpy, for JAX to trace (see `Function.call_jax()`) """
-    jnp = ss.internals.gradients.jax().numpy
+    jnp = ss.solvers.backends.jax.jax().numpy
     g = {k:(jnp if v is np else v) for k,v in func.__globals__.items()}
     new = type(func)(func.__code__, g, func.__name__, func.__defaults__, func.__closure__)
     new.__kwdefaults__ = func.__kwdefaults__

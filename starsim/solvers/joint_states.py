@@ -618,15 +618,16 @@ class JointStates:
         if any(getattr(engine, 'deliveries', None) for engine in self.engines):
             errormsg = 'The deliveries of diseases tracked jointly are not taken in a whole compiled run'
             raise RuntimeError(errormsg)
-        return ss.solvers.numba.compartmental.Shifts(due=np.zeros((0, npts), dtype=np.bool_), sel=np.zeros((0, self.n_rows, self.n_cols)), cov=np.zeros((0, self.n_rows, self.n_cols)),
+        return ss.solvers.numba.compartmental.Shifts(due=np.zeros((0, npts), dtype=np.bool_), sel=np.zeros((0, self.n_rows, self.n_cols)), cov=np.zeros((0, self.n_rows, self.n_cols)), mult=np.ones((1, self.n_cols)), row=np.zeros((0, npts), dtype=np.int64),
                                  to=np.zeros((0, self.n_cols), dtype=np.int64), rest=np.zeros((0, self.n_cols), dtype=np.int64), take=np.zeros((0, self.n_cols)),
-                                 miss=np.zeros((0, self.n_cols), dtype=np.int64), land=np.zeros((0, self.n_rows, self.n_cols)), cap=np.zeros((0, npts)), credit=np.zeros(0, dtype=np.int64))
+                                 miss=np.zeros((0, self.n_cols), dtype=np.int64), land=np.zeros((0, self.n_rows, self.n_cols)), cap=np.zeros((0, npts)), credit=np.zeros(0, dtype=np.int64),
+                                 **{key:np.zeros(0, dtype=np.int64) for key in ['src', 'keep', 'left']})
 
     def numbers(self, Xs, xp=np, keys=None):
         """
         The numbers in the program, from those in each engine's: each a dict of the arrays of its program (by the
         names of `ss.solvers.numba.compartmental.Program`), its tables (`fixed`, `mult`, `consts`, `rel_trans`; see `ss.solvers.Compartmental.tables()`),
-        and its compartments (`y`), as `ss.internals.gradients.capture()` gives them
+        and its compartments (`y`), as `ss.solvers.backends.jax.capture()` gives them
 
         Every number is one of an engine's, so this is a gather, in NumPy or in JAX (where it is differentiated through).
 
@@ -639,8 +640,8 @@ class JointStates:
         cat = lambda parts, axis=0: xp.concatenate(parts, axis=axis)
         out = {}
         for key in keys:
-            if key in ss.internals.gradients.table_fields: # Tables, with a row for each step (or one for all of them)
-                vals = [xp.broadcast_to(X[key], X[key].shape[:2] + (engine.n_groups,)) for X,engine in zip(Xs, self.engines)] # By group, if kept once for all of them (see ss.internals.gradients.capture())
+            if key in ss.solvers.backends.jax.table_fields: # Tables, with a row for each step (or one for all of them)
+                vals = [xp.broadcast_to(X[key], X[key].shape[:2] + (engine.n_groups,)) for X,engine in zip(Xs, self.engines)] # By group, if kept once for all of them (see ss.solvers.backends.jax.capture())
                 pieces = self.pieces[dict(fixed='flows', mult='flows').get(key, key)]
                 def join(vals):
                     T = max(len(v) for v in vals)
@@ -677,7 +678,8 @@ class JointStates:
             elif key.startswith('sh_'): # No deliveries: see no_shifts()
                 R = self.n_cols
                 out[key] = xp.zeros(dict(sh_due=(0, Xs[0]['sh_due'].shape[1]), sh_sel=(0, self.n_rows, R), sh_cov=(0, self.n_rows, R), sh_to=(0, R, R), sh_rest=(0, R, R), sh_land=(0, self.n_rows, R), sh_moves=(0,), sh_take=(0, R), sh_miss=(0, R, R),
-                                        sh_cap=(0, Xs[0]['sh_due'].shape[1]), sh_credit=(self.program.n_trans + self.program.n_movers, 0))[key])
+                                        sh_cap=(0, Xs[0]['sh_due'].shape[1]), sh_credit=(self.program.n_trans + self.program.n_movers, 0),
+                                        sh_mult=(1, R), sh_row=(0, Xs[0]['sh_due'].shape[1]), sh_src=(0, 0), sh_all=(0,), sh_keep=(0, 0), sh_left=(0, 0))[key])
             else:
                 errormsg = f'numbers() does not know how to join "{key}" of the diseases\' programs'
                 raise KeyError(errormsg)
@@ -713,25 +715,25 @@ class JointStates:
         setups = [engine.run_args(tables=tables) for engine in self.engines]
         progs = [args[1] for args,_ in setups]
         self.build(progs)
-        Xs = [{key:getattr(prog, key) for key in ['inflow', 'contacts', 'tgt_w', 'crd_w', 'maps', 'mov_rate']} | dict(zip(ss.internals.gradients.table_fields, tabs or [])) for prog,(_,tabs) in zip(progs, setups)]
+        Xs = [{key:getattr(prog, key) for key in ['inflow', 'contacts', 'tgt_w', 'crd_w', 'maps', 'mov_rate']} | dict(zip(ss.solvers.backends.jax.table_fields, tabs or [])) for prog,(_,tabs) in zip(progs, setups)]
         J = self.numbers(Xs)
         program = self.program._replace(**{key:J[key] for key in ['inflow', 'contacts', 'tgt_w', 'crd_w', 'maps', 'mov_rate']})
         args = [self.y.copy(), program] + setups[0][0][2:]
-        return args, ([np.ascontiguousarray(J[key]) for key in ss.internals.gradients.table_fields] if tables else None)
+        return args, ([np.ascontiguousarray(J[key]) for key in ss.solvers.backends.jax.table_fields] if tables else None)
 
     def tables(self, start=0, stop=None):
         """ The program's tables for some steps (see `ss.solvers.Compartmental.tables()`) """
-        J = self.numbers([dict(zip(ss.internals.gradients.table_fields, engine.tables(start, stop))) for engine in self.engines])
-        return [np.ascontiguousarray(J[key]) for key in ss.internals.gradients.table_fields]
+        J = self.numbers([dict(zip(ss.solvers.backends.jax.table_fields, engine.tables(start, stop))) for engine in self.engines])
+        return [np.ascontiguousarray(J[key]) for key in ss.solvers.backends.jax.table_fields]
 
     def kernels(self):
         """ The kernels to take the run with: see `ss.solvers.backends.compiling.choose()` """
         return ss.solvers.backends.compiling.choose()
 
     def run(self, use_jax=False):
-        """ A whole run of the diseases together, in one call to the kernels (or to JAX): gives each engine its part of the output (as `ss.internals.gradients` does; see `ss.solvers.Compartmental.run_all()`) """
+        """ A whole run of the diseases together, in one call to the kernels (or to JAX): gives each engine its part of the output (as `ss.solvers.backends.jax` does; see `ss.solvers.Compartmental.run_all()`) """
         if use_jax:
-            parts = ss.internals.gradients.run_joint(self)
+            parts = ss.solvers.backends.jax.run_joint(self)
         else:
             args, tables = self.run_args()
             tally = np.zeros((args[3], 0, ss.solvers.numba.compartmental.N_TALLY, self.n_cols))
@@ -753,7 +755,7 @@ class JointStates:
         progs = [e.program for e in self.engines]
         p = self.build(progs)
         row = 0 if any(r >= 0 for tables,r in steps) else -1
-        fields = ss.internals.gradients.table_fields
+        fields = ss.solvers.backends.jax.table_fields
         Xs = [dict(zip(fields, tables) if len(tables[0]) else [(key, getattr(q, key)[None]) for key in fields], contacts=q.contacts, mov_rate=q.mov_rate) for q,(tables,r) in zip(progs, steps)] # Its tables, if it has values that vary within the step (see ss.solvers.Compartmental.step_tables())
         J = self.numbers(Xs)
         p.contacts[:] = J['contacts']

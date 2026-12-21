@@ -521,8 +521,7 @@ class date(pd.Timestamp):
     def __ne__(self, other): return self._compare(other, operator.ne)
 
     def __hash__(self):
-        # As equality with float years is implemented, this allows interoperability with dicts that use float year keys
-        return hash(self.to_year())
+        return pd.Timestamp.__hash__(self) # As a timestamp, so it matches a pd.Timestamp or datetime it equals in a set, dict, or pandas index (it cannot match all it equals: a year as a float, or each way of writing it as text)
 
     # Convenience methods based on application usage
 

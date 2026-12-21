@@ -306,7 +306,7 @@ def test_every_par(name, solver):
     make = lambda **kw: corpus.models[name](solver=solver, **kw) if name in corpus.models else ss.Sim(getattr(ssl, name)(), solver=solver, verbose=0, **(dict(dur=ss.years(1)) if name == 'Influenza' else {}), **kw) # A year, to reach the vaccine's campaign
     sim = make().init()
     number = lambda mod, key, p: sc.isnumber(p.raw.value if isinstance(p.raw, ss.TimePar) else p.raw)
-    given = {key:p.raw for key,p in ss.internals.gradients.declared_pars(sim, number).items()}
+    given = {key:p.raw for key,p in ss.solvers.backends.jax.declared_pars(sim, number).items()}
     on = {key:0.2 for key,val in given.items() if sc.isnumber(val) and val == 0} # Every part of the model in use, e.g. a vaccine's coverage
     given |= on
     base = outputs(sim.restart(pars=given).run())

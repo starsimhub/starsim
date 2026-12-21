@@ -348,12 +348,13 @@ fn py_apply_events(rng: &Bound<PyAny>, y: &Bound<PyAny>, r: &Bound<PyAny>, ti: u
 
 #[pyfunction]
 #[pyo3(name = "apply_shifts")]
-#[pyo3(signature = (rng, y, sh, ti, whole, tally, marks=None))]
-fn py_apply_shifts(rng: &Bound<PyAny>, y: &Bound<PyAny>, sh: &Bound<PyAny>, ti: usize, whole: bool, tally: &Bound<PyAny>, marks: Option<&Bound<PyAny>>) -> PyResult<()> {
+#[pyo3(signature = (rng, y, sh, ti, whole, tally, held, marks=None))]
+#[allow(clippy::too_many_arguments)]
+fn py_apply_shifts(rng: &Bound<PyAny>, y: &Bound<PyAny>, sh: &Bound<PyAny>, ti: usize, whole: bool, tally: &Bound<PyAny>, held: &Bound<PyAny>, marks: Option<&Bound<PyAny>>) -> PyResult<()> {
     let mut k = Keep::new();
     let (g, s) = (gen_of(rng)?, Shifts::bind(sh, &mut k)?);
     let marks = match marks { Some(m) => Some(a3(m, &mut k, true)?), None => None };
-    apply_shifts(g, a2(y, &mut k, true)?, &s, ti, whole, a3(tally, &mut k, true)?, marks);
+    apply_shifts(g, a2(y, &mut k, true)?, &s, ti, whole, a3(tally, &mut k, true)?, a3(held, &mut k, true)?, marks);
     Ok(())
 }
 

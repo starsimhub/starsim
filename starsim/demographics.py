@@ -260,7 +260,7 @@ def birth_series(rate, columns=None, rate_per=None):
     named = isinstance(rate, str)
     if named:
         rate_per = named_rate_per(rate_per, 1000, 'the UN crude birth rates of a place')
-        rate = ss.internals.data.rates(rate, 'births')
+        rate = ss.data.rates(rate, 'births')
     data = ss.utils.standardize_data(data=rate, metadata=metadata).xs(0, level='age')
     rows, years, _ = yearly_rows(rate_rows(data)) if named else rate_rows(data)
     return ss.timeseries({float(y):float(rows[y]) for y in years}), rate_per
@@ -365,7 +365,7 @@ class Births(Demographics):
     def __init__(self, pars=None, birth_rate=_, rel_birth=_, min_age=_, max_age=_, rate_per=_, columns=None, **kwargs):
         self.named_data = isinstance(birth_rate, str) # A named place's UN rates, which are every ten years: see note_sparse()
         if self.named_data: # A named place: its UN crude birth rates, per 1,000
-            birth_rate = ss.internals.data.rates(birth_rate, 'births')
+            birth_rate = ss.data.rates(birth_rate, 'births')
             rate_per = named_rate_per(rate_per, 1000, 'the UN crude birth rates of a place')
         super().__init__()
         self.define_pars(
@@ -557,7 +557,7 @@ class Deaths(Demographics):
     def __init__(self, pars=None, rel_death=_, death_rate=_, rate_per=_, columns=None, lifetable=None, **kwargs):
         self.named_data = isinstance(death_rate, str) # A named place's UN rates, which are every ten years: see note_sparse()
         if self.named_data: # A named place: its UN death rates by year, sex, and age, per person
-            death_rate = ss.internals.data.rates(death_rate, 'deaths')
+            death_rate = ss.data.rates(death_rate, 'deaths')
             rate_per = named_rate_per(rate_per, 1, 'The UN death rates of a place')
         if lifetable is not None: # The death rate of each age band of each table, by year and sex, per person
             if death_rate is not _:
@@ -928,7 +928,7 @@ class Pregnancy(Demographics, ss.Disease):
         fertility = given.pop('fertility_rate', ss.peryear(0.1)) # 100 per 1,000 women per year
         defaults = dict(year='Time', age='AgeGrp', value='ASFR')
         if isinstance(fertility, str): # A named place: its UN age-specific fertility rates, per 1,000 women, by year and 5-year age group
-            fertility = ss.internals.data.rates(fertility, 'fertility')
+            fertility = ss.data.rates(fertility, 'fertility')
             defaults = dict(year='Time', age='AgeGrpStart', value='ASFR')
             given['rate_per'] = named_rate_per(given.get('rate_per'), 1000, 'The UN fertility rates of a place')
         check_rate_per(given.get('rate_per'), 'fertility_rate of ss.Pregnancy')

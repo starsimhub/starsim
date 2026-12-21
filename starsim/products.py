@@ -304,9 +304,8 @@ class Effect(sc.prettyobj):
 
     @property
     def constant(self):
-        """ Whether the effect is the same at every step (so the tables need not be worked out step by step): a number for each group (also as a parameter, e.g. to fit or sweep) """
-        eff = self.efficacy.raw if isinstance(self.efficacy, ss.par) else self.efficacy
-        return sc.isnumber(eff) or ss.internals.gradients.is_jax(eff) or (isinstance(eff, ss.by) and not any(isinstance(v, ss.internals.parameters.TimeValue) for v in eff.items))
+        """ Whether the effect is the same at every step (so the tables need not be worked out step by step): a number for each group (also as a parameter, e.g. to fit or sweep, or an expression of parameters) """
+        return ss.internals.expressions.changes(self.efficacy) == 'never'
 
     def apply(self, value, engine):
         """ The quantity (e.g. `rel_sus`, per agent or per state and group) scaled by `1 - efficacy` for those who hold the product """

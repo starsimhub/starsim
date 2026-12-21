@@ -38,8 +38,9 @@ GROUP = 25 # A count in the group each rate is for, not its place: a branching p
 NOISE = 26 # Gamma white noise on a rate (ss.Transition(noise=)): the chain binomial multiplies the top of the stack, in each group, by a gamma draw with mean 1 and variance sigma²/h, sigma being row arg of consts (see noise()); tau-leaping multiplies the flow's rate by one for each leap; the ODE leaves it out (its mean, 1)
 LATCH = 27 # A modifier's until= (see ss.solvers.Compartmental.inline_modifiers()): of the two values on top of the stack, 1 once the first holds (its when=) until the second does (its until=), kept in row arg of the run's latch (see step()); worked out at the start of each step, so it holds over the step's stages
 FLOOR, RINT, ATAN, ERF = range(28, 32) # Functions of one value, after the others so that every operation from EXP on (but the special ones before them) is one (see unary()); RINT rounds halves to even, and ATAN and ERF are the C library's
-CALL = 32 # Not for the kernels: a function of your own (@ss.jit), number arg of ss.internals.expressions.jax_funcs, which only the run in JAX takes (see ss.internals.gradients.Run.evaluate())
-LAST = CALL # The last operation a program can have (the kernels refuse a program with CALL: see ss.solvers.Compartmental.kernels())
+CALL = 32 # Not for the kernels: a function of your own (@ss.jit), number arg of ss.internals.expressions.jax_funcs, which only the run in JAX takes (see ss.solvers.backends.jax.Run.evaluate())
+BIRTH = 33 # Not in a rate: births driven by a flow, under the stochastic solvers (their flow, the transition that drives them, and whether each has the same number of children; see add_births()), after the flows' operations as a conveyor is
+LAST = BIRTH # The last operation a program can have (the kernels refuse a program with CALL: see ss.solvers.Compartmental.kernels())
 opcodes = {'+':ADD, '-':SUB, '*':MUL, '/':DIV, '**':POW, 'minimum':MIN, 'maximum':MAX, 'exp':EXP, 'log':LOG, 'sqrt':SQRT, 'absolute':ABS, 'sin':SIN, 'cos':COS,
            'less':LT, 'less_equal':LE, 'greater':GT, 'greater_equal':GE, 'floor':FLOOR, 'rint':RINT, 'arctan':ATAN, 'erf':ERF}
 
@@ -50,7 +51,7 @@ fields = [
     'named',      # Whether each flow is counted as its transition
     'index',      # The transition each flow belongs to
     'record',     # The map (in maps) to the groups each flow is recorded in, or -1
-    'inflow',     # For an inflow, the fraction that arrives in each group
+    'inflow',     # For an inflow, the fraction that arrives in each group; or for births driven by a flow (see BIRTH), the mean number of children each time
     'fixed',      # The rate of each flow that does not change within a step, by group
     'mult',       # The multiplier on each flow whose rate does, by group
     # The rates that change within a step
@@ -125,7 +126,7 @@ Program.__doc__ = """
 The flows of a compartmental model, as the kernels take them (see `fields`)
 
 A new field must reach every engine that takes a program, or be refused: the ODE (`step()`), the
-stochastic solvers (`draw()`, `place_rates()` and `sparse_events()`), the ODE in JAX (`ss.internals.gradients.Run`,
+stochastic solvers (`draw()`, `place_rates()` and `sparse_events()`), the ODE in JAX (`ss.solvers.backends.jax.Run`,
 and `ss.solvers.why_not()`), and the Rust copy (one line in `Program` in `starsim/solvers/rust/src/compartmental.rs`,
 which reads each field by its name, and refuses a program with a field it does not read).
 """
@@ -155,6 +156,8 @@ shift_fields = [
     'due',  # Whether each delivery happens at each time point (deliveries by time points)
     'sel',  # The fraction of the people in each compartment and group who are eligible (deliveries by compartments by groups)
     'cov',  # The fraction of those who are reached
+    'mult', # What that fraction is multiplied by, for a chance that varies in time: rows by groups, the first all 1, for those that do not
+    'row',  # The row of `mult` at each time point (deliveries by time points)
     'to',   # The group that each group's people go to if they are reached (deliveries by groups)
     'rest', # The group they go to if they are eligible but not reached (their own, unless the delivery records who has been offered it)
     'take', # The fraction of those reached who go to `to`: 1, or for an all-or-nothing product, the chance it protects (deliveries by groups)
@@ -162,6 +165,9 @@ shift_fields = [
     'land', # For a move between states (move=S >> I), the fraction of the people reached who land in each compartment, by the group they go to; all zero for a delivery that leaves people in their state (deliveries by compartments by groups)
     'cap',  # The most people it can reach at each time point (capacity=), or infinity (deliveries by time points)
     'credit', # For a treatment that cures, the transition whose flow those cured are counted in, or -1
+    'src',  # For a delivery to the people an earlier one reached on this step (e.g. when=screening.positive), or left out, which of those kept they are (see `held_people()`), or -1 for one to everyone
+    'keep', # Where the people it reaches are kept, for the deliveries to them, or -1
+    'left', # Where those eligible but not reached are kept, or -1
 ]
 
 N_TALLY = 4 # What the kernels count of each delivery, by group: the number reached, the number eligible, the number who landed in a state (a move between states, or a cure), and the number not reached for lack of capacity
@@ -1751,8 +1757,39 @@ def release_rates(y, p, rates, dt):
 
 @jit
 def step_end(rng, y, p, w, flows):
-    """ For `step()`, in a program with conveyors: everyone in a conveyor moves along one slot (see `step_start()`) """
+    """ For `step()`, in a program with conveyors, or births driven by a flow: everyone in a conveyor moves along one slot (see `step_start()`), and the children are born """
     convey(rng, y, p, w, flows, False)
+    add_births(rng, y, p, w, flows)
+    return
+
+
+@jit
+def add_births(rng, y, p, w, flows):
+    """
+    At the end of a step of a stochastic solver: the children of the people who went through a transition in it (`ss.birth(when=)`), as agents have
+    them: the same whole number for each, or otherwise a Poisson number around the mean, in the groups they are born into (the map the births are
+    recorded by). Each is a set of operations after the flows' (see BIRTH). The ODE has none, since there they are targets of the flow itself (see
+    `ss.solvers.Compartmental.birth_targets()`).
+    """
+    ng = y.shape[1]
+    nf = len(p.src)
+    for i in range(len(p.starts) - nf - 1):
+        a = p.starts[nf+i]
+        if p.ops[a] != BIRTH:
+            continue
+        f, on, same = p.args[a], p.args[a+1], p.args[a+2]
+        mean, n, born = np.empty(ng), np.empty(ng), np.zeros(ng)
+        for g in range(ng):
+            mean[g] = flows[on, g]*p.inflow[f, g]
+            n[g] = mean[g]
+        if not same:
+            poissons(rng, mean, n, w.rows)
+        land(rng, n, p.record[f], p.maps, born)
+        for g in range(ng):
+            flows[p.index[f], g] += born[g]
+            if born[g] > 0: # A place with someone new in it is stepped again
+                w.cells[IDLE][p.places[g]] = 0
+        split(rng, born, p.tgt_starts[f], p.tgt_starts[f+1], p.tgt_w, False, y, p.tgt_comp, p.tgt_map, p.maps, w.groups, p.tgt_rec, flows, w.rows)
     return
 
 
@@ -1766,6 +1803,7 @@ def step_end(rng, y, p, w, flows):
 # it is the first of the next ("first same as last")
 FAST = 0.15
 TOL = 1e-6
+DP_MOST = 8 # The longest substep, as a multiple of the first (the quarter rule's, so a substep at most 2 over the fastest rate): within Dormand-Prince's region of stability (about 3.3), where its error estimate alone would not keep it, since that is zero at an equilibrium; a longer substep there leaves the run at the equilibrium, but any change to it (a program, a derivative) grows each step
 DP_A = np.array([[0, 0, 0, 0, 0, 0, 0],
                  [1/5, 0, 0, 0, 0, 0, 0],
                  [3/40, 9/40, 0, 0, 0, 0, 0],
@@ -1792,7 +1830,7 @@ def dp_stage(y, yt, dy, h, s):
 
 
 @jit
-def dp_substep(y, yt, dy, df, flows, h, dt, least, elapsed):
+def dp_substep(y, yt, dy, df, flows, h, dt, least, elapsed, h_most):
     """ The end of a substep of Dormand-Prince: kept if its error is within the tolerance (y, flows and the first stage of the next changed), and the length of the next, whose first stage is worked out; returns it and how much of the step has been taken """
     nc, ng = y.shape
     nflows = flows.shape[0]
@@ -1819,6 +1857,8 @@ def dp_substep(y, yt, dy, df, flows, h, dt, least, elapsed):
                 df[0, f, g] = df[6, f, g]
         elapsed += h
     h *= 5.0 if worst == 0 else min(5.0, max(0.2, 0.9*worst**-0.2))
+    if h > h_most: # (See DP_MOST)
+        h = h_most
     left = dt - elapsed
     if h > left or left - h < 1e-9*dt: # The last substep ends at the end of the step
         h = left
@@ -1866,6 +1906,7 @@ def step(rng, y, latch, p, w, dt, n_sub, solver, flows, varying, tables, row):
     by_place = solver == GILLESPIE and p.local # The exact solver by place, where each place works out its own rates (see gillespie_places())
     auto = solver < BINOMIAL and n_sub <= 0 # The ODE, with as many substeps as the step needs
     dp = False # Whether the step is taken by Dormand-Prince (see FAST)
+    h_most = dt # Its longest substep (see DP_MOST)
     first = 0 # The stage a substep starts at (Dormand-Prince's first stage is the last one's of the substep before)
     least = 0.0 # A number of people too small to count: 1e-9 of everyone
     elapsed = 0.0 # For these, and Dormand-Prince: how much of the timestep has been taken
@@ -2190,6 +2231,7 @@ def step(rng, y, latch, p, w, dt, n_sub, solver, flows, varying, tables, row):
                     dp = True
                     stages = 7
                     first = 1
+                    h_most = DP_MOST*h
                     dp_stage(y, yt, dy, h, 1)
                     break
 
@@ -2214,7 +2256,7 @@ def step(rng, y, latch, p, w, dt, n_sub, solver, flows, varying, tables, row):
                 for g in range(ng):
                     flows[f, g] += h*df[0, f, g]
         elif dp: # The substep is kept if its error is within the tolerance, and the next is as long as that allows
-            h, elapsed = dp_substep(y, yt, dy, df, flows, h, dt, least, elapsed)
+            h, elapsed = dp_substep(y, yt, dy, df, flows, h, dt, least, elapsed, h_most)
             first = 1
         else:
             for c in range(nc):
@@ -2363,7 +2405,16 @@ def apply_events(rng, y, r, ti, whole):
 
 
 @jit
-def apply_shifts(rng, y, sh, ti, whole, tally, marks=None):
+def held_people(sh, nc, ng):
+    """ For `apply_shifts()`: an array for the people that deliveries reached on a step, or left out, for the deliveries that follow them (by those kept, compartments, and groups) """
+    n = 0
+    for k in range(len(sh.to)):
+        n = max(n, sh.keep[k] + 1, sh.left[k] + 1)
+    return np.zeros((n, nc, ng))
+
+
+@jit
+def apply_shifts(rng, y, sh, ti, whole, tally, held, marks=None):
     """
     Apply the deliveries that happen at time point ti, at the start of the step from it, in order
 
@@ -2373,18 +2424,25 @@ def apply_shifts(rng, y, sh, ti, whole, tally, marks=None):
         ti (int): the time point
         whole (bool): whether the compartments hold whole people, so the people reached are drawn
         tally (array): what each delivery did (see `N_TALLY`), by group (deliveries by N_TALLY by groups); added to
+        held (array): the people the deliveries of this step reached, or left out, that others follow (see `held_people()`), where they now are; changed in place
         marks (array): the people events happened to, by event, compartment, and group (see `ss.solvers.Compartmental.marks`), moved with the rest; changed in place
     """
     nc, ng = y.shape
     arrived = np.zeros(ng) # For a move between states: the people reached, by the group they go to, who land in the state once all have left (as ss.solvers.Compartmental.move_states() moves them)
     drawn = np.zeros((2, nc, ng)) # With a capacity: those reached in each compartment and group, and those eligible but not, drawn before anyone moves (see serve())
     for k in range(len(sh.to)):
+        src, keep, left = sh.src[k], sh.keep[k], sh.left[k]
+        if keep >= 0: # Nobody, if it is not due
+            held[keep] = 0.0
+        if left >= 0:
+            held[left] = 0.0
         if not sh.due[k, ti]:
             continue
         moves = sh.land[k].sum() > 0
         capped = sh.cap[k, ti] < np.inf
+        mult = sh.mult[sh.row[k, ti]]
         if capped:
-            serve(rng, y, sh, k, sh.cap[k, ti], whole, tally[k], drawn)
+            serve(rng, held[src] if src >= 0 else y, sh, k, mult, sh.cap[k, ti], whole, tally[k], drawn)
         arrived[:] = 0
         for c in range(nc):
             before = y[c].copy() # Each group's people as they were, so nobody moved into a group is moved on again (a counter up a level)
@@ -2395,10 +2453,10 @@ def apply_shifts(rng, y, sh, ti, whole, tally, marks=None):
                     a, b = drawn[0, c, g], drawn[1, c, g]
                 else:
                     e = sh.sel[k, c, g]
-                    n = before[g]
+                    n = before[g] if src < 0 else held[src, c, g]
                     if e <= 0 or n <= 0:
                         continue
-                    p = sh.cov[k, c, g]
+                    p = sh.cov[k, c, g]*mult[g]
                     tally[k, 1, g] += n*e
                     if whole:
                         a = binomial(rng, n, e*p)
@@ -2425,6 +2483,11 @@ def apply_shifts(rng, y, sh, ti, whole, tally, marks=None):
                 if b > 0 and rest != g:
                     y[c, g] -= b
                     y[c, rest] += b
+                if keep >= 0: # Where they now are (a move between states keeps nobody)
+                    held[keep, c, to] += a
+                    held[keep, c, miss] += m
+                if left >= 0:
+                    held[left, c, rest] += b
                 if marks is not None:
                     move_marks(marks, marked, c, g, before[g], a, m, b, to, miss, rest, moves)
         if moves:
@@ -2458,11 +2521,11 @@ def move_marks(marks, marked, c, g, n, a, m, b, to, miss, rest, moves):
 
 
 @jit
-def serve(rng, y, sh, k, cap, whole, tally, drawn):
+def serve(rng, y, sh, k, mult, cap, whole, tally, drawn):
     """
     For `apply_shifts()`, a delivery with a capacity: those it reaches in each compartment and group, and those eligible but not reached (into `drawn`),
     the first then held to the capacity: each the same share of them, or where people are whole, that number (rounded at random) drawn from them
-    without replacement, as `ss.solvers.CompartmentalDelivery.take()` takes them; those left out are tallied, and stay where they are
+    without replacement, as `ss.solvers.CompartmentalDelivery.take()` takes them; those left out are tallied, and stay where they are. `y` is the people it is offered to
     """
     nc, ng = y.shape
     total = 0.0
@@ -2473,7 +2536,7 @@ def serve(rng, y, sh, k, cap, whole, tally, drawn):
             drawn[0, c, g] = drawn[1, c, g] = 0.0
             if e <= 0 or n <= 0:
                 continue
-            p = sh.cov[k, c, g]
+            p = sh.cov[k, c, g]*mult[g]
             tally[1, g] += n*e
             if whole:
                 drawn[0, c, g] = binomial(rng, n, e*p)
@@ -2621,17 +2684,17 @@ def varies(tables):
 
 
 @kernel(inline='always')
-def time_point(rng, y, latch, p, w, ti, row, dt, n_sub, solver, flows, tables, reg, sh, tally):
+def time_point(rng, y, latch, p, w, ti, row, dt, n_sub, solver, flows, tables, reg, sh, tally, held):
     """
     Step ti of a run, from time point ti to ti+1, as `run()`, `run_many()` and `advance()` take it, in this order: the
-    deliveries at its start (added to `tally`), the values of the step (row `row` of the tables), the step, the events
+    deliveries at its start (added to `tally`, with room for the people they follow: see `held_people()`), the values of the step (row `row` of the tables), the step, the events
     of the register dated at its end (time point ti+1), and (for the exact solver by place) the places' fixed delays. Returns the number
     of people that events of the register could not find. `advance()` takes the same steps in a loop of its own, since
     going through this costs a small particle filter about 15% (with step() compiled into it either way).
     """
     whole = solver >= BINOMIAL
     if len(sh.to):
-        apply_shifts(rng, y, sh, ti, whole, tally)
+        apply_shifts(rng, y, sh, ti, whole, tally, held)
         if sh.due[:, ti].any():
             wake(w)
     set_step((p.fixed, p.mult, p.consts, p.rel_trans), row, tables)
@@ -2682,11 +2745,12 @@ def run(rng, y, latch, p, dt, npts, solver, n_sub, fixed, mult, consts, rel_tran
     stocks = np.empty((npts - start, y.shape[0], y.shape[1]))
     flows = np.zeros((npts - start, p.n_trans + p.n_movers, y.shape[1]))
     short = 0.0
+    held = held_people(sh, *y.shape)
     tables = borrow((fixed, mult, consts, rel_trans)) # Held by the caller, since step() reads them at each stage
     for ti in range(start, npts): # Step ti goes from time point ti to ti+1, with the values at the start of it
         k = ti - start
         stocks[k] = y
-        short += time_point(rng, y, latch, p, w, ti, k, dt, n_sub, solver, flows[k], tables, reg, sh, tally[k])
+        short += time_point(rng, y, latch, p, w, ti, k, dt, n_sub, solver, flows[k], tables, reg, sh, tally[k], held)
     hold(ws)
     return y, stocks, flows, short
 
@@ -2734,7 +2798,7 @@ def run_many(rngs, ys, latches, p, dt, start, npts, solver, n_sub, fixed, mult, 
                         stocks_g[r, rows[ti], grp_state[s], g] += y[c, g]
             k = ti - start
             now_sh[:] = 0
-            time_point(rng, y, latches[r], p, w, ti, k, dt, n_sub, solver, now, tables, reg, sh, now_sh)
+            time_point(rng, y, latches[r], p, w, ti, k, dt, n_sub, solver, now, tables, reg, sh, now_sh, held)
             if len(sh.to):
                 for d in range(len(sh.to)):
                     for j in range(N_TALLY):
@@ -2778,6 +2842,7 @@ def advance(rngs, p, ys, latches, first, last, dt, start, end, solver, n_sub, fi
     w, p = borrow((ws, p)) # Held to the end, and by the caller
     now = np.empty((nflows, ng))
     tally = np.zeros((len(sh.to), N_TALLY, ng)) # Not kept
+    held = held_people(sh, nc, ng)
     parts = (p.fixed, p.mult, p.consts, p.rel_trans)
     own = ys[first:last].copy() # Copies of its own of these runs and their values, since threads that share an array contend for the count of references to it
     own_latches = latches[first:last].copy()
@@ -2800,7 +2865,7 @@ def advance(rngs, p, ys, latches, first, last, dt, start, end, solver, n_sub, fi
                     stocks[r, ti, state_of[c], g if by_group else 0] += y[c, g]
             if len(sh.to): # As time_point() does, written out here: see its docstring
                 tally[:] = 0
-                apply_shifts(rng, y, sh, ti, solver >= BINOMIAL, tally)
+                apply_shifts(rng, y, sh, ti, solver >= BINOMIAL, tally, held)
                 if sh.due[:, ti].any():
                     wake(w)
             set_step(parts, ti - row0, tables)

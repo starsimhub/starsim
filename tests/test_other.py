@@ -329,15 +329,15 @@ def test_jax_platform():
     pytest.importorskip('jax')
     env = os.environ.get('JAX_PLATFORMS')
     with ss.options(jax_platform='auto'):
-        jax = ss.internals.gradients.jax() # Started on its own platforms (the CPU in the tests: see conftest.py)
+        jax = ss.solvers.backends.jax.jax() # Started on its own platforms (the CPU in the tests: see conftest.py)
     with ss.options(jax_platform='cpu'): # Started again, on these
-        assert ss.internals.gradients.jax().default_backend() == 'cpu'
+        assert ss.solvers.backends.jax.jax().default_backend() == 'cpu'
         assert os.environ['JAX_PLATFORMS'] == 'cpu'
         assert float(jax.numpy.ones(2).sum()) == 2
     with ss.options(jax_platform='auto'):
-        ss.internals.gradients.jax() # And back to what it had
+        ss.solvers.backends.jax.jax() # And back to what it had
     assert os.environ.get('JAX_PLATFORMS') == env
-    assert (jax.config.jax_platforms or None) == ss.internals.gradients.original['platforms']
+    assert (jax.config.jax_platforms or None) == ss.solvers.backends.jax.original['platforms']
     return
 
 
@@ -392,7 +392,7 @@ def test_api_index():
     entries = index['entries']
     names = [entry['name'] for entry in entries]
     assert len(entries) > 150 and names == sorted(names, key=str.lower) and len(names) == len(set(names)), 'Entries should be sorted by name and unique'
-    namespaces = {'ss':ss, 'ssl':ssl, 'ss.solvers':ss.solvers, 'ss.fitting':ss.fitting, 'ss.geo':ss.geo, 'ss.internals.data':ss.internals.data}
+    namespaces = {'ss':ss, 'ssl':ssl, 'ss.solvers':ss.solvers, 'ss.fitting':ss.fitting, 'ss.geo':ss.geo, 'ss.data':ss.data}
     for entry in entries:
         name = entry['name']
         prefix, attr = name.rsplit('.', 1)

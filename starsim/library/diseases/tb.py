@@ -10,6 +10,9 @@ class TB(ss.Disease):
     """
     Tuberculosis, as the LSHTM model of the spectrum of TB disease
 
+    **For real analyses of TB, use TBsim (https://github.com/starsimhub/tbsim), not this.** This is a short example to
+    learn from and adapt; that is the full, maintained model of TB, built on Starsim.
+
     People who are infected either clear the infection, or develop disease that moves back and forth between
     non-infectious, asymptomatic (infectious, but at `trans_asymp` of a symptomatic person), and symptomatic.
     People who cleared or recovered can be infected again, at their own relative rate. Only symptomatic people die

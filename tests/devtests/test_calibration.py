@@ -4,7 +4,7 @@ Test calibration
 
 #%% Imports and settings
 import starsim as ss
-import starsim.internals.fitting
+import starsim.fitting
 import numpy as np
 import pandas as pd
 import scipy.special as sps
@@ -244,6 +244,37 @@ def test_pars_by_level():
     sim = ss.Sim(ss.Disease(S >> I @ beta*I, I >> R @ ss.days(8), init=dict(I=0.01), name='sir'), stratify=dict(age=[0, 15]), **kw)
     assert cases(**{'beta[0-14]': 0.6}) > cases(**{'beta[0-14]': 0.3}) + 100 # The levels of the sim's stratification, by label
     return sim
+
+
+@sc.timer()
+def test_emulator_stochastic():
+    sc.heading('Testing the emulator on a stochastic sim, whose chance makes the posterior wider than that of its ODE: against the particle filter on a grid')
+    beta = ss.par(0.4, bounds=[0.1, 1])
+    S, I, R = ss.states(3)
+    infection = S >> I @ beta*I
+    sir = ss.Disease(infection, I >> R @ ss.days(5), ss.outcome(infection, name='cases', likelihood=ss.poisson()), init=dict(I=0.005), name='sir')
+    pars = dict(total_pop=2000, unit='day', stop=42, verbose=0)
+    data = ss.Sim(sir, pars=dict(beta=0.35), solver='binomial', rand_seed=3, **pars).run().to_synthetic_data('cases', resample='week', rand_seed=1)
+    sim = ss.Sim(sir, data=data, solver='binomial', **pars)
+
+    runner = sim.new().init()
+    filt = ss.fitting.ParticleFilter(runner)
+    grid = np.linspace(0.2, 0.6, 41)
+    loglik = []
+    for b in grid:
+        runner.restart(pars=dict(beta=b))
+        loglik.append(filt(n_particles=300, rand_seed=1))
+    cdf = np.cumsum(np.exp(loglik - np.max(loglik)))
+    lo, mid, hi = np.interp([0.025, 0.5, 0.975], cdf/cdf[-1], grid + (grid[1] - grid[0])/2)
+
+    fit = sim.fit(method='emulator', samples=400, workers=1)
+    t = fit.table.iloc[0]
+    assert fit.diagnostics.evaluations > 400 and len(fit.samples) == 400 and len(fit.trajectories) == 400
+    assert np.allclose([t.lower, t['median'], t.upper], [lo, mid, hi], atol=0.12*(hi - lo)), (t, lo, mid, hi)
+    ode = sim.new(solver='ode').fit(method='emulator', samples=200).table.iloc[0]
+    assert ode.upper - ode.lower < 0.7*(hi - lo) # The ODE takes no account of chance in the epidemic
+    assert len(fit.project(n_runs=3).sims) == 3
+    return fit
 
 
 if __name__ == '__main__':

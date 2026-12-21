@@ -41,6 +41,22 @@ def test_ode():
     sim = ss.Sim(ss.Disease(infection=S >> I @ 0.1*I, recovery=I >> R @ 1.0, init=dict(I=0.01), name='sir'), stop=1000, solver='ode', **kw).run()
     I = sim.results.sir.I.values
     assert I[-1] == 0 and not ((I > 0) & (I < 1e-300)).any()
+
+    def endemic(**kwargs): # At its equilibrium, with a branch fast enough for Dormand-Prince, whose error estimate there is 0: its substeps stay short enough to be stable
+        S, I, R, F = ss.states('S I R F', infected='I')
+        r0 = ss.par(4.0, bounds=[1, 10])
+        recovery = ss.Transition(I, {F: 0.01, R: None}, dur=ss.days(10))
+        d = ss.Disease(S >> I @ r0*ss.peryear(36.5)*I, recovery, F >> R @ ss.days(1), R >> S @ ss.years(4), init='equilibrium', name='d')
+        return ss.Sim(d, total_pop=1e6, start=2000, stop=2010, dt=ss.days(7), solver='ode', **kw, **kwargs)
+    base = endemic().run()
+    noop = endemic(interventions=ss.vaccinate(efficacy=0, waning=ss.years(5), rate=ss.peryear(0.2), start=2005)).run() # A program with no effect leaves the run as it was
+    assert largest_diff(base, noop) < 1e-12
+    if ss.fitting.no_jax() is None: # Its derivative, through the run, matches finite differences (it grew without bound)
+        sim = endemic().init()
+        read = lambda s: s.results.d.I.values.copy()
+        _, (deriv,) = ss.fitting.gradients.gradient(sim, lambda x: sim.restart(pars=dict(r0=x[0])), [4.0], read)
+        fd = (read(sim.restart(pars=dict(r0=4.004)).run()) - read(sim.restart(pars=dict(r0=3.996)).run()))/0.008
+        assert np.allclose(deriv, fd, rtol=1e-3)
     return
 
 
@@ -155,7 +171,7 @@ def test_module_beside_kernels():
 
 @sc.timer()
 def test_threads():
-    sc.heading('Testing the BLAS threads, even with Starsim imported last, and that a limit on threads in the environment is kept for JAX (see ss.internals.gradients.jax())')
+    sc.heading('Testing the BLAS threads, even with Starsim imported last, and that a limit on threads in the environment is kept for JAX (see ss.solvers.backends.jax.jax())')
     env = {k:v for k,v in os.environ.items() if k not in ['SCIRIS_NUM_THREADS', 'STARSIM_BLAS_THREADS', 'OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS']}
     code = 'import numpy, scipy.linalg, sciris as sc, starsim as ss; print(ss.settings.thread_limit, ss.options.blas_threads, *(getter() for setter,getter in sc.limit_threads.find_libs()))'
     def threads(**extra):
@@ -270,7 +286,7 @@ def test_jit_sim():
             assert np.allclose(many[key][i], one[key], rtol=1e-9)
     only = ss.jit(sim, pars='beta', results='I')
     assert list(only()) == ['I']
-    jax = ss.internals.gradients.jax()
+    jax = ss.solvers.backends.jax.jax()
     with jax.enable_x64(True): # As a function within JAX, its derivative is that of the sim's own runs
         slope = jax.jacfwd(lambda x: only.fn(x)['I'][-1])(np.array([0.4]))[0]
     up, down = [sim.restart(pars=dict(beta=ss.perday(b))).run().results.sir.I.values[-1] for b in [0.401, 0.399]]

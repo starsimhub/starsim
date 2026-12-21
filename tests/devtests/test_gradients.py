@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import sciris as sc
 import starsim as ss
-import starsim.internals.fitting
+import starsim.fitting
 from corpus import kernel_models as models, largest_diff
 
 kw = dict(verbose=0)
@@ -62,6 +62,13 @@ def test_gradient():
     assert np.all(grad.beta.sir.I[1:20] > 0) # A higher beta means more infectious people early on (after the start, which it does not change)
     with pytest.raises(ValueError): # Gradients are for the ODE only
         sim.new(solver='gillespie').gradient()
+
+    def wave(mid): # A power whose base is negative before `mid` and positive after it (the gradient was NaN)
+        S, I, R = ss.states(3)
+        rate = ss.par(0.2, name='beta')*(1 + ((ss.now - ss.par(mid, name='mid'))/40)**2)
+        return ss.Sim(ss.Disease(S >> I @ rate*I, I >> R @ 0.1, init=dict(I=0.01), name='sir'), unit='day', stop=60, **kw)
+    fd = (wave(30 + 1e-4).run().results.sir.I.values - wave(30 - 1e-4).run().results.sir.I.values)/2e-4
+    assert np.allclose(wave(30).gradient('I', pars='mid').mid.sir.I, fd, atol=1e-5*np.abs(fd).max())
     return grad
 
 
@@ -74,7 +81,7 @@ def test_fit():
     assert fit.method == 'l-bfgs-b'
     assert np.allclose(fit.table.best, [0.5, 6, 0.002], rtol=1e-2)
     assert ss.fitting.default_method(fit.sim, False, n_pars=2)[0] == 'nelder-mead' # Faster than gradients for one or two parameters
-    assert ss.fitting.default_method(fit.sim, True)[0] == 'l-bfgs-b' # A best fit, with a likelihood too: a posterior is asked for by name
+    assert ss.fitting.default_method(fit.sim, True)[0] == 'gauss-newton' # A best fit, with a likelihood too: a posterior is asked for by name
     return fit
 
 
@@ -173,20 +180,20 @@ def test_several_values():
     assert ld.names == ['beta[a]', 'beta[b]', 'beta[c]']
     fd = [(ld(ld.x0 + 1e-6*e) - ld(ld.x0 - 1e-6*e))/2e-6 for e in np.eye(3)]
     assert np.allclose(ld.grad(ld.x0), fd, rtol=1e-5)
-    jax = ss.internals.gradients.jax()
+    jax = ss.solvers.backends.jax.jax()
     assert np.allclose(jax.grad(ld.fn)(ld.x0), fd, rtol=1e-4) and jax.hessian(ld.fn)(ld.x0).shape == (3, 3) # Composes with JAX's own functions, which it turns 64-bit
     x = ld.x0*1.1
     out = {}
     for name,rmin,ckpt in [('forward', np.inf, np.inf), ('reverse', 0, np.inf), ('checkpointed', 0, 0)]:
-        reverse_min, checkpoint_bytes = ss.fitting.reverse_min, ss.internals.gradients.checkpoint_bytes
-        ss.fitting.reverse_min, ss.internals.gradients.checkpoint_bytes = rmin, ckpt
+        reverse_min, checkpoint_bytes = ss.fitting.reverse_min, ss.solvers.backends.jax.checkpoint_bytes
+        ss.fitting.reverse_min, ss.solvers.backends.jax.checkpoint_bytes = rmin, ckpt
         try:
             problem = ss.fitting.Problem(sim, likelihood=dict(infection=ss.poisson()), verbose=0)
             out[name] = problem.with_gradient(x)
             if name == 'reverse': # With more substeps than at the start: taken again with more
                 out['more'] = problem.with_gradient(x*2)
         finally:
-            ss.fitting.reverse_min, ss.internals.gradients.checkpoint_bytes = reverse_min, checkpoint_bytes
+            ss.fitting.reverse_min, ss.solvers.backends.jax.checkpoint_bytes = reverse_min, checkpoint_bytes
     for name in ['reverse', 'checkpointed']:
         assert np.isclose(out[name][0], out['forward'][0], rtol=1e-10) and np.allclose(out[name][1], out['forward'][1], rtol=1e-8), name
     assert np.isclose(out['more'][0], problem.objective(x*2), rtol=1e-8)
@@ -204,7 +211,7 @@ def test_several_values():
     truth = in_time(true).run().results.sir.infection
     df = pd.DataFrame(dict(infection=[np.asarray(truth)[t:t+5].sum() for t in range(0, 76, 5)]), index=range(0, 76, 5))
     fit = in_time([0.3]*4, data=ss.SimData(df)).fit(likelihood=dict(infection=ss.poisson()), verbose=0)
-    assert fit.method == 'l-bfgs-b' and list(fit.table.par) == ['beta[0]', 'beta[20]', 'beta[40]', 'beta[60]']
+    assert fit.method == 'gauss-newton' and list(fit.table.par) == ['beta[0]', 'beta[20]', 'beta[40]', 'beta[60]']
     assert isinstance(fit.pars.beta, ss.timeseries) and np.allclose(fit.pars.beta.values, true, rtol=1e-3)
 
     return fit
@@ -229,6 +236,19 @@ def test_delivery_pars():
     runs = [sim.restart(pars=dict(budget=50 + d)).run().results.sir.I.values.copy() for d in [1e-4, -1e-4]]
     fd = (runs[0] - runs[1])/2e-4
     assert np.abs(grad['budget'].sir.I - fd).max() < 1e-5*np.abs(fd).max()
+
+    S, I = ss.states('S I', infected='I') # And those of a program: a screening rate that scales up, the test's sensitivity, and the chance of a cure
+    values = dict(sens=0.8, up=1.0, cure=0.7)
+    par = {key:ss.par(val, name=key) for key,val in values.items()}
+    scr = ss.screen(sensitivity=par['sens'], specificity=0.95, rate=ss.timeseries({0: ss.perday(0.01), 60: ss.perday(0.1)})*par['up'], name='scr')
+    d = ss.Disease(S >> I @ ss.par(0.3, name='beta')*I, I >> S @ ss.days(10), init=dict(I=0.1), name='d')
+    program = ss.Sim(d, interventions=[scr, ss.treat(cure=par['cure'], when=scr.positive, coverage=0.9, name='tx')], unit='day', stop=120, solver='ode', **kw).init()
+    grad = program.gradient('I', pars=list(values))
+    for key,val in values.items():
+        runs = [program.restart(pars=values | {key:val + d}).run().results.d.I.values.copy() for d in [1e-4, -1e-4]]
+        fd = (runs[0] - runs[1])/2e-4
+        assert np.abs(fd).max() > 0 and np.abs(grad[key].d.I - fd).max() < 1e-5*np.abs(fd).max(), key
+
     with pytest.raises(ss.CapabilityError, match='JAX can'):
         ss.jit(make(init=lambda sim: 10*float(sim.diseases.sir.pars.beta)), pars='beta')(beta=0.4)
     return sim

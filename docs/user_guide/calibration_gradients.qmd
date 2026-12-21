@@ -124,7 +124,7 @@ Each of these is said when the fit is called, with what to do instead, but it he
 
 ### A best fit with gradients
 
-`'l-bfgs-b'` searches with the gradient. It is the default for most fits of an ODE (see [Fitting methods](calibration_methods.qmd#choosing-a-method)), and can be asked for by name:
+`'l-bfgs-b'` searches with the gradient. It is the default for an ODE fitted with a loss to three or more parameters (see [Fitting methods](calibration_methods.qmd#choosing-a-method)), and can be asked for by name:
 
 ```{python}
 fit = sim.fit(method='l-bfgs-b')
@@ -203,7 +203,7 @@ post.plot()
 
 ### Other samplers
 
-For stochastic models, and models JAX can't run, the other methods apply: `'pmcmc'`, `'smc'`, `'abc-smc'`, and `'if2'` (see [Fitting methods](calibration_methods.qmd)). Starsim's samplers can also be used directly: `ss.fitting.nuts()` and `ss.fitting.pmmh()` on a log-density of your own (such as `density` above), `ss.fitting.smc()` on a log-likelihood and a prior (see the [example](calibration_methods.qmd#smc-smc)), and `ss.fitting.abc_smc()` on a distance and a prior; see [ss.fitting](../api/internals.fitting.qmd). A posterior can also be put together by sampling-importance resampling (SIR, not to be confused with SIR): run draws from the priors (`ss.parallel(sim, priors=True, n_runs=1000)`), score each with `ss.fitting.loglik(run)`, and resample in proportion to the likelihoods; it works for any model, but needs many runs, and fails for many parameters (`'smc'` does the same job, and IMIS's, without failing).
+For stochastic models, and models JAX can't run, the other methods apply: `'pmcmc'`, `'smc'`, `'abc-smc'`, and `'if2'` (see [Fitting methods](calibration_methods.qmd)). Starsim's samplers can also be used directly: `ss.fitting.nuts()` and `ss.fitting.pmmh()` on a log-density of your own (such as `density` above), `ss.fitting.smc()` on a log-likelihood and a prior (see the [example](calibration_methods.qmd#smc-smc)), and `ss.fitting.abc_smc()` on a distance and a prior; see [ss.fitting](../api/fitting.qmd). A posterior can also be put together by sampling-importance resampling (SIR, not to be confused with SIR): run draws from the priors (`ss.parallel(sim, priors=True, n_runs=1000)`), score each with `ss.fitting.loglik(run)`, and resample in proportion to the likelihoods; it works for any model, but needs many runs, and fails for many parameters (`'smc'` does the same job, and IMIS's, without failing).
 
 ## Limits and your own code
 

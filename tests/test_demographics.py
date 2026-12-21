@@ -554,7 +554,7 @@ def test_births_by_age():
 
 def test_sex_by_age():
     sc.heading('A named population is female by its fraction at each age, under both solvers, and children are born female by its fraction at birth, unless the birth says otherwise')
-    pop = ss.internals.data.population_table('India', year=1950)
+    pop = ss.data.population_table('India', year=1950)
     female, total = pop.female.values, (pop.female + pop.male).values
     old = female[14:].sum()/total[14:].sum() # Aged 70 and over, about half female (against 48.6% overall)
     demog = lambda p_female=None: [ss.birth(rate=ss.peryear(0.04), p_female=p_female), ss.death(rate=ss.peryear(0.01))]
@@ -563,7 +563,7 @@ def test_sex_by_age():
     first, new = ppl.auids[ppl.auids < 50_000], ppl.auids[ppl.auids >= 50_000]
     assert abs(ppl.female.raw[first][ppl.age.raw[first] >= 75].mean() - old) < 0.02
     assert abs(ppl.female.raw[new].mean() - female[0]/total[0]) < 0.02 # About 10,000 births
-    first = ss.internals.data.population_table('India', year=1950, single_years=True).iloc[0] # Aged 0, as ss.population() splits its ages by default
+    first = ss.data.population_table('India', year=1950, single_years=True).iloc[0] # Aged 0, as ss.population() splits its ages by default
     for p_female, born in [(None, first.female/first.sum()), (0.3, 0.3)]:
         sim = ss.Sim(people=ss.population('India', year=1950), demographics=demog(p_female), start=1950, stop=1951, dt=ss.months(1), solver='ode', verbose=0)
         sim.stratify(age=np.arange(0, 75, 5), sex=['female', 'male']).init()
