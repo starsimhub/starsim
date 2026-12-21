@@ -161,10 +161,13 @@ include = ["starsim*"]
 exclude = ["starsim.solvers.rust*"] # The Rust kernels' source: compiled into wheels and shipped in the sdist (see MANIFEST.in), not installed
 
 [tool.setuptools.exclude-package-data]
-"starsim.solvers" = ["rust/*", "rust/**/*"]
+starsim = ["solvers/rust/*"] # The Rust source, which the README glob above would take (here "*" spans folders)
+
+[tool.setuptools]
+include-package-data = false # Data files are listed below; otherwise every file git tracks in the package is taken as data, and setuptools warns about the Rust source
 
 [tool.setuptools.package-data]
-starsim = [".agents/skills/**/*", ".agents/meta-skill/**/*"] # The skills for AI agents named in full, since "**" leaves out hidden folders
+starsim = [".agents/README.md", ".agents/skills/**/*", ".agents/meta-skill/**/*", "internals/assets/*", "converters/*.R", "**/README.md"] # The skills for AI agents named in full, since "**" leaves out hidden folders
 
 [tool.setuptools.dynamic]
 version = {attr = "starsim.version.__version__"}

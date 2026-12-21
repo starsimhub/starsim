@@ -1,6 +1,6 @@
 name: Release Starsim
 
-# Releases the version in starsim/version.py, with the same script as from the command line (docs/contributing/release), so with the same checks. Run by hand from main.
+# Releases the version in starsim/version.py, with the same script as from the command line (docs/release), so with the same checks. Run by hand from main.
 on:
   workflow_dispatch:
     inputs:
@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check and release
-        run: docs/contributing/release <<< "$VERSION"
+        run: docs/release <<< "$VERSION"
       - name: Publish to PyPI and update the docs # A tag created by a workflow doesn't start others, so start them here
         run: |
           gh workflow run pypi_release.yml --ref "v$VERSION"

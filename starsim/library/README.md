@@ -50,6 +50,16 @@ Health economics, which most sims don't need, so it is here rather than in core 
 | `DALYs` | `ss.Analyzer` | Adds up disability-adjusted life years as results: years lived with disability, and years of life lost |
 | `ICER` | `ss.Analyzer` | Compares the costs and effects of scenarios, after they have run or as a sim runs, with incremental cost-effectiveness ratios, plots, and the best scenario at a willingness to pay |
 
+### Surveillance (`surveillance/`)
+
+Surveillance and phylogenetics, with agents.
+
+| Name | Base | Description |
+| --- | --- | --- |
+| `Genomes` | `ss.Connector` | Pathogen genomes that evolve along the chains of transmission, for phylogenetics |
+| `CaseSampler` | `ss.Analyzer` | Samples of cases, as a surveillance system takes them, with their genomes or strains |
+| `EnvironmentalSampler` | `ss.Analyzer` | Samples of the environment, such as wastewater |
+
 ## Documentation
 
 - User guide: [Library: diseases](https://docs.starsim.org/user_guide/library_diseases.html), [Library: networks](https://docs.starsim.org/user_guide/library_networks.html), and [Library: maternal-child health](https://docs.starsim.org/user_guide/library_mnch.html)

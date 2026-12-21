@@ -250,7 +250,7 @@ This assumes you're about to release version `4.1.1`.
 2. Update the version in `version.py` from `4.1.1.dev0` to `4.1.1`, and update the date. Check that `CHANGELOG.md` has a section for it, which becomes the release notes.
 3. Mark the pull request ready.
 4. If the tests pass, merge the release candidate's pull request into `main`.
-5. Check out `main`, pull, and run `docs/contributing/release` (which needs the [GitHub CLI](https://cli.github.com)). It checks that `main` is clean and matches GitHub, and that the version is new, then says what it will do and asks before doing it: create the tag and the GitHub release, which start the workflows that publish to PyPI and update the documentation. Or, to do the same from GitHub, run the [Release Starsim](https://github.com/starsimhub/starsim/actions/workflows/release.yml) workflow from `main`, entering the version to confirm.
+5. Check out `main`, pull, and run `docs/release` (which needs the [GitHub CLI](https://cli.github.com)). It checks that `main` is clean and matches GitHub, and that the version is new, then says what it will do and asks before doing it: create the tag and the GitHub release, which start the workflows that publish to PyPI and update the documentation. Or, to do the same from GitHub, run the [Release Starsim](https://github.com/starsimhub/starsim/actions/workflows/release.yml) workflow from `main`, entering the version to confirm.
 6. Create a new release candidate branch (e.g. `rc4.1.2`), and make a draft pull request.
 
 ## In the design record
