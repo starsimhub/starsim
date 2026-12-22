@@ -589,7 +589,7 @@ class Loop:
         cdf = sc.dataframe(by_func.agg(method))
         cdf['percent'] = cdf.cpu_time / cdf.cpu_time.sum()*100
         cdf.insert(cdf.cols.index('cpu_time'), 'calls', by_func.size())
-        cdf.sort_values('cpu_time', inplace=True, ascending=False)
+        cdf = cdf.sort_values('cpu_time', ascending=False)
         self.cpu_df = cdf
         return df
 

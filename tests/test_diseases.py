@@ -110,11 +110,10 @@ def test_sis():
     assert np.isclose(ss.Sim(sis, connectors=cut(), stop=10).init().diseases.sis.R0(), 0.75)
     many = ss.Sim(sis, stratify=dict(area=ss.levels([f'a{i}' for i in range(2001)], kind='plain')), stop=10, verbose=0).init() # Too many groups for describe() to work out R0, which takes time with their cube
     assert 'R0: not worked out here' in str(many.describe())
-    S, E, R = ss.states('S E R'); I = ss.State('I', infected=True) # E not marked infected: R0 is 0, with a note saying why
+    S, E, R = ss.states('S E R'); I = ss.State('I', infected=True) # E not marked infected: R0 is 0, with a warning saying why
     seir = ss.Disease(S >> E @ 0.3*I, E >> I @ ss.days(5), I >> R @ ss.days(10), name='seir')
-    with sc.capture() as txt:
+    with pytest.warns(RuntimeWarning, match='not marked infected'):
         assert seir.R0() == 0
-    assert 'not marked infected' in txt
     areas = dict(area=ss.levels([f'a{i}' for i in range(20)], kind='plain'))
     with ss.options.context(max_compartments=10): # More compartments than the limit: a compartmental solver asked for warns, and auto still runs compartments, with a note
         with pytest.warns(RuntimeWarning, match='max_compartments'):
@@ -548,6 +547,15 @@ def test_derived_results():
     assert np.array_equal(res.infected, res.E + res.I) and np.allclose(res.prevalence, res.infected/(res.S + res.E + res.I + res.R))
     assert np.array_equal(res.ever, res.I + res.R) and np.allclose(res.frac, res.ever/(res.S + res.E + res.ever))
 
+    # Nor what a rate is divided by (the living, beside a state of the dead), nor the states after the sources (R), but those on the way to them (E2)
+    S, S2, E1, E2, I1, I2, R, D = ss.states('S S2 E1 E2 I1 I2 R D')
+    N = S + S2 + E1 + E2 + I1 + I2 + R
+    dis = ss.Disease(S >> E1 @ 0.5*S*(I1 + I2)/N, S2 >> E1 @ 0.05*S2*(I1 + I2)/N, E1 >> E2 @ 0.5, E2 >> I1 @ 0.5, I1 >> I2 @ 0.5, I2 >> R @ 0.5, I2 >> D @ 0.01, name='d')
+    assert [s.name for s in dis.graph.infected] == ['E1', 'E2', 'I1', 'I2']
+    S, L, I, R = ss.states('S L I R')
+    relapse = ss.Disease(S >> L @ 0.3*I, L >> I @ 0.01, I >> R @ 0.1, R >> I @ 0.001, name='relapse')
+    assert [s.name for s in relapse.graph.infected] == ['L', 'I'] # Nor R, which is only reached by recovering, though some relapse
+
     return res
 
 
@@ -570,6 +578,12 @@ def test_declared_transmit():
     ode = [ss.Sim(cls(beta=ss.peryear(2), dur_inf=ss.years(6), name='sir'), solver='ode', dt=ss.days(7), **kw).run().results.sir.infection.sum() for cls in [ss.SIR, Same, Half]]
     assert np.isclose(ode[0], ode[1], rtol=0.05) and ode[2] < ode[1]
     binom = ss.Sim(Same(beta=ss.peryear(2), dur_inf=ss.years(6), name='sir'), solver='binomial', **kw).run()
+    class Five(ss.SIR):
+        def transmit(self):
+            return 5
+    for solver in ['ode', 'binomial', 'tau', 'gillespie']: # A number given is moved as it is
+        five = ss.Sim(Five(init_prev=0, dur_inf=ss.days(1000), name='sir'), solver=solver, total_pop=1000, stop=5, verbose=0).run()
+        assert np.array_equal(five.results.sir.infection.values, np.full(6, 5)), solver
     assert any('results depend on the step' in note for note in binom.notes) # Said under every compartmental solver, not only the ODE
     assert np.isclose(binom.diseases.sir.R0(), ss.SIR(beta=ss.peryear(2), dur_inf=ss.years(6)).R0()) # From the declared rate, with a note, rather than 0
 

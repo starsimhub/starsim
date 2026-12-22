@@ -235,7 +235,7 @@ class Timeline:
             if self.is_absolute: # Date-based: tvec already holds dates
                 self._datevec = ss.DateArray(self.tvec)
             else: # Duration-based: reconstruct dates from the canonical year vector
-                self._datevec = ss.date.from_array(self.yearvec, allow_zero=True)
+                self._datevec = ss.date.from_array(self.yearvec, day_round=ss.date.whole_days(self.dt.years), allow_zero=True)
         return self._datevec
 
     @property
@@ -386,6 +386,8 @@ class Timeline:
         """
         if val is None:
             return None
+        if isinstance(val, ss.internals.expressions.Expr) and all(isinstance(leaf, ss.par) for leaf in val.leaves): # A time given as ss.par (e.g. to fit it), or an expression of them (t0 + ss.days(7)): its value
+            val = ss.internals.parameters.const_value(val)
         if isinstance(val, ss.Duration): # A time on the axis, from 0
             return self.dur_time(val, name)
         elif is_date(val) or sc.isnumber(val):

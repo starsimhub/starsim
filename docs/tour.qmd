@@ -243,14 +243,14 @@ loops.summarize('numpysir.infections')
 
 The loop is unchanged, and the module can now be used with the tools above: parallel runs, scenarios with `ss.modify()` (e.g. `ss.modify('numpysir.beta', multiply=0.6)`), and `sim.fit()` for a parameter given bounds ([Using a model you already have](user_guide/building_modules.qmd#using-a-model-you-already-have)).
 
-The same model can also be declared, as in the first section. `ss.solvers.binomial(substeps=1)` runs it as the loop does, a chain binomial in whole days, and the two give the same distribution of results:
+The same model can also be declared, as in the first section. `ss.solvers.binomial(discrete=True)` runs it as the loop does, a chain binomial in whole days, and the two give the same distribution of results:
 
 ```{python}
 S, I, R = ss.states('S I R')
 sir = ss.Disease(S >> I @ 0.3*I, I >> R @ ss.days(10), init_n=dict(I=10))
 pars = dict(total_pop=10_000, stop=ss.days(100))
 
-declared = ss.Sim(sir, solver=ss.solvers.binomial(substeps=1), **pars)
+declared = ss.Sim(sir, solver=ss.solvers.binomial(discrete=True), **pars)
 runs = ss.parallel(declared, n_runs=20)
 runs.summarize('sir.infection')
 ```

@@ -370,6 +370,19 @@ def test_mobility_varies():
     assert 0 < late[1] < run('ode')[1] # On only from day 40
     with pytest.raises(ValueError): # The options go with a single dimension
         ss.Disease(ss.State('S'), name='d').stratify(patch=['a', 'b'], risk=['lo', 'hi'], mobility=ss.geo.gravity(away=0.01))
+
+    # Rates of migration with their own unit are converted to the sim's
+    M = np.array([[0, 0.5], [0.2, 0]])
+    def migration(mob, patch=('a', 'b')):
+        S, I = ss.states('S I')
+        mob = mob if isinstance(mob, ss.geo.gravity) else ss.geo.Mobility(mob, kind='migrate')
+        d = ss.Disease(S >> I @ 0.3*I, I >> S @ ss.days(8), init_prev=0.01, name='d').stratify(patch=patch, mobility=mob)
+        return ss.Sim(d, unit='day', stop=ss.days(5), **kw).init().contact_rates.migration
+    assert np.allclose(migration(ss.peryear(M)), migration(M/365))
+    df = pd.DataFrame(M[::-1, ::-1], index=['b', 'a'], columns=['b', 'a']) # By name, whatever the order
+    assert np.allclose(migration(ss.peryear(df)), migration(M/365))
+    towns = ss.geo.geography(names=['a', 'b'], populations=[12_000, 8_000], x=[0, 20], y=[0, 0])
+    assert np.allclose(migration(ss.geo.gravity(scale=ss.peryear(2e-3), kind='migrate'), towns), migration(ss.geo.gravity(scale=2e-3/365, kind='migrate'), towns)) # And a movement model's scale
     return
 
 
@@ -430,11 +443,12 @@ def test_places_by_name():
         assert np.isclose(res.shedding[-1], 10*res.I[-1]) and res.W.by('village').values[-1][1] == 0, solver
     # As agents, a start in a place with no agents says so
     town = dict(patch=ss.levels({'city': 1 - 5e-5, 'town': 5e-5}, kind='space'))
-    sim = ss.Sim(make(init_n=dict(I=ss.by(patch={'town': 5}))), stratify=town, n_agents=10_000, total_pop=1e6, stop=3, unit='day', **kw).init()
-    assert any('(patch=town), which has no agents' in note and 'n_agents=200,000' in note for note in sim.notes)
-    town = dict(patch=ss.levels({'city': 1 - 1e-4, 'town': 1e-4}, kind='space')) # A place with one agent: a seed there starts it, with a note
-    sim = ss.Sim(make(init_n=dict(I=ss.by(patch={'town': 5}))), stratify=town, n_agents=10_000, total_pop=1e6, stop=3, unit='day', **kw).init()
-    assert sim.diseases.m.I.sum() == 1 and (sim.people.patch.raw[sim.diseases.m.I.uids] == 1).all() and any('rounds to 0' in note for note in sim.notes)
+    with pytest.warns(RuntimeWarning, match=r'\(patch=town\), which has no agents.*n_agents=200,000'):
+        ss.Sim(make(init_n=dict(I=ss.by(patch={'town': 5}))), stratify=town, n_agents=10_000, total_pop=1e6, stop=3, unit='day', **kw).init()
+    town = dict(patch=ss.levels({'city': 1 - 1e-4, 'town': 1e-4}, kind='space')) # A place with one agent: a seed there starts it, with a warning
+    with pytest.warns(RuntimeWarning, match='rounds to 0'):
+        sim = ss.Sim(make(init_n=dict(I=ss.by(patch={'town': 5}))), stratify=town, n_agents=10_000, total_pop=1e6, stop=3, unit='day', **kw).init()
+    assert sim.diseases.m.I.sum() == 1 and (sim.people.patch.raw[sim.diseases.m.I.uids] == 1).all()
     return
 
 
@@ -458,6 +472,10 @@ def test_levels():
     sim = ss.Sim(diseases=ss.SIR(beta=0.1), stop=2002, verbose=0)
     sim.stratify(age={0: 0.5, 15: 0.5}, risk=ss.levels(['low', 'high'], fractions=ss.by(np.array([[0.45, 0.05], [0.2, 0.3]]), dims=['age', 'risk'])))
     sim.run()
+    infected = sim.results.sir.infected
+    assert np.array_equal(infected.select(age=15), infected.select(age='15+')) # A number is a level's lower edge
+    with pytest.raises(IndexError, match='not the lower edge'): # Not a position, or an age within a level
+        infected.select(age=1)
     return sim
 
 

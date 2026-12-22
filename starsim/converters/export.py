@@ -207,7 +207,7 @@ def flatten(sim, solvers=('ode',)):
     lost = [how] if how else []
     diseases = [mod for mod in sim.diseases.values() if getattr(mod, 'graph', None) is not None]
     many = len(diseases) > 1
-    out = sc.obj(name=diseases[0].name if len(diseases) == 1 else 'model', unit=unit, comps=sc.obj(), pars=sc.obj(), exprs=sc.obj(), flows=[], states=[], infectious=[], results=sc.obj(), lost=lost, missing=[], n_states=0, n_transitions=0)
+    out = sc.obj(name=diseases[0].name if len(diseases) == 1 else 'model', unit=unit, comps=sc.obj(), pars=sc.obj(), exprs=sc.obj(), flows=[], states=[], results=sc.obj(), lost=lost, missing=[], n_states=0, n_transitions=0)
     def miss(text): # Lost, and the model runs differently without it
         lost.append(text)
         out.missing.append(text)
@@ -238,8 +238,6 @@ def flatten(sim, solvers=('ode',)):
             table[word] = pre + word
         out.exprs[pre + 'N'] = ' + '.join(pre + s.name for s in g.people_states)
         out.states += [pre + s.name for s in g.states.values()]
-        sources = {state.name for tr in g.transmissions for state in tr.terms}
-        out.infectious += [table[n] for i,n in enumerate(names) if e.comps[i].state.name in sources]
         for cv in e.conveyors:
             miss(f'changed: the fixed delay of "{cv.flow.tr.name}" (dwells="exact") is written as rates of leaving each of its slots, not a move of one slot a step')
         out.n_states += len(g.states)
@@ -297,7 +295,7 @@ def flatten(sim, solvers=('ode',)):
                 if counts[flow.tr.name] > 1:
                     seen[flow.tr.name] += 1
                     name = f'{name}_{seen[flow.tr.name]}'
-                out.flows.append(sc.obj(name=name, src=src, dst=None if dst is None else table[names[dst]], rate=rename(term, table, unit), transition=flow.tr.name, result=pre + flow.tr.name))
+                out.flows.append(sc.obj(name=name, src=src, dst=None if dst is None else table[names[dst]], rate=rename(term, table, unit), transition=flow.tr.name, result=pre + flow.tr.name, held=flow.held))
 
     # Anything a rate uses that is not exported
     known = set(out.comps) | set(out.pars) | set(out.exprs)
@@ -691,18 +689,16 @@ def step(y, t, dt, pars, substeps={substeps}):
 ''',
     binomial = '''
 rng = np.random.default_rng(1)
-infectious = np.isin(comps, {infectious}) # The compartments that transmit
-
+{setup}
 def step(y, t, dt, pars, substeps={substeps}):
     """
     One step of the chain binomial: the compartments at its end, and the people in each flow over it
 
     In each substep, the people who leave a compartment are drawn at once, each with the
-    chance 1 - exp(-rate*h) (rate*h for one that transmits, in substeps), and shared between
+    chance {chance_doc}, and shared between
     its flows by their rates; a flow into the model is a Poisson draw.
     """
-    t = t + dt/2
-    h = dt/substeps
+{middle}    h = dt/substeps
     total = 0
     for _ in range(substeps):
         f = flows(t, y, pars)
@@ -711,8 +707,7 @@ def step(y, t, dt, pars, substeps={substeps}):
             out = source == c
             leaving = f[out].sum()
             if leaving > 0:
-                x = h*leaving/y[c] # The rate of leaving, per person, times the substep
-                chance = min(x, 1) if infectious[c] and substeps > 1 else -np.expm1(-x) # In substeps, each stay in a compartment that transmits lasts its mean time, as in the ODE
+{chance}
                 n[out] = rng.multinomial(rng.binomial(round(y[c]), chance), f[out]/leaving)
         n[source < 0] = rng.poisson(h*f[source < 0])
         y = y + change @ n
@@ -721,6 +716,16 @@ def step(y, t, dt, pars, substeps={substeps}):
 ''',
 )
 python_steps['discrete'] = python_steps['euler']
+
+python_draws = { # What the chain binomial's step has when it is the discrete-time model (True), and when it is not: the same rule as the kernels' draw()
+    True: dict(setup='', chance_doc='1 - exp(-rate*h)', middle='', chance='                chance = -np.expm1(-h*leaving/y[c])'),
+    False: dict(
+        setup = 'held = np.array({held}) # The flows whose rate depends on the compartments, so is held over each substep\n',
+        chance_doc = '1 - (1 - fixed*h)*exp(-held*h) (held: its rates that depend on the compartments; fixed: the rest)',
+        middle = '    t = t + dt/2\n',
+        chance = """                fixed = f[out & ~held].sum()
+                chance = 1 - (1 - min(h*fixed/y[c], 1))*np.exp(-h*(leaving - fixed)/y[c]) # A stay at a fixed rate lasts its mean time, as in the ODE"""),
+}
 
 
 def to_python(sim, die=True):
@@ -757,8 +762,8 @@ def to_python(sim, die=True):
     if kind == 'binomial' and staged:
         lost.append(f'changed: the script\'s chain binomial moves people one stage of {sc.strjoin(staged)} a substep, where the sim moves them through as many as they pass; it keeps them there longer when a stage is short against the substep (give the sim more substeps= to narrow it)')
     method = dict(euler="Euler's method, with a compartment's flows out scaled down together if they would take more than everyone in it in a substep", discrete='the discrete-time model, with 1 - exp(-x) of each compartment leaving it in a substep, x its rate out times the substep, shared between its flows by rate')
-    scale = dict(euler='1/np.maximum(x, 1)', map='-np.expm1(-x)/np.where(x > 0, x, 1) # (A compartment with none leaving has no flows to scale)')
-    step = python_steps[kind].format(substeps=substeps, method=method.get(kind), scale=scale.get(kind), infectious=flat.infectious)
+    scale = dict(euler='1/np.maximum(x, 1)', discrete='-np.expm1(-x)/np.where(x > 0, x, 1) # (A compartment with none leaving has no flows to scale)')
+    step = python_steps[kind].format(substeps=substeps, method=method.get(kind), scale=scale.get(kind), **{k:v.replace('{held}', str([f.held for f in flat.flows])) for k,v in python_draws[getattr(solver, 'discrete', False)].items()})
 
     # The names, with a flow renamed if it is also a compartment, parameter, or expression
     taken = set(flat.comps) | set(flat.pars) | set(flat.exprs)

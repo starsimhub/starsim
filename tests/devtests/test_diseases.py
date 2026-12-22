@@ -33,7 +33,7 @@ def test_branch_flows():
 @sc.timer()
 def test_coded_seeds():
     sc.heading('Testing that the initial infections of a disease written as code are dated at the start, as a declared disease\'s are, so they are infectious for as long as later cases')
-    sim = ss.Sim(diseases=ssl.AgentSIR(dur_inf=ss.constant(ss.years(2)), p_death=0), networks='random', n_agents=1000, start=2000, stop=2005, verbose=0).init()
+    sim = ss.Sim(diseases=ssl.AgentSIR(beta=ss.peryear(0.1), dur_inf=ss.constant(ss.years(2)), p_death=0), networks='random', n_agents=1000, start=2000, stop=2005, verbose=0).init()
     sir = sim.diseases.agentsir
     seeds = sir.infected.uids
     assert len(seeds) and np.all(sir.ti_infected[seeds] == -1) and np.all(sir.ti_recovered[seeds] == 2) # Dated by the step before the first, so infectious in steps 0 and 1, as a case infected in step 0 is in steps 1 and 2

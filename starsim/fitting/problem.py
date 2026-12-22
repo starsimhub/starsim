@@ -18,7 +18,7 @@ import sciris as sc
 import starsim as ss
 from . import ridges
 from ..results import compare, lineup, match_column, flow_at_data
-from .scoring import ParticleFilter, Swarm, check_loss, data_end, draw, freeze_prior, impossible_row, lik_choices, lik_pars, likelihoods, loglik, logprior, mismatch, no_lik, owner, owner_name, run_kept
+from .scoring import ParticleFilter, Swarm, check_loss, data_end, draw, freeze_prior, impossible_row, lik_choices, lik_pars, likelihoods, loglik, logprior, mismatch, no_lik, of_sim, owner, owner_name, run_kept
 from .samplers import ESS_TARGET, RHAT_TARGET, abc_smc, converged_label, diagnose, nuts, pmmh, smc
 
 class Fit(sc.prettyobj):
@@ -93,6 +93,12 @@ class Fit(sc.prettyobj):
         likelihood = self.scoring.likelihood
         likelihood = None if likelihood is False else likelihood # A fit without likelihoods: those declared, if any
         return loglik(self.sim, data=data, likelihood=likelihood, weights=self.scoring.weights, by_series=by_series)
+
+    def _need_series(self, what):
+        """ Raise an error if the fit has no data series, as when its loss or likelihood is a function of the sim """
+        if self.sim.data is None or of_sim(self.scoring.likelihood):
+            raise ValueError(f'{what} compares the fit with its data series, but it was fitted to a function of the sim; plot or check fit.sim against your data instead')
+        return
 
     def mismatch(self, data=None, loss=None):
         """
@@ -315,6 +321,7 @@ class Fit(sc.prettyobj):
             cv.table.skill.mean() # Above 0: better than persistence
             ```
         """
+        self._need_series('fit.cross_validate()')
         rows, preds, fits = [], [], []
         try:
             for j,(train,test) in enumerate(split_data(self.sim.data, holdout=holdout, folds=folds)):
@@ -435,6 +442,7 @@ class Fit(sc.prettyobj):
             fit.plot(residuals=True) # A pattern in the residuals points to the structure of the model
             ```
         """
+        self._need_series('fit.plot()')
         cols = list(self.sim.data.columns)
         times = plot_times(self.sim.data)
         kw = ss.plot_args(kwargs, alpha=0.8, data_color='k')
@@ -483,6 +491,8 @@ def check_seeds(p, n, rng):
 def series_likelihoods(fit, sim):
     """ The likelihood of each data series of a run, as the fit scored it, for drawing data; a series without one is an error """
     likelihood = fit.scoring.likelihood
+    if of_sim(likelihood):
+        raise ValueError(f'Data are drawn by the likelihood of each data series, but {by_sim}')
     liks = likelihoods(sim, likelihood=None if likelihood is False else likelihood)
     missing = [col for col,lik in liks.items() if lik is None]
     if missing:
@@ -678,7 +688,10 @@ def bounded_pars(probe, pars=None, unused=()):
             if any(mod is net for net in mixed):
                 contacts.append(f'{mod.name}.{name}')
     for name,p in (probe.pars.bounded() | getattr(probe, 'built_pars', {})).items(): # A sim parameter given as ss.par, e.g. ss.Sim(n_agents=ss.par(5000, bounds=[1000, 20000])), or one read when the sim is built (see ss.solvers.build.adopt_built_pars()): each value is a new sim (see ss.Sim.new())
-        if p.bounds is not None and (pars is None or name in pars) and name not in fitted:
+        if p.bounds is not None and (pars is None or name in pars) and not any(p is q for q in fitted.values()): # One also used in the model (total_pop=N, with N in a rate) is fitted once, by its own name
+            if name in fitted:
+                errormsg = f'Two parameters to fit are both called "{name}": one of the model, and one that sets the sim up (e.g. a time in when=, or a sim parameter); give one of them another name, e.g. ss.par(..., name="{name}2")'
+                raise ValueError(errormsg)
             fitted[name] = p
     return fitted, contacts
 
@@ -879,7 +892,10 @@ def no_jax():
     return 'JAX is not installed' if importlib.util.find_spec('jax') is None else None
 
 
-def default_method(sim, use_lik, no_grad=None, n_pars=None):
+by_sim = 'the likelihood is a function of the sim, not of each data point' # Why a method that uses each data point (or the particle filter) cannot run
+
+
+def default_method(sim, use_lik, no_grad=None, n_pars=None, sim_lik=False):
     """
     The fitting method that suits a sim, and why: always a point estimate (a posterior is asked for by name), so that what is installed does not change what a fit gives; see `sim.fit()`
 
@@ -888,12 +904,13 @@ def default_method(sim, use_lik, no_grad=None, n_pars=None):
         use_lik (bool): whether every data series has a likelihood (the fit is then the maximum likelihood, or the most probable values if there are priors)
         no_grad (str): why there are no gradients, if the fit knows a reason the sim does not (e.g. a parameter that sets contact rates)
         n_pars (int): the number of fitted parameters; a point estimate of one or two uses Nelder-Mead even with gradients, since it is faster there
+        sim_lik (bool): whether the likelihood is a function of the sim, which gives no value for each data point
     """
     no_grad = no_grad or ss.solvers.why_not(sim, 'jax') or no_jax()
     few = n_pars is not None and n_pars <= 2
     if not isinstance(sim.solver, ss.solvers.ode):
         method, why = 'optuna', 'a stochastic sim'
-        posterior = 'pmcmc' if use_lik and ParticleFilter.reason(sim) is None else 'abc-smc'
+        posterior = 'smc' if sim_lik else 'pmcmc' if use_lik and ParticleFilter.reason(sim) is None else 'abc-smc'
     elif no_grad: # A random walk on the exact likelihood for a posterior (ABC-SMC gives none for a deterministic sim; see Problem.choose()), unless its modules are written as code, whose likelihood is that of one run
         method = 'nelder-mead' if few else 'l-bfgs-b'
         why = f'no gradients in JAX, since {no_grad}; ' + (f'{n_pars} fitted parameter{"s" if n_pars != 1 else ""}' if few else 'gradients by finite differences')
@@ -902,9 +919,9 @@ def default_method(sim, use_lik, no_grad=None, n_pars=None):
         method = 'nelder-mead' if few else 'l-bfgs-b'
         why = f'{n_pars} fitted parameter{"s" if n_pars != 1 else ""}, for which it is faster than gradients' if few else 'gradients by automatic differentiation'
         posterior = 'nuts'
-    if use_lik and not few and sim.declared and isinstance(sim.solver, ss.solvers.ode): # It needs no gradients, and finds the best of several optima more often
+    if use_lik and not few and not sim_lik and sim.declared and isinstance(sim.solver, ss.solvers.ode): # It needs no gradients, and finds the best of several optima more often
         method, why = 'gauss-newton', 'a deterministic sim with a likelihood'
-    if posterior in ['nuts', 'pmcmc'] and n_pars is not None and 3 <= n_pars <= 12 and sim.declared: # Chains on the sim itself are slow along the ridges that several parameters make
+    if posterior in ['nuts', 'pmcmc'] and not sim_lik and n_pars is not None and 3 <= n_pars <= 12 and sim.declared: # Chains on the sim itself are slow along the ridges that several parameters make
         posterior = 'emulator'
     if use_lik and posterior: # Every series has a likelihood, so a posterior can be asked for
         why += f'; for a posterior, method="{posterior}"'
@@ -937,31 +954,39 @@ class Problem(sc.prettyobj):
         if data is not None:
             probe.data = data
         probe.init()
-        if probe.data is None and not callable(loss): # A loss that is a function of the sim brings its own data
-            raise ValueError('fit() needs data: attach it to the sim with ss.Sim(..., data=...), with one column named like each result to fit; or give loss= as a function of the sim that returns the loss.')
+        self.sim_lik = sim_lik = of_sim(likelihood) # Whether the likelihood is a function of the sim, not of each data series
+        whole = sim_lik or callable(loss) # A measure of the whole sim, which brings its own data
+        if probe.data is None and not whole:
+            raise ValueError('fit() needs data: attach it to the sim with ss.Sim(..., data=...), with one column named like each result to fit; or give loss= as a function of the sim that returns the loss, or likelihood= as one that returns its log-likelihood.')
+        if sim_lik and (loss is not None or weights):
+            raise ValueError(f'likelihood= is a function of the sim, which is all the fit maximizes, so {"loss" if loss is not None else "weights"}= does not apply; leave it out')
         self.verbose = verbose = sc.ifelse(verbose, ss.options.verbose)
         check_loss(loss)
-        if probe.data is not None and not callable(loss): # Every column is compared with its result, so one that matches none is an error; a loss that is a function of the sim reads what it needs
+        if probe.data is not None and not whole: # Every column is compared with its result, so one that matches none is an error; a function of the sim reads what it needs
             ss.results.check_data(probe, probe.data, die=True)
         self.base, self.likelihood, self.weights, self.loss = base, likelihood, weights, loss
 
         # The parameters
-        liks = check_likelihoods(likelihoods(probe, likelihood=likelihood), likelihood=likelihood, loss=loss, verbose=verbose)
-        self.use_lik = use_lik = any(lik is not None for lik in liks.values())
-        used = [id(val) for lik in liks.values() if use_lik and lik is not None for val in lik_pars(lik).values()]
-        unused = [id(val) for mod in probe.declared for oc in mod.graph.outcomes.values() if oc.likelihood is not None for val in lik_pars(oc.likelihood).values() if id(val) not in used]
+        liks = sc.obj() if sim_lik else check_likelihoods(likelihoods(probe, likelihood=likelihood), likelihood=likelihood, loss=loss, verbose=verbose)
+        self.use_lik = use_lik = sim_lik or any(lik is not None for lik in liks.values())
+        leaves = lambda lik: [leaf for val in lik_pars(lik).values() for leaf in getattr(val, 'leaves', []) if isinstance(leaf, ss.par)] # The parameters in a likelihood's arguments, e.g. k in ss.nbinom(n=1/k)
+        used = [id(p) for lik in liks.values() if use_lik and lik is not None for p in leaves(lik)]
+        unused = [id(p) for mod in probe.declared for oc in mod.graph.outcomes.values() if oc.likelihood is not None for p in leaves(oc.likelihood) if id(p) not in used]
         fitted, contacts = bounded_pars(probe, pars, unused)
         staged = staged_pars(probe, fitted)
-        settings = [key for key in fitted if key in probe.pars.bounded() or key in getattr(probe, 'built_pars', {})] # Sim parameters, and those read when the sim is built, for which it is built again
+        settings = [key for key,p in fitted.items() if any(p is q for q in [*probe.pars.bounded().values(), *getattr(probe, 'built_pars', {}).values()])] # Sim parameters (also by the name of one used in the model too), and those read when the sim is built, for which it is built again
         fitted, self.levels, self.elements = expand(probe, fitted) # A value for each level, an array, or a time series: each value fitted on its own
         levels, elements = self.levels, self.elements
         self.n_model = len(fitted)
         if use_lik:
             for col,lik in liks.items(): # A parameter of a likelihood given at calibration time, with bounds, is fitted too
                 for key,val in lik_pars(lik).items():
-                    if isinstance(val, ss.par) and val.module is None and val.bounds is not None and (pars is None or val.name in pars):
-                        fitted[val.name or f'{col}_{key}'] = val
-            if verbose:
+                    for p in getattr(val, 'leaves', []):
+                        if isinstance(p, ss.par) and p.module is None and p.bounds is not None and (pars is None or p.name in pars):
+                            fitted[p.name or f'{col}_{key}'] = p
+            if verbose and sim_lik:
+                print(f'Using the likelihood: {getattr(likelihood, "__name__", "the function given")}(sim)')
+            elif verbose:
                 print(f'Using the likelihood: the sum of the log-likelihoods of {sc.strjoin(liks.keys())}, treated as independent' + (' (weighted)' if weights else ''))
         if not fitted:
             raise ValueError('fit() found no parameter with bounds; give the parameters to fit bounds, e.g. beta = ss.par(0.1, bounds=[0.01, 0.5]).')
@@ -998,7 +1023,7 @@ class Problem(sc.prettyobj):
         self.runner = runner = base.new() # If the sim is nothing but compartments, it is built once and restarted for each evaluation
         runner.data = base.data
         self.can_restart = runner.init()._compiled_reason() is None and not contacts and not settings and not staged # The mixing is worked out when the sim is built, as are its sim parameters and the stages of its dwell times, so a new value needs a new sim
-        self.no_grad = (ss.solvers.why_not(runner, 'jax') or (f'{contacts[0]} sets the mixing when the sim is built' if contacts else None) or (f'{settings[0]} is a sim parameter' if settings else None)
+        self.no_grad = (by_sim if sim_lik else None) or (ss.solvers.why_not(runner, 'jax') or (f'{contacts[0]} sets the mixing when the sim is built' if contacts else None) or (f'{settings[0]} is a sim parameter' if settings else None)
                         or (f'{staged[0]} sets the stages of a dwell time when the sim is built' if staged else None) or no_jax()) # Why there are no gradients, if there are not
         self.trials = [] # Every evaluation
         return
@@ -1007,7 +1032,7 @@ class Problem(sc.prettyobj):
         """ The fitting method: the one given, checked against what the sim allows, or the default (see `default_method()`) """
         verbose = self.verbose
         if method is None:
-            method, why = default_method(self.runner, self.use_lik, no_grad=self.no_grad, n_pars=len(self.fitted))
+            method, why = default_method(self.runner, self.use_lik, no_grad=self.no_grad, n_pars=len(self.fitted), sim_lik=self.sim_lik)
             if verbose:
                 print(f'Fitting by {method} ({why}; override with method=)')
         self.method = method
@@ -1015,7 +1040,9 @@ class Problem(sc.prettyobj):
             ridges.check(self, method)
         self.use_map = self.use_lik and any(self.priors) and method not in sampling_methods and method != 'if2' # A posterior method uses the priors itself, and IF2 finds the maximum likelihood
         self.fresh = self.stochastic and sc.ifelse(self.reseed, method == 'optuna') # Optuna's search learns from nearby points, so with fresh seeds at each it averages over chance, rather than fitting one seed's realization; a local method needs the same seeds, or its steps follow the noise
-        filtered = ParticleFilter.reason(self.runner)
+        filtered = by_sim if self.sim_lik else ParticleFilter.reason(self.runner)
+        if self.sim_lik and method == 'abc-smc':
+            raise ValueError(f'method="abc-smc" compares each run with the data series, but {by_sim}; use method="smc"')
         self.choose_scoring(method, filtered)
         if verbose and self.stochastic and method not in ['pmcmc', 'smc', 'abc-smc', 'if2', 'emulator']: # Which take a run of their own for each point
             seeds = 'fresh seeds at each point' if self.fresh else ('the same seeds at every point' if self.n_runs > 1 and not self.particles else 'the same seed at every point')
@@ -1050,9 +1077,11 @@ class Problem(sc.prettyobj):
     def posterior_methods(self, filtered):
         """ The methods that give a posterior of this sim, which has a likelihood for every data series, for a message about one that cannot (see `choose()`) """
         if (not self.stochastic and self.runner.declared) or not filtered: # As choose() allows particle MCMC
-            return 'method="emulator", "pmcmc", or "smc"'
+            return 'method="pmcmc" or "smc"' if self.sim_lik else 'method="emulator", "pmcmc", or "smc"'
         elif not self.stochastic:
             return 'method="smc"'
+        elif self.sim_lik:
+            return 'method="smc" (on the mean likelihood of several runs); for a best fit, method="optuna"'
         return 'method="smc" (on the mean likelihood of several runs) or "abc-smc" (on a distance from the data); for a best fit, method="optuna"'
 
     def choose_scoring(self, method, filtered):
@@ -1195,7 +1224,7 @@ class Problem(sc.prettyobj):
     @functools.cached_property
     def compiled_density(self):
         """ The function that `jax_density()` gives, compiled when first called, or None """
-        if not self.use_lik:
+        if not self.use_lik or self.sim_lik:
             return None
         density = self.density
         if isinstance(density, ss.solvers.backends.jax.Unsupported):
@@ -1286,7 +1315,7 @@ class Problem(sc.prettyobj):
             self.die = die
         if not np.isfinite(value): # Nothing can be compared with it, so the fit would wander
             errormsg = f'The fit cannot start: its {self.label} at the starting values is {value}'
-            raise ValueError(errormsg + (impossible_row(self.run(self.x0), self.likelihood) if self.use_lik else '; check the data and the loss'))
+            raise ValueError(errormsg + (impossible_row(self.run(self.x0), self.likelihood) if self.use_lik and not self.sim_lik else f'; check the data and the {"likelihood" if self.sim_lik else "loss"}'))
         return value
 
     def encode(self, x):
@@ -1455,7 +1484,7 @@ class Problem(sc.prettyobj):
         values = sc.ddict(list)
         for k,x in enumerate(picks):
             sim = self.run(x, seed=k + 1 if method == 'pmcmc' or (method == 'emulator' and self.stochastic) else None) # A stochastic run takes a seed of its own, so the band includes chance
-            for col in sim.data.columns:
+            for col in ([] if self.sim_lik else sim.data.columns): # A likelihood that is a function of the sim has no data series
                 summed = flow_at_data(sim, col) # A flow with data at a longer period: its totals over the data's periods, as compared
                 values[col].append(summed[1] if summed is not None else np.array(match_column(sim, col).values, dtype=float))
         out.band = {col:np.percentile(vals, [2.5, 97.5], axis=0) for col,vals in values.items()}
@@ -1958,14 +1987,14 @@ def fit_smc(problem, samples=1000, chains=4, particles=None, workers=None, max_m
         storage (str): a file where the population is kept after each step, so that calling the fit again with it resumes where it stopped (e.g. after `max_runs` or `max_time`), giving what one fit straight through would; delete it to start again. With several chains, each has a file of its own, numbered (e.g. `fit_1.obj` for `storage='fit.obj'`)
     """
     p = problem
-    why_not = ParticleFilter.reason(p.runner) if p.stochastic else 'the sim is deterministic'
+    why_not = (by_sim if p.sim_lik else ParticleFilter.reason(p.runner)) if p.stochastic else 'the sim is deterministic'
     if particles is not None and why_not:
         errormsg = f'particles= is the number of particles of the particle filter, which cannot run this sim, since {why_not}; leave particles= out' + ('' if not p.stochastic else ' to estimate the likelihood by the mean of several runs (n_runs=)')
         raise ValueError(errormsg)
     filt = ParticleFilter(p.runner.restart(), likelihood=p.likelihood, weights=p.weights) if not why_not else None
     particles = sc.ifelse(particles, default_particles)
     keep = p.stochastic and (filt is not None or p.can_restart) # A run kept with each point, to continue (see Fit.trajectories)
-    end = data_end(p.runner) if keep and filt is None else None
+    end = (p.runner.t.npts if p.sim_lik else data_end(p.runner)) if keep and filt is None else None # A likelihood that is a function of the sim may read all of it
 
     def point(z, seed):
         """ The log-likelihood of a point (on the sampler's scale), and the run kept with it """

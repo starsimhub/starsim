@@ -374,6 +374,8 @@ class SimPars(ss.Pars):
         named = getattr(self.people, 'metadata', None)
         if named is not None and named.given.n_agents is None: # A named population is made at the sim's number of agents: see ss.solvers.build.init_named_people()
             self.n_agents = round(self.n_agents)
+        elif getattr(self.people, 'unsized', False) and not self.people.initialized:
+            self.people.n_agents_init = self.n_agents = round(sc.ifelse(self.n_agents, SimPars().n_agents))
         elif self.people is not None:
             len_people = len(self.people)
             if (len_people != round(self.n_agents)) and not self.is_default('n_agents'):

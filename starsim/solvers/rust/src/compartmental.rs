@@ -361,6 +361,33 @@ fn dp_stage(y: A2<f64>, yt: A2<f64>, dy: A3<f64>, h: f64, s: usize, nc: usize, n
     }
 }
 
+/// The fastest that a compartment, or a count that a rate reads, grows through its inflows, at `y` with the derivative `dy` of stage `s` (see `growth()` in compartmental.py)
+#[allow(clippy::too_many_arguments)]
+fn growth(y: A2<f64>, dy: A3<f64>, s: usize, p: &Program, moved_in: A2<f64>, has_moved: bool, least: f64, nc: usize, ng: usize) -> f64 {
+    let mut growing = 0.0;
+    for g in 0..ng {
+        for c in 0..nc {
+            let gain = dy.at(s, c, g) - if has_moved { moved_in.at(c, g) } else { 0.0 };
+            if gain > 0.0 && y.at(c, g) > least {
+                growing = mx(growing, gain/y.at(c, g));
+            }
+        }
+        for e in 0..p.set_starts.len() - 1 {
+            let mut tot = 0.0;
+            let mut grow = 0.0;
+            for k in p.set_starts.u(e)..p.set_starts.u(e + 1) {
+                let c = p.set_comps.u(k);
+                tot += y.at(c, g);
+                grow += dy.at(s, c, g) - if has_moved { moved_in.at(c, g) } else { 0.0 };
+            }
+            if grow > 0.0 && tot > least {
+                growing = mx(growing, grow/tot);
+            }
+        }
+    }
+    growing
+}
+
 /// The end of a substep of Dormand-Prince: kept if its error is within the tolerance (y, flows and the first stage of the next changed, and `elapsed` moved on), and the length of the next, whose first stage is worked out (see `step()`)
 #[inline(never)]
 #[cold]
@@ -846,7 +873,6 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Progra
             }
 
             if auto && sub == 0 && stage == 0 { // ... nor grows by more than a quarter in one, through its inflows
-                let mut growing = 0.0;
                 let mut everyone = 0.0;
                 for c in 0..nc {
                     for g in 0..ng {
@@ -854,32 +880,26 @@ fn step_groups<const ONE: bool>(rng: Rng, y: A2<f64>, latch: A2<f64>, p: &Progra
                     }
                 }
                 least = 1e-9*everyone;
-                for g in 0..ng {
-                    for c in 0..nc {
-                        let gain = dy.at(0, c, g) - if has_moved { moved_in.at(c, g) } else { 0.0 };
-                        if gain > 0.0 && y.at(c, g) > least {
-                            growing = mx(growing, gain/y.at(c, g));
-                        }
-                    }
-                    for e in 0..p.set_starts.len() - 1 {
-                        let mut tot = 0.0;
-                        let mut grow = 0.0;
-                        for k in p.set_starts.u(e)..p.set_starts.u(e + 1) {
-                            let c = p.set_comps.u(k);
-                            tot += y.at(c, g);
-                            grow += dy.at(0, c, g) - if has_moved { moved_in.at(c, g) } else { 0.0 };
-                        }
-                        if grow > 0.0 && tot > least {
-                            growing = mx(growing, grow/tot);
-                        }
-                    }
-                }
+                let growing = growth(y, dy, 0, p, moved_in, has_moved, least, nc, ng);
                 let more = to_int((growing*dt/0.25).ceil());
                 if more > n_sub {
                     n_sub = more;
                     h = dt/n_sub as f64;
                 }
                 if solver == RK4 && !sure && mx(fastest, growing)*dt/(n_sub as f64) > FAST { // Too fast for RK4: by Dormand-Prince, from this first stage
+                    dp = true;
+                    stages = 7;
+                    first = 1;
+                    chosen = true;
+                    h_most = DP_MOST*h;
+                    dp_stage(y, yt, dy, h, 1, nc, ng);
+                    break;
+                }
+            } else if auto && sub == 0 && stage == 1 && solver == RK4 && !dp && !sure { // ... and at the middle of the first substep, where a compartment empty at the start already shows how fast a loop through it grows
+                let growing = growth(yt, dy, 1, p, moved_in, has_moved, least, nc, ng);
+                if growing*h > FAST { // By Dormand-Prince, as above, from the first stage, which is still that at the start
+                    n_sub = n_sub.max(to_int((growing*dt/0.25).ceil()));
+                    h = dt/n_sub as f64;
                     dp = true;
                     stages = 7;
                     first = 1;

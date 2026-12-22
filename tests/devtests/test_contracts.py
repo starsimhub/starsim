@@ -55,7 +55,7 @@ def test_streams(solver):
     def seasonal(solver):
         S, I, R, V = ss.states('S I R V')
         sir = ss.Disease(infection=S >> I @ ss.seasonal(mean=0.421, amplitude=0.46, peak=0.92) * I, recovery=I >> R @ ss.perday(0.0909), vax=S >> V @ ss.perday(0.011), init_n=dict(I=25), name='sir')
-        return ss.Sim(sir, total_pop=100_000, stop=60, unit='day', solver=ss.solvers.binomial(substeps=1) if solver == 'binomial' else solver, rand_seed=587, verbose=0) # With 2 substeps, a whole binomial run and a stepped one differ
+        return ss.Sim(sir, total_pop=100_000, stop=60, unit='day', solver=ss.solvers.binomial(discrete=True) if solver == 'binomial' else solver, rand_seed=587, verbose=0) # With 2 substeps, a whole binomial run and a stepped one differ
     for s in [solver, 'ode']:
         whole, stepped = [seasonal(s).run().results.sir.vax.values, seasonal(s).perf_profile(kind='loop', plot=False).sim.results.sir.vax.values]
         assert np.allclose(whole, stepped, rtol=1e-12, atol=0), f'{s}: stepping changed the vaccinated by up to {np.abs(whole - stepped).max():n}' # Equal, but for rounding of about 1e-16 in the ODE's substeps

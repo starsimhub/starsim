@@ -63,6 +63,9 @@ def as_expr(obj):
         states = states_of(obj)
         if states is not None: # A set of states, Ia | Is, in a rate is the same as Ia + Is: exposure to the people in either
             return total(states)
+        if ss.internals.conditions.on_population(obj) and (obj.op in cond_funcs or obj.op in arith): # On the time, parameters, or counts only, e.g. (ss.now > 2) & (ss.now < 3): the same function of them, so what it reads is seen
+            args = [as_expr(arg) for arg in obj.args]
+            return BinOp(obj.op, *args) if obj.op in arith else Func(cond_funcs[obj.op], *args)
         return Prop(obj)
     elif isinstance(obj, ss.internals.transitions.Transition) and obj.source is None: # e.g. S >> I + R @ 0.1, where @ binds before +
         errormsg = f'"@" binds before "+", so the destination of a transition is not a sum: several destinations are a dict of each and its fraction, e.g. ss.Transition(I, {{R: 0.9, D: 0.1}}, dur=10)'
@@ -77,6 +80,7 @@ def as_expr(obj):
         wrapped = _wrapped[id(obj)] = par.inline(obj)
     return wrapped
 
+cond_funcs = {'&':'logical_and', '|':'logical_or', '~':'logical_not', '>':'greater', '<':'less', '>=':'greater_equal', '<=':'less_equal', '==':'equal', '!=':'not_equal'} # The function each operator of a condition is (see as_expr())
 _wrapped = weakref.WeakValueDictionary() # The parameter each object has been wrapped in, by id; the parameter holds the object, so the id is not reused while it lives
 
 
@@ -119,7 +123,7 @@ def run_values(inputs):
     None to build an expression: before the model is built (see has_values()), or if an input reads anything but parameters.
     """
     named = [leaf for x in inputs if isinstance(x, Expr) for leaf in x.leaves if isinstance(leaf, par) and not leaf.literal]
-    if not named or not all(has_values(getattr(leaf.module, 'sim', None)) for leaf in named):
+    if not named or Func.lowering or not all(has_values(getattr(leaf.module, 'sim', None)) for leaf in named):
         return None
     vals = [run_value(x) for x in inputs]
     if any(v is None for v in vals):
@@ -333,6 +337,7 @@ class par(Nameable, Expr):
         self.name_given = name is not None # Named when made (name=), not by the variable it is assigned to
         self.label = label
         self.literal = False # An anonymous value written inline, e.g. the 0.5 in 0.5*A (see par.inline())
+        self.anonymous = False # Made from a value written inline rather than given as ss.par, so it stays anonymous once a module names it: transitions copied into another disease take their own copy (see ss.internals.declaring.reuse())
         self.slot = None # The kind of slot it fills: 'rate', 'dur', or None (a plain number)
         self.module = None # Set by the graph when the parameter is registered
         self.midpoint = None # The value it starts from, if it was given only bounds (a guess, which describe() marks)
@@ -358,7 +363,7 @@ class par(Nameable, Expr):
     def inline(cls, value, name=None):
         """ An anonymous value written inline, e.g. the 0.5 in `0.5*A`, kept as a number rather than made a parameter of the module; not for the user """
         out = cls(value, name=name)
-        out.literal = True
+        out.literal = out.anonymous = True
         return out
 
     def __getattr__(self, attr):
@@ -740,6 +745,7 @@ class Func(Expr):
     )
     native = dict(exp=1, log=1, sqrt=1, absolute=1, sin=1, cos=1, floor=1, rint=1, arctan=1, erf=1, minimum=2, maximum=2, less=2, less_equal=2, greater=2, greater_equal=2, latch=2) # Those every backend has (latch(on, off) is 1 from when `on` holds until `off` does, made from a modifier's until=: see ss.solvers.Compartmental.inline_modifiers())
     names = native | {k:f.__code__.co_argcount for k,f in lowered.items()} # The functions, and how many arguments each takes
+    lowering = False # Whether a function is being written with others (see lower())
     scipy = ['expit', 'erf'] # The functions from scipy.special rather than NumPy (expit is lowered, so only erf is worked out by SciPy: see numpy())
 
     def __init__(self, name, *args, fn=None):
@@ -772,7 +778,11 @@ class Func(Expr):
         if self.fn is not None or self.name not in self.lowered:
             return self
         if '_lower' not in self.__dict__:
-            self._lower = self.lowered[self.name](*self.args)
+            before, Func.lowering = Func.lowering, True # Written as an expression even once the model has values (see run_values()), since it is the same function of the parameters at every value
+            try:
+                self._lower = self.lowered[self.name](*self.args)
+            finally:
+                Func.lowering = before
         return self._lower
 
 

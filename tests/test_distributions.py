@@ -275,8 +275,6 @@ class OneMore(ss.Intervention):
 def test_worlds():
     sc.heading('Testing that one extra birth leads to one extra infection, and nothing else changes')
     pars = dict(
-        start = 2000,
-        stop = 2100,
         n_agents = 200,
         verbose = 0,
         diseases = ssl.AgentSIR(name='sir', init_prev=0.1, beta=1.0, dur_inf=20, p_death=0), # Written as code, since OneMore sets its prognoses directly
@@ -329,7 +327,7 @@ def test_crn_option():
     def run(crn, seed=1):
         with ss.options.context(crn=crn):
             sim = ss.Sim(diseases=ssl.AgentSIS(name='sis', beta=0.1, init_prev=0.05), networks=ss.RandomNet(), # The transmission of ss.AgentDisease
-                         n_agents=2000, dur=ss.years(30), rand_seed=seed, verbose=0).run()
+                         n_agents=2000, dur=ss.days(200), rand_seed=seed, verbose=0).run()
         return sim.results['sis']['infected'].values
     assert ss.options.crn is True, 'CRN should be the default'
     crn, fast = run(True), run(False)

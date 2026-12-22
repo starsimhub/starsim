@@ -101,7 +101,7 @@ def test_names():
     res = ss.Sim(MySIR(name='sir'), pars=dict(rho=0.25), stop=10, **kw).run().results.sir
     assert np.allclose(res.reported, 0.25*res.I)
 
-    # One parameter shared by models built more than once, as for scenarios; transitions reused in a second disease are copied with their parameters
+    # One parameter shared by models built more than once, as for scenarios; transitions reused in a second disease are copied with the parameters written as numbers
     R0 = ss.par(2.0, bounds=[1, 5])
     def shared(name):
         S, I, R = ss.states(3)
@@ -112,6 +112,18 @@ def test_names():
     inf, prog, rec = S >> E @ 1.9*I, E >> I @ ss.days(10), I >> R @ ss.days(8)
     first, second = ss.Disease(inf, prog, rec), ss.Disease(inf, prog, rec, beta=1.0, name='second')
     assert first.pars.beta.value == 1.9 and second.pars.beta.value == 1.0
+
+    # An ss.par is one parameter wherever it is used: in transitions reused in a second disease, and as a sim parameter too, which the fit names once, by its own name
+    N = ss.par(1000.0, bounds=[500, 2000])
+    S, I, R = ss.states(3)
+    flows = [S >> I @ 0.3*I.frac, I >> R @ ss.days(10), R >> S @ ss.perday(0.01)*N/1000]
+    sim = ss.Sim([ss.Disease(*flows, name='a'), ss.Disease(*flows, name='b')], total_pop=N, stop=10, **kw).init()
+    assert list(ss.fitting.bounded_pars(sim)[0]) == ['N']
+    sim = sim.restart(pars=dict(N=1500.0)).init() # Built again, since it sets the number of people too
+    assert sim.pars.total_pop == 1500 and sim.diseases.a.pars.N is sim.diseases.b.pars.N and sim.diseases.b.pars.N.value == 1500
+    assert sim.new(total_pop=1200).init().diseases.a.pars.N.value == 1200 # By either name
+    own = ss.Disease(*flows, name='own', N=700.0) # Unless a disease is given a value of its own, which leaves the others' as it is
+    assert own.pars.N.value == 700 and N.value == 1000
 
     # Mistakes: in building, and in using
     with pytest.raises(ValueError): # Branches that don't sum to 1
@@ -238,6 +250,12 @@ def test_describe():
     C = np.array([[10, 3], [3, 5]])
     assert np.isclose(ss.Sim(make_sir(beta=0.03), networks=ss.contacts(C, ages=[0, 20]), **kw).init().diseases[0].R0(), 0.3*np.linalg.eigvals(C).max())
     assert np.isclose(corpus.cholera().init().diseases[0].R0(), 0.5/1e5*10_000*10*5*30) # Infection × shedding × time infectious × time in the water
+    def bites(contact): # Mosquitoes with a latent state, infected by a rate on contact or by the same rate on a count
+        S, I, R = ss.states('S I R')
+        Sv, Ev, Iv = [ss.State(name=name, people=False) for name in ['Sv', 'Ev', 'Iv']]
+        d = ss.Disease(S >> I @ 0.3*Iv.n/(S + I + R).n, I >> R @ 0.1, Sv >> Ev @ (0.2*I if contact else 0.2*I.n/(S + I + R).n), Ev >> Iv @ 0.1, Sv + Ev + Iv >> ss.outside @ 0.1, ss.outside >> Sv @ 100, init_n=dict(I=1, Sv=1000), name='bites')
+        return ss.Sim(d, total_pop=1000, unit='day', verbose=0).init().diseases.bites.R0()
+    assert np.isclose(bites(True), np.sqrt(0.3/0.1*0.2/0.1*0.5)) and np.isclose(bites(False), bites(True)) # Half of the mosquitoes infected live to be infectious
 
 
 def test_load():
@@ -572,7 +590,7 @@ def test_init_prev_forms():
         S, Ic, In, R = ss.states('S Ic In R')
         return ss.Disease(infection=ss.Transition(S, {Ic: 0.3, In: 0.7}, rate=0.1*(Ic + In)), clear_c=Ic >> R @ ss.years(1), clear_n=In >> R @ ss.years(1), name='d', **kwargs)
     by_age = ss.by(dict(age=[0, 20], value=[0.0, 0.2])) # By each person's own age
-    for kwargs in [dict(init_prev=by_age), dict(init=dict(Ic=by_age))]: # A function of the sim is in test_dimensions.py
+    for kwargs in [dict(init_prev=by_age), dict(init=dict(Ic=by_age)), dict(init=dict(Ic=0.2*(ss.person.age >= 20)))]: # Also a number times a condition; a function of the sim is in test_dimensions.py
         sim = ss.Sim(make(**kwargs), n_agents=20_000, stop=2001, **kw).init()
         uids = sim.people.auids
         old = sim.people.age.raw[uids] >= 20
@@ -654,13 +672,13 @@ def test_read_each_step():
 
     # Only the states marked infected count when some are marked, and alive exists during a compartmental run
     S, I, R = ss.states('S I R')
-    E = ss.State(infected=True) # I, the source of infection, is not marked
+    E = ss.State(infected=True) # I, the source of infection, is not marked, so is not infected anywhere: R0 is 0
     d = ss.Disease(S, E, I, R, infection=S >> E @ ss.perday(0.5)*I, onset=E >> I @ ss.days(3), recovery=I >> ss.dead @ ss.days(7), init_n=dict(I=10), name='seir')
     seen = {}
     sim = ss.Sim(d, connectors=ss.modify('seir.infection', multiply=lambda sim: seen.update({sim.ti: sim.results.alive[sim.ti]}) or 1.0), total_pop=10_000, dur=ss.days(60), verbose=0, solver='ode').run()
     tis = sorted(seen)
     assert np.allclose([seen[ti] for ti in tis], sim.results.alive[tis]) and seen[tis[-1]] < seen[0]
-    assert np.isclose(sim.diseases.seir.R0(), 3.5) and np.allclose(sim.results.seir.infected, sim.results.seir.E)
+    assert sim.diseases.seir.R0() == 0 and np.allclose(sim.results.seir.infected, sim.results.seir.E)
 
 
 def test_noise():

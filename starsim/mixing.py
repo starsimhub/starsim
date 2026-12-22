@@ -395,7 +395,7 @@ class MixingPool(PoolRoute):
         super().__init__()
         self.define_pars(
             source = None,
-            target = None, # Same as source
+            target = None, # None: everyone alive, whatever the source
             n_contacts = ss.constant(10),
         )
         self.update_pars(pars, **kwargs)

@@ -299,6 +299,16 @@ def test_modifier_tables():
     sim.interventions()[0].start = 60
     assert np.array_equal(I(sim.run()), I(make(start=60).run())), 'A modifier changed in place'
 
+    # A rate that varies in time, modified for the people in another disease's state: the same as the variation given by a modifier
+    def sis(name, beta):
+        S, I = ss.states('S I')
+        return ss.Disease(infection=S >> I @ beta*I, recovery=I >> S @ 1.0, init=dict(I=0.01), name=name)
+    def cross(seasonal):
+        a, b = sis('a', ss.timeseries({0: 2.0, 10: 2.5}) if seasonal else 2.0), sis('b', 2.0)
+        mods = [ss.modify(a.infection, multiply=0.5, who=b.I)] + ([] if seasonal else [ss.modify(a.infection, multiply=ss.timeseries({0: 1.0, 10: 1.25}))])
+        return ss.Sim([a, b], connectors=mods, total_pop=1000, unit='week', stop=20, solver='ode', verbose=0).run().results.a.I.values
+    assert np.allclose(cross(True), cross(False))
+
 
 def test_sim_diagram():
     sc.heading('A sim\'s diagram and equations show every disease, and how they act on each other')

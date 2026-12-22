@@ -169,6 +169,27 @@ sim = ss.Sim(measles, data=data, **pars)
 
 A column that matches no result gets a note listing the closest result names when the sim is initialized, and is an error when fitted. `weights=` weighs series differently, e.g. `sim.fit(weights=dict(cases=1, deaths=5))`; in a posterior, a weight of 5 counts the data five times over and makes the posterior too narrow, so use weights for best fits.
 
+### Several places at once
+
+Places that share some of their parameters are fitted together as one sim: split the model by place, with a value for each place (`ss.by()`) where they differ, and one value where they are shared. `kind='space'` makes the levels places, which don't mix with each other unless given [movement](populations_places.qmd). Here, two cities have a `beta` each and share the duration of infection:
+
+```{python}
+S, I, R = ss.states('S I R')
+beta_north, beta_south = ss.par(0.3, bounds=[0.1, 1]), ss.par(0.3, bounds=[0.1, 1])
+dur_inf = ss.par(ss.days(6), bounds=[2, 15])
+flu = ss.Disease(
+    infection = S >> I @ ss.by(city=[beta_north, beta_south])*I,
+    recovery  = I >> R @ dur_inf,
+    init_prev = 0.001,
+)
+flu.stratify(city=ss.levels({'north': 200_000, 'south': 50_000}, kind='space'))
+cities = ss.Sim(flu, total_pop=250_000, stop=ss.days(100), verbose=0)
+
+truth = cities.new(beta_north=0.5, beta_south=0.35, dur_inf=ss.days(5)).run()
+city_cases = truth.to_synthetic_data(['infection[city=north]', 'infection[city=south]'], resample='week') # A column for each city
+cities.fit(data=city_cases, likelihood=ss.poisson()).table
+```
+
 ### Which parameters matter
 
 A parameter that the results don't depend on can't be fitted. `sim.sensitivity_analysis()` needs no data: it samples the parameters over their bounds, runs the model at each, and gives the partial rank correlation of each parameter with a summary of each result (near 1 or -1, the result moves with the parameter; near 0, it doesn't):
@@ -200,6 +221,21 @@ fit = sim.fit(likelihood=ss.nbinom(n=10))                  # Or the same for eve
 ```
 
 The [appendix](#likelihoods-and-priors) lists the likelihoods, with the data each suits. A likelihood can also be a function `fn(observed, model)` that returns the log-likelihood of each value; it can't be differentiated in JAX, so the default fit then uses Nelder-Mead.
+
+Data that are not a series over time, such as the sizes of outbreaks, or the times at which people were removed, take `likelihood=` as a function of the sim: it returns the log-likelihood of the whole run, and the sim needs no `data=`. Here, a survey found 755 of 800 people immune at the end of the outbreak:
+
+```{python}
+import scipy.stats as sps
+
+def survey(sim):
+    """ The log-likelihood of finding 755 of 800 people immune at the end """
+    res = sim.results.measles
+    return sps.binom.logpmf(755, 800, res.R[-1]/sim.pars.total_pop)
+
+ss.Sim(measles, verbose=0, **pars).fit(pars=['beta'], likelihood=survey).table
+```
+
+It works with the methods that need only the value of each run: the best fits by Nelder-Mead, Optuna and SciPy's other optimizers, and, for a posterior, `'smc'` (and `'pmcmc'` for a deterministic sim). The others need a likelihood for each data series, and say so.
 
 With a likelihood for every series, the fit maximizes their summed log-likelihood (for a stochastic model, an estimate of it; see [below](#a-stochastic-model)), and the methods that give a posterior can be used. A fit uses likelihoods for every series or for none: a mix, or likelihoods with `loss=`, is an error. A negative binomial suits reported cases, and its dispersion `n` (smaller is more variable) can be fitted too:
 
@@ -322,7 +358,7 @@ print('Best values:', best.x.round(4), 'after', best.nfev, 'runs')
 ```
 
 - **Several data sets or sims in one fit.** The same kind of function can run each sim and add their log-likelihoods (or losses); for ODEs, the log-densities of [Gradients](calibration_gradients.qmd#the-log-density) add.
-- **Anything else measured from a run** is a `loss=` that is a function of the sim, or a likelihood that is a function of the data and the model ([above](#measuring-the-fit)).
+- **Anything else measured from a run** is a `loss=` that is a function of the sim, a `likelihood=` that is a function of the sim, or a likelihood that is a function of the data and the model ([above](#measuring-the-fit)).
 - **A value that the model doesn't hold as a parameter** is set by a function given as a module ([above](#a-value-that-isnt-a-parameter)).
 
 ## Further reading

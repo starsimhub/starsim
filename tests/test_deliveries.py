@@ -69,8 +69,8 @@ def test_change():
     sir = make_sir()
     to = ss.modify(sir.pars.beta, set=ss.timeseries({'2020-01-21': 0.09, '2020-03-01': 0.3}), when=ss.schedule(start='2020-01-21'))
     assert np.allclose(ss.Sim(sir, interventions=to, **dated).run().results.sir.S, res.S)
-    late = ss.Sim(sir, interventions=ss.modify(sir.pars.beta, set=0.09, when=ss.schedule(start=2030)), **dated).init()
-    assert any('never applies' in note for note in late.notes)
+    with pytest.warns(RuntimeWarning, match='never applies'):
+        ss.Sim(sir, interventions=ss.modify(sir.pars.beta, set=0.09, when=ss.schedule(start=2030)), **dated).init()
 
     # until= a duration: a time that holds on one step keeps the modifier on for ten, as a window would
     sir = make_sir()
@@ -551,7 +551,7 @@ def test_care():
         res = ss.Sim(seir, interventions=[screening, shield], stop=60, solver=solver, **kw, **pars).run().results
         ti = 30 # The step from time 30
         before = lambda name, **sel: res.seir[name].select(**sel)[ti] if sel else res.seir[name][ti] # At the start of the step
-        expected = 0.5*(0.5*before('I', age=0) + 0.9*before('I', age=1) + 0.2*before('E')) # Nobody else tests positive
+        expected = 0.5*(0.5*before('I', age=0) + 0.9*before('I', age=15) + 0.2*before('E')) # Nobody else tests positive
         assert np.isclose(res.screening.positive[ti], expected, rtol=0.05 if solver == 'ode' else 0.15), solver
         assert np.isclose(res.seir.protect.sum(), 0.5*0.99*kw['total_pop'], rtol=0.05), solver
     with pytest.raises(KeyError): # Not a state of the disease
@@ -588,7 +588,7 @@ def test_coded_disease():
     assert t.delivered.sum() == res.screening.positive.sum() > 0 and t.unneeded.sum() > 0 # False positives are treated, and need not be
     assert np.isclose(t.cured.sum()/(t.cured.sum() + t.failed.sum()), 0.8, atol=0.05)
     assert res.vx.delivered.sum() > 0 and res.agentsir.infected.max() < 0.9*base.max()
-    seir = ss.Sim(n_agents=1000, diseases=ssl.AgentSEIR(beta=ss.peryear(2)), networks='random', interventions=ss.treat(cure=0.9, rate=ss.peryear(0.5)), start=2000, stop=2003, verbose=0).run() # Its infected is an alias, of exposed | infectious
+    seir = ss.Sim(n_agents=1000, diseases=ssl.AgentSEIR(), networks='random', interventions=ss.treat(cure=0.9, rate=ss.perday(0.1)), verbose=0).run() # Its infected is an alias, of exposed | infectious
     assert seir.results.treat.cured.sum() > 0
     return res
 

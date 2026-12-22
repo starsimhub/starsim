@@ -59,8 +59,8 @@ class ContactRates:
             counts = [f'{leaf} in "{mod.name}.{tr.name}"' for mod in sim.declared for tr in mod.graph.acquisitions if isinstance(tr.rate, ss.internals.expressions.Expr)
                       for leaf in tr.rate.leaves if isinstance(leaf, ss.internals.expressions.Count) and leaf.kind != 'total' and not (matrices and any(leaf is met for met in mod.graph.met_counts))]
             if counts:
-                ss.note(f'the movement between the levels of "{strat.name}" ({strat.mobility.kind}) does not act on a count in a rate ({sc.strjoin(dict.fromkeys(counts))}), which is of the people (or amount) in the same place, so infection by it does not spread between places; '
-                        f'write the rate with the state (e.g. beta*I), or move what is counted with ss.transfer(..., states=[...])', sim=sim)
+                ss.warn(f'the movement between the levels of "{strat.name}" ({strat.mobility.kind}) does not act on a count in a rate ({sc.strjoin(dict.fromkeys(counts))}), which is of the people (or amount) in the same place, so infection by it does not spread between places; '
+                        f'write the rate with the state (e.g. beta*I), or move what is counted with ss.transfer(..., states=[...])')
         return
 
     def init_movement(self, amount=None):
@@ -76,7 +76,8 @@ class ContactRates:
         self._shaped = None
         mobility = self.sim.groups.strats[self.space].mobility if self.space is not None else None
         if mobility is not None:
-            amount = 1.0 if amount is None and self.amount_par() is not None and not sc.isnumber(self.amount_par().raw) else amount # Its value at a step is set in varying_amount()
+            raw = self.amount_par().raw if self.amount_par() is not None else None
+            amount = 1.0 if amount is None and raw is not None and not sc.isnumber(raw) and not isinstance(raw, ss.TimePar) else amount # Its value at a step is set in varying_amount(); a typed one is converted in migration_at()
             n = self.sim.groups.strats[self.space].n
             later = any(callable(p.raw) for p in mobility.fitted().values() if p is not self.amount_par()) # A shape that is a function: worked out at each step (see reshape()), so no one moves until then
             if mobility.kind in ['commute', 'visit', 'force-of-infection']:
@@ -152,9 +153,18 @@ class ContactRates:
         return mobility.coupling(strat, away=amount) if mobility.kind == 'force-of-infection' else mobility.time_frac(strat, away=amount)
 
     def migration_at(self, amount):
-        """ The rates of migration between places with an amount of movement """
-        out = self.sim.groups.strats[self.space].mobility.matrix(self.sim.groups.strats[self.space], scale=amount)
-        return out.toarray() if sps.issparse(out) else out
+        """ The rates of migration between places with an amount of movement, per unit of the sim's time """
+        strat = self.sim.groups.strats[self.space]
+        scale = getattr(strat.mobility.model, 'scale', None)
+        scale = scale.raw if isinstance(scale, ss.par) else scale
+        if amount is None and isinstance(scale, ss.Rate): # A movement model's scale with its own unit, e.g. ss.peryear(2e-5)
+            amount = ss.solvers.engine.convert(scale, self.sim.unit_base)
+        out = strat.mobility.matrix(strat, scale=amount)
+        out = out.toarray() if sps.issparse(out) else out
+        rate = strat.mobility.rate
+        if rate is not None: # Given with its own unit, e.g. ss.peryear(M)
+            out = ss.solvers.engine.convert(type(rate)(out, unit=rate.unit), self.sim.unit_base)
+        return out
 
     def moved(self, amount):
         """ The time fraction between places with an amount of movement (see `varying_amount()`), as the kernels work it out: `1 + base*amount` (at least 0) for a place's own, else `base*amount` """

@@ -33,7 +33,7 @@ sim = ss.Sim(
 
 # Fetal health example
 sim = ss.Sim(ssl.mnch.FetalHealth(),
-    diseases=ssl.AgentSIR(name='sir', beta=0.1), # Written as code, since treat_pregnant() sets its states directly
+    diseases=ssl.AgentSIR(name='sir', beta=ss.peryear(0.1), dur_inf=ss.lognormal(mean=ss.years(6))), # Written as code, since treat_pregnant() sets its states directly
     connectors=ssl.mnch.fetal_infection(),
     interventions=ssl.mnch.treat_pregnant(disease='sir'),
     demographics=ss.Pregnancy(),

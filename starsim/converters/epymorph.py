@@ -23,7 +23,8 @@ listed as not translated: a clause that never returns people, and compartments t
 `immobile`, which commute here like the others.
 
 epymorph draws each event as Poisson in each of its tau steps, capped at the number in
-the compartment, so the sim is `solver='tau'`, which leaps in the same way. A chain
+the compartment, so the sim is `solver='tau'`, which also draws Poisson numbers of events,
+though over leaps whose lengths it chooses, not epymorph's. A chain
 binomial gives peaks far too high at epymorph's steps of a third of a day or more.
 
 Writing the JSON: run as a script, this file runs where epymorph is installed, and needs

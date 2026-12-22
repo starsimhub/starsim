@@ -283,6 +283,8 @@ def check(problem, method):
     """ These methods need a likelihood for every series, and a run that is the same each time """
     if not problem.use_lik:
         raise ValueError(f'method="{method}" uses how likely each data point is, so it needs a likelihood for every data series (e.g. likelihood=ss.poisson())')
+    if problem.sim_lik:
+        raise ValueError(f'method="{method}" uses how likely each data point is, but {ss.fitting.problem.by_sim}; use {problem.posterior_methods(None)} for a posterior, or leave out method= for a best fit')
     if problem.stochastic and method == 'emulator':
         why = ss.fitting.ParticleFilter.reason(problem.runner) or (None if problem.can_restart else 'a fitted parameter is a sim parameter, or sets its mixing or the stages of a dwell time, so the sim is built again for each point')
         if why:

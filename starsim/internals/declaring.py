@@ -97,8 +97,9 @@ def rebind_copies(memo):
     return
 
 
-def reuse(args, members, names=None):
-    """ States and transitions that already belong to another disease are copied (together, so they refer to each other, and with their parameters), so one set can build several independent diseases """
+def reuse(args, members, names=None, pars=None):
+    """ States and transitions that already belong to another disease are copied (together, so they refer to each other, and with their parameters), so one set can build several independent diseases; a parameter given as `ss.par` is shared between them, unless this one is given a value of its own for it (among its members, or in `pars`) """
+    own = pars # The values this disease is given in pars=
     owners = {}
     pars = {}
     endpoints = set() # States that the transitions given move people between, which this disease will own
@@ -162,7 +163,8 @@ def reuse(args, members, names=None):
             members[name] = obj
     args = positional
     memo = {key:None for key in owners} | {id(p.module):None for p in pars.values() if p.module is not None} # The copies belong to no module yet
-    memo |= {key:p for key,p in pars.items() if p.module is None} | others # Parameters that came with the copied transitions are copied too, so each disease has its own; one not yet registered stays shared, e.g. one R0 for several models
+    given = {key for key,val in members.items() if id(val) not in pars} | set(own or {}) # E.g. beta=0.6 for this disease, which leaves the other's as it is
+    memo |= {key:p for key,p in pars.items() if (p.module is None or not p.anonymous) and p.name not in given} | others # Parameters written as bare values in the copied transitions (the 1.9 of S >> E @ 1.9*I) are copied too, so each disease has its own; one given as ss.par is one parameter wherever it is used, unless this disease is given its own value
     out = sc.dcp((args, members), memo=memo)
     rebind_copies(memo)
     return out
@@ -263,7 +265,7 @@ def build(dis, args, members, pars, kwargs, names=None, strains=None):
             raise ValueError(errormsg)
     given_pars = [key for key,val in kwargs.items() if isinstance(val, ss.par)]
     members = sc.mergedicts(members, kwargs)
-    args, members = reuse(args, members, names)
+    args, members = reuse(args, members, names, pars=pars)
     dis.graph = ss.internals.graph.Graph(dis, args, members, init_prev=init_prev, init=init, init_n=init_n, default_state=default_state, names=names, seed_n=seed_n, given_pars=given_pars)
     for name,obj in list(dis.graph.states.items()) + list(dis.graph.transitions.items()) + list(dis.graph.attrs.items()):
         dis.setattribute(name, obj) # e.g. sir.S, sir.infection, hiv.cd4

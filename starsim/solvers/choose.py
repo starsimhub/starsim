@@ -84,7 +84,7 @@ class ode(Solver):
     The ODE solver (deterministic compartments: the average epidemic, with no randomness), with its options: `ss.Sim(solver=ss.solvers.ode(integrator='euler', substeps=1))`; `solver='ode'` is the same with the defaults
 
     Args:
-        integrator (str): the scheme: 'rk4' (fourth-order Runge–Kutta, the default: accurate at a coarse step), 'euler' (simpler and less accurate; use it to match a model written with Euler steps), or 'discrete' (the discrete-time model: each step taken whole, with 1 − exp(−rate·dt) of each compartment leaving it, shared between its exits by rate, the rates as at the start of the step; the expected value of `ss.solvers.binomial(substeps=1)`, and the form of a model written in discrete time, such as the renewal equation of EpiEstim and EpiNow2 with `dwells='exact'`; with `substeps=n`, each substep is taken this way, the exponential Euler method, which never empties a compartment by more than everyone in it at any step)
+        integrator (str): the scheme: 'rk4' (fourth-order Runge–Kutta, the default: accurate at a coarse step), 'euler' (simpler and less accurate; use it to match a model written with Euler steps), or 'discrete' (the discrete-time model: each step taken whole, with 1 − exp(−rate·dt) of each compartment leaving it, shared between its exits by rate, the rates as at the start of the step; the expected value of `ss.solvers.binomial(discrete=True)`, and the form of a model written in discrete time, such as the renewal equation of EpiEstim and EpiNow2 with `dwells='exact'`; with `substeps=n`, each substep is taken this way, the exponential Euler method, which never empties a compartment by more than everyone in it at any step)
         substeps (int): the number of substeps per timestep (default: enough that no compartment turns over, or grows through its inflows, by more than a quarter in one). More is more accurate and slower. With `integrator='discrete'`, the default is 1. With `integrator='euler'`, `substeps=1` takes each step whole, as a model written in discrete time does, e.g. to reproduce another model's numbers
         dwells (str): how the time spent in a state is modeled: 'stages' (the default: as Erlang stages, or exponential, which is fast) or 'exact' (the duration's own distribution, e.g. a fixed 5 days, as a conveyor of whole steps at its own chance of leaving: an integro-differential model, which under `branching=True` is the renewal equation; see the user guide on branching processes). Use 'exact' when the shape of the duration matters, e.g. a fixed incubation period
     """
@@ -100,18 +100,21 @@ class ode(Solver):
 
 class binomial(Solver):
     """
-    The chain-binomial solver (stochastic compartments: counts of people, with chance, and much faster than agents for a large population), with its options: `ss.Sim(solver=ss.solvers.binomial(substeps=1))`; `solver='binomial'` is the same with the defaults
+    The chain-binomial solver (stochastic compartments: counts of people, with chance, and much faster than agents for a large population), with its options: `ss.Sim(solver=ss.solvers.binomial(discrete=True))`; `solver='binomial'` is the same with the defaults
 
     Args:
-        substeps (int): the number of substeps per timestep (default: enough that no more than about a tenth of the people in a compartment leave it in one). More is more accurate and slower; 1 takes each step whole, as discrete-time chain-binomial models (and most other frameworks') do, e.g. to reproduce their numbers
+        substeps (int): the number of substeps per timestep (default: enough that no more than about a tenth of the people in a compartment leave it in one). More is closer to continuous time, and slower. With `discrete=True`, the default is 1
+        discrete (bool): whether to run the discrete-time model, as chain-binomial models (and most other frameworks') are written, e.g. to reproduce their numbers: each step taken whole, with 1 − exp(−rate·dt) of each compartment leaving it on average, and everything read at the start of the step. It is a model of its own, not an approximation to continuous time; its expected value is `ss.solvers.ode(integrator='discrete')`. With `substeps=n`, each substep is taken this way, as steps of dt/n are
     """
     name = 'binomial'
     integer = True
-    options = dict(substeps=(None, None))
-    example = 'ss.solvers.binomial(substeps=1)'
+    options = dict(substeps=(None, None), discrete=(False, [True, False]))
+    example = 'ss.solvers.binomial(discrete=True)'
 
-    def __init__(self, *, substeps=None):
-        super().__init__(substeps=substeps)
+    def __init__(self, *, substeps=None, discrete=False):
+        if discrete and substeps is None: # The discrete-time model takes each step whole unless told otherwise
+            substeps = 1
+        super().__init__(substeps=substeps, discrete=discrete)
 
 
 class gillespie(Solver):

@@ -68,6 +68,10 @@ class Cond(Shared): # A condition is never changed once made, and refers to modu
             return Cond(ufunc_ops[name], *[x.item() if isinstance(x, np.ndarray) and x.ndim == 0 else x for x in inputs])
         return ufunc(*[ss.internals.expressions.as_expr(x) if isinstance(x, Cond) else x for x in inputs])
 
+    def __array_function__(self, func, types, args, kwargs):
+        """ np.where() of a condition is an expression, for a rate (`np.where((ss.now > 2) & (ss.now < 3), 0.1, 0)`), as of an expression (see `ss.Expr.__array_function__()`) """
+        return ss.internals.expressions.Expr.__array_function__(self, func, types, args, kwargs)
+
     def clip(self, min=None, max=None, out=None):
         """ The value kept between two values, as an expression for a rate (`np.clip(0.5*ss.person.age, 0, 1)` calls this; see `ss.Expr.clip()`) """
         return ss.internals.expressions.as_expr(self).clip(min, max)
@@ -514,7 +518,9 @@ def unbracketed(cond, other):
 
 def state_objects(cond):
     """ The declared states a condition is a set of (`I | R`, or one state), for a count of them in a rate; None if it is anything else """
-    if cond.op == 'state':
+    if not isinstance(cond, Cond): # E.g. ss.now > 3 in (ss.now < 2) | (ss.now > 3)
+        return None
+    elif cond.op == 'state':
         return None if cond.state is None else [cond.state]
     if cond.op == '|':
         parts = [state_objects(as_cond(arg)) for arg in cond.args]

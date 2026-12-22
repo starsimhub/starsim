@@ -775,7 +775,8 @@ def flow_terms(graph, engine=None, contacts=None):
 
     Returns the name of each compartment (a state, or its stages as `I_1`, `I_2`, ...),
     and for each flow its transition, the compartment it leaves (or None), the flow
-    out of it, and the compartments it enters, each with its fraction of the flow (none for an outflow; None for what ss.dead takes out of the model).
+    out of it, the compartments it enters, each with its fraction of the flow (none for an outflow; None for what ss.dead takes out of the model),
+    and whether its rate depends on the compartments (`held`: the chain binomial holds it over a substep).
     If `contacts` is given, it is the name to multiply each transmission by (an export has no mixing to carry them).
     """
     mod = graph.module
@@ -819,7 +820,7 @@ def flow_terms(graph, engine=None, contacts=None):
     for cv in engine.conveyors:
         for i,(a,b) in enumerate(zip(cv.slots[:-1], cv.slots[1:])):
             term = per_step(2 if i == 0 else 1, comp_name(a))
-            out.append(sc.obj(tr=cv.flow.tr, src=a, term=term, dst=[(b, term)]))
+            out.append(sc.obj(tr=cv.flow.tr, src=a, term=term, dst=[(b, term)], held=False))
     for flow in engine.flows:
         tr = flow.tr
         src = None if flow.src is None else comp_name(flow.src)
@@ -859,7 +860,7 @@ def flow_terms(graph, engine=None, contacts=None):
             if dying is not None: # Out of the model
                 dsts.append((None, f'{dying}{term}'))
             term = f'{leaving}{term}' # With ss.stay, only those who do not stay leave
-        out.append(sc.obj(tr=tr, src=flow.src, term=term, dst=dsts))
+        out.append(sc.obj(tr=tr, src=flow.src, term=term, dst=dsts, held=bool(flow.dynamic)))
 
     names = [comp_name(i) for i in range(len(engine.comps))]
     return names, out
@@ -902,7 +903,7 @@ def check_dt(sim, factor=2):
     dt, unit = coarse.t.dt.to(coarse.unit_base).value, coarse._unit_name
     if steps == 1:
         lines = [f'Change in each result when the chain-binomial solver takes {max(subs)*factor} substeps a step rather than its default {max(subs)} (largest difference, as a fraction of the largest value; '
-                 f'its default substeps are the same length whatever the step, so a smaller dt would not show their bias; substeps=1 takes whole steps, as most chain-binomial models do):']
+                 f'its default substeps are the same length whatever the step, so a smaller dt would not show their bias; discrete=True takes whole steps, as most chain-binomial models do):']
     else:
         lines = [f'Change in each result when the timestep goes from {dt:n} to {dt/factor:n} {unit}s (largest difference, as a fraction of the largest value):']
     for row in df.itertuples():

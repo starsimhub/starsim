@@ -381,7 +381,9 @@ class Sim(ss.internals.modules.Base):
             if kwargs.get('interventions') is not None:
                 kwargs['interventions'] = self._order_steps(kwargs['interventions'])
         pars = dict(ss.internals.simpars.model_pars(kwargs, base.pars, pars) or {}) # A module parameter by keyword, as in ss.Sim()
-        kwargs |= {key:pars.pop(key) for key in list(pars) if key in base.pars.bounded()} # A sim parameter given as ss.par (e.g. n_agents=ss.par(5000, bounds=...)) is a value by name too, as when fitting it
+        bounded = base.pars.bounded()
+        kwargs |= {key:pars[name] for key,p in bounded.items() for name in [p.name, key] if name in pars} # A sim parameter given as ss.par (e.g. n_agents=ss.par(5000, bounds=...)) is a value by name too, as when fitting it; by its own name, it also sets its uses in the model (total_pop=N, with N in a rate)
+        pars = {key:val for key,val in pars.items() if key not in bounded}
         kwargs = ss.internals.simpars.copy_given(kwargs, copy_inputs=self._copy_inputs) # And copied
         sim = self if inplace else object.__new__(type(base))
         state = sc.dcp(vars(base), memo={id(base):sim}) # What refers to the sim (e.g. its loop) refers to the new one
@@ -394,6 +396,10 @@ class Sim(ss.internals.modules.Base):
         defaults = ss.SimPars()
         for key,val in kwargs.items():
             sim.pars[key] = sc.dcp(defaults.get(key)) if val is None else val
+            if sc.isnumber(val) and key in sim.pars.bounded(): # Given as ss.par: one parameter wherever it is used, so total_pop=1e5 also sets N in a rate
+                p = sim.pars.bounded()[key]
+                p.value = val
+                sim._par_values = {name:v for name,v in (sim._par_values or {}).items() if name != p.name} # Not the value given before
             if val is None and key in sim.given:
                 sim.given.remove(key)
             elif val is not None and key not in sim.given:
@@ -449,13 +455,13 @@ class Sim(ss.internals.modules.Base):
 
         The priors are the parameters' `prior=`, or uniform over their bounds; for a prior that is not a product of one
         for each parameter (e.g. a constraint between them), a penalty (`penalty=`) multiplies it by exp(-penalty).
-        For a likelihood and a prior worked out in your own code, call `ss.fitting.smc()` directly, with the sim as the simulator.
+        A likelihood worked out in your own code is a function of the sim (`likelihood=lambda sim: ...`), returning the log-likelihood of the run, with data read as you like: for a best fit, for 'smc', and for 'pmcmc' with a deterministic sim (the others use each data point, so refuse it).
 
         Args:
             pars (list or dict): the names of the parameters to fit (default: all that have bounds), or their bounds by name, e.g. `dict(beta=[0.1, 1])`, which replace those the parameters have in this fit
             data (df): the data to fit to (default: the sim's data)
             weights (dict): the relative weight of each data series (default: equal)
-            likelihood (`ss.Dist`/dict/bool): the likelihood of every data series (e.g. `ss.poisson()`), or of each by its name (e.g. `dict(prevalence=ss.normal(std=0.02))`), in place of any declared on its outcome; or False, for none (the declared ones are not used, and the fit minimizes the loss). The fit then maximizes their sum (plus the log of the priors of the parameters that have one, for the methods that find a best fit: the most probable values)
+            likelihood (`ss.Dist`/dict/func/bool): the likelihood of every data series (e.g. `ss.poisson()`), or of each by its name (e.g. `dict(prevalence=ss.normal(std=0.02))`), in place of any declared on its outcome; a function of the sim that returns its log-likelihood, needing no data; or False, for none (the declared ones are not used, and the fit minimizes the loss). The fit then maximizes their sum (plus the log of the priors of the parameters that have one, for the methods that find a best fit: the most probable values)
             loss (str/func): the measure of the mismatch to minimize, with no likelihoods (or in place of those declared on the outcomes): 'nae' (normalized absolute error, the default), 'rmse', or a function of the sim; any other name is an error
             penalty (func): a function of the parameter values (a dict by name, an array whole) returning a number added to what a best fit minimizes, e.g. a smoothness penalty, `lambda pars: 10*np.sum(np.diff(pars['knots'], 2)**2)`; with 'smc', 'pmcmc' or 'abc-smc', minus the log of a factor of the prior, so `np.inf` rules values out (SMC draws its first population from the whole prior, by SMC with the factor in place of the likelihood, which takes no runs)
             priors (bool): whether to use the parameters' `prior=`; False treats each as uniform over its bounds, so a best fit is the maximum likelihood, to see what the data alone determine (e.g. with `ss.fitting.likelihood_profile()`)
@@ -1569,7 +1575,8 @@ class Sim(ss.internals.modules.Base):
     def _structural(self, pars):
         """ Whether these values (a dict by name) need the sim built again, whatever it is: a distribution the compartments were not laid out for, any value in place of one they were, a sim parameter (e.g. n_agents), or one read only when the sim is built (see ss.solvers.build.adopt_built_pars()) """
         dists = {name for mod in self.declared for key,p in mod.graph.pars.items() if isinstance(p.raw, ss.Dist) for name in [key, f'{mod.name}.{key}']} if pars else {}
-        return any(isinstance(val, ss.Dist) or key in dists or key in self.pars.bounded() or key in getattr(self, 'built_pars', {}) for key,val in pars.items())
+        settings = {name for key,p in self.pars.bounded().items() for name in [key, p.name]} # A sim parameter given as ss.par, by its key or its own name
+        return any(isinstance(val, ss.Dist) or key in dists or key in settings or key in getattr(self, 'built_pars', {}) for key,val in pars.items())
 
     def finalize(self):
         """ Compute final results """

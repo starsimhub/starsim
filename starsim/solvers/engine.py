@@ -529,7 +529,7 @@ class Effects(sc.prettyobj):
         return self.cache[key]
 
     def clip(self, value, path):
-        """ A modified rate, duration, or multiplier that has gone below 0 (e.g. by add=) is 0; the first time, a note says so, and sim.what_modifies() reports it """
+        """ A modified rate, duration, or multiplier that has gone below 0 (e.g. by add=) is 0; the first time, a warning says so, and sim.what_modifies() reports it """
         if isinstance(value, dict): # A value for each route, e.g. beta=dict(random=..., sexualnet=[...])
             return {k:[self.clip(x, path) for x in v] if isinstance(v, (list, tuple)) else self.clip(v, path) for k,v in value.items()}
         if ss.solvers.backends.jax.is_jax(value): # While the model is traced (see Engine.xp): clipped without the note
@@ -537,7 +537,7 @@ class Effects(sc.prettyobj):
         if np.any(np.asarray(value) < 0):
             if path not in self.sim.clipped:
                 self.sim.clipped.add(path)
-                ss.note(f'the modifiers of {path} made it negative, so it was set to 0 where it was', sim=self.sim)
+                ss.warn(f'the modifiers of {path} made it negative, so it was set to 0 where it was')
             value = np.maximum(value, 0)
         return value
 
@@ -665,6 +665,7 @@ class Engine(Effects):
         self._route = None # As agents, the route (its name and itself) a transmission's beta is being worked out for: see Agents.route_beta()
         self.routed = set() # In a compartmental run, the ids of the betas applied to the exposure through each route instead: see Compartmental.route_betas()
         self.register = None # The movement register, as arrays for the kernels
+        self._smooth = None # Whether any value varies smoothly in time, once worked out: see smooth
         self.year = None # The year that values that vary smoothly in time are taken at, the middle of the step (None for its start, sim.now)
         self.immune_states = [] # Protection between strains: the states whose people can be infected again, and the protection by level in a state (see init_immunity())
         self.protect = {}
@@ -1248,7 +1249,7 @@ class Engine(Effects):
             path = f'{self.mod.name}.{sc.strjoin([getattr(tr, "name", tr) for tr,m in zip(trs, mults) if m is not None])}'
             if path not in self.sim.clipped:
                 self.sim.clipped.add(path)
-                ss.note(f'the modifiers of {path} made the probabilities of the branches come to more than 1, so they were scaled to sum to 1', sim=self.sim)
+                ss.warn(f'the modifiers of {path} made the probabilities of the branches come to more than 1, so they were scaled to sum to 1')
         denom = xp.where(xp.asarray(others) > 0, xp.maximum(taken, 1.0), taken) # What the modified ones are divided by
         left = 1.0 - xp.minimum(taken, 1.0)
         div = lambda a, b: xp.where(xp.asarray(b) > 0, a/xp.where(xp.asarray(b) > 0, b, 1.0), 0.0)
@@ -1427,7 +1428,7 @@ class Engine(Effects):
             source = ss.internals.display.func_source(func) or ''
             read = [name for name in modified if re.search(rf'\bpars\.{name}\b|\[[\'"]{name}[\'"]\]', source)]
             if read:
-                ss.note(f'{sc.strjoin(read)} of "{self.mod.name}" {"is" if len(read) == 1 else "are"} changed by a modifier and read inside {fname}: arithmetic on the parameter there (e.g. 1 - {self.mod.name}.pars.{read[0]}) gives the changed value, but float(par), par.value, and par.raw give the value without the change', sim=self.sim)
+                ss.warn(f'{sc.strjoin(read)} of "{self.mod.name}" {"is" if len(read) == 1 else "are"} changed by a modifier and read inside {fname}: arithmetic on the parameter there (e.g. 1 - {self.mod.name}.pars.{read[0]}) gives the changed value, but float(par), par.value, and par.raw give the value without the change')
         return
 
     def strain_rate(self, tr, rate, strain):
@@ -1508,6 +1509,15 @@ class Engine(Effects):
         if kept is None or kept[0] is not func or kept[1] != inner:
             kept = self.held_series[(id(func), key)] = (func, inner, func.series(years, self.sim, self.convert))
         return kept
+
+    @property
+    def smooth(self):
+        """ Whether any parameter varies smoothly in time (not as a step function), so is taken at the middle of each step (and by the ODE, within it: see `Compartmental.staged`) """
+        if self._smooth is None:
+            raws = [p.raw for p in self.graph.all_pars()]
+            raws += [leaf.raw for raw in raws if isinstance(raw, ss.internals.expressions.Expr) for leaf in raw.leaves if isinstance(leaf, ss.par)] # In a parameter given as an expression
+            self._smooth = any(isinstance(raw, (ss.internals.parameters.TimeValue, ss.by)) and not is_step_function(raw) for raw in raws)
+        return self._smooth
 
     def at_points(self, func):
         """ The values of something that varies in time at each time point, as results read them: an array over the steps (and over the groups, for an `ss.by`) """
@@ -1748,7 +1758,7 @@ class Engine(Effects):
         self.note_smoothing()
         if solver.agents or euler:
             self.note_fast(euler)
-        elif not isinstance(solver, ss.solvers.binomial): # Which takes enough substeps (see ss.solvers.Compartmental.substeps()), or those it was given (ss.solvers.binomial(substeps=1) for a model written in discrete time)
+        elif not isinstance(solver, ss.solvers.binomial): # Which takes enough substeps (see ss.solvers.Compartmental.substeps()), or those it was given (or the whole steps of a model written in discrete time)
             self.note_bare_rates()
         return
 
@@ -1777,15 +1787,17 @@ class Engine(Effects):
         return
 
     def note_bare_rates(self):
-        """ For a solver that is right whatever the step, say if a bare number for a rate has a mean dwell shorter than a step, which is usually meant as a duration (rate=10) """
+        """ For a solver that is right whatever the step, warn if a bare number for a rate has a mean dwell shorter than a step, which is usually meant as a duration (rate=10) """
         sim = self.sim
+        if getattr(sim, 'imported', None) is not None: # Its rates were rates in the model it came from
+            return
         unit = sim._unit_name
         inflows = [tr.name for tr in self.graph.inflows] # Their rate is a number of people per unit time, so nobody leaves
         for name,dw in self.dwells.items():
             if name not in inflows and dw.is_rate and sc.isnumber(dw.par.raw):
                 mean = self.dwell_mean(name)
                 if np.ndim(mean) == 0 and 0 < mean < self.dt:
-                    ss.note(f'{name} has a mean dwell of {mean:.2g} {unit}{"s" if mean != 1 else ""}, shorter than the step; a duration is written dur=, or ss.days(10)', sim=sim)
+                    ss.warn(f'{name} has a mean dwell of {mean:.2g} {unit}{"s" if mean != 1 else ""}, shorter than the step: a bare number after @ or in rate= is a rate; a duration is written dur=, or ss.days(10) (for a rate this fast, give its unit, e.g. ss.perday(10))')
         return
 
     def note_fast(self, euler):
@@ -2177,7 +2189,7 @@ class Engine(Effects):
             kind = 'ratio' if len(parts) == 2 else expr_kind(expr)
             units = {leaf.raw.unit for leaf in expr.leaves if isinstance(leaf, ss.par) and isinstance(leaf.raw, ss.internals.time.per)} # A rate in a result is in its own unit (see StockCtx.value())
             if len(units) > 1:
-                ss.note(f'the result "{name}" of "{mod.name}" has rates in different units ({sc.strjoin(sorted(map(str, units)))}), each in its own; give them in one unit for a result in it', sim=self.sim)
+                ss.warn(f'the result "{name}" of "{mod.name}" has rates in different units ({sc.strjoin(sorted(map(str, units)))}), each in its own; give them in one unit for a result in it')
             res = ss.Result(name, kind=kind, dtype=float, scale=False, label=name, unit=str(units.pop()) if len(units) == 1 else None)
             if kind == 'ratio':
                 res.parts = tuple(ss.Result(f'{name}.{end}', kind=expr_kind(part), dtype=float, scale=False, module=mod.name) for part,end in zip(parts, ['numerator', 'denominator']))
@@ -2317,8 +2329,7 @@ class Engine(Effects):
                 info.pending = np.zeros((len(info.kernel) + 1, self.sim.groups.n_groups)) # The events still to be reported at each of the next steps (in turn, as a ring), by group, so an outcome can be selected by stratum
                 info.p_leave = info.stay = None
                 if isinstance(oc.dur, ss.Dist): # The fraction who stay each number of steps (at least one)
-                    rvs = self.sample(oc.dur, 20_000)
-                    info.stay = np.bincount(np.maximum(np.round(rvs/dt), 1).astype(int))/len(rvs)
+                    info.stay = self.steps_of(oc.dur, least=1)
                     info.leaving = np.zeros((len(info.stay) + 1, self.sim.groups.n_groups)) # Likewise, those leaving
                 elif oc.dur is not None: # An exponential stay
                     info.p_leave = -np.expm1(-dt/self.convert(oc.dur))
@@ -2334,32 +2345,29 @@ class Engine(Effects):
 
     def delay_kernel(self, delay):
         """
-        An outcome's delay as the fraction of its events reported after each number of steps: a distribution is drawn from, and a duration
-        is exponential, as any duration is; each delay is rounded to the nearest step. A parameter's current value (e.g. as fitted) is used
+        An outcome's delay as the fraction of its events reported after each number of steps (see `steps_of()`): a distribution, or a duration,
+        which is exponential, as any duration is. A parameter's current value (e.g. as fitted) is used
         """
-        dt = self.dt
         if isinstance(delay, ss.par):
             delay = delay.raw
         if delay is None:
             return np.ones(1)
-        elif isinstance(delay, ss.Dist):
-            rvs = self.sample(delay, 20_000)
-            steps = np.maximum(np.round(rvs/dt), 0).astype(int)
-            return np.bincount(steps)/len(steps)
-        mean = self.convert(delay)/dt # In steps
-        if mean <= 0:
-            return np.ones(1)
-        edges = np.exp(-np.maximum(np.arange(int(np.ceil(-np.log(1e-4)*mean)) + 2) - 0.5, 0)/mean) # The fraction still to come at each half step, until 1 in 10,000 is left, since each step of the kernel costs a step of every run
-        kernel = edges[:-1] - edges[1:]
-        kernel[-1] += edges[-1] # That last bit as late as the kernel goes
-        return kernel
+        return self.steps_of(delay if isinstance(delay, ss.Dist) else ss.expon(delay))
 
-    def sample(self, dist, n):
-        """ Draw samples from a distribution of durations, in the sim's unit (used to build delay kernels, not during the run) """
+    def steps_of(self, dist, least=0, n=2000):
+        """
+        The share of a distribution of durations at each number of steps, for the delays and stays of outcomes. It is taken at evenly spaced quantiles,
+        not drawn, so it is the same every time and smooth in the parameters; and each value is split between the steps either side of it, as for
+        events spread evenly over a step, so a delay of 2.3 steps is 0.7 at 2 steps and 0.3 at 3, not all at 2
+        """
         new = ss.internals.transitions.numeric_dist(dist, self.convert)
         new.strict = False
         new.init(force=True)
-        return np.asarray(new.rvs(n), dtype=float)
+        steps = np.maximum(np.asarray(new.ppf((np.arange(n) + 0.5)/n), dtype=float)/self.dt, least)
+        whole = np.floor(steps).astype(int)
+        part = steps - whole
+        out = (np.bincount(whole, weights=1 - part, minlength=whole.max() + 2) + np.bincount(whole + 1, weights=part, minlength=whole.max() + 2))/n
+        return np.trim_zeros(out, 'b')
 
     def weighted_events(self, key, weight, integer):
         """ An outcome's amount by group from the people who went through a transition, each with their own weight; None if they are not known (see `Agents.weighted_events()`) """

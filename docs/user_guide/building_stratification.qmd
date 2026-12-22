@@ -127,6 +127,8 @@ beta = ss.by(age=[2.5, 1.9, 1.0], risk=[1.0, 3.0])         # One value per age g
 init = ss.by(age=[0.002, 0.001, 0])                         # A fraction of each age group
 ```
 
+A number of people from outside is a total, which a split does not change: with two regions, `ss.outside >> I @ ss.perday(100)` brings in 100 a day altogether, shared by the size of each region, and `ss.outside >> I @ ss.by(region=[100, 100])` brings 100 a day into each.
+
 A starting fraction, like `init` above, is of each group, not of everyone: 0.0001 of everyone infected, all in a high-risk group that is 20% of people, is `init=dict(I=ss.by(risk=[0.0001/0.2, 0]))`. A table (a dataframe with a column for each dimension and a column `value`) gives each combination directly, and a table by single year of age works whatever the model's age groups. A value for each group can itself change over time. See [Parameters](building_parameters.qmd#values-for-each-group).
 
 For a disease that is already written, `ss.modify()` multiplies one of its quantities by a value for each level: a transition's rate (for a branch chosen with `p=`, its probability), or `rel_sus` and `rel_trans`, the susceptibility and infectiousness of the people in each group:
@@ -243,9 +245,9 @@ A stratified result is still one result: used as it is, it is the total over eve
 ```python
 res = sim.results.measles
 res.I                                  # Everyone in I
-res.I.select(age='0-14')               # Children in I (or age=0, by position)
+res.I.select(age='0-14')               # Children in I (or age=0, by its lower edge)
 res.I.select(age=0, vaccinated=True)   # Vaccinated children in I
-res.I.select(age=[1, 2])               # Everyone 15 and over in I: the levels listed are added up, as one series
+res.I.select(age=[15, 50])             # Everyone 15 and over in I: the levels from 15 and from 50, added up as one series
 res.infection.by('age')                # New infections, one series per age group
 ```
 

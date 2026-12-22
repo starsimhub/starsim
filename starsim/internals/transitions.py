@@ -1874,8 +1874,8 @@ def numeric_pars(dist, convert, per_agent=None):
         return dist.scaled_pars(numeric_pars(bare, convert, per_agent), float(convert(dist.unit(1))))
     pars = dict()
     for key,val in dist.pars.items():
-        if isinstance(val, par): # A named parameter, e.g. ss.bernoulli(ss.par(0.6, name='sero')): its current value, which the sim's pars= or a calibration sets
-            val = val.raw
+        if isinstance(val, Expr) and all(isinstance(leaf, par) for leaf in val.leaves): # A named parameter, e.g. ss.bernoulli(ss.par(0.6, name='sero')), or an expression of them (scale=1/k): its current value, which the sim's pars= or a calibration sets
+            val = ss.internals.parameters.const_value(val)
         if isinstance(val, by):
             if per_agent is None:
                 errormsg = f'The parameter "{key}" of {dist} has a value for each group ({val}), so has no single value here'

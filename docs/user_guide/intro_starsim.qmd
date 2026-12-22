@@ -44,7 +44,7 @@ Where to start, by the tool a model is in now. Each framework's page on the ling
 | Coming from | Start with | Compared on |
 |---|---|---|
 | Your own NumPy or SciPy code | Run it as a module as it is ([Using a model you already have](building_modules.qmd#using-a-model-you-already-have)), or declare it ([T1](../tutorials/t1_intro.qmd)) | [NumPy](https://starsim.org/lingua_franca/models/numpy/) |
-| odin or deSolve | `ss.import_from('model.R')` reads odin; `ss.solvers.binomial(substeps=1)` runs a chain binomial in whole steps, as odin's discrete-time models do | [odin](https://starsim.org/lingua_franca/models/odin/) |
+| odin or deSolve | `ss.import_from('model.R')` reads odin; `ss.solvers.binomial(discrete=True)` runs a chain binomial in whole steps, as odin's discrete-time models do | [odin](https://starsim.org/lingua_franca/models/odin/) |
 | EpiModel | `ss.import_from()`, after `dump_epimodel.R`; partnerships with `ss.DegreeNet` and `ss.SexualNet`, checked with `net.check()` ([Mixing](populations_mixing.qmd)) | [EpiModel](https://starsim.org/lingua_franca/models/epimodel/) |
 | summer2, epydemix, or MEmilio | `ss.import_from()`; age groups with `stratify()` and `ss.contacts()` ([Stratification](building_stratification.qmd)) | [summer2](https://starsim.org/lingua_franca/models/summer2/), [epydemix](https://starsim.org/lingua_franca/models/epydemix/), [MEmilio](https://starsim.org/lingua_franca/models/memilio/) |
 | LASER or Mesa | A model object run as a module, built in `init_post()` ([Using a model you already have](building_modules.qmd#using-a-model-you-already-have)); agents with `n_agents=` | [LASER](https://starsim.org/lingua_franca/models/laser/) |

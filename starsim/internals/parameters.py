@@ -20,9 +20,10 @@ from .by import by, by_func, starting, level_values # Values by level, in a file
 atomic_classes = (str, Number, list, np.ndarray, pd.Series, pd.DataFrame, type(None), dt.date)
 
 
-def has_par(value):
-    """ Whether a value is a plain dict with a value given as `ss.par`, e.g. `dict(k=ss.par(0.3, bounds=[0.1, 0.5]))` (see `Pars.update()`) """
-    return type(value) is dict and any(isinstance(v, ss.par) for v in value.values())
+def held_pars(value):
+    """ The values given as `ss.par` in a plain dict, e.g. `dict(k=ss.par(0.3, bounds=[0.1, 0.5]))`, or in a distribution, e.g. `ss.poisson(ss.par(4, bounds=[2, 10]))`, by key (see `Pars.update()`) """
+    inner = value if type(value) is dict else value.pars if isinstance(value, ss.Dist) else {}
+    return {k:v for k,v in inner.items() if isinstance(v, ss.par)}
 
 
 class Pars(sc.obj):
@@ -159,7 +160,8 @@ class Pars(sc.obj):
         if isinstance(current, ss.Dist) and not isinstance(value, ss.Dist): # E.g. preg.pars.p_maternal_death = 0.01 sets its probability, as update() does (see _update_dist())
             self.update({key:value})
             return
-        if (isinstance(value, ss.par) or has_par(value)) and key in self: # A parameter of a module written as code, given with bounds (say): as update() takes it
+        new_held = any((self._bounded or {}).get(f'{key}.{k}') is not p for k,p in held_pars(value).items()) # Not one that update() has just kept, which it then stores here
+        if (isinstance(value, ss.par) or new_held) and key in self: # A parameter of a module written as code, given with bounds (say): as update() takes it
             self.update({key:value})
             return
         if self._module is not None: # E.g. a new time series set by an intervention
@@ -213,12 +215,13 @@ class Pars(sc.obj):
                 new.name = new.name or key
                 self.setattribute('_bounded', (self._bounded or {}) | {key:new})
                 new = new.value
-            elif has_par(new) and key in self.keys() and not isinstance(self[key], (ss.par, Pars, ss.Module)): # The same for a value in a dict parameter, e.g. cin_fn=dict(k=ss.par(0.3, bounds=[0.1, 0.5])), kept as "cin_fn.k"
-                given = {f'{key}.{k}':v for k,v in new.items() if isinstance(v, ss.par)}
+            elif held_pars(new) and key in self.keys() and not isinstance(self[key], (ss.par, Pars, ss.Module)): # The same for a value in a dict parameter, e.g. cin_fn=dict(k=ss.par(0.3, bounds=[0.1, 0.5])), kept as "cin_fn.k", or in a distribution, which reads its value when it draws
+                given = {f'{key}.{k}':v for k,v in held_pars(new).items()}
                 for name,p in given.items():
                     p.name = p.name or name
                 self.setattribute('_bounded', (self._bounded or {}) | given)
-                new = {k:(v.value if isinstance(v, ss.par) else v) for k,v in new.items()}
+                if type(new) is dict:
+                    new = {k:(v.value if isinstance(v, ss.par) else v) for k,v in new.items()}
             elif key in (self._bounded or {}) and not isinstance(new, ss.par): # A new value of one given as ss.par: the parameter keeps it too, e.g. for a modifier, whose code uses the parameter (see ss.modify)
                 self._bounded[key].value = new
             if key not in self.keys(): # It's a new parameter and create=True: update directly
@@ -240,9 +243,10 @@ class Pars(sc.obj):
                     self._update_dist(key, old, new)
                 else: # Anything else (a function, a dict, a tuple, a value by level or in time, ...): update directly
                     self[key] = new
-        for key,new in nested.items(): # In place, as the module's code may hold the dict
+        for key,new in nested.items(): # In place, as the module's code may hold the dict; a distribution holds the ss.par itself
             outer, _, inner = key.partition('.')
-            self[outer][inner] = new
+            if type(self[outer]) is dict:
+                self[outer][inner] = new
             self._bounded[key].value = new
         return self
 
@@ -699,7 +703,7 @@ class timeseries(TimeValue):
             if early and start >= ss.internals.time.cal_year_threshold: # e.g. days of the year (0 to 365) in a sim with a calendar, which are read as the years 0 to 365
                 ss.warn(f'ss.timeseries() has the bare time{"s" if len(early) > 1 else ""} {sc.strjoin(early)}, read as {"years" if len(early) > 1 else "the year"} {sc.strjoin(early)}, long before the sim starts ({sim.t.start}): {ss.internals.timeline.how_bare(sim.t)}')
             elif len(out) > 1 and (out[-1] < start or out[0] > stop) and any(sc.isnumber(time) for time in self.times): # Bare times all outside the run: the value is flat over it
-                ss.note(f'every time of an ss.timeseries ({self.times[0]} to {self.times[-1]}) is outside the run, so its value is the same throughout: {ss.internals.timeline.how_bare(sim.t)}', sim=sim)
+                ss.warn(f'every time of an ss.timeseries ({self.times[0]} to {self.times[-1]}) is outside the run, so its value is the same throughout: {ss.internals.timeline.how_bare(sim.t)}')
             self._years = (weakref.ref(sim), np.array(out, dtype=float))
             if key is not None:
                 shared[key] = self._years[1]
@@ -875,7 +879,7 @@ class Now(TimeValue):
 
     It is read as a bare time is (see `ss.timeseries`): in a sim with a calendar, the year as a decimal (2020.5 is the middle
     of 2020); otherwise, the time in the sim's unit from 0. Like `ss.timeseries`, it is taken once a step, at the middle of
-    the step (at its start for Euler's method), so a formula that changes quickly needs a short enough step; the ODE (by RK4)
+    the step (at its start for Euler's method and the discrete-time models, `ss.solvers.ode(integrator='discrete')`, `ss.solvers.binomial(discrete=True)`, and `ss.solvers.abm(stepping='wholestep')`), so a formula that changes quickly needs a short enough step; the ODE (by RK4)
     takes it at each of its substeps instead, through its values at the start, middle, and end of the step. It can be used
     wherever a number can, with arithmetic and NumPy functions.
 
@@ -900,7 +904,9 @@ class Now(TimeValue):
         """
         if sim.t.calendar is not None:
             return year
-        return year/sim.t.unit(1).to('year').value
+        unit = sim.t.unit(1).to('year').value
+        decimals = int(np.floor(9 + np.log10(unit))) # The time points are years to 9 decimals (see Timeline._duration_steps()), so e.g. day 47 is 46.9999999 until rounded to what they hold
+        return np.round(year/unit, decimals=decimals)
 
     def series(self, years, sim, convert):
         """ As `TimeValue.series()`; the time is a number, so nothing is converted """

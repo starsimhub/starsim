@@ -282,12 +282,21 @@ class Strat:
         return np.maximum(vals + k, self.edges[0])
 
     def index(self, level):
-        """ The position of a level, given by position or by label """
+        """ The position of a level, given by its label; or by a number: its lower edge, if the levels are numbers (`age=15`), else its position """
         if isinstance(level, str) or isinstance(level, bool) or level in self.labels:
             if level not in self.labels:
                 errormsg = f'"{level}" is not a level of "{self.name}"; the levels are {sc.strjoin(self.labels)}'
                 raise KeyError(errormsg)
             return self.labels.index(level)
+        if self.edges is not None:
+            found = np.flatnonzero(np.isclose(self.edges, level))
+            if not len(found): # Within a level, or a position: which was meant is not known
+                errormsg = f'{level} is not the lower edge of a level of "{self.name}", which start at {sc.strjoin([f"{edge:n}" for edge in self.edges])}; a level is given by its lower edge or its label ({sc.strjoin(self.labels)})'
+                raise IndexError(errormsg)
+            return int(found[0])
+        if level != int(level) or not 0 <= level < self.n: # Not a position, so it would select no one
+            errormsg = f'{level} is not the position of a level of "{self.name}", from 0 to {self.n - 1}; its levels are {sc.strjoin(self.labels)}, which can also be given by label'
+            raise IndexError(errormsg)
         return int(level)
 
     def same_levels(self, other):
@@ -342,10 +351,25 @@ class Transfer:
             self.p = [None if v is None else as_expr(v) for v in p]
         self.rate = None if rate is None else as_expr(rate)
         self.dur = None if dur is None else as_expr(dur)
-        self.states = None if states is None else [s if isinstance(s, str) else s.name for s in sc.tolist(states)]
+        self.states = states
         self.name = name
         self.label = label
         return
+
+    @property
+    def states(self):
+        """ The names of the states it applies to, read when used, so that a state given before the disease names it (e.g. `W = ss.State(people=False)`) has its name by then """
+        if self._states is None:
+            return None
+        names = [s if isinstance(s, str) else s.name for s in self._states]
+        if None in names:
+            errormsg = f'A state given to ss.transfer(states=){f" ({self.name})" if self.name else ""} has no name, since no disease declares it; give it to a disease, or name it, e.g. ss.State(name="W") or states=["W"]'
+            raise ValueError(errormsg)
+        return names
+
+    @states.setter
+    def states(self, states):
+        self._states = None if states is None else sc.tolist(states)
 
     def __repr__(self):
         if self.increment is not None:

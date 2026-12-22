@@ -511,7 +511,7 @@ def code_value(val, pars=None):
     elif isinstance(val, ss.internals.dates.datedur): # Internal: one unit is that duration (a whole one follows the calendar), else the calendar duration itself
         kw = val.kwds
         return f'ss.{next(iter(kw))}({cv(next(iter(kw.values())))})' if len(kw) == 1 else f'ss.internals.dates.datedur({kwargs(kw)})'
-    elif isinstance(val, ss.solvers.Solver): # A solver with its options, e.g. ss.solvers.binomial(substeps=1); with none, its name
+    elif isinstance(val, ss.solvers.Solver): # A solver with its options, e.g. ss.solvers.binomial(discrete=True); with none, its name
         return repr(val) if val.given() else repr(str(val))
     elif type(val) is ss.Rate: # A rate with no class of its own keeps its unit, e.g. ss.Rate(0.3, ss.weeks(2))
         return f'ss.Rate({cv(val.value)}, {cv(val.unit)})'

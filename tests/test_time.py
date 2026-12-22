@@ -49,7 +49,9 @@ def test_dates():
     assert np.array_equal(a.days_since('2020-01-01'), [0, 366])
     assert d0 == '2020-01-01' and d0 < '2020-02-01'
     assert d0 in {pd.Timestamp('2020-01-01')} and pd.Index([pd.Timestamp('2020-01-01')], dtype=object).isin([d0])[0] # Hashed as the timestamp it equals
-    assert ss.DateArray(np.array([ss.days(0), ss.days(0.5)], dtype=object)).subdaily
+    for step,whole in {1/365:True, 7/366:True, 1/12:True, 1:True, 0.5/365:False, 0.1:False, 1/256:False}.items(): # The dates of a step that is not whole days, months, or years keep the time of day
+        assert ss.date.whole_days(step) == whole
+    assert np.allclose(ss.Sim(n_agents=10, start=2000, stop=2001, dt=1/256, verbose=0).init().t.datevec.years, 2000 + np.arange(257)/256, atol=1e-7)
     return
 
 
@@ -177,13 +179,13 @@ def test_bare_units():
     assert ss.Sim(flu, stop=ss.days(200), unit='day', n_agents=100, verbose=0).init().unit == 'day'
 
     # A bare number in place of a typed value is in its unit, whatever unit= says (a module's units are its own): in a declared and a coded disease, and in pars=
-    for unit in [None, 'day']:
-        for make, default in [(ss.SIR, 'day'), (ssl.AgentSIR, 'year')]:
+    for unit in [None, 'year']:
+        for make, default in [(ss.SIR, 'day'), (ssl.AgentSIR, 'day')]:
             sim = ss.Sim(make(beta=0.1, name='d'), networks='random', n_agents=100, start=2000, stop=2001, unit=unit, verbose=0).init()
             beta = sim.diseases.d.pars.beta
             beta = getattr(beta, 'raw', beta)
             assert isinstance(beta, ss.Rate) and np.isclose(beta.to(default).value, 0.1), (make, unit, beta)
-            assert any('keep their own units' in note for note in sim.notes) == (unit == 'day' and default == 'year') # Said when unit= is not theirs
+            assert any('keep their own units' in note for note in sim.notes) == (unit == 'year') # Said when unit= is not theirs
     for demog in [ss.Births(birth_rate=0.002), ss.birth(rate='Kenya')]: # Data by place, and a module's bare number, stay per year with unit='day'
         sim = ss.Sim(sir, demographics=demog, unit='day', start='2000-01-01', stop='2000-03-01', n_agents=1000, verbose=0).run()
         assert sim.results.alive[-1] < 1020
@@ -375,6 +377,21 @@ def test_now():
     sis = ss.Disease(infection=S >> I @ 0.3*np.exp(-ss.now/30)*I.frac, recovery=I >> S @ 0.1, init_prev=0.1, name='sis')
     sim = ss.Sim(sis, start=0, stop=60, dt=1, unit='day', verbose=0).init()
     assert np.allclose(ss.now.series(sim.t.yearvec, sim, None), np.arange(61))
+
+    # Read at the middle of each step by every solver, or at its start by the discrete-time models, which read everything there
+    S, I = ss.states(2)
+    ramp = ss.Disease(S >> I @ 0.02*ss.now, init=dict(I=0), name='ramp')
+    slv = ss.solvers
+    for solver,at in {'ode':0.5, 'binomial':0.5, 'tau':0.5, 'abm':0.5, slv.abm(stepping='events'):0.5, slv.ode(integrator='discrete'):0, slv.binomial(discrete=True):0, slv.abm(stepping='wholestep'):0}.items():
+        size = dict(n_agents=50_000) if 'abm' in str(solver) else dict(total_pop=50_000)
+        n = ss.Sim(ramp, solver=solver, unit='day', stop=4, verbose=0, **size).run().results.ramp.S.values
+        assert np.allclose(-np.log(n[1:]/n[:-1])/0.02, at + np.arange(4), atol=0.25), f'{solver}: time read at the wrong point of the step'
+
+    # A window in time, and a hyperbolic function of a parameter, stay expressions once the model is built (a condition on the time was taken as fixed)
+    S, I = ss.states(2)
+    sis = ss.Disease(infection=S >> I @ np.cosh(ss.par(0.5, name='a'))*np.where((ss.now > 20) & (ss.now < 30), 0.3, 0)*I.frac, recovery=I >> S @ 0.1, init_prev=0.1, name='sis')
+    inf = ss.Sim(sis, start=0, stop=60, dt=1, unit='day', verbose=0).run().results.sis.infection
+    assert inf[:20].sum() == 0 and inf[22:29].min() > 0 and inf[31:].sum() == 0
 
     # A NumPy function a rate cannot use says which it can
     with pytest.raises(TypeError, match='heaviside'):

@@ -347,20 +347,24 @@ pub fn draw(rng: Rng, y: A2<f64>, p: &Program, w: &Work, dt: f64, flows: A2<f64>
         if src >= 0 && p.det.b(p.src_flows.u(a)) { // A state that is not people: see settle()
             continue;
         }
-        if !tau && p.src_chain.at(s) > 1 {
+        if !tau && p.src_chain.at(s) > 0 {
             draw_chain(rng, y, p, w, s, dt, new, flows);
             continue;
         }
         if src >= 0 {
-            let transmits = (0..p.set_comps.len()).any(|k| p.set_comps.at(k) == src); // As draw(): whether people here are a source of infection
             let src = src as usize;
             for g in 0..ng {
                 let mut t = 0.0;
+                let mut held = 0.0; // As draw(): the rates that depend on the compartments
                 for k in a..b {
-                    t += mx(rates.at(p.src_flows.u(k), g), 0.0);
+                    let f = p.src_flows.u(k);
+                    t += mx(rates.at(f, g), 0.0);
+                    if p.starts.at(f + 1) > p.starts.at(f) {
+                        held += mx(rates.at(f, g), 0.0);
+                    }
                 }
                 total.set(g, t);
-                prob.set(g, if tau { t*y.at(src, g)*dt } else if transmits && !whole { (t*dt).min(1.0) } else { -(-t*dt).exp_m1() }); // As draw()
+                prob.set(g, if tau { t*y.at(src, g)*dt } else if whole { -(-t*dt).exp_m1() } else { 1.0 - (1.0 - ((t - held)*dt).min(1.0))*(-held*dt).exp() }); // As draw()
             }
             if tau {
                 poissons(rng, prob, left, rows);

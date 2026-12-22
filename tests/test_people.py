@@ -2,6 +2,7 @@
 Test the People object
 """
 import numpy as np
+import pandas as pd
 import pytest
 import sciris as sc
 import starsim as ss
@@ -38,6 +39,10 @@ def test_people():
     res = sim.run().results.sis
     assert res.infection.sum() > 0 and np.isclose(res.cases.sum(), res.infection.sum()) # A step's events can be less than one, and aren't rounded away
 
+    ppl = ss.People(age_data=pd.DataFrame(dict(age=[0, 5, 10], value=[1, 1, 0]))) # With no number of its own, the sim's
+    for n in [100, 200]:
+        sized = ss.Sim(ss.SIR(), people=ppl, networks='random', n_agents=n, stop=1, verbose=0).init()
+        assert len(sized.people) == n and sized.people.age.max() < 10
     sim = ss.Sim(ss.SIR(), people=ss.People(small), networks='random', verbose=0).run() # Arrays nothing sets take no memory
     ppl, sir = sim.people, sim.diseases.sir
     assert 'auids' not in sim._before_init.pars.people.__dict__ # A People not yet in a sim has no arrays per agent

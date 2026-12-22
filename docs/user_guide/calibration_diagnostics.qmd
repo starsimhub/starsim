@@ -118,7 +118,7 @@ If the fits differ by more than matters, use more trials, more runs per trial (`
 
 ### The time step
 
-A model run as agents, or as a chain binomial with `ss.solvers.binomial(substeps=1)`, takes infection a step at a time, and when its rates are fast compared with the step, the step changes the fitted values (the chain binomial's default substeps keep this small) (see [Solvers and backends](running_solvers.qmd#the-length-of-a-step)). `fit.sim.check_dt()` reruns the fitted sim with half the step and shows how much each result changes; if more than the mismatch of the fit, fit again with the smaller step.
+A model run as agents, or as a chain binomial with `ss.solvers.binomial(discrete=True)`, takes infection a step at a time, and when its rates are fast compared with the step, the step changes the fitted values (the chain binomial's default substeps keep this small) (see [Solvers and backends](running_solvers.qmd#the-length-of-a-step)). `fit.sim.check_dt()` reruns the fitted sim with half the step and shows how much each result changes; if more than the mismatch of the fit, fit again with the smaller step.
 
 ### A posterior
 

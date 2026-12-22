@@ -343,7 +343,7 @@ def typical_sims():
     sims = [
         ss.Sim(diseases=[ss.SIS(beta=dict(randomnet=0.05, sexualnet=ss.peract(0.05))), ss.SIR(beta=dict(randomnet=0.1, sexualnet=ss.peract(0.1)))], networks=['random', 'sexual'], demographics=True, **small),
         ss.Sim(diseases=ssl.HIV(), networks='sexual', demographics=True, **small),
-        ss.Sim(diseases=ssl.AgentSIR(), networks='random', interventions=ss.vaccinate(ss.Vaccine(efficacy=0.9), coverage=0.5), **small),
+        ss.Sim(diseases=ssl.AgentSIR(), networks='random', interventions=ss.vaccinate(ss.Vaccine(efficacy=0.9), coverage=0.5), n_agents=1000, dur=ss.days(10), verbose=0), # In days, as the disease is
         ss.Sim(demographics=[ss.Pregnancy(), ss.Deaths()], networks='prenatal', **small),
     ]
     if ss.options.threads != 1 and nb.get_num_threads() > 1: # The threaded passes, for a sim large enough to share among threads

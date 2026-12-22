@@ -522,7 +522,7 @@ class gravity(MovementModel):
 
     Args:
         away (float): for commuting and visiting, the fraction of their time people spend away from home (for 'force-of-infection', the fraction of each place's force of infection that goes to the others; default 0.1, unless `scale` is given)
-        scale (float): the overall amount of movement, instead of `away`; for migration, the scale of the rates (required)
+        scale (float): the overall amount of movement, instead of `away`; for migration, the scale of the rates (required), per unit of the sim's time or with its own unit (e.g. `ss.peryear(2e-5)`)
         kind (str): 'commute' (the default), 'visit', 'migrate', or 'force-of-infection' (see `ss.geo.Mobility`)
         source_power (float): the exponent of the population of the place people come from
         dest_power (float): the exponent of the population of the place they go to
@@ -573,7 +573,7 @@ class radiation(MovementModel):
 
     Args:
         away (float): for commuting and visiting, the fraction of their time people spend away from home (for 'force-of-infection', the fraction of each place's force of infection that goes to the others; default 0.1, unless `scale` is given)
-        scale (float): the overall amount of movement, instead of `away`: the fraction of their time away, or for migration the rate of moving (required)
+        scale (float): the overall amount of movement, instead of `away`: the fraction of their time away, or for migration the rate of moving (required), per unit of the sim's time or with its own unit (e.g. `ss.peryear(2e-5)`)
         kind (str): 'commute' (the default), 'visit', 'migrate', or 'force-of-infection' (see `ss.geo.Mobility`)
 
     Examples:
@@ -632,7 +632,7 @@ class Mobility:
     Note: CRN safe as agents.
 
     Args:
-        matrix (array/df/str): the movement from each place (rows) to each place: for commuting the fraction of time spent there, and for migration the rate of moving there (a SciPy sparse array for many places, most pairs of which share no one); or a dataframe with the places' names as its index and columns (or a CSV file of one, with the names in its first column), matched to the levels by name
+        matrix (array/df/str): the movement from each place (rows) to each place: for commuting the fraction of time spent there, and for migration the rate of moving there, per unit of the sim's time, or with its own unit (e.g. `ss.peryear(M)`) (a SciPy sparse array for many places, most pairs of which share no one); or a dataframe with the places' names as its index and columns (or a CSV file of one, with the names in its first column), matched to the levels by name
         kind (str): 'commute', 'visit', 'migrate', or 'force-of-infection' (default 'commute')
         away (float): for commuting and visiting, the fraction of their time people spend away from home (for 'force-of-infection', the fraction of each place's force of infection that goes to the others); the movement is rescaled to give every place that fraction (to keep the differences between places, scale the matrix by hand and give no `away=`)
 
@@ -686,6 +686,12 @@ class Mobility:
         self.labels = None # The names of the places of a labelled matrix, which is put in the order of the levels when the sim is built
         if isinstance(given, (str, os.PathLike)): # A file of a labelled matrix
             given = pd.read_csv(given, index_col=0)
+        self.rate = None # Rates of migration given with their unit (e.g. ss.peryear(M)), converted to the sim's unit when it is built (see ss.solvers.ContactRates.migration_at())
+        if isinstance(given, ss.Rate):
+            if kind != 'migrate':
+                errormsg = f'A matrix of rates ({type(given).__name__}) is for kind="migrate"; for kind="{kind}", the matrix is the fraction of time spent in each place, a plain array'
+                raise TypeError(errormsg)
+            self.rate, given = given, given.value
         if isinstance(given, pd.DataFrame) and not isinstance(given.index, pd.RangeIndex):
             given = given.rename(index=str, columns=str)
             if given.index.has_duplicates or sorted(given.index) != sorted(given.columns):
