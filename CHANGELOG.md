@@ -3,7 +3,7 @@
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
 
-## Version 4.0.6 (2026-12-21)
+## Version 4.0.6 (2026-12-22)
 - *Regression*: the chain binomial keeps each stay's mean length, so epidemics with several latent states are no longer too small; the ODE's fast steps and outcome delays are also more accurate. *Migration*: whole-step, discrete-time runs are now `ss.solvers.binomial(discrete=True)`, not `substeps=1`.
 - *Regression*: `ss.now` and time series are read at the middle of each step under every solver, except Euler's method and the discrete-time models, which read them at its start.
 - *Regression*: `ssl.AgentSIR`, `AgentSEIR` and `AgentSIS` have defaults in days, with an R0 of about 3 (2 for the SIS) on a random network.
@@ -11,12 +11,10 @@ All notable changes to the codebase are documented in this file. Changes that ma
 - *Regression*: the infected states, guessed or marked with `infected=`, are the same everywhere (R0, treatment, strains); `ssl.TB`'s now include the non-infectious state `N`.
 - `sim.fit(likelihood=)` can be a function of the sim that returns its log-likelihood, for data that aren't a series over time.
 - An `ss.par` is one parameter wherever it is used: in distributions, `total_pop`, `when=`, likelihoods, and transitions reused by several diseases.
-- *Migration*: a number in `res.select()` is a group's lower edge (`age=15`), not a position. Data partly outside the run, and more inputs that have no effect, now give a warning.
-- Fixes to rates, conditions and expressions, and `ss.People(age_data=)` takes the sim's number of agents.
 
 
 ## Version 4.0.5 (2026-12-20)
-- Several new features are now available in the kernel (i.e., run much faster): screen-and-treat programs, a `coverage=` or `rate=` that varies in time.
+- Several new features are now available in the kernel (i.e., run much faster): screen-and-treat programs, and a `coverage=` or `rate=` that varies in time.
 - *Migration*: by default, `sim.fit()` and `sim.optimize()` refuse a compartmental sim that run step by step in Python (i.e. do not run in the kernel), and say how to compile it; `require_compiled=False` allows it for one sim, and `ss.options.require_compiled = False` allows it for every sim in the session.
 - `sim.fit()` skips points where the sim raises an error, and warns at the end; use `die=True` to raise an exception instead.
 - `init='equilibrium'` works with vaccines that never wane, and more robustly finds equilibria.
