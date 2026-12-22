@@ -156,8 +156,8 @@ def test_fit_start():
     fit = sim.fit(pars=['start'], method='nelder-mead', scan=0)
     assert isinstance(fit.pars.start, ss.date) and isinstance(fit.table.best[0], ss.date)
     assert abs(fit.pars.start.years - ss.date('2024-01-15').years)*365 <= 3, fit.pars.start # The true start
-    with pytest.raises(ValueError, match='outside the simulated period'): # Not a fit to only some of the data
-        ss.Sim(sir, data=data, start='2024-01-15', **sc.mergedicts(pars, dict(stop='2024-03-01'))).fit(pars=['beta'], verbose=0)
+    with pytest.warns(match='outside the simulated period'): # A fit to only some of the data
+        ss.Sim(sir, data=data, start='2024-01-15', **sc.mergedicts(pars, dict(stop='2024-03-01'))).fit(pars=['beta'], method='nelder-mead', scan=0, verbose=0)
     seed = ss.Event(S >> I, n=5, when=ss.par('2024-01-20', bounds=['2024-01-16', '2024-01-30'], name='beta')) # A name the model has too
     with pytest.raises(ValueError, match='both called "beta"'):
         ss.Sim(sir, interventions=seed, data=data, start='2024-01-15', **pars).fit(verbose=0)

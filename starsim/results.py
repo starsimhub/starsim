@@ -2333,17 +2333,14 @@ def unmatched_msg(sim, col, name):
 
 
 def check_times(sim, df, matched, die=False):
-    """ Refuse in a fit (else warn about) data partly outside the run, and data spaced more widely than a step on a result with no kind; and warn about data on a flow that looks labeled by the end of each period, or spaced oddly (see `check_data()`) """
+    """ Warn about data partly outside the run, and data on a flow that looks labeled by the end of each period, or spaced oddly; and refuse in a fit (else warn about) data spaced more widely than a step on a result with no kind (see `check_data()`) """
     sim_t, data_t = data_times(sim, df)
     if len(sim_t) < 2 or not len(data_t): # Data entirely outside is an error when it is compared; partly outside, the rest is left out of the comparison
         return
     step, eps = step_eps(sim_t)
     outside = (data_t < sim_t.min() - eps) | (data_t > sim_t.max() + eps)
     if outside.any() and not outside.all():
-        msg = (f'{outside.sum()} of the {len(data_t)} times in the data are outside the simulated period ({sim.t.start} to {sim.t.stop}), so are not compared with the results; run the sim over the whole data, or leave those rows out of it')
-        if die: # A likelihood over fewer points looks better than it is
-            raise ValueError(msg)
-        once(msg)
+        once(f'{outside.sum()} of the {len(data_t)} times in the data are outside the simulated period ({sim.t.start} to {sim.t.stop}), so are not compared with the results; run the sim over the whole data, or leave those rows out of it')
 
     # Data rows further apart than a step, on a result with no kind: whether a row is a sum over its period (a flow) or a value at its time (a stock) changes the comparison, so it must be said
     spacing = np.median(np.diff(data_t)) if len(data_t) > 1 else 0

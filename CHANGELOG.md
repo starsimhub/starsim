@@ -11,7 +11,7 @@ All notable changes to the codebase are documented in this file. Changes that ma
 - *Regression*: the infected states, guessed or marked with `infected=`, are the same everywhere (R0, treatment, strains); `ssl.TB`'s now include the non-infectious state `N`.
 - `sim.fit(likelihood=)` can be a function of the sim that returns its log-likelihood, for data that aren't a series over time.
 - An `ss.par` is one parameter wherever it is used: in distributions, `total_pop`, `when=`, likelihoods, and transitions reused by several diseases.
-- *Migration*: a number in `res.select()` is a group's lower edge (`age=15`), not a position; data outside the run is an error in `sim.fit()`; more inputs that have no effect are warnings.
+- *Migration*: a number in `res.select()` is a group's lower edge (`age=15`), not a position. Data partly outside the run, and more inputs that have no effect, now give a warning.
 - Fixes to rates, conditions and expressions, and `ss.People(age_data=)` takes the sim's number of agents.
 
 
