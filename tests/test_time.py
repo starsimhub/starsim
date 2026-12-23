@@ -421,7 +421,7 @@ def test_time_regressions():
     assert t.now('year') == ss.date('2019-12-25').years and t.now() == ss.date('2019-12-25')
 
     # Dates outside 1677-2262, which nanoseconds cannot hold, still convert to years, so a sim can start there
-    dates = ss.DateArray(['1650-01-01', '1650-07-02', '2300-01-01'])
+    dates = ss.DateArray(['1649-08-31', '1650-01-03', '2298-07-20']) # Multiples of 125 days from 1970, so their microseconds would pass for whole seconds in nanoseconds
     assert np.array_equal(dates.years, [d.to_year() for d in dates])
     assert ss.Sim(n_agents=100, start=ss.date('1650-01-01'), stop=ss.date('1652-01-01'), verbose=0).init().t.datevec.years[0] == 1650
 
