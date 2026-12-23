@@ -3,6 +3,10 @@
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
 
+## Version 4.0.7 (unreleased)
+- A sim can start or stop before 1677 or after 2262: converting those dates to years no longer raises an `OverflowError`.
+
+
 ## Version 4.0.6 (2026-12-22)
 - *Regression*: the chain binomial keeps each stay's mean length, so epidemics with several latent states are no longer too small; the ODE's fast steps and outcome delays are also more accurate. *Migration*: whole-step, discrete-time runs are now `ss.solvers.binomial(discrete=True)`, not `substeps=1`.
 - *Regression*: `ss.now` and time series are read at the middle of each step under every solver, except Euler's method and the discrete-time models, which read them at its start.
