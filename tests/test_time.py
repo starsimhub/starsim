@@ -420,6 +420,11 @@ def test_time_regressions():
     t.ti = -1
     assert t.now('year') == ss.date('2019-12-25').years and t.now() == ss.date('2019-12-25')
 
+    # Dates outside 1677-2262, which nanoseconds cannot hold, still convert to years, so a sim can start there
+    dates = ss.DateArray(['1650-01-01', '1650-07-02', '2300-01-01'])
+    assert np.array_equal(dates.years, [d.to_year() for d in dates])
+    assert ss.Sim(n_agents=100, start=ss.date('1650-01-01'), stop=ss.date('1652-01-01'), verbose=0).init().t.datevec.years[0] == 1650
+
     # A module whose timeline is shifted from the sim's, with as many points, is not read as on the sim's times
     sim = ss.Sim(n_agents=100, start=2000, stop=2010, demographics=ss.Births(start=2002, stop=2012), verbose=0).init()
     births = sim.demographics.births

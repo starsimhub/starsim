@@ -128,8 +128,11 @@ class DateArray(np.ndarray):
     def years(self):
         """ Represent the dates as floating point years """
         if isinstance(self.unit, type) and issubclass(self.unit, date) and len(self) > 1:
-            ns = np.array([d.value for d in self], dtype=np.int64)
-            if not np.any(ns % 1_000_000_000): # Whole seconds (as every timeline's are): all at once, with the same result as date.to_year() for each
+            try:
+                ns = np.array([d.value for d in self], dtype=np.int64)
+            except OverflowError: # Outside 1677-2262, which nanoseconds cannot hold
+                ns = None
+            if ns is not None and not np.any(ns % 1_000_000_000): # Whole seconds (as every timeline's are): all at once, with the same result as date.to_year() for each
                 return date._years_of(ns)
         return np.array([self.unit(d).years for d in self]) # Convert to the stored unit's type, then convert to years
 
