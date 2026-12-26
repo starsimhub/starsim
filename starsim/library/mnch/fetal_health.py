@@ -117,6 +117,7 @@ class FetalHealth(ss.Module):
             ss.FloatArr('growth_restriction', label='Cumulative growth restriction'),
             ss.FloatArr('timing_shift',      label='Accumulated delivery shift (weeks)'),
             ss.FloatArr('n_exposures',       label='Disease exposures during pregnancy'),
+            ss.FloatArr('ga_at_delivery',    label='Gestational age at the last delivery (weeks)'),
 
             # Birth outcomes (stored on newborns at delivery)
             ss.FloatArr('birth_weight', label='Birth weight (grams)'),
@@ -137,8 +138,8 @@ class FetalHealth(ss.Module):
         preg = sim.get_module(ss.Pregnancy, die=False) # By type, so a subclass with its own name (e.g. FPsim's fp) is found
         if preg is None:
             raise ValueError('FetalHealth requires a Pregnancy module. Add ss.Pregnancy() to demographics.')
+        preg.add_callback(preg.birth, self.on_delivery) # Before on_conception(), which resets the mother's states if she conceives again in the step
         preg.add_callback(preg.conception, self.on_conception)
-        preg.add_callback(preg.birth, self.on_delivery)
         return
 
     def init_results(self):
@@ -186,6 +187,8 @@ class FetalHealth(ss.Module):
         unset = np.unique(parents[np.isnan(self.weight_percentile[parents])])
         if len(unset): # Pregnant at the start (ss.Pregnancy's burnin=), so on_conception() was not called for them
             self.on_conception(ss.uids(unset))
+        preg = self.sim.get_module(ss.Pregnancy)
+        self.ga_at_delivery[parents] = preg.gestation_at_birth[newborn_uids] # Not from the mother's ti_P: she may have conceived again in this step
         birth_weights, ga_wk = self.compute_birth_weight(parents)
 
         # Store outcomes on newborns
@@ -197,7 +200,7 @@ class FetalHealth(ss.Module):
         vlbw = birth_weights < self.pars.vlbw_threshold
         sga  = birth_weights < sga_threshold
 
-        preterm = self.sim.get_module(ss.Pregnancy).preterm[newborn_uids]
+        preterm = preg.preterm[newborn_uids]
         svn = preterm | lbw | sga # Small vulnerable newborn
         outcomes = dict(lbw=lbw, vlbw=vlbw, sga=sga, svn=svn)
         for key,values in outcomes.items():
@@ -313,8 +316,7 @@ class FetalHealth(ss.Module):
         Returns:
             tuple: (birth_weights, ga_weeks) arrays
         """
-        preg = self.sim.get_module(ss.Pregnancy)
-        ga_wk = (preg.ti_delivered[uids] - preg.ti_P[uids]) * self.dt.weeks # At delivery, which has just happened
+        ga_wk = self.ga_at_delivery[uids] # Set by on_delivery()
 
         ref = self.pars.weight_by_ga
         baseline    = self.pars.interp_fn(ga_wk, ref[:, 0], ref[:, 1])
