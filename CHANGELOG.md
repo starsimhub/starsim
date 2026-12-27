@@ -3,6 +3,10 @@
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
 
+## Unreleased
+- *Regression*: `ssl.mnch.FetalHealth` works out birth weights from each newborn's gestational age (`gestation_at_birth`), not from the whole steps since conception. With steps of a month, fewer healthy newborns have a low birth weight (about 4%, not 9%); with steps of a week or a month, a delivery brought forward (e.g. by `ssl.mnch.fetal_infection`) now lowers the birth weight in full; and a mother who conceives again in the step she delivers in no longer has a newborn of 0 weeks.
+
+
 ## Version 4.0.6 (2026-12-22)
 - *Regression*: the chain binomial keeps each stay's mean length, so epidemics with several latent states are no longer too small; the ODE's fast steps and outcome delays are also more accurate. *Migration*: whole-step, discrete-time runs are now `ss.solvers.binomial(discrete=True)`, not `substeps=1`.
 - *Regression*: `ss.now` and time series are read at the middle of each step under every solver, except Euler's method and the discrete-time models, which read them at its start.

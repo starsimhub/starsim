@@ -374,6 +374,41 @@ def ebola(): # Safe burials prevent infections from bodies; every death is burie
     assert np.isclose(some.deaths.sum(), some.burial.sum() + some.D[-1], rtol=0.01) and some.Sev.max() > 0
 
 
+class FetalDamage(ssl.mnch.FetalHealth):
+    """ Restrict growth by 20% in every pregnancy, and bring half of the deliveries forward by 5 weeks, from the step after conception """
+    n_again = 0 # Births to mothers who conceived again in the step
+
+    def on_delivery(self, newborn_uids):
+        preg = self.sim.demographics.pregnancy
+        self.n_again += (preg.ti_P[self.sim.people.parent[newborn_uids]] == self.ti).sum()
+        return super().on_delivery(newborn_uids)
+
+    def step(self):
+        preg = self.sim.demographics.pregnancy
+        uids = (preg.P & (preg.ti_P < self.ti) & (self.growth_restriction == 0)).uids
+        self.apply_growth_restriction(uids, 0.2)
+        self.apply_timing_shift(uids[uids % 2 == 0], 5.0)
+        return
+
+
+@pytest.mark.parametrize('fetal_agents', [False, True])
+def test_birth_weight(fetal_agents):
+    """ Birth weights follow each newborn's gestational age, with steps of a month, and if the mother conceives again in the step she delivers in """
+    sc.heading('Testing birth weights...')
+    preg = ss.Pregnancy(fertility_rate=0.3, children=ss.choice(a=[1, 2], p=[0.9, 0.1]), burnin=False, fetal_agents=fetal_agents)
+    sim = ss.Sim(FetalDamage(percentile_dist=ss.constant(1.0)), demographics=preg, n_agents=n_agents, start=2000, dur=ss.years(4), dt=ss.months(1), rand_seed=1, verbose=0).run()
+    fh, preg = sim.custom.fetal_health, sim.demographics.pregnancy
+    born = (~fh.birth_weight.isnan).uids
+    moms = sim.people.parent[born]
+    ga = preg.gestation_at_birth[born]
+    assert fh.n_again > 0, 'Expected some mothers to conceive again in the step they delivered in'
+    assert ga[moms % 2 == 0].mean() < ga[moms % 2 == 1].mean() - 4, 'Expected the deliveries brought forward to be earlier'
+
+    ref = fh.pars.weight_by_ga
+    assert np.allclose(fh.birth_weight[born], 0.8*np.interp(ga, ref[:,0], ref[:,1]))
+    return sim
+
+
 declared = dict(measles=measles, cholera=cholera, ebola=ebola, malaria=malaria, malaria_immunity=malaria_immunity, tb=tb, covid=covid, influenza=influenza,
                 rsv=rsv, pertussis=pertussis, typhoid=typhoid, polio=polio, sti=sti)
 
@@ -392,5 +427,7 @@ if __name__ == '__main__':
     test_networks()
     test_surveillance()
     test_econ()
+    for _fetal in [False, True]:
+        test_birth_weight(_fetal)
     for _key in declared:
         test_declared_diseases(_key)
