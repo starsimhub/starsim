@@ -642,6 +642,15 @@ class Arr(BaseArr):
             errormsg = f'The array "{self.name}" has {len(self.raw)} values, fewer than the agents: it may not be initialized yet; use arr.raw to see its values'
             raise ValueError(errormsg) from E
 
+    @property
+    def iloc(self):
+        """Return active values for NumPy-style positional indexing.
+
+        Integer indices passed directly to an ``Arr`` are UIDs. Use ``iloc``
+        when the indices refer to positions in the active values instead.
+        """
+        return self.values
+
     def set(self, uids, new_vals=None):
         """
         Set the values for the specified UIDs

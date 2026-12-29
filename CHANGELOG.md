@@ -2,6 +2,8 @@
 
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
+- `Arr.iloc` provides NumPy-style positional indexing of active values while direct integer indexing remains UID-based.
+
 
 ## Version 4.0.6 (2026-12-22)
 - *Regression*: the chain binomial keeps each stay's mean length, so epidemics with several latent states are no longer too small; the ODE's fast steps and outcome delays are also more accurate. *Migration*: whole-step, discrete-time runs are now `ss.solvers.binomial(discrete=True)`, not `substeps=1`.
