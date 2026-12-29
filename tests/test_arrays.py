@@ -37,6 +37,21 @@ def test_arrs():
     return s1
 
 
+def test_arr_iloc():
+    """ Positionally index active values without changing direct UID indexing """
+    age = ss.FloatArr('age', raw=np.arange(5, dtype=float), mock=5)
+    age.people.auids = ss.uids([0, 2, 4])
+
+    assert age.iloc[1] == 2
+    assert np.array_equal(age.iloc[1:], [2, 4])
+    assert np.array_equal(age.iloc[np.array([2, 0])], [4, 0])
+    assert np.array_equal(age.iloc[np.array([True, False, True])], [0, 4])
+    with pytest.raises(TypeError, match='ambiguous'):
+        age[[0, 1]]
+    assert age[ss.uids([0, 1])].tolist() == [0, 1]
+    return age
+
+
 def test_arr_arithmetic():
     """ Arithmetic in place and not, on active agents only, with Arrs, scalars, and arrays; bool times float """
     masked_auids = ss.uids([0, 1, 2, 4, 5, 6, 7, 8, 9])
