@@ -307,9 +307,12 @@ class Sim(ss.internals.modules.Base):
         ss.solvers.choose_solver(self) # Build the declared model, and choose the unit and the solver
         ss.internals.transitions.check_values(self) # Its parameters, now that pars= is applied
         self._init_time()
-        if 'aging' not in self.given and not self.pars.aging and any(strat.kind == 'age' and strat.edges is not None for strat in self.groups.strats):
-            long = self.t.dt_year*(self.t.npts - 1) >= 1 # Only then does it matter much
-            ss.note('people do not age between the age groups, since nobody is born or dies; pass aging=True to age them', sim=self, verbose=None if long else 0)
+        if 'aging' not in self.given and not self.pars.aging: # Nobody ages, since no demographics were given and aging was not asked for
+            years = self.t.dt_year*(self.t.npts - 1)
+            if any(strat.kind == 'age' and strat.edges is not None for strat in self.groups.strats):
+                ss.note('people do not age between the age groups, since nobody is born or dies; pass aging=True to age them', sim=self, verbose=None if years >= 1 else 0) # Only said if it matters much
+            elif years >= 10: # A long run: age-based interventions never see anyone age into eligibility (issue 1117)
+                ss.note(f'no demographics in a {years:.0f}-year sim, so nobody ages: age-based interventions will not see people aging into eligibility; pass demographics=... or aging=True if that is not intended', sim=self)
         self.init_people(**kwargs)
         self._move_modules() # From sim.pars to the sim, e.g. sim.diseases
         self._load_data() # Before the modules, which read it (e.g. data by group keeps their results by group at every step)
