@@ -3,6 +3,10 @@
 All notable changes to the codebase are documented in this file. Changes that may result in differences in model output are flagged with the term "Regression". Changes that may require update to downstream code are flagged with the term "Migration".
 
 
+## Unreleased
+- A long sim (10+ years) with no demographics now notes at initialization that nobody ages, so age-based interventions will not see people aging into eligibility; pass `demographics=...` or `aging=True` if that is not intended (issue [1117](https://github.com/starsimhub/starsim/issues/1117)).
+
+
 ## Version 4.0.6 (2026-12-22)
 - *Regression*: the chain binomial keeps each stay's mean length, so epidemics with several latent states are no longer too small; the ODE's fast steps and outcome delays are also more accurate. *Migration*: whole-step, discrete-time runs are now `ss.solvers.binomial(discrete=True)`, not `substeps=1`.
 - *Regression*: `ss.now` and time series are read at the middle of each step under every solver, except Euler's method and the discrete-time models, which read them at its start.

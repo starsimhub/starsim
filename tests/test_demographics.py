@@ -41,6 +41,19 @@ def test_aging():
 
 
 @sc.timer()
+def test_long_sim_no_demographics_note():
+    sc.heading('Testing the note on a long sim with no demographics, so nobody ages (issue 1117)')
+    note = lambda sim: any('no demographics' in n and 'nobody ages' in n for n in sim.init().notes)
+    kw = dict(n_agents=100, verbose=0)
+    assert note(ss.Sim(start=2000, stop=2020, **kw)), 'A 20-year sim with no demographics should say nobody ages'
+    assert not note(ss.Sim(start=2000, stop=2005, **kw)), 'A short sim should not say it'
+    assert not note(ss.Sim(start=2000, stop=2020, demographics=True, **kw)), 'Demographics mean people age: no note'
+    assert not note(ss.Sim(start=2000, stop=2020, aging=True, **kw)), 'Aging asked for: no note'
+    assert not note(ss.Sim(start=2000, stop=2020, aging=False, **kw)), 'Aging refused explicitly: no note'
+    return
+
+
+@sc.timer()
 def test_cohort_aging():
     sc.heading('Testing aging by cohort in compartments: everyone up a group at once, with rates met over the ages passed through')
     death = ss.death(rate=ss.by(dict(age=[0, 50], value=[ss.peryear(0.0), ss.peryear(0.1)]))) # Deaths from 50 on, no births
