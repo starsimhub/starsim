@@ -24,7 +24,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Build and test the wheel # Settings in pyproject.toml; Rust is installed on GitHub's runners, and in the manylinux containers by before-all
-      uses: pypa/cibuildwheel@v4.3.5
+      uses: pypa/cibuildwheel@v4.4.0
     - uses: actions/upload-artifact@v7
       with:
         name: dist-wheel-${{ matrix.os }}
